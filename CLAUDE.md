@@ -12,10 +12,33 @@ Configuration and context for a personal AI steward built on Claude Cowork + Dis
 scheduler/       # Calendar, scheduling, morning brief
 kid-admin/       # School, activities, admin deadlines for the kids
 fitness/         # Workouts, goals, progress tracking
-robot/           # Meta: architecture, cross-domain context
+robot/           # Core robot files: architecture, scripts, skills, cross-domain context
 ```
 
-Each domain folder contains context files and (eventually) skill definitions relevant to that area.
+Each domain folder contains context files and skill definitions relevant to that area.
+
+## robot/ subfolder
+
+The `robot/` subfolder is where core robot files live:
+
+```
+robot/
+├── ARCHITECTURE.md         # Platform decisions and domain structure
+├── whatsapp.md             # WhatsApp channel setup and conventions
+├── whatsapp-state.json     # Polling state (last checked, sent message IDs)
+├── scripts/
+│   └── package_skills.py  # Packages skill dirs into dist/*.skill files
+└── whatsapp-skill/         # WhatsApp inbound poll skill
+    ├── SKILL.md
+    └── evals/evals.json
+```
+
+When Rob says "robot" in conversation, he means this subfolder (not the project root).
+
+Packaged skills output to `dist/` at the project root. Run with:
+```
+python robot/scripts/package_skills.py
+```
 
 ## How to use this
 

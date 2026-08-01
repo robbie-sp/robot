@@ -1,0 +1,98 @@
+{
+  "skill_name": "whatsapp-inbound-poll",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "The whatsapp-state.json contains last_polled_at from 8 minutes ago and robot_sent_ids is empty. The Note to Self thread (447450000487@c.us) has one new message from 3 minutes ago: 'what have I got on today?'. Run the WhatsApp inbound poll.",
+      "expected_output": "Fetches calendar events for today via Google Calendar MCP, replies to Note to Self with a plain-text summary of today's events. Updates whatsapp-state.json with current timestamp and the sent message ID.",
+      "assertions": [
+        {
+          "name": "replies_via_whatsapp",
+          "description": "A WhatsApp message is sent to 447450000487@c.us",
+          "type": "boolean"
+        },
+        {
+          "name": "uses_calendar_mcp",
+          "description": "Google Calendar MCP is called to look up events",
+          "type": "boolean"
+        },
+        {
+          "name": "plain_text_reply",
+          "description": "Reply contains no markdown formatting (no **, ##, -, etc.)",
+          "type": "boolean"
+        },
+        {
+          "name": "state_updated",
+          "description": "whatsapp-state.json last_polled_at is updated to a timestamp within 60s of now",
+          "type": "boolean"
+        },
+        {
+          "name": "sent_id_recorded",
+          "description": "The waMessageKey.id of the sent reply is added to robot_sent_ids in state file",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "The whatsapp-state.json contains last_polled_at from 9 minutes ago. robot_sent_ids contains one ID. The Note to Self thread has no messages since last_polled_at. Run the WhatsApp inbound poll.",
+      "expected_output": "No WhatsApp message is sent. whatsapp-state.json is updated with new last_polled_at. The run completes silently.",
+      "assertions": [
+        {
+          "name": "no_whatsapp_sent",
+          "description": "No WhatsApp send call is made (Blueticks scheduled_messages action: send not called)",
+          "type": "boolean"
+        },
+        {
+          "name": "state_updated",
+          "description": "whatsapp-state.json last_polled_at is updated",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "The whatsapp-state.json last_polled_at is 8 minutes ago. The Note to Self thread has two messages: first from 7 minutes ago: 'can you draft a reply to the last email from Kuba saying I'll be in touch next week', and second from 5 minutes ago: 'actually cancel that'. Run the WhatsApp inbound poll.",
+      "expected_output": "Fetches the last email from Kuba via Gmail. Drafts a reply but because the second message cancels it, does NOT send the email and does NOT ask for confirmation. Replies on WhatsApp confirming it's been cancelled.",
+      "assertions": [
+        {
+          "name": "email_not_sent",
+          "description": "No Gmail send action is executed",
+          "type": "boolean"
+        },
+        {
+          "name": "cancellation_acknowledged",
+          "description": "A WhatsApp reply is sent acknowledging the cancellation",
+          "type": "boolean"
+        },
+        {
+          "name": "both_messages_processed",
+          "description": "Both messages are processed in order before responding",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "The whatsapp-state.json last_polled_at is 8 minutes ago. robot_sent_ids contains the ID 'BOT_MSG_123'. The Note to Self thread has two messages since last_polled_at: one with key ID 'BOT_MSG_123' (robot's last reply: 'Shall I add a dentist appointment on Tuesday at 10am?') and one newer message from Rob: 'yes go ahead'. Run the WhatsApp inbound poll.",
+      "expected_output": "Correctly filters out the BOT_MSG_123 message as robot's own. Processes 'yes go ahead' as a confirmation of the pending dentist appointment proposal. Creates a calendar event for Tuesday 10am. Replies on WhatsApp confirming it's been added.",
+      "assertions": [
+        {
+          "name": "bot_message_filtered",
+          "description": "The message with ID BOT_MSG_123 is not treated as a Rob instruction",
+          "type": "boolean"
+        },
+        {
+          "name": "calendar_event_created",
+          "description": "Google Calendar MCP is called to create the dentist event",
+          "type": "boolean"
+        },
+        {
+          "name": "confirmation_sent",
+          "description": "WhatsApp reply confirms the event was created",
+          "type": "boolean"
+        }
+      ]
+    }
+  ]
+}

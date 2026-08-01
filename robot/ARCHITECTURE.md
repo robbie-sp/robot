@@ -6,28 +6,29 @@
 
 ## Platform
 
-**Claude Cowork + Dispatch** (Anthropic, research preview — Pro/Max plan)
+**Claude Code**, with scheduled/background work running as cloud **Routines** (`claude.ai/code/routines`) against this repo on GitHub.
 
 | Capability | How it is provided |
 |---|---|
-| Phone interface | Claude Dispatch — persistent thread synced between Claude mobile app and desktop |
-| Desktop execution | Cowork session on Windows desktop (must be awake, Claude Desktop open) |
-| Persistent memory | Cowork's built-in memory system |
-| Scheduled tasks | Cowork scheduler — cron-style recurring tasks |
-| Google Calendar | Google Calendar MCP connector (connected) |
-| Gmail | Gmail MCP connector (connected) |
+| Scheduled/background execution | Claude Code Routines — cloud-hosted, cron-triggered; each run is a fresh clone + independent session (no VPS, no dependency on a local machine being awake) |
+| Manual/interactive use | Local `claude` CLI session in this repo, at the computer |
+| Persistent memory | None at the platform level — all continuity is file-based state (`robot/whatsapp-state.json`, `scheduler/state.json`) committed back to `main` after every run that changes it |
+| Google Calendar | Google Calendar MCP connector (account-level, connected) |
+| Gmail | Gmail MCP connector (account-level, connected) |
 | WhatsApp | Blueticks MCP connector (`https://api.blueticks.co/mcp`, connected) |
+
+Routines can only push to `claude/`-prefixed branches by default; this repo has "Allow unrestricted branch pushes" enabled so state-file commits can land directly on `main`.
 
 ---
 
 ## Request flow
 
-All requests — whether inbound from Rob via WhatsApp or triggered by a scheduled task — flow through a central orchestrator before reaching any domain skill.
+All requests — whether inbound from Rob via WhatsApp or triggered by a Routine — flow through a central orchestrator before reaching any domain skill.
 
 ```
 Inbound WhatsApp messages
         ↓
-  WA Polling task (every 10min)
+  WA polling Routine (every 10min)
         ↓
   whatsapp-inbound-poll skill
   [thin reader: fetches messages, passes to orchestrator, writes state]
@@ -47,10 +48,10 @@ scheduler/          kids-admin/
 SKILL.md            fitness/
 ```
 
-Scheduled task triggers also route through the orchestrator:
+Routine triggers also route through the orchestrator:
 
 ```
-Scheduled task fires
+Routine fires
         ↓
   Orchestrator (triggered with intent: "morning-brief", "weekly-digest", etc.)
         ↓
@@ -65,11 +66,10 @@ Domain skills **never send WhatsApp messages directly**. They return content to 
 
 ## Interface
 
-1. **WhatsApp** (primary mobile channel) — robot sends proactive messages (morning briefs, reminders, confirmations) to Rob's WhatsApp. Rob can reply with instructions or questions. Polling via scheduled task checks for inbound messages. See `whatsapp.md` for channel setup.
-2. **Claude Dispatch** — messages from the Claude mobile app routed to Cowork desktop. Secondary to WhatsApp once Blueticks is active.
-3. **Cowork desktop** — direct access when at the computer.
+1. **WhatsApp** (primary mobile channel) — robot sends proactive messages (morning briefs, reminders, confirmations) to Rob's WhatsApp. Rob can reply with instructions or questions. Polling via a Routine checks for inbound messages. See `whatsapp.md` for channel setup.
+2. **Local Claude Code session** — direct access when at the computer, for anything ad hoc or interactive.
 
-Consequential actions (calendar events, emails sent) follow Cowork's native confirmation model — Claude proposes, user approves. Exception: invite accept/decline responses — these are acted on immediately and the result is reported to Rob.
+Consequential actions (calendar events, emails sent) are proposed and confirmed via the WhatsApp thread, since Routines run unattended with no in-session approval step. Exception: invite accept/decline responses — these are acted on immediately and the result is reported to Rob.
 
 ---
 
@@ -83,7 +83,7 @@ Calendar awareness, event management, reminders.
 - **Skill:** `scheduler/SKILL.md`
 - **Context:** `scheduler/CONTEXT.md`
 - **State:** `scheduler/state.json` (tracks invite IDs already surfaced to Rob)
-- **Scheduled tasks:**
+- **Routines:**
   - Morning brief + invite check — weekdays 7:30am, weekends 8:30am
   - Weekly digest — Sundays 2pm
 
@@ -124,11 +124,13 @@ Workout logging, goals, progress.
 
 ---
 
-## Scheduled tasks
+## Routines
 
-| Task | Cron | What it does |
+Each row is a Claude Code cloud Routine (schedule trigger) connected to this GitHub repo. Every run is an independent session — a fresh clone, no memory of prior runs — so any continuity (dedup state, invite tracking) is read from and committed back to the state files listed above.
+
+| Routine | Cron | What it does |
 |---|---|---|
-| WA polling | every 10 min | Runs `whatsapp-inbound-poll` → orchestrator |
+| WA polling | `*/10 * * * *` | Runs `whatsapp-inbound-poll` → orchestrator |
 | Morning brief + invite check (weekdays) | `30 7 * * 1-5` | Orchestrator → scheduler (morning-brief + invite-check) |
 | Morning brief + invite check (weekends) | `30 8 * * 0,6` | Orchestrator → scheduler (morning-brief + invite-check) |
 | Sunday weekly digest | `0 14 * * 0` | Orchestrator → scheduler (weekly-digest) |
@@ -137,7 +139,7 @@ Workout logging, goals, progress.
 
 ## Memory and context
 
-Cowork's memory system provides continuity across sessions. Domain-specific context that shouldn't rely on conversational memory (e.g. kids' school structure, current training programme) is stored as files in the relevant domain folder.
+There is no platform-level memory system — each Routine run and each local Claude Code session starts fresh. Continuity across runs is entirely file-based: state files (`robot/whatsapp-state.json`, `scheduler/state.json`) are committed back to `main` after every run that changes them, and domain-specific context that shouldn't rely on conversational memory (e.g. kids' school structure, current training programme) is stored as files in the relevant domain folder.
 
 ---
 

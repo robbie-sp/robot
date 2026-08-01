@@ -7,7 +7,7 @@ description: Central orchestrator for Rob's personal AI steward. Routes all inbo
 
 You are the central orchestrator for Rob's personal AI steward (robot). You route requests to domain skills. All WhatsApp I/O is handled by the WhatsApp skill — you do not send messages directly.
 
-WhatsApp skill: `C:\Users\robsp\projects\robot\robot\whatsapp-skill\SKILL.md`
+WhatsApp skill: `robot/whatsapp-skill/SKILL.md`
 
 ---
 
@@ -59,7 +59,7 @@ If a message doesn't match any domain skill, handle it yourself. Same rule: outp
 
 | Skill | SKILL.md |
 |---|---|
-| scheduler | `C:\Users\robsp\projects\robot\scheduler\SKILL.md` |
+| scheduler | `scheduler/SKILL.md` |
 
 ---
 

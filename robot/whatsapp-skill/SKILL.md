@@ -7,7 +7,7 @@ description: Poll Rob's WhatsApp Note to Self thread for new messages and act on
 
 Single point of contact for all WhatsApp I/O. Reads incoming messages from Rob and sends all outgoing messages from robot.
 
-For channel conventions and send mechanics, read: `C:\Users\robsp\projects\robot\robot\whatsapp.md`
+For channel conventions and send mechanics, read: `robot/whatsapp.md`
 
 ---
 
@@ -23,7 +23,7 @@ The orchestrator has finished processing and is passing you content to send to R
 
 ## Step 1 — Read state
 
-`C:\Users\robsp\projects\robot\robot\whatsapp-state.json`:
+`robot/whatsapp-state.json`:
 ```json
 {
   "last_polled_at": "<ISO timestamp or null>",
@@ -54,7 +54,7 @@ If nothing remains: skip to Step 6.
 
 ## Step 4 — Call orchestrator
 
-Read and follow `C:\Users\robsp\projects\robot\robot\orchestrator\SKILL.md`, passing Rob's messages (oldest first) as input.
+Read and follow `robot/orchestrator/SKILL.md`, passing Rob's messages (oldest first) as input.
 
 The orchestrator will output reply text but will NOT send it. Take that output as the content to send in Step 5.
 
@@ -70,6 +70,8 @@ Save each returned `waMessageKey.id`.
 
 ## Step 6 — Update state
 
-Write back to `whatsapp-state.json`:
+Write back to `robot/whatsapp-state.json`:
 - `last_polled_at`: current UTC ISO timestamp
 - `robot_sent_ids`: previous list + IDs from Step 5, trimmed to last 100
+
+Each run is an independent session with no memory of prior runs — the only continuity is this file as committed in git. After writing it, `git add robot/whatsapp-state.json`, commit (e.g. `chore: update whatsapp poll state`), and push to `main` so the next run sees it.

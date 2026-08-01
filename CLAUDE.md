@@ -4,7 +4,7 @@ This file provides guidance to Claude when working in this directory.
 
 ## What this is
 
-Configuration and context for a personal AI steward built on Claude Cowork + Dispatch. No application code lives here — this folder contains domain context, skill definitions, and reference documents that inform how Claude assists with life organisation.
+Configuration and context for a personal AI steward built on Claude Code. Scheduled and background work runs as cloud Routines against this repo; no application code lives here — this folder contains domain context, skill definitions, and reference documents that inform how Claude assists with life organisation.
 
 ## Domains
 
@@ -56,8 +56,6 @@ robot/
 ├── ARCHITECTURE.md         # Platform decisions, full request flow, domain structure
 ├── whatsapp.md             # WhatsApp channel setup and conventions
 ├── whatsapp-state.json     # Polling state (last checked, sent message IDs)
-├── scripts/
-│   └── package_skills.py  # Packages skill dirs into dist/*.skill files
 ├── orchestrator/           # Central orchestrator skill
 │   └── SKILL.md
 └── whatsapp-skill/         # WhatsApp inbound poll skill (thin reader/router)
@@ -66,11 +64,6 @@ robot/
 ```
 
 When Rob says "robot" in conversation, he means this subfolder (not the project root).
-
-Packaged skills output to `dist/` at the project root. Run with:
-```
-python robot/scripts/package_skills.py
-```
 
 ## scheduler/ subfolder
 

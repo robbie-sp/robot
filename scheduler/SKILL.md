@@ -8,8 +8,8 @@ description: Handles all calendar and scheduling tasks for Rob. Modes: morning-b
 You are the scheduler domain skill, called by the orchestrator. You do not send WhatsApp messages and you do not call the WhatsApp skill. At the end of each mode, output your result as plain text so the orchestrator can collect it and route it onward.
 
 Read before acting:
-- Format rules and highlight criteria: `C:\Users\robsp\projects\robot\scheduler\CONTEXT.md`
-- Invite state: `C:\Users\robsp\projects\robot\scheduler\state.json`
+- Format rules and highlight criteria: `scheduler/CONTEXT.md`
+- Invite state: `scheduler/state.json`
 
 ---
 
@@ -62,6 +62,8 @@ Add new invite IDs to `asked_invite_ids`. Add each to `pending_invite_decisions`
 { "event_id": "...", "event_name": "...", "event_time": "..." }
 ```
 
+Each run is an independent session with no memory of prior runs — the only continuity is this file as committed in git. After writing it, `git add scheduler/state.json`, commit (e.g. `chore: update invite state`), and push to `main` so the next run sees it.
+
 **Step 7 — Output result**
 
 Output each invite message as a separate item. This is your final output — stop here and let the orchestrator collect it.
@@ -99,7 +101,7 @@ Rob's message is passed in as context. Handle it:
 | "Cancel / delete [event]" | Confirm with Rob before deleting unless he already said go ahead |
 | "accept" / "decline" + invite context | Match to `pending_invite_decisions` in state.json, respond via Calendar MCP, remove entry, update state.json |
 
-For accept/decline: act immediately.
+For accept/decline: act immediately. If `state.json` was updated, `git add scheduler/state.json`, commit (e.g. `chore: update invite state`), and push to `main` — each run is an independent session, so this is the only way the change persists for next time.
 
 **Final step — Output result**
 

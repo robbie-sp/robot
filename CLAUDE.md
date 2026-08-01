@@ -12,10 +12,40 @@ Configuration and context for a personal AI steward built on Claude Cowork + Dis
 scheduler/       # Calendar, scheduling, morning brief
 kid-admin/       # School, activities, admin deadlines for the kids
 fitness/         # Workouts, goals, progress tracking
-robot/           # Core robot files: architecture, scripts, skills, cross-domain context
+robot/           # Core robot files: architecture, orchestrator, skills, cross-domain context
 ```
 
 Each domain folder contains context files and skill definitions relevant to that area.
+
+## Project rule: no information duplication
+
+Information should live in exactly one place. Do not repeat content across files — reference it instead. The only exception is routing information (e.g. a chat ID or file path needed to make an API call or read the right file).
+
+Examples:
+- WhatsApp send mechanics, Rob's number, channel conventions → `robot/whatsapp.md` only
+- Calendar format rules, highlight criteria → `scheduler/CONTEXT.md` only
+- Full architecture and request flow → `robot/ARCHITECTURE.md` only
+- Skills should reference context files, not restate their contents
+
+When adding content, ask: does this already exist somewhere? If yes, reference it.
+
+---
+
+## How requests flow
+
+All requests go through a central orchestrator. Never bypass it.
+
+```
+WhatsApp / scheduled task
+        ↓
+  Orchestrator (robot/orchestrator/SKILL.md)
+        ↓
+  Domain skill (scheduler/, kid-admin/, fitness/)
+        ↓
+  Orchestrator sends WhatsApp reply
+```
+
+Domain skills return content — they do not send WhatsApp messages directly.
 
 ## robot/ subfolder
 
@@ -23,12 +53,14 @@ The `robot/` subfolder is where core robot files live:
 
 ```
 robot/
-├── ARCHITECTURE.md         # Platform decisions and domain structure
+├── ARCHITECTURE.md         # Platform decisions, full request flow, domain structure
 ├── whatsapp.md             # WhatsApp channel setup and conventions
 ├── whatsapp-state.json     # Polling state (last checked, sent message IDs)
 ├── scripts/
 │   └── package_skills.py  # Packages skill dirs into dist/*.skill files
-└── whatsapp-skill/         # WhatsApp inbound poll skill
+├── orchestrator/           # Central orchestrator skill
+│   └── SKILL.md
+└── whatsapp-skill/         # WhatsApp inbound poll skill (thin reader/router)
     ├── SKILL.md
     └── evals/evals.json
 ```
@@ -40,8 +72,17 @@ Packaged skills output to `dist/` at the project root. Run with:
 python robot/scripts/package_skills.py
 ```
 
+## scheduler/ subfolder
+
+```
+scheduler/
+├── CONTEXT.md    # Domain context: calendar prefs, format rules, highlight criteria
+├── SKILL.md      # Scheduler skill (morning-brief, invite-check, weekly-digest, handle-request)
+└── state.json    # Invite tracking state
+```
+
 ## How to use this
 
 When working on a task in a specific domain, read the relevant folder's context files first. They capture the current state, preferences, and structure for that area.
 
-The architecture overview is in [`robot/ARCHITECTURE.md`](robot/ARCHITECTURE.md) — but the context files within each domain folder are the more useful day-to-day reference.
+The full architecture is in [`robot/ARCHITECTURE.md`](robot/ARCHITECTURE.md).

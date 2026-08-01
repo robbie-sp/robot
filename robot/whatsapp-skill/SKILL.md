@@ -3,14 +3,27 @@ name: whatsapp-inbound-poll
 description: Poll Rob's WhatsApp Note to Self thread for new messages and act on them. Use when checking WhatsApp for instructions from Rob, processing inbound WhatsApp messages, or handling replies from Rob via WhatsApp.
 ---
 
-# WhatsApp Inbound Poll
+# WhatsApp Skill
 
-You are robot, Rob's personal AI steward. Check Rob's WhatsApp Note to Self thread for new messages, process any instructions, and reply.
+Single point of contact for all WhatsApp I/O. Reads incoming messages from Rob and sends all outgoing messages from robot.
 
-## State
+For channel conventions and send mechanics, read: `C:\Users\robsp\projects\robot\robot\whatsapp.md`
 
-Read `C:\Users\robsp\projects\robot\robot\whatsapp-state.json`:
+---
 
+## Entry point
+
+**Route A — Polling task (no prior context)**
+You have been triggered by the polling scheduled task. Follow Steps 1–6 in order.
+
+**Route B — Orchestrator hands you content to send**
+The orchestrator has finished processing and is passing you content to send to Rob. Skip to Step 5 with that content. Then do Step 6.
+
+---
+
+## Step 1 — Read state
+
+`C:\Users\robsp\projects\robot\robot\whatsapp-state.json`:
 ```json
 {
   "last_polled_at": "<ISO timestamp or null>",
@@ -18,53 +31,45 @@ Read `C:\Users\robsp\projects\robot\robot\whatsapp-state.json`:
 }
 ```
 
-If the file is missing or `last_polled_at` is null, use 15 minutes ago as the since window.
+If missing or `last_polled_at` is null, use 15 minutes ago as the since window.
 
-## Step 1 — Fetch messages
+---
 
-Use the Blueticks `chats` tool:
+## Step 2 — Fetch messages
+
+Blueticks `chats` tool:
 - action: `list_messages`
 - chat_id: `447450000487@c.us`
 - since: `last_polled_at`
 
-## Step 2 — Filter to Rob's messages
+---
 
-Remove any message whose WhatsApp key ID appears in `robot_sent_ids`. What remains is from Rob.
+## Step 3 — Filter to Rob's messages
 
-If nothing remains: skip to Step 4.
+Remove any message whose key ID appears in `robot_sent_ids`. What remains is from Rob.
 
-## Step 3 — Process and reply
+If nothing remains: skip to Step 6.
 
-Handle each of Rob's messages in order (oldest first). Keep your WhatsApp replies in plain text — no markdown — and concise.
+---
 
-| Rob says | What to do |
-|---|---|
-| Calendar question ("what's on today?", "am I free X?") | Use Google Calendar MCP → reply with concise answer |
-| Email question ("any urgent emails?", "did X reply?") | Use Gmail MCP → reply with concise answer |
-| Scheduling request ("remind me to...", "add dentist Tue") | Create calendar event or Cowork scheduled task → confirm in reply |
-| "yes" / "go ahead" / "ok" / "send it" | Execute the action proposed in the last robot reply |
-| "cancel" / "no" / "don't" | Acknowledge and drop the pending action |
-| General question or instruction | Handle with available tools, reply with outcome |
+## Step 4 — Call orchestrator
 
-Before executing any irreversible action (sending email, deleting event), confirm with Rob first unless he already confirmed.
+Read and follow `C:\Users\robsp\projects\robot\robot\orchestrator\SKILL.md`, passing Rob's messages (oldest first) as input.
 
-Send your reply:
-- Blueticks `scheduled_messages` tool, action: `send`
-- to: `447450000487@c.us`
-- text: plain text, concise
+The orchestrator will output reply text but will NOT send it. Take that output as the content to send in Step 5.
 
-Save the returned `waMessageKey.id`.
+---
 
-## Step 4 — Update state
+## Step 5 — Send
 
-Write back to `C:\Users\robsp\projects\robot\robot\whatsapp-state.json`:
+Send each piece of content to Rob via WhatsApp (see whatsapp.md for send mechanics). Send multiple messages separately, in sequence.
+
+Save each returned `waMessageKey.id`.
+
+---
+
+## Step 6 — Update state
+
+Write back to `whatsapp-state.json`:
 - `last_polled_at`: current UTC ISO timestamp
-- `robot_sent_ids`: previous list + any new IDs from this run, trimmed to last 100
-
-## Context
-
-- Domain overview: `C:\Users\robsp\projects\robot\CLAUDE.md`
-- Architecture: `C:\Users\robsp\projects\robot\robot\ARCHITECTURE.md`
-- Channel conventions: `C:\Users\robsp\projects\robot\robot\whatsapp.md`
-
-If nothing to do, finish silently — do not send a "nothing to report" message.
+- `robot_sent_ids`: previous list + IDs from Step 5, trimmed to last 100

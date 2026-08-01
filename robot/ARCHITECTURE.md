@@ -12,10 +12,11 @@
 |---|---|
 | Scheduled/background execution | Claude Code Routines — cloud-hosted, cron-triggered; each run is a fresh clone + independent session (no VPS, no dependency on a local machine being awake) |
 | Manual/interactive use | Local `claude` CLI session in this repo, at the computer |
-| Persistent memory | None at the platform level — all continuity is file-based state (`robot/whatsapp-state.json`, `scheduler/state.json`) committed back to `main` after every run that changes it |
+| Persistent memory | None at the platform level — all continuity is file-based state stored in Google Drive (see [Persistent state](#persistent-state-google-drive) below), read and written fresh by each run |
 | Google Calendar | Google Calendar MCP connector (account-level, connected) |
 | Gmail | Gmail MCP connector (account-level, connected) |
 | WhatsApp | Blueticks MCP connector (`https://api.blueticks.co/mcp`, connected) |
+| Google Drive | Google Drive MCP connector — must be connected via the **local app's** MCP settings, not claude.ai connector settings (the latter did not surface Drive tools in Routine/Claude Code sessions) |
 
 Routines push to `claude/`-prefixed branches by default. A prompt can direct a routine to push to `main` instead — Claude Code allows this as long as `main` isn't branch-protected and carries no commits from anyone but Rob, which holds for this repo (private repos on this GitHub plan can't enable branch protection at all). No extra repo configuration is required for state-file commits to land on `main`.
 
@@ -82,7 +83,7 @@ Calendar awareness, event management, reminders.
 - **Connectors:** Google Calendar (primary calendar only)
 - **Skill:** `scheduler/SKILL.md`
 - **Context:** `scheduler/CONTEXT.md`
-- **State:** `scheduler/state.json` (tracks invite IDs already surfaced to Rob)
+- **State:** `scheduler-state.json` in Drive (tracks invite IDs already surfaced to Rob) — see [Persistent state](#persistent-state-google-drive)
 - **Routines:**
   - Morning brief + invite check — weekdays 7:30am, weekends 8:30am
   - Weekly digest — Sundays 2pm
@@ -126,7 +127,7 @@ Workout logging, goals, progress.
 
 ## Routines
 
-Each row is a Claude Code cloud Routine (schedule trigger) connected to this GitHub repo, created at [claude.ai/code/routines](https://claude.ai/code/routines). Every run is an independent session — a fresh clone, no memory of prior runs — so any continuity (dedup state, invite tracking) is read from and committed back to the state files listed above. Schedule triggers have a one-hour minimum interval, which is why WA polling is hourly rather than the 10-minute cadence Cowork used.
+Each row is a Claude Code cloud Routine (schedule trigger) connected to this GitHub repo, created at [claude.ai/code/routines](https://claude.ai/code/routines). Every run is an independent session — a fresh clone, no memory of prior runs — so any continuity (dedup state, invite tracking) is read from and written to the Drive state files described in [Persistent state](#persistent-state-google-drive). Schedule triggers have a one-hour minimum interval, which is why WA polling is hourly rather than the 10-minute cadence Cowork used.
 
 Routine cron expressions run in **UTC** with no automatic DST adjustment — the times below are correct for BST (UTC+1, roughly late March–late October); shift by one hour during GMT months, or update the routines when the clocks change.
 
@@ -139,9 +140,27 @@ Routine cron expressions run in **UTC** with no automatic DST adjustment — the
 
 ---
 
-## Memory and context
+## Persistent state (Google Drive)
 
-There is no platform-level memory system — each Routine run and each local Claude Code session starts fresh. Continuity across runs is entirely file-based: state files (`robot/whatsapp-state.json`, `scheduler/state.json`) are committed back to `main` after every run that changes them, and domain-specific context that shouldn't rely on conversational memory (e.g. kids' school structure, current training programme) is stored as files in the relevant domain folder.
+There is no platform-level memory system — each Routine run and each local Claude Code session starts fresh. Continuity across runs is entirely file-based, held in a Google Drive folder rather than committed to git (state used to be git-committed; that stopped once Drive was live — see `robot/drive-state-migration.md` history if it still exists).
+
+- **Folder:** `Robot State` — https://drive.google.com/drive/folders/1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv (ID `1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv`)
+- **Files:** `whatsapp-state.json`, `scheduler-state.json`
+- **Connector:** Google Drive MCP — tools appear as `search_files`, `create_file`, `download_file_content`, `read_file_content`, `get_file_metadata`, `get_file_permissions`, `copy_file`, `list_recent_files`. **No update or delete tool exists on this connector.**
+
+Because there's no way to overwrite or delete a file in place, state I/O uses a create-new + read-latest pattern:
+
+**Reading a state file:**
+1. `search_files` with query `parentId = '1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv' and title = '<filename>'`
+2. If multiple results come back, take the one with the greatest `modifiedTime`
+3. `download_file_content` on that file's `id`, base64-decode to get the raw JSON — do **not** use the `contentSnippet` field from `search_files`, it's markdown-escaped for display and not valid JSON as-is
+4. No results = treat as first run (use documented defaults)
+
+**Writing a state file:**
+1. `create_file` with `title: '<filename>'`, `parentId: '1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv'`, `textContent: <new JSON>`, `contentMimeType: 'application/json'`, `disableConversionToGoogleType: true`
+2. The previous version is **not** deleted — the folder accumulates one file per write, since there's no delete tool available. Periodically clear out stale versions by hand in the [Drive folder](https://drive.google.com/drive/folders/1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv) — this is a known, accepted tradeoff, not a bug.
+
+Domain-specific context that shouldn't rely on conversational memory (e.g. kids' school structure, current training programme) is stored as files in the relevant domain folder in this repo, not in Drive.
 
 ---
 

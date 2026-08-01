@@ -23,7 +23,7 @@ The orchestrator has finished processing and is passing you content to send to R
 
 ## Step 1 — Read state
 
-`robot/whatsapp-state.json`:
+Read `whatsapp-state.json` from Drive (see `robot/ARCHITECTURE.md` → Persistent state for the read procedure):
 ```json
 {
   "last_polled_at": "<ISO timestamp or null>",
@@ -31,7 +31,7 @@ The orchestrator has finished processing and is passing you content to send to R
 }
 ```
 
-If missing or `last_polled_at` is null, use 70 minutes ago as the since window (polling runs hourly; the extra 10 minutes covers scheduling stagger).
+If no file is found or `last_polled_at` is null, use 70 minutes ago as the since window (polling runs hourly; the extra 10 minutes covers scheduling stagger).
 
 ---
 
@@ -70,8 +70,8 @@ Save each returned `waMessageKey.id`.
 
 ## Step 6 — Update state
 
-Write back to `robot/whatsapp-state.json`:
+Write `whatsapp-state.json` to Drive (see `robot/ARCHITECTURE.md` → Persistent state for the write procedure):
 - `last_polled_at`: current UTC ISO timestamp
 - `robot_sent_ids`: previous list + IDs from Step 5, trimmed to last 100
 
-Each run is an independent session with no memory of prior runs — the only continuity is this file as committed in git. After writing it, `git add robot/whatsapp-state.json`, commit (e.g. `chore: update whatsapp poll state`), and push to `main` so the next run sees it.
+Each run is an independent session with no memory of prior runs — the only continuity is this file in Drive.

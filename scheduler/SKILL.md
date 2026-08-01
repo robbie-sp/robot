@@ -9,7 +9,7 @@ You are the scheduler domain skill, called by the orchestrator. You do not send 
 
 Read before acting:
 - Format rules and highlight criteria: `scheduler/CONTEXT.md`
-- Invite state: `scheduler/state.json`
+- Invite state: `scheduler-state.json` in Drive (see `robot/ARCHITECTURE.md` → Persistent state)
 
 ---
 
@@ -37,7 +37,7 @@ Output the morning brief text followed by each invite message (if any) as a clea
 
 ## Mode: invite-check
 
-**Step 1 — Read state.json**
+**Step 1 — Read scheduler-state.json** from Drive (see `robot/ARCHITECTURE.md` → Persistent state)
 
 **Step 2 — Fetch pending invites**
 
@@ -55,14 +55,14 @@ For each new invite, check if the proposed time overlaps with any existing accep
 
 Follow the invite format in CONTEXT.md. One message per invite.
 
-**Step 6 — Update state.json**
+**Step 6 — Update scheduler-state.json**
 
 Add new invite IDs to `asked_invite_ids`. Add each to `pending_invite_decisions`:
 ```json
 { "event_id": "...", "event_name": "...", "event_time": "..." }
 ```
 
-Each run is an independent session with no memory of prior runs — the only continuity is this file as committed in git. After writing it, `git add scheduler/state.json`, commit (e.g. `chore: update invite state`), and push to `main` so the next run sees it.
+Write the updated file to Drive (see `robot/ARCHITECTURE.md` → Persistent state). Each run is an independent session with no memory of prior runs — the only continuity is this file in Drive.
 
 **Step 7 — Output result**
 
@@ -99,9 +99,9 @@ Rob's message is passed in as context. Handle it:
 | "Add [event] on [date/time]" | Create event, confirm: "Added [name] on [date] at [time]." |
 | "Move [event] to [new time]" | Update event, confirm: "[Name] moved from [old] to [new]." |
 | "Cancel / delete [event]" | Confirm with Rob before deleting unless he already said go ahead |
-| "accept" / "decline" + invite context | Match to `pending_invite_decisions` in state.json, respond via Calendar MCP, remove entry, update state.json |
+| "accept" / "decline" + invite context | Match to `pending_invite_decisions` in scheduler-state.json, respond via Calendar MCP, remove entry, update scheduler-state.json |
 
-For accept/decline: act immediately. If `state.json` was updated, `git add scheduler/state.json`, commit (e.g. `chore: update invite state`), and push to `main` — each run is an independent session, so this is the only way the change persists for next time.
+For accept/decline: act immediately. If state changed, write `scheduler-state.json` back to Drive (see `robot/ARCHITECTURE.md` → Persistent state) — each run is an independent session, so this is the only way the change persists for next time.
 
 **Final step — Output result**
 

@@ -126,14 +126,16 @@ Workout logging, goals, progress.
 
 ## Routines
 
-Each row is a Claude Code cloud Routine (schedule trigger) connected to this GitHub repo. Every run is an independent session — a fresh clone, no memory of prior runs — so any continuity (dedup state, invite tracking) is read from and committed back to the state files listed above. Schedule triggers have a one-hour minimum interval, which is why WA polling is hourly rather than the 10-minute cadence Cowork used.
+Each row is a Claude Code cloud Routine (schedule trigger) connected to this GitHub repo, created at [claude.ai/code/routines](https://claude.ai/code/routines). Every run is an independent session — a fresh clone, no memory of prior runs — so any continuity (dedup state, invite tracking) is read from and committed back to the state files listed above. Schedule triggers have a one-hour minimum interval, which is why WA polling is hourly rather than the 10-minute cadence Cowork used.
 
-| Routine | Cron | What it does |
-|---|---|---|
-| WA polling | `0 * * * *` | Runs `whatsapp-inbound-poll` → orchestrator |
-| Morning brief + invite check (weekdays) | `30 7 * * 1-5` | Orchestrator → scheduler (morning-brief + invite-check) |
-| Morning brief + invite check (weekends) | `30 8 * * 0,6` | Orchestrator → scheduler (morning-brief + invite-check) |
-| Sunday weekly digest | `0 14 * * 0` | Orchestrator → scheduler (weekly-digest) |
+Routine cron expressions run in **UTC** with no automatic DST adjustment — the times below are correct for BST (UTC+1, roughly late March–late October); shift by one hour during GMT months, or update the routines when the clocks change.
+
+| Routine | Cron (UTC) | Local time (BST) | What it does |
+|---|---|---|---|
+| WA polling | `4 * * * *` | hourly, :04 past | Runs `whatsapp-inbound-poll` → orchestrator |
+| Morning brief + invite check (weekdays) | `30 6 * * 1-5` | 7:30am | Orchestrator → scheduler (morning-brief + invite-check) |
+| Morning brief + invite check (weekends) | `30 7 * * 0,6` | 8:30am | Orchestrator → scheduler (morning-brief + invite-check) |
+| Sunday weekly digest | `0 13 * * 0` | 2:00pm | Orchestrator → scheduler (weekly-digest) |
 
 ---
 

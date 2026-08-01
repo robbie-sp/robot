@@ -19,7 +19,7 @@ The connector exposes 9 tool families: `chats`, `scheduled_messages`, `groups`, 
 The designated channel between Rob and robot is WhatsApp's **Note to Self** thread (messaging your own number). This is the single shared thread for all Rob ↔ robot communication.
 
 - **robot → Rob:** Send a WhatsApp message to Rob's own number. It appears as a self-message.
-- **Rob → robot:** Rob types in the Note to Self thread. An inbound polling task picks it up.
+- **Rob → robot:** Rob types in the Note to Self thread. An inbound polling Routine picks it up.
 
 This keeps all robot comms in one place, separate from normal WhatsApp conversations.
 
@@ -41,11 +41,11 @@ Rob's number for self-message: **447450000487@c.us** (+44 7450 000 487)
 
 ## Inbound (Rob sends to robot)
 
-Rob types in the Note to Self thread. Because WhatsApp doesn't push to Claude, robot checks for new messages via a scheduled polling task.
+Rob types in the Note to Self thread. Because WhatsApp doesn't push to Claude, robot checks for new messages via a scheduled polling Routine.
 
-**Polling task:** runs every 10 minutes (when Claude Desktop is open and the machine is awake).
+**Polling Routine:** runs hourly (cloud-hosted; Claude Code Routine schedule triggers have a one-hour minimum interval, so this is as frequent as it can be).
 
-The task should:
+The Routine should:
 1. Read the Note to Self thread, fetching messages since the last check timestamp
 2. If no new messages, do nothing
 3. If new messages exist, process them as instructions
@@ -61,8 +61,8 @@ The task should:
 
 ## Limitations
 
-- **Not real-time inbound.** robot only reads new instructions every 10 minutes, and only while Claude Desktop is open. For urgent matters, use Claude directly.
-- **Send requires active session.** If Blueticks engine is disconnected or the laptop is asleep, queued sends won't fire until reconnected. Check the `engine` tool if sends are failing.
+- **Not real-time inbound.** robot only reads new instructions once an hour (the minimum interval for a cloud Routine schedule trigger). For urgent matters, use Claude directly.
+- **Send requires the connector to be reachable.** If the Blueticks engine is disconnected, queued sends won't fire until reconnected. Check the `engine` tool if sends are failing.
 - **14-day re-link.** WhatsApp requires the primary phone to authenticate every 14 days to keep linked devices active. Put a recurring reminder for this.
 - **Personal number.** This runs on Rob's own WhatsApp. Do not use it for bulk sends or cold contact — WhatsApp's terms prohibit auto-messaging behaviour.
 

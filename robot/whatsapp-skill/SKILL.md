@@ -31,7 +31,7 @@ The orchestrator has finished processing and is passing you content to send to R
 }
 ```
 
-If missing or `last_polled_at` is null, use 15 minutes ago as the since window.
+If missing or `last_polled_at` is null, use 70 minutes ago as the since window (polling runs hourly; the extra 10 minutes covers scheduling stagger).
 
 ---
 

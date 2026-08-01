@@ -17,7 +17,7 @@
 | Gmail | Gmail MCP connector (account-level, connected) |
 | WhatsApp | Blueticks MCP connector (`https://api.blueticks.co/mcp`, connected) |
 
-Routines can only push to `claude/`-prefixed branches by default; this repo has "Allow unrestricted branch pushes" enabled so state-file commits can land directly on `main`.
+Routines push to `claude/`-prefixed branches by default. A prompt can direct a routine to push to `main` instead — Claude Code allows this as long as `main` isn't branch-protected and carries no commits from anyone but Rob, which holds for this repo (private repos on this GitHub plan can't enable branch protection at all). No extra repo configuration is required for state-file commits to land on `main`.
 
 ---
 
@@ -28,7 +28,7 @@ All requests — whether inbound from Rob via WhatsApp or triggered by a Routine
 ```
 Inbound WhatsApp messages
         ↓
-  WA polling Routine (every 10min)
+  WA polling Routine (hourly)
         ↓
   whatsapp-inbound-poll skill
   [thin reader: fetches messages, passes to orchestrator, writes state]
@@ -126,11 +126,11 @@ Workout logging, goals, progress.
 
 ## Routines
 
-Each row is a Claude Code cloud Routine (schedule trigger) connected to this GitHub repo. Every run is an independent session — a fresh clone, no memory of prior runs — so any continuity (dedup state, invite tracking) is read from and committed back to the state files listed above.
+Each row is a Claude Code cloud Routine (schedule trigger) connected to this GitHub repo. Every run is an independent session — a fresh clone, no memory of prior runs — so any continuity (dedup state, invite tracking) is read from and committed back to the state files listed above. Schedule triggers have a one-hour minimum interval, which is why WA polling is hourly rather than the 10-minute cadence Cowork used.
 
 | Routine | Cron | What it does |
 |---|---|---|
-| WA polling | `*/10 * * * *` | Runs `whatsapp-inbound-poll` → orchestrator |
+| WA polling | `0 * * * *` | Runs `whatsapp-inbound-poll` → orchestrator |
 | Morning brief + invite check (weekdays) | `30 7 * * 1-5` | Orchestrator → scheduler (morning-brief + invite-check) |
 | Morning brief + invite check (weekends) | `30 8 * * 0,6` | Orchestrator → scheduler (morning-brief + invite-check) |
 | Sunday weekly digest | `0 14 * * 0` | Orchestrator → scheduler (weekly-digest) |

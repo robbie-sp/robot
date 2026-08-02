@@ -47,6 +47,8 @@ Log files live in the same Drive folder as state (`Robot State`, ID `1lwoEKtfoVl
 
 **How a domain skill signals a warning:** append a final line to its returned output: `[WARNING: <short detail>]`. The orchestrator strips this line before forwarding the rest of the content to Rob, and folds `<short detail>` into that log entry's `outcome`. No marker line present means `ok`, unless the orchestrator itself detects a failure (e.g. a tool call throwing), in which case it logs `error: <detail>` directly.
 
+**How a domain skill signals an error:** same mechanism, `[ERROR: <short detail>]` instead of `[WARNING: ...]` — same stripping and folding, mapped to `outcome: error: <detail>`. This matters specifically for domain skills invoked as subagents (see `robot/orchestrator/SKILL.md`): the orchestrator can no longer directly witness an internal tool call throwing once the domain skill runs in an isolated context, so a subagent that hits an unrecoverable failure must say so explicitly in its returned text rather than relying on the orchestrator to notice.
+
 ---
 
 ## Flagging

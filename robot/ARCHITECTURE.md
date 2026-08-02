@@ -44,9 +44,10 @@ Inbound WhatsApp messages
                │
     ┌──────────┴──────────┐
     ↓                     ↓
-Scheduler skill     [Future skills]
-scheduler/          kids-admin/
-SKILL.md            fitness/
+Scheduler persona   [Future personas]
+(subagent)          kid-admin/
+.claude/agents/     fitness/
+scheduler.md
 ```
 
 Routine triggers also route through the orchestrator:
@@ -81,14 +82,15 @@ Consequential actions (calendar events, emails sent) are proposed and confirmed 
 Calendar awareness, event management, reminders.
 
 - **Connectors:** Google Calendar (primary calendar only)
-- **Skill:** `scheduler/SKILL.md`
+- **Persona:** `.claude/agents/scheduler.md` — invoked by the orchestrator via the Agent tool, never read inline. See [Domain skill pattern](#domain-skill-pattern) below.
+- **Mode skills:** `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`
 - **Context:** `scheduler/CONTEXT.md`
 - **State:** `scheduler-state.json` in Drive (tracks invite IDs already surfaced to Rob) — see [Persistent state](#persistent-state-google-drive)
 - **Routines:**
   - Morning brief + invite check — weekdays 7:30am, weekends 8:30am
   - Weekly digest — Sundays 2pm
 
-**Scheduler skill modes:**
+**Scheduler modes:**
 
 | Mode | Triggered by | What it does |
 |---|---|---|
@@ -121,9 +123,24 @@ Workout logging, goals, progress.
 |---|---|---|
 | `whatsapp-inbound-poll` | `robot/whatsapp-skill/SKILL.md` | Polls WA Note to Self thread; passes new messages to orchestrator; writes state |
 | `orchestrator` | `robot/orchestrator/SKILL.md` | Routes all requests to domain skills; owns all WA sends; owns all interaction logging; owns error/warning flagging |
-| `scheduler` | `scheduler/SKILL.md` | All calendar and scheduling logic |
+| `scheduler` (persona) | `.claude/agents/scheduler.md` + `scheduler/{mode}/SKILL.md` | All calendar and scheduling logic, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
 
 A small stdlib-only script, `robot/scripts/warning_digest.py`, backs the weekly warning-digest check (filters the interaction log to warnings in the trailing window) — the one piece of executable code in this repo; everything else is Claude following the `.md` specs above. See `robot/logging.md` → Flagging.
+
+---
+
+## Domain skill pattern
+
+Every domain (scheduler today; kid-admin and fitness once defined) follows the same shape:
+
+1. **`.claude/agents/<domain>.md`** — a persona, not a skill description. Frame it in first person as an assistant ("You are Rob's `<domain>` assistant...") with exactly the tools that domain needs — the relevant MCP connector tools plus `Read` and `Skill` — nothing else. This is what the orchestrator invokes via the Agent tool (`subagent_type: '<domain>'`); it never reads domain files inline.
+2. **`<domain>/CONTEXT.md`** — format rules and domain preferences, single source of truth per the no-duplication rule.
+3. **`<domain>/<mode>/SKILL.md`** — one skill file per mode, with a domain-prefixed skill `name:` (e.g. `kid-admin-weekly-summary`) so mode names don't collide across domains. Each ends its output with the reply text, optionally trailed by `[WARNING: <detail>]` or `[ERROR: <detail>]` per `robot/logging.md`.
+4. Register the domain in the orchestrator's routing table and domain-locations table (`robot/orchestrator/SKILL.md`) and in this file's Domains/Skills sections.
+
+Scheduler is the reference implementation: `.claude/agents/scheduler.md` + `scheduler/CONTEXT.md` + `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`.
+
+The driver for this shape is cleaner skills, smaller per-call context, and easier extension — not permission fragmentation. One persona owns its domain's full tool set; splitting further by permission profile is a deliberate non-goal unless a concrete need arises.
 
 ---
 

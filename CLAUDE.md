@@ -71,9 +71,14 @@ When Rob says "robot" in conversation, he means this subfolder (not the project 
 
 ```
 scheduler/
-├── CONTEXT.md    # Domain context: calendar prefs, format rules, highlight criteria
-└── SKILL.md      # Scheduler skill (morning-brief, invite-check, weekly-digest, handle-request)
+├── CONTEXT.md              # Domain context: calendar prefs, format rules, highlight criteria
+├── morning-brief/SKILL.md
+├── invite-check/SKILL.md
+├── weekly-digest/SKILL.md
+└── handle-request/SKILL.md
 ```
+
+Scheduler is invoked as a subagent persona (`.claude/agents/scheduler.md`), not read inline — this is the pattern any new domain (kid-admin, fitness) should follow. See `robot/ARCHITECTURE.md` → Domain skill pattern.
 
 Invite tracking state also lives in Google Drive, not as a local file — see `robot/ARCHITECTURE.md` → Persistent state.
 

@@ -23,7 +23,7 @@ The task prompt names the intent:
 | morning-brief | scheduler | morning-brief (auto-runs invite-check after) |
 | weekly-digest | scheduler | weekly-digest (also runs the warning-digest check, Step 1a below) |
 
-Read the domain skill's SKILL.md and follow it. Collect all output. If the output ends with a `[WARNING: <detail>]` marker line (see `robot/logging.md` → Outcome severity), strip that line from the content and hold onto `<detail>` — it feeds this run's log entry in Step 4.
+Invoke the domain skill's persona via the Agent tool (`subagent_type` matching the domain, e.g. `'scheduler'`) with a self-contained prompt naming the mode — the subagent has no memory of this conversation, so the prompt must include everything it needs. Collect its returned text. If the output ends with a `[WARNING: <detail>]` or `[ERROR: <detail>]` marker line (see `robot/logging.md` → Outcome severity), strip that line from the content and hold onto `<detail>` — a warning feeds this run's log entry in Step 4; an error additionally feeds Step 2's immediate flagging.
 
 **Step 1a — Weekly warning digest (only when intent is `weekly-digest`)**
 
@@ -36,7 +36,7 @@ After collecting the scheduler's weekly-digest output, also run the warning dige
 
 **Step 2 — Flag errors immediately**
 
-If Step 1 (or anything else this run did — a tool call throwing, a domain skill failing outright) resulted in a failure, prepare an alert message prefixed `⚠️ Robot error:` summarizing what failed. It gets sent in Step 3 — appended after whatever else is being sent, or as the sole message if there's nothing else to send. This is the one rule that's identical regardless of trigger: Steps 5–6 of the WhatsApp skill are the only send mechanism either way (see the inbound flow below), so all this step does is make sure the alert reaches that send.
+If Step 1 (or anything else this run did — a tool call throwing, a domain subagent returning an `[ERROR: ...]` marker, or the Agent tool call itself failing to invoke the subagent at all) resulted in a failure, prepare an alert message prefixed `⚠️ Robot error:` summarizing what failed. It gets sent in Step 3 — appended after whatever else is being sent, or as the sole message if there's nothing else to send. This is the one rule that's identical regardless of trigger: Steps 5–6 of the WhatsApp skill are the only send mechanism either way (see the inbound flow below), so all this step does is make sure the alert reaches that send.
 
 Known limitation: if the failure is the WhatsApp send itself, there's no channel left to alert through. Nothing to do differently — just don't mistake the gap for an oversight.
 
@@ -55,8 +55,8 @@ Follow the append procedure in `robot/logging.md` to write one log entry for thi
 You receive one or more messages from Rob (plain text, in order). For each:
 
 1. Determine intent (see routing table below)
-2. Call the appropriate domain skill with the message as context. If its output ends with a `[WARNING: <detail>]` marker line (see `robot/logging.md` → Outcome severity), strip that line from the content and hold onto `<detail>` for Step 4.
-3. If this run hit a failure (a tool call throwing, the domain skill failing outright), prepare an alert prefixed `⚠️ Robot error:` and append it to the reply content — same rule as the scheduled-task flow (see above): Steps 5–6 of the WhatsApp skill are the only send mechanism in either flow, so flagging an error here just means making sure it's part of the content handed back in Step 4, since that's what ends up going through those steps.
+2. Invoke the appropriate domain skill's persona via the Agent tool (`subagent_type` matching the domain), passing the message as context in a self-contained prompt. If its output ends with a `[WARNING: <detail>]` or `[ERROR: <detail>]` marker line (see `robot/logging.md` → Outcome severity), strip that line from the content and hold onto `<detail>` for Step 4.
+3. If this run hit a failure (a tool call throwing, the domain subagent returning an `[ERROR: ...]` marker, or the Agent tool call itself failing to invoke the subagent at all), prepare an alert prefixed `⚠️ Robot error:` and append it to the reply content — same rule as the scheduled-task flow (see above): Steps 5–6 of the WhatsApp skill are the only send mechanism in either flow, so flagging an error here just means making sure it's part of the content handed back in Step 4, since that's what ends up going through those steps.
 4. Output the reply text (plus any error alert from Step 3) — do NOT send it. The WhatsApp skill that invoked you will handle Steps 5 and 6.
 5. Log the interaction per `robot/logging.md`: `trigger` is `whatsapp-inbound`, `direction` is `inbound`, `skills` lists every skill invoked for this message (`whatsapp-inbound-poll`, `orchestrator`, plus the domain skill if any), `domain` is the domain skill used (omit if handled directly), `summary` is a short description of the instruction and the reply, `ref` is the WhatsApp message id, `outcome` is `ok`, `warning: <detail>` (from Step 2's marker line, if any), or `error: <detail>` (from Step 3, if any — error takes precedence if somehow both apply).
 
@@ -79,9 +79,11 @@ If a message doesn't match any domain skill, handle it yourself. Same rule: outp
 
 ## Domain skill locations
 
-| Skill | SKILL.md |
-|---|---|
-| scheduler | `scheduler/SKILL.md` |
+Each domain is invoked as a subagent persona, not read inline — see `robot/ARCHITECTURE.md` → Domain skill pattern.
+
+| Domain | Persona | Mode skills |
+|---|---|---|
+| scheduler | `.claude/agents/scheduler.md` | `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md` |
 
 ---
 

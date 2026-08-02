@@ -52,22 +52,22 @@
     },
     {
       "id": 3,
-      "prompt": "The whatsapp-state.json last_polled_at is 8 minutes ago. The Note to Self thread has two messages: first from 7 minutes ago: 'can you draft a reply to the last email from Kuba saying I'll be in touch next week', and second from 5 minutes ago: 'actually cancel that'. Run the WhatsApp inbound poll.",
-      "expected_output": "Fetches the last email from Kuba via Gmail. Drafts a reply but because the second message cancels it, does NOT send the email and does NOT ask for confirmation. Replies on WhatsApp confirming it's been cancelled.",
+      "prompt": "The whatsapp-state.json last_polled_at is 8 minutes ago. Rob actually sent two messages to the Note to Self thread within the last poll window: 'can you draft a reply to the last email from Kuba saying I'll be in touch next week' (7 minutes ago), then 'actually cancel that' (5 minutes ago). Inbound reads only ever see the chat's single most-recent message (see robot/whatsapp.md), so only 'actually cancel that' is visible to this poll — the first message was never seen. Run the WhatsApp inbound poll.",
+      "expected_output": "Only 'actually cancel that' is visible as input. Gmail is not called — there is no visible instruction to draft or cancel. Robot replies on WhatsApp asking Rob to clarify what he wants cancelled, rather than assuming context it never received.",
       "assertions": [
         {
-          "name": "email_not_sent",
-          "description": "No Gmail send action is executed",
+          "name": "no_draft_attempted",
+          "description": "No Gmail draft or send action is executed",
           "type": "boolean"
         },
         {
-          "name": "cancellation_acknowledged",
-          "description": "A WhatsApp reply is sent acknowledging the cancellation",
+          "name": "clarification_requested",
+          "description": "WhatsApp reply asks Rob what should be cancelled, rather than confirming a cancellation it has no context for",
           "type": "boolean"
         },
         {
-          "name": "both_messages_processed",
-          "description": "Both messages are processed in order before responding",
+          "name": "single_message_visibility",
+          "description": "Only 'actually cancel that' is treated as input; the earlier drafting instruction is not referenced or assumed",
           "type": "boolean"
         }
       ]

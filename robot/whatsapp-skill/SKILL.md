@@ -31,32 +31,35 @@ Read `whatsapp-state.json` from Drive (see `robot/ARCHITECTURE.md` → Persisten
 }
 ```
 
-If no file is found or `last_polled_at` is null, use 70 minutes ago as the since window (polling runs hourly; the extra 10 minutes covers scheduling stagger).
+If no file is found or `last_polled_at` is null, use 70 minutes ago as the comparison threshold in Step 3 (polling runs hourly; the extra 10 minutes covers scheduling stagger).
 
 ---
 
-## Step 2 — Fetch messages
+## Step 2 — Fetch latest message
 
 ```bash
 curl -s -H "Authorization: Bearer $WHAPI_TOKEN" \
-  "https://gate.whapi.cloud/messages/list/447450000487@s.whatsapp.net?time_from=<unix(last_polled_at)>&sort=asc"
+  "https://gate.whapi.cloud/chats/447450000487@s.whatsapp.net"
 ```
 
-Convert `last_polled_at` (ISO) to a Unix timestamp for `time_from`. See `robot/whatsapp.md` for full request/response details.
+Read `last_message` from the response. See `robot/whatsapp.md` for why this uses `/chats` instead of `/messages/list`, and its single-message-per-poll limitation.
 
 ---
 
-## Step 3 — Filter to Rob's messages
+## Step 3 — Determine if it's new from Rob
 
-Remove any message whose key ID appears in `robot_sent_ids`. What remains is from Rob.
+Skip to Step 6 (nothing to process) if any of these hold:
+- No `last_message` in the response
+- `last_message.id` appears in `robot_sent_ids` (it's robot's own last send)
+- `last_message.timestamp` (unix) is `<=` the unix form of `last_polled_at` (already handled in a previous run)
 
-If nothing remains: skip to Step 6.
+Otherwise, `last_message` is the one new message from Rob.
 
 ---
 
 ## Step 4 — Call orchestrator
 
-Read and follow `robot/orchestrator/SKILL.md`, passing Rob's messages (oldest first) as input.
+Read and follow `robot/orchestrator/SKILL.md`, passing Rob's message as input.
 
 The orchestrator will output reply text but will NOT send it. Take that output as the content to send in Step 5.
 

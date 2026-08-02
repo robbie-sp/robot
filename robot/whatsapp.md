@@ -60,15 +60,19 @@ Rob types in the Note to Self thread. Because WhatsApp doesn't push to Claude, r
 
 ```bash
 curl -s -H "Authorization: Bearer $WHAPI_TOKEN" \
-  "https://gate.whapi.cloud/messages/list/447450000487@s.whatsapp.net?time_from=<unix timestamp of last check>&sort=asc"
+  "https://gate.whapi.cloud/chats/447450000487@s.whatsapp.net"
 ```
 
-`time_from` takes a Unix timestamp (convert `last_polled_at` from the state file). Results include both directions of the thread — filter out robot's own messages by checking each result's `id` against `robot_sent_ids` (see whatsapp-skill/SKILL.md).
+**Why `/chats` and not `/messages/list`:** testing found that Whapi's `/messages/list` endpoint (scoped or unscoped) returns nothing for the Note-to-Self chat under any time window — including messages the API itself just sent and confirmed delivered — while `/chats/{chat_id}`'s `last_message` field correctly reflects the same messages in real time. This looks like a gap specific to how Whapi indexes self-chat for that endpoint (a bug report has been filed) rather than a WhatsApp platform limitation — Blueticks' browser-based engine polled Note-to-Self successfully before it was retired. Until/unless Whapi fixes `/messages/list`, `/chats` is the working alternative.
+
+**The tradeoff:** `/chats` only exposes the single most recent message per chat, not a backlog. If Rob sends two messages inside one polling hour, only the second is visible — the first is silently missed. Given polling is already hourly, this is accepted as a known limitation, not a blocker.
+
+To detect a new message from Rob: check `last_message` against `robot_sent_ids` (dedup — self-chat messages are always `from_me: true` regardless of who actually sent them, so this ID check is the only way to tell direction) and against `last_polled_at` (skip anything not newer). See `whatsapp-skill/SKILL.md` Steps 2–3 for the exact logic.
 
 The Routine should:
-1. Read the Note to Self thread, fetching messages since the last check timestamp
-2. If no new messages, do nothing
-3. If new messages exist, process them as instructions
+1. Read the Note to Self thread's latest message
+2. If nothing new, do nothing
+3. If there's a new message, process it as an instruction
 4. Reply in the same thread with the result or a confirmation request
 
 **Inbound message conventions:**
@@ -82,6 +86,7 @@ The Routine should:
 ## Limitations
 
 - **Not real-time inbound.** robot only reads new instructions once an hour (the minimum interval for a cloud Routine schedule trigger). For urgent matters, use Claude directly.
+- **Only the latest message per poll is visible.** Inbound reads use `/chats`, not `/messages/list` (see Inbound section above), which only exposes the single most recent message in the thread. Sending two instructions within the same polling hour means the first is silently missed — reply if you need to check something landed.
 - **Free-tier request budget.** The Whapi.Cloud sandbox plan allows 150 messages/day and 5 active conversations/month (a single Note-to-Self thread is well within both), but caps at **1,000 API requests/month total**. Hourly polling alone uses roughly 720 requests/month, leaving a modest margin for sends — fine at current volume, but if usage grows materially the next tier is $29–40/month.
 - **Occasional re-authentication.** Like other WhatsApp Web-linked sessions, the channel may occasionally need re-verification via the Whapi dashboard/QR relink if it goes stale. Exact interval isn't documented by Whapi — check the channel health status if sends start failing.
 - **Send requires the channel to be reachable.** If the Whapi channel is disconnected, sends will fail until relinked — check the channel status in the Whapi dashboard if sends are failing.

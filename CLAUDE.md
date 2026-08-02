@@ -55,13 +55,14 @@ The `robot/` subfolder is where core robot files live:
 robot/
 ├── ARCHITECTURE.md         # Platform decisions, full request flow, domain structure
 ├── whatsapp.md             # WhatsApp channel setup and conventions
-├── whatsapp-state.json     # Polling state (last checked, sent message IDs)
 ├── orchestrator/           # Central orchestrator skill
 │   └── SKILL.md
 └── whatsapp-skill/         # WhatsApp inbound poll skill (thin reader/router)
     ├── SKILL.md
     └── evals/evals.json
 ```
+
+Persistent state (WhatsApp polling cursor, scheduler invite tracking, etc.) lives in Google Drive, not as files in this repo — see `robot/ARCHITECTURE.md` → Persistent state. Don't look for local state files.
 
 When Rob says "robot" in conversation, he means this subfolder (not the project root).
 
@@ -70,9 +71,10 @@ When Rob says "robot" in conversation, he means this subfolder (not the project 
 ```
 scheduler/
 ├── CONTEXT.md    # Domain context: calendar prefs, format rules, highlight criteria
-├── SKILL.md      # Scheduler skill (morning-brief, invite-check, weekly-digest, handle-request)
-└── state.json    # Invite tracking state
+└── SKILL.md      # Scheduler skill (morning-brief, invite-check, weekly-digest, handle-request)
 ```
+
+Invite tracking state also lives in Google Drive, not as a local file — see `robot/ARCHITECTURE.md` → Persistent state.
 
 ## How to use this
 

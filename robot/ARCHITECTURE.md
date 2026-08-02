@@ -120,8 +120,10 @@ Workout logging, goals, progress.
 | Skill | Location | Role |
 |---|---|---|
 | `whatsapp-inbound-poll` | `robot/whatsapp-skill/SKILL.md` | Polls WA Note to Self thread; passes new messages to orchestrator; writes state |
-| `orchestrator` | `robot/orchestrator/SKILL.md` | Routes all requests to domain skills; owns all WA sends |
+| `orchestrator` | `robot/orchestrator/SKILL.md` | Routes all requests to domain skills; owns all WA sends; owns all interaction logging; owns error/warning flagging |
 | `scheduler` | `scheduler/SKILL.md` | All calendar and scheduling logic |
+
+A small stdlib-only script, `robot/scripts/warning_digest.py`, backs the weekly warning-digest check (filters the interaction log to warnings in the trailing window) — the one piece of executable code in this repo; everything else is Claude following the `.md` specs above. See `robot/logging.md` → Flagging.
 
 ---
 
@@ -136,7 +138,7 @@ Routine cron expressions run in **UTC** with no automatic DST adjustment — the
 | WA polling | `4 * * * *` | hourly, :04 past | Runs `whatsapp-inbound-poll` → orchestrator |
 | Morning brief + invite check (weekdays) | `30 6 * * 1-5` | 7:30am | Orchestrator → scheduler (morning-brief + invite-check) |
 | Morning brief + invite check (weekends) | `30 7 * * 0,6` | 8:30am | Orchestrator → scheduler (morning-brief + invite-check) |
-| Sunday weekly digest | `0 13 * * 0` | 2:00pm | Orchestrator → scheduler (weekly-digest) |
+| Sunday weekly digest | `0 13 * * 0` | 2:00pm | Orchestrator → scheduler (weekly-digest), then orchestrator's own warning-digest check (`robot/scripts/warning_digest.py`) — see `robot/logging.md` → Flagging |
 
 ---
 
@@ -145,7 +147,7 @@ Routine cron expressions run in **UTC** with no automatic DST adjustment — the
 There is no platform-level memory system — each Routine run and each local Claude Code session starts fresh. Continuity across runs is entirely file-based, held in a Google Drive folder rather than committed to git (state used to be git-committed; that stopped once Drive was live — see `robot/drive-state-migration.md` history if it still exists).
 
 - **Folder:** `Robot State` — https://drive.google.com/drive/folders/1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv (ID `1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv`)
-- **Files:** `whatsapp-state.json`, `scheduler-state.json`
+- **Files:** `whatsapp-state.json`, `scheduler-state.json`, `robot-log-<YYYY-MM>.jsonl` (interaction log, one file per month — see `robot/logging.md`)
 - **Connector:** Google Drive MCP — tools appear as `search_files`, `create_file`, `download_file_content`, `read_file_content`, `get_file_metadata`, `get_file_permissions`, `copy_file`, `list_recent_files`. **No update or delete tool exists on this connector.**
 
 Because there's no way to overwrite or delete a file in place, state I/O uses a create-new + read-latest pattern:

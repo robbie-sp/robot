@@ -55,6 +55,7 @@ The `robot/` subfolder is where core robot files live:
 robot/
 ├── ARCHITECTURE.md         # Platform decisions, full request flow, domain structure
 ├── whatsapp.md             # WhatsApp channel setup and conventions
+├── logging.md              # Interaction log schema and Drive append mechanics
 ├── orchestrator/           # Central orchestrator skill
 │   └── SKILL.md
 └── whatsapp-skill/         # WhatsApp inbound poll skill (thin reader/router)

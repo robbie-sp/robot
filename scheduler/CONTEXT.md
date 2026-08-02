@@ -1,6 +1,10 @@
 # Scheduler Domain Context
 
-Context for the scheduler skill. Read this before running any scheduler mode.
+Shared context for the scheduler domain: the `scheduler` persona
+(`.claude/agents/scheduler.md`) and its four mode skills
+(`scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`).
+Read this before running any mode — it holds Rob's calendar preferences and
+the format rules each mode follows, so those don't get restated per-skill.
 
 ---
 
@@ -13,6 +17,8 @@ Context for the scheduler skill. Read this before running any scheduler mode.
 ---
 
 ## Morning brief format
+
+*Used by `scheduler-morning-brief`.*
 
 Plain text, no markdown. WhatsApp renders asterisks and hyphens as literal characters.
 
@@ -36,6 +42,8 @@ Tomorrow, [Day Date]:
 ---
 
 ## Weekly digest format (Sunday 2pm)
+
+*Used by `scheduler-weekly-digest`.*
 
 Plain text, no markdown.
 
@@ -67,6 +75,8 @@ Keep the whole message under ~25 lines. Prioritise days with notable things; day
 
 ## Invite check format
 
+*Used by `scheduler-invite-check`.*
+
 One WhatsApp message per pending invite (send separately, not batched):
 
 ```
@@ -87,6 +97,8 @@ Done — [accepted/declined] "[event name]".
 ---
 
 ## Scheduling request handling
+
+*Used by `scheduler-handle-request`.*
 
 When Rob asks a scheduling question via WhatsApp:
 - Keep replies concise — one or two lines for simple answers

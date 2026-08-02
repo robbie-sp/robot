@@ -15,7 +15,7 @@
 | Persistent memory | None at the platform level — all continuity is file-based state stored in Google Drive (see [Persistent state](#persistent-state-google-drive) below), read and written fresh by each run |
 | Google Calendar | Google Calendar MCP connector (account-level, connected) |
 | Gmail | Gmail MCP connector (account-level, connected) |
-| WhatsApp | Blueticks MCP connector (`https://api.blueticks.co/mcp`, connected) |
+| WhatsApp | Whapi.Cloud REST API (`https://gate.whapi.cloud`) — not an MCP connector; called via Bash/curl with a bearer token (`WHAPI_TOKEN`, set as a Routine environment variable and in a local `.env`) |
 | Google Drive | Google Drive MCP connector — must be connected via the **local app's** MCP settings, not claude.ai connector settings (the latter did not surface Drive tools in Routine/Claude Code sessions) |
 
 Routines push to `claude/`-prefixed branches by default. A prompt can direct a routine to push to `main` instead — Claude Code allows this as long as `main` isn't branch-protected and carries no commits from anyone but Rob, which holds for this repo (private repos on this GitHub plan can't enable branch protection at all). No extra repo configuration is required for state-file commits to land on `main`.

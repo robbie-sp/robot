@@ -27,7 +27,7 @@ Read `whatsapp-state.json` from Drive (see `robot/ARCHITECTURE.md` → Persisten
 ```json
 {
   "last_polled_at": "<ISO timestamp or null>",
-  "robot_sent_ids": ["<waMessageKey ids of messages robot sent>"]
+  "robot_sent_ids": ["<message ids of messages robot sent>"]
 }
 ```
 
@@ -37,10 +37,12 @@ If no file is found or `last_polled_at` is null, use 70 minutes ago as the since
 
 ## Step 2 — Fetch messages
 
-Blueticks `chats` tool:
-- action: `list_messages`
-- chat_id: `447450000487@c.us`
-- since: `last_polled_at`
+```bash
+curl -s -H "Authorization: Bearer $WHAPI_TOKEN" \
+  "https://gate.whapi.cloud/messages/list/447450000487@s.whatsapp.net?time_from=<unix(last_polled_at)>&sort=asc"
+```
+
+Convert `last_polled_at` (ISO) to a Unix timestamp for `time_from`. See `robot/whatsapp.md` for full request/response details.
 
 ---
 
@@ -64,7 +66,7 @@ The orchestrator will output reply text but will NOT send it. Take that output a
 
 Send each piece of content to Rob via WhatsApp (see whatsapp.md for send mechanics). Send multiple messages separately, in sequence.
 
-Save each returned `waMessageKey.id`.
+Save each returned `message.id`.
 
 ---
 

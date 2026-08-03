@@ -22,6 +22,7 @@ The task prompt names the intent:
 |---|---|---|
 | morning-brief | scheduler | morning-brief (auto-runs invite-check after) |
 | weekly-digest | scheduler | weekly-digest (also runs the warning-digest check, Step 1a below) |
+| fitness-weekly | fitness | weekly-review (auto-runs propose-week after) — produces two separate items (digest, then proposal), sent in that order in Step 3 |
 
 Invoke the domain skill's persona via the Agent tool (`subagent_type` matching the domain, e.g. `'scheduler'`) with a self-contained prompt naming the mode — the subagent has no memory of this conversation, so the prompt must include everything it needs. Collect its returned text. If the output ends with a `[WARNING: <detail>]` or `[ERROR: <detail>]` marker line (see `robot/logging.md` → Outcome severity), strip that line from the content and hold onto `<detail>` — a warning feeds this run's log entry in Step 4; an error additionally feeds Step 2's immediate flagging.
 
@@ -42,7 +43,7 @@ Known limitation: if the failure is the WhatsApp send itself, there's no channel
 
 **Step 3 — Send via WhatsApp**
 
-Read the WhatsApp skill and execute Steps 5 and 6 only. Send, as separate messages in order: the content collected in Step 1, then the warning digest from Step 1a if one was produced, then the error alert from Step 2 if one was produced.
+Read the WhatsApp skill and execute Steps 5 and 6 only. Send, as separate messages in order: each clearly-separated item from Step 1's output (most intents return one; `fitness-weekly` returns two — digest, then proposal), then the warning digest from Step 1a if one was produced, then the error alert from Step 2 if one was produced.
 
 **Step 4 — Log**
 
@@ -72,8 +73,11 @@ If a message doesn't match any domain skill, handle it yourself. Same rule: outp
 | Scheduling request ("add dentist", "move my 3pm", "find me time Friday") | scheduler | handle-request |
 | Invite response ("accept", "decline", "yes to the meeting") | scheduler | handle-request |
 | *(future)* School / kids admin question | kids-admin | handle-request |
-| *(future)* Fitness / workout question | fitness | handle-request |
+| Fitness question or manual note ("what's my SL press baseline?", "knee felt off after football") | fitness | handle-request |
+| Reply to a pending fitness proposal ("looks good", "swap Friday for a rest day") | **cross-domain** — see note below | fitness handle-request, then scheduler handle-request |
 | General question, unclear intent | Handle directly | — |
+
+**Fitness proposal replies (cross-domain):** invoke the fitness persona's `handle-request` skill first — it interprets the reply against `pending_week_proposal` in `fitness-log.json` and returns an approved session list (see `fitness/handle-request/SKILL.md`). Then invoke the scheduler persona's `handle-request` skill once per approved session ("Add [event] on [date/time]" per session) to actually create each one — scheduler remains the only skill that touches the calendar. Combine the results into one confirmation message summarising what got booked, rather than one message per session.
 
 ---
 
@@ -84,6 +88,7 @@ Each domain is invoked as a subagent persona, not read inline — see `robot/ARC
 | Domain | Persona | Mode skills |
 |---|---|---|
 | scheduler | `.claude/agents/scheduler.md` | `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md` |
+| fitness | `.claude/agents/fitness.md` | `fitness/{weekly-review,propose-week,handle-request}/SKILL.md` (plus internal `fitness/hevy-sync/SKILL.md`) |
 
 ---
 

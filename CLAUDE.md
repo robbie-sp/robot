@@ -82,6 +82,23 @@ Scheduler is invoked as a subagent persona (`.claude/agents/scheduler.md`), not 
 
 Invite tracking state also lives in Google Drive, not as a local file — see `robot/ARCHITECTURE.md` → Persistent state.
 
+## fitness/ subfolder
+
+```
+fitness/
+├── CONTEXT.md              # Domain context: data sources, training log schema, message templates
+├── 01-assessment.md through 06-tooling-notes.md   # Baseline, goals, weekly plan, knee care, tooling notes
+├── weekly-review/SKILL.md
+├── propose-week/SKILL.md
+├── handle-request/SKILL.md
+├── hevy-sync/SKILL.md      # Internal data-pull skill, not an orchestrator-facing mode
+└── plans/                  # Historical build plans, not needed for day-to-day operation
+```
+
+Fitness is invoked as a subagent persona (`.claude/agents/fitness.md`), same pattern as scheduler. See `robot/ARCHITECTURE.md` → Domain skill pattern.
+
+Training log state (`fitness-log.json`, including rotating Hevy auth tokens) lives in Google Drive, not as a local file — see `robot/ARCHITECTURE.md` → Persistent state.
+
 ## How to use this
 
 When working on a task in a specific domain, read the relevant folder's context files first. They capture the current state, preferences, and structure for that area.

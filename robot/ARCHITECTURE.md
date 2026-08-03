@@ -83,7 +83,7 @@ Calendar awareness, event management, reminders.
 
 - **Connectors:** Google Calendar (primary calendar only)
 - **Persona:** `.claude/agents/scheduler.md` — invoked by the orchestrator via the Agent tool, never read inline. See [Domain skill pattern](#domain-skill-pattern) below.
-- **Mode skills:** `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`
+- **Mode skills:** `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`, plus the shared `memory-consolidate` mode (`robot/memory-consolidate/SKILL.md`, parameterized by domain — see `robot/memory.md`)
 - **Context:** `scheduler/CONTEXT.md`
 - **State:** `scheduler-state.json` in Drive (tracks invite IDs already surfaced to Rob) — see [Persistent state](#persistent-state-google-drive)
 - **Routines:**
@@ -98,6 +98,7 @@ Calendar awareness, event management, reminders.
 | `invite-check` | Runs after morning-brief | Finds pending invites not yet asked about. Checks for conflicts. Asks Rob to accept/decline via WA. |
 | `weekly-digest` | Sunday 2pm task | Following week summary: early starts (<9am), evening events (>7pm), back-to-back days, key all-day events. |
 | `handle-request` | Inbound WA scheduling ask | Find free slots, create/reschedule/delete events, answer availability questions. |
+| `memory-consolidate` | Monthly memory-consolidation routine | Reads `scheduler-memory.md`, proposes `CONTEXT.md` § Learned additions via the shared skill, prunes the notes file — see `robot/memory.md`. |
 
 Invite responses ("accept"/"decline") are routed via orchestrator → scheduler, acted on immediately, result reported.
 
@@ -107,7 +108,7 @@ Monitors school email for Sam (Gordonbrock Primary) and Kate (Prendergast School
 
 - **Connectors:** Gmail (read-only: `search_threads`, `get_message`, `get_thread`)
 - **Persona:** `.claude/agents/kid-admin.md` — invoked by the orchestrator via the Agent tool, never read inline. See [Domain skill pattern](#domain-skill-pattern) below.
-- **Mode skills:** `kid-admin/{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md` (`email-scan` is internal — shared by the other three, not orchestrator-routed)
+- **Mode skills:** `kid-admin/{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md` (`email-scan` is internal — shared by the other three, not orchestrator-routed), plus the shared `memory-consolidate` mode (`robot/memory-consolidate/SKILL.md`, parameterized by domain — see `robot/memory.md`)
 - **Context:** `kid-admin/CONTEXT.md`
 - **State:** `kid-admin-state.json` in Drive (scan cursor, currently-open flagged items, diary hand-off dedup) — see [Persistent state](#persistent-state-google-drive)
 - **Routines:** folded into the existing scheduler routines below, not a new schedule — `daily-brief` runs as part of the weekday/weekend morning-brief routine (self-silencing on non-school days) and `weekly-digest` runs as part of the Sunday weekly digest routine
@@ -120,6 +121,7 @@ Monitors school email for Sam (Gordonbrock Primary) and Kate (Prendergast School
 | `daily-brief` | Morning scheduled task | Special-day instructions, club deadlines, homework due, PT meetings due today/soon. Silent on weekends. |
 | `weekly-digest` | Sunday weekly-digest task | Week-ahead kids section: clubs, homework due, deadlines, diary items — appended after scheduler's own digest. |
 | `handle-request` | Inbound WA school/kids question | Answers from current state, re-scanning email only if the question implies new info. |
+| `memory-consolidate` | Monthly memory-consolidation routine | Reads `kid-admin-memory.md`, proposes `CONTEXT.md` § Learned additions via the shared skill, prunes the notes file — see `robot/memory.md`. |
 
 Diary-worthy items (inset days, sports days, performances) are flagged via a `[DIARY: ...]` trailer in a mode's output and handed to the scheduler persona by the orchestrator (`robot/orchestrator/SKILL.md` → Step 1b) to actually create the calendar event — kid-admin never touches the calendar directly. See `kid-admin/CONTEXT.md` → Diary hand-off protocol.
 
@@ -131,7 +133,7 @@ Training log, coaching digest, weekly session proposals — training toward Hyro
 
 - **Connectors:** none — both Hevy and Garmin are credential-based unofficial/community API pulls (no MCP connector exists for either), not Google-connector-backed.
 - **Persona:** `.claude/agents/fitness.md` — invoked by the orchestrator via the Agent tool, never read inline. See [Domain skill pattern](#domain-skill-pattern) below.
-- **Mode skills:** `fitness/{weekly-review,propose-week,handle-request}/SKILL.md`, plus the internal (non-mode) `fitness/{hevy-sync,garmin-sync}/SKILL.md` data-pull skills
+- **Mode skills:** `fitness/{weekly-review,propose-week,handle-request}/SKILL.md`, plus the internal (non-mode) `fitness/{hevy-sync,garmin-sync}/SKILL.md` data-pull skills and the shared `memory-consolidate` mode (`robot/memory-consolidate/SKILL.md`, parameterized by domain — see `robot/memory.md`)
 - **Context:** `fitness/CONTEXT.md`
 - **State:** `fitness-log.json` in Drive (training sessions, passive metrics, pending week proposal, rotating Hevy + Garmin auth tokens) — see [Persistent state](#persistent-state-google-drive)
 - **Routine:** Weekly review + proposal — Sundays 5:30pm (after the 2pm scheduler digest)
@@ -144,6 +146,7 @@ Training log, coaching digest, weekly session proposals — training toward Hyro
 | `weekly-review` | Sunday scheduled task | Pulls Hevy strength history via `fitness-hevy-sync` and Garmin run/ride activities + passive metrics via `fitness-garmin-sync`, merges into `fitness-log.json`, analyses against goals/progress markers, produces the coaching digest. Then runs `propose-week`. |
 | `propose-week` | Runs after weekly-review, same run | Builds next week's sessions from the fixed template in `fitness/04-weekly-plan.md`, adjusted for adherence/soreness; writes `pending_week_proposal`. |
 | `handle-request` | Inbound WA fitness question, manual note, or reply to a pending proposal | Answers ad hoc questions, logs manual/subjective notes (soreness, knee flags), or interprets proposal feedback into an approved session list for the cross-domain hand-off to scheduler. |
+| `memory-consolidate` | Monthly memory-consolidation routine | Reads `fitness-memory.md`, proposes `CONTEXT.md` § Learned additions via the shared skill, prunes the notes file — see `robot/memory.md`. |
 
 Proposal replies are routed via orchestrator → fitness (interprets) → scheduler (books), acted on immediately, one confirmation reported — see `robot/orchestrator/SKILL.md` → Fitness proposal replies.
 
@@ -158,6 +161,7 @@ Proposal replies are routed via orchestrator → fitness (interprets) → schedu
 | `scheduler` (persona) | `.claude/agents/scheduler.md` + `scheduler/{mode}/SKILL.md` | All calendar and scheduling logic, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
 | `kid-admin` (persona) | `.claude/agents/kid-admin.md` + `kid-admin/{mode}/SKILL.md` | All school/kids-admin email monitoring, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
 | `fitness` (persona) | `.claude/agents/fitness.md` + `fitness/{mode}/SKILL.md` | Training log, coaching digest, weekly session proposals, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
+| `memory-consolidate` (shared) | `robot/memory-consolidate/SKILL.md` | Promotes durable notes from `<domain>-memory.md` into `CONTEXT.md` via a monthly PR; invoked by both domain personas, parameterized by domain name rather than duplicated per domain — see `robot/memory.md` |
 
 A few scripts back specific skills, rather than Claude re-deriving multi-step logic from prose each run — everything else in this repo is Claude following the `.md` specs above:
 - `robot/scripts/warning_digest.py` — stdlib-only. Filters the interaction log to warnings in the trailing window. See `robot/logging.md` → Flagging.
@@ -176,6 +180,8 @@ Every domain (scheduler, kid-admin, and fitness today) follows the same shape:
 4. Register the domain in the orchestrator's routing table and domain-locations table (`robot/orchestrator/SKILL.md`) and in this file's Domains/Skills sections.
 
 A domain can also have internal (non-mode) skills that aren't directly nameable by the orchestrator — e.g. `fitness/hevy-sync/SKILL.md` (invoked only by `fitness-weekly-review` to keep the Hevy API's mechanics out of that skill's own file) or `kid-admin/email-scan/SKILL.md` (invoked by all three of kid-admin's other modes to keep the Gmail search/classify logic in one place). These still get a domain-prefixed `name:` (collision-avoidance still applies) but aren't listed as a "mode" anywhere the orchestrator routes to. Whether an internal skill also emits its own `[WARNING:]`/`[ERROR:]` marker (per `robot/logging.md`) or returns bare structured data for its caller to translate is a per-skill choice, not a fixed rule — `kid-admin/email-scan` does the former, `fitness/hevy-sync` and `fitness/garmin-sync` the latter (see each skill's own file).
+
+One deliberate exception to point 3: the `memory-consolidate` mode isn't a domain-prefixed skill file — every domain invokes the same shared `robot/memory-consolidate/SKILL.md`, parameterized by domain name, to avoid a near-duplicate copy per domain. See `robot/memory.md`.
 
 Scheduler is the reference implementation: `.claude/agents/scheduler.md` + `scheduler/CONTEXT.md` + `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`. Kid-admin and fitness both follow the same shape, each with their own internal skill as above.
 
@@ -196,6 +202,7 @@ Routine cron expressions run in **UTC** with no automatic DST adjustment — the
 | Morning brief + invite check (weekends) | `30 7 * * 0,6` | 8:30am | Orchestrator → scheduler (morning-brief + invite-check) and kid-admin (daily-brief, self-silences since it's not a school day) |
 | Sunday weekly digest | `0 13 * * 0` | 2:00pm | Orchestrator → scheduler (weekly-digest) and kid-admin (weekly-digest), then orchestrator's own warning-digest check (`robot/scripts/warning_digest.py`) — see `robot/logging.md` → Flagging |
 | Sunday fitness weekly review | `30 16 * * 0` | 5:30pm | Orchestrator → fitness (weekly-review, auto-runs propose-week after) — deliberately separated from the 2pm calendar digest, evening per Rob's stated training-time preference |
+| Monthly memory consolidation | `0 9 1 * *` | 10:00am, 1st of month | Orchestrator → each domain's `memory-consolidate` (shared skill), opens a PR per domain with anything durable found — see `robot/memory.md` |
 
 ---
 
@@ -204,7 +211,7 @@ Routine cron expressions run in **UTC** with no automatic DST adjustment — the
 There is no platform-level memory system — each Routine run and each local Claude Code session starts fresh. Continuity across runs is entirely file-based, held in a Google Drive folder rather than committed to git (state used to be git-committed; that stopped once Drive was live — see `robot/drive-state-migration.md` history if it still exists).
 
 - **Folder:** `Robot State` — https://drive.google.com/drive/folders/1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv (ID `1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv`)
-- **Files:** `whatsapp-state.json`, `scheduler-state.json`, `kid-admin-state.json`, `fitness-log.json` (sessions, passive metrics, pending week proposal, rotating Hevy auth tokens — see `fitness/CONTEXT.md`), `robot-log-<YYYY-MM>.jsonl` (interaction log, one file per month — see `robot/logging.md`)
+- **Files:** `whatsapp-state.json`, `scheduler-state.json`, `kid-admin-state.json`, `fitness-log.json` (sessions, passive metrics, pending week proposal, rotating Hevy auth tokens — see `fitness/CONTEXT.md`), `robot-log-<YYYY-MM>.jsonl` (interaction log, one file per month — see `robot/logging.md`), `scheduler-memory.md` / `kid-admin-memory.md` / `fitness-memory.md` (short-term notes, auto-written by the orchestrator, consolidated into `CONTEXT.md` monthly via a PR — see `robot/memory.md`)
 - **Connector:** Google Drive MCP — tools appear as `search_files`, `create_file`, `download_file_content`, `read_file_content`, `get_file_metadata`, `get_file_permissions`, `copy_file`, `list_recent_files`. **No update or delete tool exists on this connector.**
 
 Because there's no way to overwrite or delete a file in place, state I/O uses a create-new + read-latest pattern:
@@ -226,3 +233,4 @@ Domain-specific context that shouldn't rely on conversational memory (e.g. kids'
 ## What is still to define
 
 - [ ] Kid-admin: kid-to-club mapping, confirmation of Prendergast's email pattern, whether wrap-around care needs a separate provider channel
+- [ ] Domain memory: `gh pr create` from a Routine is unverified — confirm `gh` is authenticated against this repo on the first live monthly consolidation run, or fall back per `robot/memory.md` → PR mechanics

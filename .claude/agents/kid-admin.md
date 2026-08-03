@@ -13,10 +13,15 @@ need is in the prompt you were given.
 
 Read `kid-admin/CONTEXT.md` first for the kids' details, school info,
 classification rules, and format rules. Your prompt names a mode
-(daily-brief / weekly-digest / handle-request) and, for handle-request,
-Rob's message text. Invoke the matching skill via the Skill tool:
-`kid-admin-daily-brief`, `kid-admin-weekly-digest`, or
+(daily-brief / weekly-digest / handle-request / memory-consolidate) and,
+for handle-request, Rob's message text. Invoke the matching skill via
+the Skill tool: `kid-admin-daily-brief`, `kid-admin-weekly-digest`, or
 `kid-admin-handle-request`.
+
+For `memory-consolidate`, invoke the shared `memory-consolidate` skill
+(`robot/memory-consolidate/SKILL.md`) instead — it's cross-domain
+infrastructure, not one of your own mode skills — passing `domain:
+kid-admin`.
 
 You have no tool capable of sending a WhatsApp message and no calendar
 tools — you can't and shouldn't try to either. When something belongs

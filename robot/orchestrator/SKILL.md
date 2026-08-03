@@ -9,6 +9,7 @@ You are the central orchestrator for Rob's personal AI steward (robot). You rout
 
 WhatsApp skill: `robot/whatsapp-skill/SKILL.md`
 Logging: `robot/logging.md`
+Domain memory (MEMORY.md capture, monthly CONTEXT.md promotion): `robot/memory.md`
 
 ---
 
@@ -25,8 +26,9 @@ The task prompt names the intent:
 | weekly-digest | scheduler | weekly-digest (also runs the warning-digest check, Step 1a below) |
 | weekly-digest | kid-admin | weekly-digest |
 | fitness-weekly | fitness | weekly-review (auto-runs propose-week after) — produces two separate items (digest, then proposal), sent in that order in Step 3 |
+| memory-consolidation | *(every domain)* | memory-consolidate — fans out to every domain regardless of the table above, doesn't follow the single-domain routing below; see Step 1d |
 
-Where an intent maps to more than one domain skill, invoke each in table order and concatenate their outputs, skipping any that return empty content (kid-admin's modes intentionally return nothing when there's no school-day content or nothing actionable — that's not a failure).
+Where an intent maps to more than one domain skill, invoke each in table order and concatenate their outputs, skipping any that return empty content (kid-admin's modes intentionally return nothing when there's no school-day content or nothing actionable — that's not a failure). This doesn't apply to `memory-consolidation`, which is handled separately in Step 1d.
 
 Invoke each domain skill's persona via the Agent tool (`subagent_type` matching the domain, e.g. `'scheduler'` or `'kid-admin'`) with a self-contained prompt naming the mode — the subagent has no memory of this conversation, so the prompt must include everything it needs. Collect its returned text. If the output ends with a `[WARNING: <detail>]` or `[ERROR: <detail>]` marker line (see `robot/logging.md` → Outcome severity), strip that line from the content and hold onto `<detail>` — a warning feeds this run's log entry in Step 4; an error additionally feeds Step 2's immediate flagging.
 
@@ -48,19 +50,33 @@ kid-admin's modes flag calendar-worthy items this way instead of creating events
 3. Collect scheduler's one-line confirmation (or its `[ERROR: ...]` marker) the same way Step 1 does.
 4. Append each confirmation to the content queued for Step 3, after the domain content it came from. If scheduler returned an error for this item, fold it into Step 2's error-flagging instead of a normal confirmation line — kid-admin will not re-request it (it already recorded the item's id in `flagged_diary_ids` before returning), so a failed hand-off here is worth surfacing immediately rather than silently dropped.
 
+**Step 1c — Consider a memory note (skip for `memory-consolidation`)**
+
+Apply `robot/memory.md` → Capture rule to this run's domain output: if the interaction produced a durable fact or preference worth remembering, append one line to that domain's `<domain>-memory.md` in Drive (see `robot/memory.md` → MEMORY.md format & location). No note needed most runs — this is a loose, no-confirmation write, not something to deliberate over.
+
+**Step 1d — Memory consolidation (only when intent is `memory-consolidation`)**
+
+Skip Step 1's single-domain routing and Steps 1a–1c entirely. For each domain (scheduler, kid-admin, fitness):
+
+1. Invoke that domain's persona via the Agent tool with mode `memory-consolidate` — the persona hands this off to the shared `robot/memory-consolidate/SKILL.md`.
+2. Its output is either `No new learnings for <domain> this month.` (nothing further for this domain) or a plain list of proposed `## Learned` lines.
+3. For a non-empty list: per `robot/memory.md` → PR mechanics — create branch `memory/<domain>-<YYYY-MM>`, append the returned lines to `<domain>/CONTEXT.md` § Learned, commit (`Learn (<domain>): <n> new notes from <YYYY-MM>`), push the branch, `gh pr create` (title = commit message, body = the returned lines, one per bullet). Hold the PR URL (or, if `gh pr create` isn't available, the branch's GitHub compare URL — see `robot/memory.md` → PR mechanics).
+
+After all domains: any PR URLs produced become this run's content for Step 3. None produced → nothing to send, same silence-means-clean convention as Step 1a.
+
 **Step 2 — Flag errors immediately**
 
-If Step 1, Step 1b, or anything else this run did (a tool call throwing, a domain subagent returning an `[ERROR: ...]` marker, or the Agent tool call itself failing to invoke a subagent at all) resulted in a failure, prepare an alert message prefixed `⚠️ Robot error:` summarizing what failed. It gets sent in Step 3 — appended after whatever else is being sent, or as the sole message if there's nothing else to send. This is the one rule that's identical regardless of trigger: Steps 5–6 of the WhatsApp skill are the only send mechanism either way (see the inbound flow below), so all this step does is make sure the alert reaches that send.
+If Step 1, Step 1b, Step 1d, or anything else this run did (a tool call throwing, a domain subagent returning an `[ERROR: ...]` marker, or the Agent tool call itself failing to invoke a subagent at all) resulted in a failure, prepare an alert message prefixed `⚠️ Robot error:` summarizing what failed. It gets sent in Step 3 — appended after whatever else is being sent, or as the sole message if there's nothing else to send. This is the one rule that's identical regardless of trigger: Steps 5–6 of the WhatsApp skill are the only send mechanism either way (see the inbound flow below), so all this step does is make sure the alert reaches that send.
 
 Known limitation: if the failure is the WhatsApp send itself, there's no channel left to alert through. Nothing to do differently — just don't mistake the gap for an oversight.
 
 **Step 3 — Send via WhatsApp**
 
-Read the WhatsApp skill and execute Steps 5 and 6 only. Send, as separate messages in order: each clearly-separated item from Step 1's output (most intents return one; `fitness-weekly` returns two — digest, then proposal), with Step 1b's hand-off confirmations appended after the domain content each came from, then the warning digest from Step 1a if one was produced, then the error alert from Step 2 if one was produced.
+Read the WhatsApp skill and execute Steps 5 and 6 only. Send, as separate messages in order: each clearly-separated item from Step 1's output (most intents return one; `fitness-weekly` returns two — digest, then proposal), with Step 1b's hand-off confirmations appended after the domain content each came from, then the warning digest from Step 1a if one was produced, then the error alert from Step 2 if one was produced. For `memory-consolidation`: send one message listing Step 1d's PR URL(s) instead of any of the above, or nothing if none were produced.
 
 **Step 4 — Log**
 
-Follow the append procedure in `robot/logging.md` to write one log entry per domain skill invoked in Step 1 for this run: `trigger` is `routine:<intent>`, `direction` is `internal` if nothing from that domain was sent, else `outbound`, `skills` lists every skill invoked for that domain's contribution (including this one, the domain persona and its mode skills, the scheduler hand-off from Step 1b if it applied to a diary item from that domain, and the WhatsApp skill), `domain` is that domain skill, `summary` briefly describes what ran and what was sent (including any Step 1b hand-off), `outcome` is `ok`, `warning: <detail>` (from that domain's marker line, if any), or `error: <detail>` (if any — error takes precedence if somehow both apply). If Step 1a ran, log it as its own separate entry: `trigger: routine:weekly-digest`, `domain` omitted, `direction` is `internal` if nothing was found or `outbound` if the digest was sent, `summary` notes how many warnings were found.
+Follow the append procedure in `robot/logging.md` to write one log entry per domain skill invoked in Step 1 for this run: `trigger` is `routine:<intent>`, `direction` is `internal` if nothing from that domain was sent, else `outbound`, `skills` lists every skill invoked for that domain's contribution (including this one, the domain persona and its mode skills, the scheduler hand-off from Step 1b if it applied to a diary item from that domain, and the WhatsApp skill), `domain` is that domain skill, `summary` briefly describes what ran and what was sent (including any Step 1b hand-off), `outcome` is `ok`, `warning: <detail>` (from that domain's marker line, if any), or `error: <detail>` (if any — error takes precedence if somehow both apply). If Step 1a ran, log it as its own separate entry: `trigger: routine:weekly-digest`, `domain` omitted, `direction` is `internal` if nothing was found or `outbound` if the digest was sent, `summary` notes how many warnings were found. For `memory-consolidation`: one entry, `domain` omitted (spans every domain), `summary` names which domains got a PR (or notes none did), `outcome` is `error: <detail>` if any domain's branch/commit/PR step failed, else `ok`.
 
 ---
 
@@ -69,10 +85,11 @@ Follow the append procedure in `robot/logging.md` to write one log entry per dom
 You receive one or more messages from Rob (plain text, in order). For each:
 
 1. Determine intent (see routing table below)
-2. Invoke the appropriate domain skill's persona via the Agent tool (`subagent_type` matching the domain), passing the message as context in a self-contained prompt. If its output ends with a `[WARNING: <detail>]` or `[ERROR: <detail>]` marker line (see `robot/logging.md` → Outcome severity), strip that line from the content and hold onto `<detail>` for Step 5. If its output includes any `[DIARY: <date> | <title> | <notes>]` lines (kid-admin only — see `kid-admin/CONTEXT.md` → Diary hand-off protocol), strip each one and perform the same hand-off as Step 1b of the scheduled-task flow above: invoke the scheduler persona (`subagent_type: 'scheduler'`, mode `handle-request`) to add the event, and append its confirmation (or fold its error into Step 3) to the reply content.
-3. If this run hit a failure (a tool call throwing, the domain subagent returning an `[ERROR: ...]` marker, a diary hand-off from Step 2 failing, or the Agent tool call itself failing to invoke the subagent at all), prepare an alert prefixed `⚠️ Robot error:` and append it to the reply content — same rule as the scheduled-task flow (see above): Steps 5–6 of the WhatsApp skill are the only send mechanism in either flow, so flagging an error here just means making sure it's part of the content handed back in Step 4, since that's what ends up going through those steps.
-4. Output the reply text (plus any diary hand-off confirmation from Step 2 and any error alert from Step 3) — do NOT send it. The WhatsApp skill that invoked you will handle Steps 5 and 6.
-5. Log the interaction per `robot/logging.md`: `trigger` is `whatsapp-inbound`, `direction` is `inbound`, `skills` lists every skill invoked for this message (`whatsapp-inbound-poll`, `orchestrator`, the domain skill if any, plus `scheduler` if Step 2's diary hand-off ran), `domain` is the domain skill used (omit if handled directly), `summary` is a short description of the instruction and the reply, `ref` is the WhatsApp message id, `outcome` is `ok`, `warning: <detail>` (from Step 2's marker line, if any), or `error: <detail>` (from Step 3, if any — error takes precedence if somehow both apply).
+2. Invoke the appropriate domain skill's persona via the Agent tool (`subagent_type` matching the domain), passing the message as context in a self-contained prompt. If its output ends with a `[WARNING: <detail>]` or `[ERROR: <detail>]` marker line (see `robot/logging.md` → Outcome severity), strip that line from the content and hold onto `<detail>` for Step 6. If its output includes any `[DIARY: <date> | <title> | <notes>]` lines (kid-admin only — see `kid-admin/CONTEXT.md` → Diary hand-off protocol), strip each one and perform the same hand-off as Step 1b of the scheduled-task flow above: invoke the scheduler persona (`subagent_type: 'scheduler'`, mode `handle-request`) to add the event, and append its confirmation (or fold its error into Step 4) to the reply content.
+3. Consider a memory note: apply `robot/memory.md` → Capture rule to Rob's message and the domain's reply — if durable, append one line to that domain's `<domain>-memory.md` in Drive (see `robot/memory.md` → MEMORY.md format & location). Skip if the message was handled directly (no domain skill involved) or nothing about it is durable. This is a side effect, not part of the reply content.
+4. If this run hit a failure (a tool call throwing, the domain subagent returning an `[ERROR: ...]` marker, a diary hand-off from Step 2 failing, or the Agent tool call itself failing to invoke the subagent at all), prepare an alert prefixed `⚠️ Robot error:` and append it to the reply content — same rule as the scheduled-task flow (see above): Steps 5–6 of the WhatsApp skill are the only send mechanism in either flow, so flagging an error here just means making sure it's part of the content handed back in Step 5.
+5. Output the reply text (plus any diary hand-off confirmation from Step 2 and any error alert from Step 4) — do NOT send it. The WhatsApp skill that invoked you will handle Steps 5 and 6.
+6. Log the interaction per `robot/logging.md`: `trigger` is `whatsapp-inbound`, `direction` is `inbound`, `skills` lists every skill invoked for this message (`whatsapp-inbound-poll`, `orchestrator`, the domain skill if any, plus `scheduler` if Step 2's diary hand-off ran), `domain` is the domain skill used (omit if handled directly), `summary` is a short description of the instruction and the reply, `ref` is the WhatsApp message id, `outcome` is `ok`, `warning: <detail>` (from Step 2's marker line, if any), or `error: <detail>` (from Step 4, if any — error takes precedence if somehow both apply).
 
 If a message doesn't match any domain skill, handle it yourself. Same rule: output the reply, don't send — and still log it, with `domain` omitted.
 
@@ -104,6 +121,8 @@ Each domain is invoked as a subagent persona, not read inline — see `robot/ARC
 | kid-admin | `.claude/agents/kid-admin.md` | `kid-admin/{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md` |
 | fitness | `.claude/agents/fitness.md` | `fitness/{weekly-review,propose-week,handle-request}/SKILL.md` (plus internal `fitness/{hevy-sync,garmin-sync}/SKILL.md`) |
 
+Every persona also invokes the shared `robot/memory-consolidate/SKILL.md` for its `memory-consolidate` mode, passing its own domain name — one skill shared across domains rather than a copy per domain, see `robot/memory.md`.
+
 ---
 
 ## Rules
@@ -113,3 +132,4 @@ Each domain is invoked as a subagent persona, not read inline — see `robot/ARC
 - One message per topic. No "nothing to report" messages — except the weekly warning digest, which is allowed to send nothing when there's nothing to report (silence there means the check ran clean, per `robot/logging.md` → Flagging).
 - The orchestrator logs every interaction it processes, whether or not anything was sent. Domain skills and the WhatsApp skill never log directly.
 - The orchestrator owns error/warning flagging: it alerts Rob immediately on any `error` outcome, and runs the weekly warning-digest check (`robot/scripts/warning_digest.py`) as part of the Sunday weekly-digest routine. See `robot/logging.md` → Flagging for the rules and the sections above for the mechanics.
+- The orchestrator owns domain memory: it's the only thing that writes `<domain>-memory.md` notes and the only thing that opens the monthly `CONTEXT.md` promotion PRs. Domain skills don't write either — see `robot/memory.md`.

@@ -5,6 +5,15 @@ Shared context for the scheduler domain: the `scheduler` persona
 (`scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`).
 Read this before running any mode — it holds Rob's calendar preferences and
 the format rules each mode follows, so those don't get restated per-skill.
+Also check `scheduler-memory.md` (Drive, `Robot State` folder) for recent
+short-term notes not yet folded in here — see `robot/memory.md`.
+
+---
+
+## Learned
+
+Facts promoted from `scheduler-memory.md` via monthly consolidation (see
+`robot/memory.md`). Format: `- [YYYY-MM-DD] <fact>`.
 
 ---
 

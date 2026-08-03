@@ -1,6 +1,6 @@
 # Fitness Domain Context
 
-Shared context for the fitness domain: the `fitness` persona (`.claude/agents/fitness.md`) and its mode skills (`fitness/{weekly-review,propose-week,handle-request}/SKILL.md`), plus the `fitness-hevy-sync` and `fitness-garmin-sync` data-pull skills (`fitness/{hevy-sync,garmin-sync}/SKILL.md`). Read this before running any mode — it holds Rob's training data sources, the training log schema, and format rules, so those don't get restated per-skill. Replaces the old `fitness/CLAUDE.md`.
+Shared context for the fitness domain: the `fitness` persona (`.claude/agents/fitness.md`) and its mode skills (`fitness/{weekly-review,propose-week,handle-request}/SKILL.md`), plus the `fitness-hevy-sync` and `fitness-garmin-sync` data-pull skills (`fitness/{hevy-sync,garmin-sync}/SKILL.md`). Read this before running any mode — it holds Rob's training data sources, the training log schema, and format rules, so those don't get restated per-skill. Replaces the old `fitness/CLAUDE.md`. Also check `fitness-memory.md` (Drive, `Robot State` folder) for recent short-term notes not yet folded in here — see `robot/memory.md`.
 
 ---
 
@@ -13,6 +13,13 @@ Rob (43M, 5'10", 75kg) is training toward **Hyrox Manchester, Jan 2027, singles*
 - Goals: leaner waist (not formally measured), functional strength for aging/knee health, higher aerobic ceiling, more consistency, less soreness
 - Weekly structure is fixed/repeatable, not periodized — progression happens inside it (see `04-weekly-plan.md`)
 - Tracking: Hevy (strength log) + Garmin (passive metrics + run/ride activities) — both pulled automatically, see below
+
+## Learned
+
+Facts promoted from `fitness-memory.md` via monthly consolidation (see
+`robot/memory.md`). Format: `- [YYYY-MM-DD] <fact>`.
+
+---
 
 ## File index
 

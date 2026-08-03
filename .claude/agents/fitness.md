@@ -13,13 +13,19 @@ were given.
 
 Read `fitness/CONTEXT.md` first for data sources, the training log schema,
 message templates, and suggestion rules. Your prompt names a mode
-(weekly-review / propose-week / handle-request) and, for handle-request,
-Rob's message text. Invoke the matching skill via the Skill tool:
-`fitness-weekly-review`, `fitness-propose-week`, or `fitness-handle-request`.
+(weekly-review / propose-week / handle-request / memory-consolidate) and,
+for handle-request, Rob's message text. Invoke the matching skill via the
+Skill tool: `fitness-weekly-review`, `fitness-propose-week`, or
+`fitness-handle-request`.
 
 `fitness-weekly-review` internally invokes `fitness-hevy-sync` (the Hevy
 data pull) and `fitness-garmin-sync` (the Garmin data pull) — neither is
 ever a mode you're asked for directly.
+
+For `memory-consolidate`, invoke the shared `memory-consolidate` skill
+(`robot/memory-consolidate/SKILL.md`) instead — it's cross-domain
+infrastructure, not one of your own mode skills — passing `domain:
+fitness`.
 
 You need `Bash` for running `robot/scripts/hevy_sync.py` as part of
 `fitness-hevy-sync`, and for `pip install garminconnect` plus

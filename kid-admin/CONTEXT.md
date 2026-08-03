@@ -5,7 +5,16 @@ Shared context for the kid-admin domain: the `kid-admin` persona
 (`kid-admin/{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md`).
 Read this before running any mode — it holds the kids' details, school
 info, classification rules, and the format each mode follows, so those
-don't get restated per-skill.
+don't get restated per-skill. Also check `kid-admin-memory.md` (Drive,
+`Robot State` folder) for recent short-term notes not yet folded in here
+— see `robot/memory.md`.
+
+---
+
+## Learned
+
+Facts promoted from `kid-admin-memory.md` via monthly consolidation (see
+`robot/memory.md`). Format: `- [YYYY-MM-DD] <fact>`.
 
 ---
 

@@ -56,14 +56,17 @@ robot/
 ├── ARCHITECTURE.md         # Platform decisions, full request flow, domain structure
 ├── whatsapp.md             # WhatsApp channel setup and conventions
 ├── logging.md              # Interaction log schema and Drive append mechanics
+├── memory.md               # Domain memory: MEMORY.md capture, monthly CONTEXT.md promotion via PR
 ├── orchestrator/           # Central orchestrator skill
+│   └── SKILL.md
+├── memory-consolidate/     # Shared memory-promotion skill, used by every domain persona
 │   └── SKILL.md
 └── whatsapp-skill/         # WhatsApp inbound poll skill (thin reader/router)
     ├── SKILL.md
     └── evals/evals.json
 ```
 
-Persistent state (WhatsApp polling cursor, scheduler invite tracking, etc.) lives in Google Drive, not as files in this repo — see `robot/ARCHITECTURE.md` → Persistent state. Don't look for local state files.
+Persistent state (WhatsApp polling cursor, scheduler invite tracking, etc.) lives in Google Drive, not as files in this repo — see `robot/ARCHITECTURE.md` → Persistent state. Don't look for local state files. Same for each domain's short-term memory (`<domain>-memory.md`) — see `robot/memory.md`.
 
 When Rob says "robot" in conversation, he means this subfolder (not the project root).
 

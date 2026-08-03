@@ -179,7 +179,7 @@ A domain can also have internal (non-mode) skills that aren't directly nameable 
 
 Scheduler is the reference implementation: `.claude/agents/scheduler.md` + `scheduler/CONTEXT.md` + `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`. Kid-admin and fitness both follow the same shape, each with their own internal skill as above.
 
-The driver for this shape is cleaner skills, smaller per-call context, and easier extension — not permission fragmentation. One persona owns its domain's full tool set; splitting further by permission profile is a deliberate non-goal unless a concrete need arises. Fitness's persona additionally has `Bash` (for running `robot/scripts/hevy_sync.py`) — the tool set is "whatever the domain needs," not a fixed template every persona must match.
+The driver for this shape is cleaner skills, smaller per-call context, and easier extension — not permission fragmentation. One persona owns its domain's full tool set; splitting further by permission profile is a deliberate non-goal unless a concrete need arises. Fitness's persona additionally has `Bash` (for running `robot/scripts/hevy_sync.py` and `robot/scripts/garmin_sync.py`) — the tool set is "whatever the domain needs," not a fixed template every persona must match.
 
 ---
 

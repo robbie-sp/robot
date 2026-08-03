@@ -42,12 +42,12 @@ Inbound WhatsApp messages
 │  • Handles cross-domain requests  │
 └──────────────┬────────────────────┘
                │
-    ┌──────────┴──────────┐
-    ↓                     ↓
-Scheduler persona   [Future personas]
-(subagent)          kid-admin/
-.claude/agents/     fitness/
-scheduler.md
+    ┌──────────────┬──────────────┐
+    ↓              ↓              ↓
+Scheduler persona  Kid-admin persona  [Future persona]
+(subagent)         (subagent)         fitness/
+.claude/agents/    .claude/agents/
+scheduler.md       kid-admin.md
 ```
 
 Routine triggers also route through the orchestrator:
@@ -71,7 +71,7 @@ Domain skills **never send WhatsApp messages directly**. They return content to 
 1. **WhatsApp** (primary mobile channel) — robot sends proactive messages (morning briefs, reminders, confirmations) to Rob's WhatsApp. Rob can reply with instructions or questions. Polling via a Routine checks for inbound messages. See `whatsapp.md` for channel setup.
 2. **Local Claude Code session** — direct access when at the computer, for anything ad hoc or interactive.
 
-Consequential actions (calendar events, emails sent) are proposed and confirmed via the WhatsApp thread, since Routines run unattended with no in-session approval step. Exception: invite accept/decline responses — these are acted on immediately and the result is reported to Rob.
+Consequential actions (calendar events, emails sent) are proposed and confirmed via the WhatsApp thread, since Routines run unattended with no in-session approval step. Exceptions: invite accept/decline responses, and kid-admin's diary hand-off (see [Domains → Kids admin](#kids-admin-kid-admin)) — both are acted on immediately and the result is reported to Rob, rather than proposed and waited on.
 
 ---
 
@@ -103,10 +103,27 @@ Invite responses ("accept"/"decline") are routed via orchestrator → scheduler,
 
 ### Kids admin (`kid-admin/`)
 
-School, activities, and administrative deadlines.
+Monitors school email for Sam (Gordonbrock Primary) and Kate (Prendergast School) for anything Rob needs to act on or know about, cutting out newsletter noise.
 
-- **Status:** Domain identified. Content and behaviours not yet defined.
-- **Open questions:** What needs tracking? Is there a source calendar to pull from?
+- **Connectors:** Gmail (read-only: `search_threads`, `get_message`, `get_thread`)
+- **Persona:** `.claude/agents/kid-admin.md` — invoked by the orchestrator via the Agent tool, never read inline. See [Domain skill pattern](#domain-skill-pattern) below.
+- **Mode skills:** `kid-admin/{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md` (`email-scan` is internal — shared by the other three, not orchestrator-routed)
+- **Context:** `kid-admin/CONTEXT.md`
+- **State:** `kid-admin-state.json` in Drive (scan cursor, currently-open flagged items, diary hand-off dedup) — see [Persistent state](#persistent-state-google-drive)
+- **Routines:** folded into the existing scheduler routines below, not a new schedule — `daily-brief` runs as part of the weekday/weekend morning-brief routine (self-silencing on non-school days) and `weekly-digest` runs as part of the Sunday weekly digest routine
+
+**Kid-admin modes:**
+
+| Mode | Triggered by | What it does |
+|---|---|---|
+| `email-scan` | Internal — called by the other three modes | Searches both schools' email domains since the last scan cursor, classifies actionable items (special-day instructions, clubs, homework, PT meetings, diary dates), updates `kid-admin-state.json`. |
+| `daily-brief` | Morning scheduled task | Special-day instructions, club deadlines, homework due, PT meetings due today/soon. Silent on weekends. |
+| `weekly-digest` | Sunday weekly-digest task | Week-ahead kids section: clubs, homework due, deadlines, diary items — appended after scheduler's own digest. |
+| `handle-request` | Inbound WA school/kids question | Answers from current state, re-scanning email only if the question implies new info. |
+
+Diary-worthy items (inset days, sports days, performances) are flagged via a `[DIARY: ...]` trailer in a mode's output and handed to the scheduler persona by the orchestrator (`robot/orchestrator/SKILL.md` → Step 1b) to actually create the calendar event — kid-admin never touches the calendar directly. See `kid-admin/CONTEXT.md` → Diary hand-off protocol.
+
+Open items: kid-to-club mapping (taekwondo/design/wrap-around care/cheerleading) isn't yet confirmed; Prendergast's email pattern is assumed similar to Gordonbrock's Arbor-based setup but unverified; PDF/attachment parsing and WhatsApp/SMS channels are deferred.
 
 ### Fitness (`fitness/`)
 
@@ -124,6 +141,7 @@ Workout logging, goals, progress.
 | `whatsapp-inbound-poll` | `robot/whatsapp-skill/SKILL.md` | Polls WA Note to Self thread; passes new messages to orchestrator; writes state |
 | `orchestrator` | `robot/orchestrator/SKILL.md` | Routes all requests to domain skills; owns all WA sends; owns all interaction logging; owns error/warning flagging |
 | `scheduler` (persona) | `.claude/agents/scheduler.md` + `scheduler/{mode}/SKILL.md` | All calendar and scheduling logic, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
+| `kid-admin` (persona) | `.claude/agents/kid-admin.md` + `kid-admin/{mode}/SKILL.md` | All school/kids-admin email monitoring, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
 
 A small stdlib-only script, `robot/scripts/warning_digest.py`, backs the weekly warning-digest check (filters the interaction log to warnings in the trailing window) — the one piece of executable code in this repo; everything else is Claude following the `.md` specs above. See `robot/logging.md` → Flagging.
 
@@ -131,7 +149,7 @@ A small stdlib-only script, `robot/scripts/warning_digest.py`, backs the weekly 
 
 ## Domain skill pattern
 
-Every domain (scheduler today; kid-admin and fitness once defined) follows the same shape:
+Every domain (scheduler and kid-admin today; fitness once defined) follows the same shape:
 
 1. **`.claude/agents/<domain>.md`** — a persona, not a skill description. Frame it in first person as an assistant ("You are Rob's `<domain>` assistant...") with exactly the tools that domain needs — the relevant MCP connector tools plus `Read` and `Skill` — nothing else. This is what the orchestrator invokes via the Agent tool (`subagent_type: '<domain>'`); it never reads domain files inline.
 2. **`<domain>/CONTEXT.md`** — format rules and domain preferences, single source of truth per the no-duplication rule.
@@ -153,9 +171,9 @@ Routine cron expressions run in **UTC** with no automatic DST adjustment — the
 | Routine | Cron (UTC) | Local time (BST) | What it does |
 |---|---|---|---|
 | WA polling | `4 * * * *` | hourly, :04 past | Runs `whatsapp-inbound-poll` → orchestrator |
-| Morning brief + invite check (weekdays) | `30 6 * * 1-5` | 7:30am | Orchestrator → scheduler (morning-brief + invite-check) |
-| Morning brief + invite check (weekends) | `30 7 * * 0,6` | 8:30am | Orchestrator → scheduler (morning-brief + invite-check) |
-| Sunday weekly digest | `0 13 * * 0` | 2:00pm | Orchestrator → scheduler (weekly-digest), then orchestrator's own warning-digest check (`robot/scripts/warning_digest.py`) — see `robot/logging.md` → Flagging |
+| Morning brief + invite check (weekdays) | `30 6 * * 1-5` | 7:30am | Orchestrator → scheduler (morning-brief + invite-check) and kid-admin (daily-brief) |
+| Morning brief + invite check (weekends) | `30 7 * * 0,6` | 8:30am | Orchestrator → scheduler (morning-brief + invite-check) and kid-admin (daily-brief, self-silences since it's not a school day) |
+| Sunday weekly digest | `0 13 * * 0` | 2:00pm | Orchestrator → scheduler (weekly-digest) and kid-admin (weekly-digest), then orchestrator's own warning-digest check (`robot/scripts/warning_digest.py`) — see `robot/logging.md` → Flagging |
 
 ---
 
@@ -164,7 +182,7 @@ Routine cron expressions run in **UTC** with no automatic DST adjustment — the
 There is no platform-level memory system — each Routine run and each local Claude Code session starts fresh. Continuity across runs is entirely file-based, held in a Google Drive folder rather than committed to git (state used to be git-committed; that stopped once Drive was live — see `robot/drive-state-migration.md` history if it still exists).
 
 - **Folder:** `Robot State` — https://drive.google.com/drive/folders/1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv (ID `1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv`)
-- **Files:** `whatsapp-state.json`, `scheduler-state.json`, `robot-log-<YYYY-MM>.jsonl` (interaction log, one file per month — see `robot/logging.md`)
+- **Files:** `whatsapp-state.json`, `scheduler-state.json`, `kid-admin-state.json`, `robot-log-<YYYY-MM>.jsonl` (interaction log, one file per month — see `robot/logging.md`)
 - **Connector:** Google Drive MCP — tools appear as `search_files`, `create_file`, `download_file_content`, `read_file_content`, `get_file_metadata`, `get_file_permissions`, `copy_file`, `list_recent_files`. **No update or delete tool exists on this connector.**
 
 Because there's no way to overwrite or delete a file in place, state I/O uses a create-new + read-latest pattern:
@@ -185,6 +203,6 @@ Domain-specific context that shouldn't rely on conversational memory (e.g. kids'
 
 ## What is still to define
 
-- [ ] Kids admin: content, behaviours, data sources
 - [ ] Fitness: content, behaviours, app connectors
-- [ ] Skill definitions for kids-admin and fitness domains once behaviours are agreed
+- [ ] Skill definitions for the fitness domain once behaviours are agreed
+- [ ] Kid-admin: kid-to-club mapping, confirmation of Prendergast's email pattern, whether wrap-around care needs a separate provider channel

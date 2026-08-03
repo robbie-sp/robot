@@ -42,12 +42,12 @@ Inbound WhatsApp messages
 │  • Handles cross-domain requests  │
 └──────────────┬────────────────────┘
                │
-    ┌──────────────┬──────────────┐
+    ┌──────────────┬──────────────┬──────────────┐
     ↓              ↓              ↓
-Scheduler persona  Kid-admin persona  [Future persona]
-(subagent)         (subagent)         fitness/
-.claude/agents/    .claude/agents/
-scheduler.md       kid-admin.md
+Scheduler persona  Kid-admin persona  Fitness persona
+(subagent)         (subagent)         (subagent)
+.claude/agents/    .claude/agents/    .claude/agents/
+scheduler.md       kid-admin.md       fitness.md
 ```
 
 Routine triggers also route through the orchestrator:
@@ -127,10 +127,25 @@ Open items: kid-to-club mapping (taekwondo/design/wrap-around care/cheerleading)
 
 ### Fitness (`fitness/`)
 
-Workout logging, goals, progress.
+Training log, coaching digest, weekly session proposals — training toward Hyrox Manchester Jan 2027.
 
-- **Status:** Domain identified. Content and behaviours not yet defined.
-- **Open questions:** What apps/data sources are in use? What does useful tracking look like?
+- **Connectors:** none — Hevy is a credential-based unofficial API pull (no MCP connector exists for it), not Google-connector-backed. Garmin (planned, not built) will be the same pattern.
+- **Persona:** `.claude/agents/fitness.md` — invoked by the orchestrator via the Agent tool, never read inline. See [Domain skill pattern](#domain-skill-pattern) below.
+- **Mode skills:** `fitness/{weekly-review,propose-week,handle-request}/SKILL.md`, plus the internal (non-mode) `fitness/hevy-sync/SKILL.md` data-pull skill
+- **Context:** `fitness/CONTEXT.md`
+- **State:** `fitness-log.json` in Drive (training sessions, passive metrics, pending week proposal, rotating Hevy auth tokens) — see [Persistent state](#persistent-state-google-drive)
+- **Routine:** Weekly review + proposal — Sundays 5:30pm (after the 2pm scheduler digest)
+- **Status:** Hevy data pull built and confirmed live. Garmin data pull not yet built (`fitness/plans/02-garmin-integration.md`) — `weekly-review` runs Hevy-only until then.
+
+**Fitness modes:**
+
+| Mode | Triggered by | What it does |
+|---|---|---|
+| `weekly-review` | Sunday scheduled task | Pulls Hevy strength history via `fitness-hevy-sync`, merges into `fitness-log.json`, analyses against goals/progress markers, produces the coaching digest. Then runs `propose-week`. |
+| `propose-week` | Runs after weekly-review, same run | Builds next week's sessions from the fixed template in `fitness/04-weekly-plan.md`, adjusted for adherence/soreness; writes `pending_week_proposal`. |
+| `handle-request` | Inbound WA fitness question, manual note, or reply to a pending proposal | Answers ad hoc questions, logs manual/subjective notes (soreness, knee flags), or interprets proposal feedback into an approved session list for the cross-domain hand-off to scheduler. |
+
+Proposal replies are routed via orchestrator → fitness (interprets) → scheduler (books), acted on immediately, one confirmation reported — see `robot/orchestrator/SKILL.md` → Fitness proposal replies.
 
 ---
 
@@ -142,23 +157,28 @@ Workout logging, goals, progress.
 | `orchestrator` | `robot/orchestrator/SKILL.md` | Routes all requests to domain skills; owns all WA sends; owns all interaction logging; owns error/warning flagging |
 | `scheduler` (persona) | `.claude/agents/scheduler.md` + `scheduler/{mode}/SKILL.md` | All calendar and scheduling logic, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
 | `kid-admin` (persona) | `.claude/agents/kid-admin.md` + `kid-admin/{mode}/SKILL.md` | All school/kids-admin email monitoring, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
+| `fitness` (persona) | `.claude/agents/fitness.md` + `fitness/{mode}/SKILL.md` | Training log, coaching digest, weekly session proposals, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
 
-A small stdlib-only script, `robot/scripts/warning_digest.py`, backs the weekly warning-digest check (filters the interaction log to warnings in the trailing window) — the one piece of executable code in this repo; everything else is Claude following the `.md` specs above. See `robot/logging.md` → Flagging.
+Two small stdlib-only scripts back specific skills, rather than Claude re-deriving multi-step logic from prose each run — everything else in this repo is Claude following the `.md` specs above:
+- `robot/scripts/warning_digest.py` — filters the interaction log to warnings in the trailing window. See `robot/logging.md` → Flagging.
+- `robot/scripts/hevy_sync.py` — refreshes Hevy auth and pulls workout history, backing `fitness/hevy-sync/SKILL.md`. See `fitness/CONTEXT.md` § Hevy.
 
 ---
 
 ## Domain skill pattern
 
-Every domain (scheduler and kid-admin today; fitness once defined) follows the same shape:
+Every domain (scheduler, kid-admin, and fitness today) follows the same shape:
 
 1. **`.claude/agents/<domain>.md`** — a persona, not a skill description. Frame it in first person as an assistant ("You are Rob's `<domain>` assistant...") with exactly the tools that domain needs — the relevant MCP connector tools plus `Read` and `Skill` — nothing else. This is what the orchestrator invokes via the Agent tool (`subagent_type: '<domain>'`); it never reads domain files inline.
 2. **`<domain>/CONTEXT.md`** — format rules and domain preferences, single source of truth per the no-duplication rule.
-3. **`<domain>/<mode>/SKILL.md`** — one skill file per mode, with a domain-prefixed skill `name:` (e.g. `kid-admin-weekly-summary`) so mode names don't collide across domains. Each ends its output with the reply text, optionally trailed by `[WARNING: <detail>]` or `[ERROR: <detail>]` per `robot/logging.md`.
+3. **`<domain>/<mode>/SKILL.md`** — one skill file per mode, with a domain-prefixed skill `name:` (e.g. `kid-admin-weekly-digest`) so mode names don't collide across domains. Each ends its output with the reply text, optionally trailed by `[WARNING: <detail>]` or `[ERROR: <detail>]` per `robot/logging.md`.
 4. Register the domain in the orchestrator's routing table and domain-locations table (`robot/orchestrator/SKILL.md`) and in this file's Domains/Skills sections.
 
-Scheduler is the reference implementation: `.claude/agents/scheduler.md` + `scheduler/CONTEXT.md` + `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`.
+A domain can also have internal (non-mode) skills that aren't directly nameable by the orchestrator — e.g. `fitness/hevy-sync/SKILL.md` (invoked only by `fitness-weekly-review` to keep the Hevy API's mechanics out of that skill's own file) or `kid-admin/email-scan/SKILL.md` (invoked by all three of kid-admin's other modes to keep the Gmail search/classify logic in one place). These still get a domain-prefixed `name:` (collision-avoidance still applies) but aren't listed as a "mode" anywhere the orchestrator routes to.
 
-The driver for this shape is cleaner skills, smaller per-call context, and easier extension — not permission fragmentation. One persona owns its domain's full tool set; splitting further by permission profile is a deliberate non-goal unless a concrete need arises.
+Scheduler is the reference implementation: `.claude/agents/scheduler.md` + `scheduler/CONTEXT.md` + `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`. Kid-admin and fitness both follow the same shape, each with their own internal skill as above.
+
+The driver for this shape is cleaner skills, smaller per-call context, and easier extension — not permission fragmentation. One persona owns its domain's full tool set; splitting further by permission profile is a deliberate non-goal unless a concrete need arises. Fitness's persona additionally has `Bash` (for running `robot/scripts/hevy_sync.py`) — the tool set is "whatever the domain needs," not a fixed template every persona must match.
 
 ---
 
@@ -174,6 +194,7 @@ Routine cron expressions run in **UTC** with no automatic DST adjustment — the
 | Morning brief + invite check (weekdays) | `30 6 * * 1-5` | 7:30am | Orchestrator → scheduler (morning-brief + invite-check) and kid-admin (daily-brief) |
 | Morning brief + invite check (weekends) | `30 7 * * 0,6` | 8:30am | Orchestrator → scheduler (morning-brief + invite-check) and kid-admin (daily-brief, self-silences since it's not a school day) |
 | Sunday weekly digest | `0 13 * * 0` | 2:00pm | Orchestrator → scheduler (weekly-digest) and kid-admin (weekly-digest), then orchestrator's own warning-digest check (`robot/scripts/warning_digest.py`) — see `robot/logging.md` → Flagging |
+| Sunday fitness weekly review | `30 16 * * 0` | 5:30pm | Orchestrator → fitness (weekly-review, auto-runs propose-week after) — deliberately separated from the 2pm calendar digest, evening per Rob's stated training-time preference |
 
 ---
 
@@ -182,7 +203,7 @@ Routine cron expressions run in **UTC** with no automatic DST adjustment — the
 There is no platform-level memory system — each Routine run and each local Claude Code session starts fresh. Continuity across runs is entirely file-based, held in a Google Drive folder rather than committed to git (state used to be git-committed; that stopped once Drive was live — see `robot/drive-state-migration.md` history if it still exists).
 
 - **Folder:** `Robot State` — https://drive.google.com/drive/folders/1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv (ID `1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv`)
-- **Files:** `whatsapp-state.json`, `scheduler-state.json`, `kid-admin-state.json`, `robot-log-<YYYY-MM>.jsonl` (interaction log, one file per month — see `robot/logging.md`)
+- **Files:** `whatsapp-state.json`, `scheduler-state.json`, `kid-admin-state.json`, `fitness-log.json` (sessions, passive metrics, pending week proposal, rotating Hevy auth tokens — see `fitness/CONTEXT.md`), `robot-log-<YYYY-MM>.jsonl` (interaction log, one file per month — see `robot/logging.md`)
 - **Connector:** Google Drive MCP — tools appear as `search_files`, `create_file`, `download_file_content`, `read_file_content`, `get_file_metadata`, `get_file_permissions`, `copy_file`, `list_recent_files`. **No update or delete tool exists on this connector.**
 
 Because there's no way to overwrite or delete a file in place, state I/O uses a create-new + read-latest pattern:
@@ -203,6 +224,5 @@ Domain-specific context that shouldn't rely on conversational memory (e.g. kids'
 
 ## What is still to define
 
-- [ ] Fitness: content, behaviours, app connectors
-- [ ] Skill definitions for the fitness domain once behaviours are agreed
 - [ ] Kid-admin: kid-to-club mapping, confirmation of Prendergast's email pattern, whether wrap-around care needs a separate provider channel
+- [ ] Fitness: Garmin data pull (`fitness/plans/02-garmin-integration.md`) — Hevy is built, Garmin isn't

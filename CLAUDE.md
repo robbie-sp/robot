@@ -78,9 +78,42 @@ scheduler/
 └── handle-request/SKILL.md
 ```
 
-Scheduler is invoked as a subagent persona (`.claude/agents/scheduler.md`), not read inline — this is the pattern any new domain (kid-admin, fitness) should follow. See `robot/ARCHITECTURE.md` → Domain skill pattern.
+Scheduler is invoked as a subagent persona (`.claude/agents/scheduler.md`), not read inline — this is the pattern every domain follows. See `robot/ARCHITECTURE.md` → Domain skill pattern.
 
 Invite tracking state also lives in Google Drive, not as a local file — see `robot/ARCHITECTURE.md` → Persistent state.
+
+## kid-admin/ subfolder
+
+```
+kid-admin/
+├── CONTEXT.md              # Domain context: kids, schools, clubs, classification rules, formats
+├── daily-brief/SKILL.md
+├── weekly-digest/SKILL.md
+├── handle-request/SKILL.md
+├── email-scan/SKILL.md     # Internal scan/classify skill, not an orchestrator-facing mode
+└── evals/evals.json
+```
+
+Kid-admin is invoked as a subagent persona (`.claude/agents/kid-admin.md`), same pattern as scheduler. See `robot/ARCHITECTURE.md` → Domain skill pattern.
+
+Scan state (`kid-admin-state.json`, tracking already-flagged items) lives in Google Drive, not as a local file — see `robot/ARCHITECTURE.md` → Persistent state. Diary-worthy items are handed to the scheduler persona via the orchestrator rather than kid-admin touching the calendar itself — see `kid-admin/CONTEXT.md` → Diary hand-off protocol.
+
+## fitness/ subfolder
+
+```
+fitness/
+├── CONTEXT.md              # Domain context: data sources, training log schema, message templates
+├── 01-assessment.md through 06-tooling-notes.md   # Baseline, goals, weekly plan, knee care, tooling notes
+├── weekly-review/SKILL.md
+├── propose-week/SKILL.md
+├── handle-request/SKILL.md
+├── hevy-sync/SKILL.md      # Internal data-pull skill, not an orchestrator-facing mode
+└── plans/                  # Historical build plans, not needed for day-to-day operation
+```
+
+Fitness is invoked as a subagent persona (`.claude/agents/fitness.md`), same pattern as scheduler. See `robot/ARCHITECTURE.md` → Domain skill pattern.
+
+Training log state (`fitness-log.json`, including rotating Hevy auth tokens) lives in Google Drive, not as a local file — see `robot/ARCHITECTURE.md` → Persistent state.
 
 ## How to use this
 

@@ -1,6 +1,6 @@
 ---
 name: fitness-weekly-review
-description: Pulls Hevy strength-session history, merges it into the training log, analyses the week, and produces the coaching digest. Then runs propose-week. Invoked by the fitness persona only.
+description: Pulls Hevy strength-session history and Garmin run/ride activities plus passive metrics, merges them into the training log, analyses the week, and produces the coaching digest. Then runs propose-week. Invoked by the fitness persona only.
 ---
 
 # Fitness — weekly-review
@@ -9,30 +9,30 @@ Read before acting:
 - Data sources, training log schema, message templates, suggestion rules: `fitness/CONTEXT.md`
 - Training log state: `fitness-log.json` in Drive (see `robot/ARCHITECTURE.md` → Persistent state)
 
-**Step 1 — Read `fitness-log.json`** from Drive (see `robot/ARCHITECTURE.md` → Persistent state). First run (no file found): treat `hevy_auth` as missing — stop and output a plain message that Hevy needs the one-time bootstrap (`fitness/plans/01-hevy-integration.md` Step 1) before this mode can run, trailed by `[ERROR: fitness-log.json not found, Hevy not bootstrapped]`. Otherwise continue with empty `sessions`/`passive_metrics`/no `pending_week_proposal`.
+**Step 1 — Read `fitness-log.json`** from Drive (see `robot/ARCHITECTURE.md` → Persistent state). First run (no file found): Hevy needs its one-time manual bootstrap (`fitness/plans/01-hevy-integration.md` Step 1) regardless of Garmin's state — stop and output a plain message saying so, trailed by `[ERROR: fitness-log.json not found, Hevy not bootstrapped]`. Otherwise continue with empty `sessions`/`passive_metrics`/no `pending_week_proposal`/no `hevy_auth`/no `garmin_auth` for whichever are genuinely absent — `garmin_auth` missing on an otherwise-existing file is not fatal (Step 2 will attempt a fresh credential login if `GARMIN_EMAIL`/`GARMIN_PASSWORD` are available).
 
-**Step 2 — Run fitness-hevy-sync**
+**Step 2 — Run the data-pull skills**
 
-Invoke the `fitness-hevy-sync` skill via the Skill tool, passing it `hevy_auth` and the `hevy_id` values already present in `sessions`. Three outcomes:
-- Success → you get back a refreshed `hevy_auth` and a list of `new_sessions` (already deduped and transformed — nothing left to do but merge). Hold both in memory (not written to Drive until Step 4, to keep this to one write).
-- `{"error": "hevy_needs_rebootstrap", ...}` → Hevy is broken until Rob redoes the one-time bootstrap (`fitness/plans/01-hevy-integration.md` Step 1). Skip Step 3 and the Hevy portion of Step 5; note the failure plainly per the suggestion rules ("a failed Hevy pull... say so plainly, don't report partial numbers as complete"); carry on to Step 6 with whatever manual/Garmin data exists so the digest still sends. Hold this failure as this run's warning/error detail for Step 8.
-- `{"error": "hevy_pull_failed", ...}` → same handling as above, but if a `hevy_auth` was also returned (the token refresh itself succeeded before a later step failed), still persist that refreshed pair in Step 4 even though there's no new session data this run.
+Invoke `fitness-hevy-sync` (passing `hevy_auth` and the `hevy_id` values already in `sessions`) and `fitness-garmin-sync` (passing `garmin_auth` and the `garmin_id` values already in `sessions`) via the Skill tool. Each returns one of three outcomes:
+- Success → a refreshed auth value, plus new data already deduped and transformed (Hevy: `new_sessions`; Garmin: `new_activities` and a `passive_metrics` entry, VO2max possibly absent — never fabricated). Hold everything in memory (not written to Drive until Step 4, to keep this to one write).
+- `{"error": "<source>_needs_rebootstrap", ...}` → that source is broken until Rob acts — Hevy needs its one-time manual bootstrap redone (`fitness/plans/01-hevy-integration.md` Step 1); Garmin means a dead/changed password or a new MFA requirement it can't complete interactively (`fitness/plans/02-garmin-integration.md`). Skip that source's contribution to Step 3 and Step 5; note the failure plainly per the suggestion rules ("a failed Hevy/Garmin pull... say so plainly, don't report partial numbers as complete"); carry on with whatever else exists so the digest still sends. Hold the failure as this run's warning/error detail for Step 8 (combine details if both sources fail).
+- `{"error": "<source>_pull_failed", ...}` → same handling, but transient/unknown rather than a hard block — if a refreshed auth also came back, still persist it in Step 4 even though there's no new data from that source this run.
 
-**Step 3 — Merge new sessions** (only if Step 2 returned `new_sessions`)
+**Step 3 — Merge new sessions and metrics** (only for whichever of Step 2's two calls succeeded)
 
-Append them to `sessions` as-is — `fitness-hevy-sync` already deduped and transformed them.
+Append Hevy's `new_sessions` and Garmin's `new_activities` to `sessions` as-is — both sync skills already deduped and transformed them. Append Garmin's `passive_metrics` entry to `passive_metrics` (skip if that call didn't return one).
 
 **Step 4 — Write `fitness-log.json`**
 
-Write the file back to Drive (see `robot/ARCHITECTURE.md` → Persistent state) with: `hevy_auth` updated to the refreshed pair (Step 2), `sessions` extended with the new entries (Step 3), everything else unchanged. Do this even if Step 2/3 failed, as long as anything changed — otherwise skip the write.
+Write the file back to Drive (see `robot/ARCHITECTURE.md` → Persistent state) with: `hevy_auth` and `garmin_auth` updated to whatever refreshed values Step 2 returned, `sessions` and `passive_metrics` extended (Step 3), everything else unchanged. Do this even if Step 2/3 partially failed, as long as anything changed — otherwise skip the write.
 
 **Step 5 — Analyse**
 
-Against `fitness/02-goals-and-constraints.md` and `fitness/03-progress-markers.md`, apply the suggestion rules in `fitness/CONTEXT.md` § Suggestion rules to this week's sessions (Hevy + any manual entries from `handle-request`). Garmin-dependent rules (VO2max/resting HR trend) don't apply yet — skip them, don't fabricate.
+Against `fitness/02-goals-and-constraints.md` and `fitness/03-progress-markers.md`, apply the suggestion rules in `fitness/CONTEXT.md` § Suggestion rules to this week's sessions (Hevy + Garmin + any manual entries from `handle-request`) and this week's passive metrics.
 
 **Step 6 — Format the weekly coaching digest**
 
-Follow the digest template in `fitness/CONTEXT.md` § Message templates exactly, omitting the Conditioning line entirely (no Garmin data yet).
+Follow the digest template in `fitness/CONTEXT.md` § Message templates exactly, including the Conditioning line whenever this week's `passive_metrics` has an entry — omit that line only if the Garmin call failed and no metrics were pulled, don't print blanks or "N/A".
 
 **Step 7 — Run propose-week**
 
@@ -42,4 +42,4 @@ Invoke the `fitness-propose-week` skill via the Skill tool, reusing the `fitness
 
 Output the weekly coaching digest text, then the session proposal from Step 7, as two clearly separated items — the orchestrator sends these as separate WhatsApp messages (one per topic, per orchestrator rules).
 
-If something was degraded but this completed (e.g. Step 2's `hevy_pull_failed`), end with `[WARNING: <detail>]`. If it did not complete (e.g. Step 1's missing state, or Step 2's `hevy_needs_rebootstrap`), end with `[ERROR: <detail>]` instead. See `robot/logging.md`. This is your final output — stop here.
+If something was degraded but this completed (either source returned `_pull_failed`), end with `[WARNING: <detail>]` (combine details if both sources degraded). If it did not complete (Step 1's missing state, or either source returned `_needs_rebootstrap`), end with `[ERROR: <detail>]` instead. See `robot/logging.md`. This is your final output — stop here.

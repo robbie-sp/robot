@@ -37,4 +37,4 @@ The script prints one JSON object to stdout and exits 0 or 1:
 
 **Step 4 — Output result**
 
-Output the structured result from Step 3, and nothing else — no `[WARNING:]`/`[ERROR:]` marker line here (that convention is for a domain skill's final free-text reply to the orchestrator, per `robot/logging.md`; this skill returns structured data to its caller, `fitness-weekly-review`, which is what turns a failure here into that convention on its own final output). This is your final output — stop here.
+Output the structured result from Step 3, and nothing else — no `[WARNING:]`/`[ERROR:]` marker here, unlike some internal skills (see `robot/ARCHITECTURE.md` § Domain skill pattern): this one returns bare structured data, and `fitness-weekly-review` is what turns a failure here into that convention on its own final output. This is your final output — stop here.

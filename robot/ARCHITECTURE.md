@@ -129,19 +129,19 @@ Open items: kid-to-club mapping (taekwondo/design/wrap-around care/cheerleading)
 
 Training log, coaching digest, weekly session proposals — training toward Hyrox Manchester Jan 2027.
 
-- **Connectors:** none — Hevy is a credential-based unofficial API pull (no MCP connector exists for it), not Google-connector-backed. Garmin (planned, not built) will be the same pattern.
+- **Connectors:** none — both Hevy and Garmin are credential-based unofficial/community API pulls (no MCP connector exists for either), not Google-connector-backed.
 - **Persona:** `.claude/agents/fitness.md` — invoked by the orchestrator via the Agent tool, never read inline. See [Domain skill pattern](#domain-skill-pattern) below.
-- **Mode skills:** `fitness/{weekly-review,propose-week,handle-request}/SKILL.md`, plus the internal (non-mode) `fitness/hevy-sync/SKILL.md` data-pull skill
+- **Mode skills:** `fitness/{weekly-review,propose-week,handle-request}/SKILL.md`, plus the internal (non-mode) `fitness/{hevy-sync,garmin-sync}/SKILL.md` data-pull skills
 - **Context:** `fitness/CONTEXT.md`
-- **State:** `fitness-log.json` in Drive (training sessions, passive metrics, pending week proposal, rotating Hevy auth tokens) — see [Persistent state](#persistent-state-google-drive)
+- **State:** `fitness-log.json` in Drive (training sessions, passive metrics, pending week proposal, rotating Hevy + Garmin auth tokens) — see [Persistent state](#persistent-state-google-drive)
 - **Routine:** Weekly review + proposal — Sundays 5:30pm (after the 2pm scheduler digest)
-- **Status:** Hevy data pull built and confirmed live. Garmin data pull not yet built (`fitness/plans/02-garmin-integration.md`) — `weekly-review` runs Hevy-only until then.
+- **Status:** Hevy and Garmin data pulls both built and confirmed live.
 
 **Fitness modes:**
 
 | Mode | Triggered by | What it does |
 |---|---|---|
-| `weekly-review` | Sunday scheduled task | Pulls Hevy strength history via `fitness-hevy-sync`, merges into `fitness-log.json`, analyses against goals/progress markers, produces the coaching digest. Then runs `propose-week`. |
+| `weekly-review` | Sunday scheduled task | Pulls Hevy strength history via `fitness-hevy-sync` and Garmin run/ride activities + passive metrics via `fitness-garmin-sync`, merges into `fitness-log.json`, analyses against goals/progress markers, produces the coaching digest. Then runs `propose-week`. |
 | `propose-week` | Runs after weekly-review, same run | Builds next week's sessions from the fixed template in `fitness/04-weekly-plan.md`, adjusted for adherence/soreness; writes `pending_week_proposal`. |
 | `handle-request` | Inbound WA fitness question, manual note, or reply to a pending proposal | Answers ad hoc questions, logs manual/subjective notes (soreness, knee flags), or interprets proposal feedback into an approved session list for the cross-domain hand-off to scheduler. |
 
@@ -159,9 +159,10 @@ Proposal replies are routed via orchestrator → fitness (interprets) → schedu
 | `kid-admin` (persona) | `.claude/agents/kid-admin.md` + `kid-admin/{mode}/SKILL.md` | All school/kids-admin email monitoring, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
 | `fitness` (persona) | `.claude/agents/fitness.md` + `fitness/{mode}/SKILL.md` | Training log, coaching digest, weekly session proposals, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
 
-Two small stdlib-only scripts back specific skills, rather than Claude re-deriving multi-step logic from prose each run — everything else in this repo is Claude following the `.md` specs above:
-- `robot/scripts/warning_digest.py` — filters the interaction log to warnings in the trailing window. See `robot/logging.md` → Flagging.
-- `robot/scripts/hevy_sync.py` — refreshes Hevy auth and pulls workout history, backing `fitness/hevy-sync/SKILL.md`. See `fitness/CONTEXT.md` § Hevy.
+A few scripts back specific skills, rather than Claude re-deriving multi-step logic from prose each run — everything else in this repo is Claude following the `.md` specs above:
+- `robot/scripts/warning_digest.py` — stdlib-only. Filters the interaction log to warnings in the trailing window. See `robot/logging.md` → Flagging.
+- `robot/scripts/hevy_sync.py` — stdlib-only. Refreshes Hevy auth and pulls workout history, backing `fitness/hevy-sync/SKILL.md`. See `fitness/CONTEXT.md` § Hevy.
+- `robot/scripts/garmin_sync.py` — depends on the third-party `garminconnect` package (installed fresh each run, see `fitness/garmin-sync/SKILL.md`). Resumes/refreshes a Garmin session and pulls run/ride activities plus passive metrics. See `fitness/CONTEXT.md` § Garmin.
 
 ---
 
@@ -174,7 +175,7 @@ Every domain (scheduler, kid-admin, and fitness today) follows the same shape:
 3. **`<domain>/<mode>/SKILL.md`** — one skill file per mode, with a domain-prefixed skill `name:` (e.g. `kid-admin-weekly-digest`) so mode names don't collide across domains. Each ends its output with the reply text, optionally trailed by `[WARNING: <detail>]` or `[ERROR: <detail>]` per `robot/logging.md`.
 4. Register the domain in the orchestrator's routing table and domain-locations table (`robot/orchestrator/SKILL.md`) and in this file's Domains/Skills sections.
 
-A domain can also have internal (non-mode) skills that aren't directly nameable by the orchestrator — e.g. `fitness/hevy-sync/SKILL.md` (invoked only by `fitness-weekly-review` to keep the Hevy API's mechanics out of that skill's own file) or `kid-admin/email-scan/SKILL.md` (invoked by all three of kid-admin's other modes to keep the Gmail search/classify logic in one place). These still get a domain-prefixed `name:` (collision-avoidance still applies) but aren't listed as a "mode" anywhere the orchestrator routes to.
+A domain can also have internal (non-mode) skills that aren't directly nameable by the orchestrator — e.g. `fitness/hevy-sync/SKILL.md` (invoked only by `fitness-weekly-review` to keep the Hevy API's mechanics out of that skill's own file) or `kid-admin/email-scan/SKILL.md` (invoked by all three of kid-admin's other modes to keep the Gmail search/classify logic in one place). These still get a domain-prefixed `name:` (collision-avoidance still applies) but aren't listed as a "mode" anywhere the orchestrator routes to. Whether an internal skill also emits its own `[WARNING:]`/`[ERROR:]` marker (per `robot/logging.md`) or returns bare structured data for its caller to translate is a per-skill choice, not a fixed rule — `kid-admin/email-scan` does the former, `fitness/hevy-sync` and `fitness/garmin-sync` the latter (see each skill's own file).
 
 Scheduler is the reference implementation: `.claude/agents/scheduler.md` + `scheduler/CONTEXT.md` + `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`. Kid-admin and fitness both follow the same shape, each with their own internal skill as above.
 
@@ -225,4 +226,3 @@ Domain-specific context that shouldn't rely on conversational memory (e.g. kids'
 ## What is still to define
 
 - [ ] Kid-admin: kid-to-club mapping, confirmation of Prendergast's email pattern, whether wrap-around care needs a separate provider channel
-- [ ] Fitness: Garmin data pull (`fitness/plans/02-garmin-integration.md`) — Hevy is built, Garmin isn't

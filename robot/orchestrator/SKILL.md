@@ -102,7 +102,7 @@ Each domain is invoked as a subagent persona, not read inline — see `robot/ARC
 |---|---|---|
 | scheduler | `.claude/agents/scheduler.md` | `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md` |
 | kid-admin | `.claude/agents/kid-admin.md` | `kid-admin/{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md` |
-| fitness | `.claude/agents/fitness.md` | `fitness/{weekly-review,propose-week,handle-request}/SKILL.md` (plus internal `fitness/hevy-sync/SKILL.md`) |
+| fitness | `.claude/agents/fitness.md` | `fitness/{weekly-review,propose-week,handle-request}/SKILL.md` (plus internal `fitness/{hevy-sync,garmin-sync}/SKILL.md`) |
 
 ---
 

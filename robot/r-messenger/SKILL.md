@@ -64,7 +64,7 @@ Telegram bot usernames aren't listed or browsable, but they aren't secret either
 
 ## Step 4 — Call orchestrator
 
-Read and follow `robot/orchestrator/SKILL.md`, passing Rob's message(s) as input, in order, as separate messages if there were more than one.
+Read and follow `robot/r-orchestrator/SKILL.md`, passing Rob's message(s) as input, in order, as separate messages if there were more than one.
 
 The orchestrator will output reply text but will NOT send it. Take that output as the content to send in Step 5.
 

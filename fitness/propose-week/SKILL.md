@@ -1,6 +1,6 @@
 ---
 name: fitness-propose-week
-description: Builds next week's session proposal from the fixed weekly template, adjusted for adherence/soreness. Invoked by the fitness persona only (normally chained from fitness-weekly-review).
+description: Builds next week's session proposal from the fixed weekly template, adjusted for adherence/soreness. Invoked by the fitness agent only (normally chained from fitness-weekly-review).
 ---
 
 # Fitness — propose-week

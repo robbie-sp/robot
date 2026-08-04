@@ -1,6 +1,6 @@
 # Kid-Admin Domain Context
 
-Shared context for the kid-admin domain: the `kid-admin` persona
+Shared context for the kid-admin domain: the `kid-admin` agent
 (`.claude/agents/kid-admin.md`) and its mode skills
 (`kid-admin/{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md`).
 Read this before running any mode — it holds the kids' details, school
@@ -133,8 +133,8 @@ output text, before any `[WARNING]`/`[ERROR]` line:
 
 Multiple lines are allowed (one per item). This is the analogue of
 `[WARNING: ...]`/`[ERROR: ...]` — the orchestrator strips these lines
-too, but instead of logging them it hands each to the scheduler persona
-(see `robot/orchestrator/SKILL.md` → Step 1b). Once emitted, add the
+too, but instead of logging them it hands each to the r-scheduler agent
+(see `robot/r-orchestrator/SKILL.md` → Step 1b). Once emitted, add the
 item's id to `flagged_diary_ids` in `kid-admin-state.json` immediately —
 regardless of whether the downstream calendar-add later succeeds — so
 it is never re-flagged on a subsequent run.

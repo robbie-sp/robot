@@ -1,6 +1,6 @@
 ---
 name: kid-admin-daily-brief
-description: Weekday school-admin brief — special day instructions, clubs, homework, PT meetings due today or soon. Invoked by the kid-admin persona only.
+description: Weekday school-admin brief — special day instructions, clubs, homework, PT meetings due today or soon. Invoked by the kid-admin agent only.
 ---
 
 # Kid-admin — daily-brief

@@ -1,6 +1,6 @@
 # Domain Memory
 
-Robot learns from interactions via a two-tier memory model, one pair of tiers per domain. This file is the single source of truth for the mechanism — `CONTEXT.md` files, mode skills, and `robot/orchestrator/SKILL.md` reference this rather than restating it.
+Robot learns from interactions via a two-tier memory model, one pair of tiers per domain. This file is the single source of truth for the mechanism — `CONTEXT.md` files, mode skills, and `robot/r-orchestrator/SKILL.md` reference this rather than restating it.
 
 ---
 
@@ -13,7 +13,7 @@ Robot learns from interactions via a two-tier memory model, one pair of tiers pe
 | Written by | Orchestrator, automatically, no confirmation gate | Promoted from `MEMORY.md` monthly, via a reviewed PR |
 | Bar to write | Loose — cheap to be wrong about, easy to prune | Curated — Rob reviews every addition before merge |
 
-The PR review at promotion time is the confirm-first gate. Nothing reaches `CONTEXT.md` — the file every domain persona treats as ground truth — without Rob merging it.
+The PR review at promotion time is the confirm-first gate. Nothing reaches `CONTEXT.md` — the file every domain agent treats as ground truth — without Rob merging it.
 
 ---
 
@@ -51,7 +51,7 @@ This is intentionally loose — a wrong or marginal note here costs nothing but 
 
 ## Read-back rule
 
-Each `CONTEXT.md` carries one line telling the domain persona to also check its `MEMORY.md` when reading context, so a recent note is visible immediately rather than only after the next monthly promotion.
+Each `CONTEXT.md` carries one line telling the domain agent to also check its `MEMORY.md` when reading context, so a recent note is visible immediately rather than only after the next monthly promotion.
 
 ---
 
@@ -59,9 +59,9 @@ Each `CONTEXT.md` carries one line telling the domain persona to also check its 
 
 New Routine, 1st of the month, triggers the orchestrator with intent `memory-consolidation`. For each domain:
 
-1. Orchestrator invokes the domain persona in a new mode, `memory-consolidate` — the persona hands this off to the shared `robot/memory-consolidate/SKILL.md` (see that file), passing its own domain name.
+1. Orchestrator invokes the domain agent in a new mode, `memory-consolidate` — the agent hands this off to the shared `robot/memory-consolidate/SKILL.md` (see that file), passing its own domain name.
 2. The skill reads `<domain>-memory.md` and `<domain>/CONTEXT.md`, identifies notes that represent a durable, still-relevant learning not already reflected in `CONTEXT.md`, and returns a proposed list of lines to append under `CONTEXT.md`'s `## Learned` section. It also **prunes** `<domain>-memory.md` — dropping consolidated and clearly-stale/superseded notes — and writes the pruned file back to Drive.
-3. No proposals → orchestrator does nothing further for that domain. No PR, no message — consistent with the no-empty-message rule (`robot/orchestrator/SKILL.md`).
+3. No proposals → orchestrator does nothing further for that domain. No PR, no message — consistent with the no-empty-message rule (`robot/r-orchestrator/SKILL.md`).
 4. Proposals returned → orchestrator creates a branch, appends the lines to `<domain>/CONTEXT.md` § Learned, commits, pushes, and opens a PR — see § PR mechanics below.
 5. Orchestrator sends one summary via r-messenger listing PR links for whichever domains got one this run. Silence (no domains proposed anything) means no message, same convention as the weekly warning digest (`robot/logging.md` → Flagging).
 

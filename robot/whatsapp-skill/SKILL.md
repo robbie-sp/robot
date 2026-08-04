@@ -59,7 +59,7 @@ Otherwise, `last_message` is the one new message from Rob.
 
 ## Step 4 — Call orchestrator
 
-Read and follow `robot/orchestrator/SKILL.md`, passing Rob's message as input.
+Read and follow `robot/r-orchestrator/SKILL.md`, passing Rob's message as input.
 
 The orchestrator will output reply text but will NOT send it. Take that output as the content to send in Step 5.
 

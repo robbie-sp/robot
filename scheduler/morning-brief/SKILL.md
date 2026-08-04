@@ -1,6 +1,6 @@
 ---
 name: scheduler-morning-brief
-description: Today + tomorrow calendar brief, followed by an invite check. Invoked by the scheduler persona only.
+description: Today + tomorrow calendar brief, followed by an invite check. Invoked by the r-scheduler agent only.
 ---
 
 # Scheduler — morning-brief

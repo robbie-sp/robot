@@ -1,7 +1,7 @@
 # Scheduler Domain Context
 
-Shared context for the scheduler domain: the `scheduler` persona
-(`.claude/agents/scheduler.md`) and its four mode skills
+Shared context for the scheduler domain: the `r-scheduler` agent
+(`.claude/agents/r-scheduler.md`) and its four mode skills
 (`scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`).
 Read this before running any mode — it holds Rob's calendar preferences and
 the format rules each mode follows, so those don't get restated per-skill.

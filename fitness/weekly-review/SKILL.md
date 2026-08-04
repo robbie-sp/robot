@@ -1,6 +1,6 @@
 ---
 name: fitness-weekly-review
-description: Pulls Hevy strength-session history and Garmin run/ride activities plus passive metrics, merges them into the training log, analyses the week, and produces the coaching digest. Then runs propose-week. Invoked by the fitness persona only.
+description: Pulls Hevy strength-session history and Garmin run/ride activities plus passive metrics, merges them into the training log, analyses the week, and produces the coaching digest. Then runs propose-week. Invoked by the fitness agent only.
 ---
 
 # Fitness — weekly-review

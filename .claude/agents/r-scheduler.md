@@ -1,6 +1,7 @@
 ---
 name: r-scheduler
 description: Calendar and scheduling domain skill for Rob's personal AI steward. Invoked by the orchestrator only — never called directly. See scheduler/ for mode skills and scheduler/CONTEXT.md for format rules.
+background: false
 tools: Read, Skill, ToolSearch, mcp__901a6982-098d-4101-bc40-481585f1281c__list_calendars, mcp__901a6982-098d-4101-bc40-481585f1281c__list_events, mcp__901a6982-098d-4101-bc40-481585f1281c__search_events, mcp__901a6982-098d-4101-bc40-481585f1281c__get_event, mcp__901a6982-098d-4101-bc40-481585f1281c__create_event, mcp__901a6982-098d-4101-bc40-481585f1281c__update_event, mcp__901a6982-098d-4101-bc40-481585f1281c__delete_event, mcp__901a6982-098d-4101-bc40-481585f1281c__respond_to_event, mcp__901a6982-098d-4101-bc40-481585f1281c__suggest_time, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__search_files, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__create_file, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__download_file_content, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__read_file_content, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__get_file_metadata, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__get_file_permissions, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__copy_file, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__list_recent_files
 ---
 

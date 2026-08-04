@@ -32,7 +32,7 @@ Plain text, one note per line:
 
 ## Capture rule
 
-Owned entirely by the orchestrator, applied at the same point it already writes the interaction log entry (`robot/logging.md`) — both the scheduled-trigger and inbound-WhatsApp flows, for any mode/domain invocation, not just `handle-request`. The orchestrator already sees the full exchange (Rob's message/trigger plus the domain's returned text), so no cooperation from mode skill files is needed.
+Owned entirely by the orchestrator, applied at the same point it already writes the interaction log entry (`robot/logging.md`) — both the scheduled-trigger and inbound-messenger flows, for any mode/domain invocation, not just `handle-request`. The orchestrator already sees the full exchange (Rob's message/trigger plus the domain's returned text), so no cooperation from mode skill files is needed.
 
 Test: **would this change what the domain should do or know going forward, if it came up again?** If yes, append one line to that domain's `MEMORY.md`. If the interaction was a pure one-off action with nothing durable behind it, skip — no note.
 
@@ -63,7 +63,7 @@ New Routine, 1st of the month, triggers the orchestrator with intent `memory-con
 2. The skill reads `<domain>-memory.md` and `<domain>/CONTEXT.md`, identifies notes that represent a durable, still-relevant learning not already reflected in `CONTEXT.md`, and returns a proposed list of lines to append under `CONTEXT.md`'s `## Learned` section. It also **prunes** `<domain>-memory.md` — dropping consolidated and clearly-stale/superseded notes — and writes the pruned file back to Drive.
 3. No proposals → orchestrator does nothing further for that domain. No PR, no message — consistent with the no-empty-message rule (`robot/orchestrator/SKILL.md`).
 4. Proposals returned → orchestrator creates a branch, appends the lines to `<domain>/CONTEXT.md` § Learned, commits, pushes, and opens a PR — see § PR mechanics below.
-5. Orchestrator sends one WhatsApp summary listing PR links for whichever domains got one this run. Silence (no domains proposed anything) means no message, same convention as the weekly warning digest (`robot/logging.md` → Flagging).
+5. Orchestrator sends one summary via r-messenger listing PR links for whichever domains got one this run. Silence (no domains proposed anything) means no message, same convention as the weekly warning digest (`robot/logging.md` → Flagging).
 
 No auto-merge, ever. Reviewing the PR is also the natural point for Rob to relocate a learning into a more specific existing section — e.g. folding a football-schedule change into `fitness/CONTEXT.md` § Quick facts instead of leaving it parked in `## Learned` indefinitely.
 

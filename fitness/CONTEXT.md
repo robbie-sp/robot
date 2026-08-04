@@ -143,7 +143,7 @@ Same create-new + read-latest pattern as `scheduler-state.json` (`robot/ARCHITEC
 
 ## Message templates
 
-Plain text, no markdown — WhatsApp renders it literally (same rule as `scheduler/CONTEXT.md`).
+Plain text, no markdown — the messenger channel renders it literally (same rule as `scheduler/CONTEXT.md`).
 
 **Weekly coaching digest:**
 ```

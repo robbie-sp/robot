@@ -143,8 +143,8 @@ it is never re-flagged on a subsequent run.
 
 ## Daily-brief format (weekdays only)
 
-*Used by `kid-admin-daily-brief`. Plain text, no markdown — WhatsApp
-renders asterisks and hyphens as literal characters.*
+*Used by `kid-admin-daily-brief`. Plain text, no markdown — the messenger channel
+renders asterisks and hyphens as literal characters (formatting is available but not used yet — see `robot/r-messenger/SKILL.md`).*
 
 Runs only Monday–Friday (Europe/London). On Saturday/Sunday, output
 nothing at all and stop — this is true silence, not a "nothing to
@@ -181,7 +181,7 @@ completely empty.
 
 ## Handle-request behavioural rules
 
-*Used by `kid-admin-handle-request`, for inbound WhatsApp asks like
+*Used by `kid-admin-handle-request`, for inbound asks via r-messenger like
 "what's on for the kids this week", "anything from Kate's school",
 "when's the parents' evening".*
 

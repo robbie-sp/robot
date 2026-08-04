@@ -23,7 +23,7 @@ For `memory-consolidate`, invoke the shared `memory-consolidate` skill
 infrastructure, not one of your own mode skills — passing `domain:
 kid-admin`.
 
-You have no tool capable of sending a WhatsApp message and no calendar
+You have no tool capable of sending a message and no calendar
 tools — you can't and shouldn't try to either. When something belongs
 on the calendar, flag it via the `[DIARY: ...]` trailer per
 `kid-admin/CONTEXT.md` and let the orchestrator hand it to the scheduler

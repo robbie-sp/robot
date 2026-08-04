@@ -22,7 +22,7 @@ Each domain folder contains context files and skill definitions relevant to that
 Information should live in exactly one place. Do not repeat content across files — reference it instead. The only exception is routing information (e.g. a chat ID or file path needed to make an API call or read the right file).
 
 Examples:
-- WhatsApp send mechanics, Rob's number, channel conventions → `robot/whatsapp.md` only
+- Messenger send mechanics, bot setup, channel conventions → `robot/telegram.md` only (current channel; the skill that reads it, `robot/r-messenger/SKILL.md`, is channel-agnostic by design)
 - Calendar format rules, highlight criteria → `scheduler/CONTEXT.md` only
 - Full architecture and request flow → `robot/ARCHITECTURE.md` only
 - Skills should reference context files, not restate their contents
@@ -36,16 +36,16 @@ When adding content, ask: does this already exist somewhere? If yes, reference i
 All requests go through a central orchestrator. Never bypass it.
 
 ```
-WhatsApp / scheduled task
+Messenger message / scheduled task
         ↓
   Orchestrator (robot/orchestrator/SKILL.md)
         ↓
   Domain skill (scheduler/, kid-admin/, fitness/)
         ↓
-  Orchestrator sends WhatsApp reply
+  Orchestrator sends reply via r-messenger
 ```
 
-Domain skills return content — they do not send WhatsApp messages directly.
+Domain skills return content — they do not send messenger messages directly.
 
 ## robot/ subfolder
 
@@ -54,19 +54,23 @@ The `robot/` subfolder is where core robot files live:
 ```
 robot/
 ├── ARCHITECTURE.md         # Platform decisions, full request flow, domain structure
-├── whatsapp.md             # WhatsApp channel setup and conventions
+├── telegram.md             # Telegram channel setup and conventions (active channel)
+├── whatsapp.md             # Previous channel (WhatsApp/Whapi) — inert rollback, not referenced by live routing
 ├── logging.md              # Interaction log schema and Drive append mechanics
 ├── memory.md               # Domain memory: MEMORY.md capture, monthly CONTEXT.md promotion via PR
 ├── orchestrator/           # Central orchestrator skill
 │   └── SKILL.md
 ├── memory-consolidate/     # Shared memory-promotion skill, used by every domain persona
 │   └── SKILL.md
-└── whatsapp-skill/         # WhatsApp inbound poll skill (thin reader/router)
+├── r-messenger/            # Messenger inbound poll + send skill — channel-agnostic by design, active
+│   ├── SKILL.md
+│   └── evals/evals.json
+└── whatsapp-skill/         # Previous WhatsApp inbound poll skill — inert rollback
     ├── SKILL.md
     └── evals/evals.json
 ```
 
-Persistent state (WhatsApp polling cursor, scheduler invite tracking, etc.) lives in Google Drive, not as files in this repo — see `robot/ARCHITECTURE.md` → Persistent state. Don't look for local state files. Same for each domain's short-term memory (`<domain>-memory.md`) — see `robot/memory.md`.
+Persistent state (messenger polling cursor, scheduler invite tracking, etc.) lives in Google Drive, not as files in this repo — see `robot/ARCHITECTURE.md` → Persistent state. Don't look for local state files. Same for each domain's short-term memory (`<domain>-memory.md`) — see `robot/memory.md`.
 
 When Rob says "robot" in conversation, he means this subfolder (not the project root).
 

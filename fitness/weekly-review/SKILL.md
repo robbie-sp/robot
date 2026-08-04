@@ -40,6 +40,6 @@ Invoke the `fitness-propose-week` skill via the Skill tool, reusing the `fitness
 
 **Step 8 — Output result**
 
-Output the weekly coaching digest text, then the session proposal from Step 7, as two clearly separated items — the orchestrator sends these as separate WhatsApp messages (one per topic, per orchestrator rules).
+Output the weekly coaching digest text, then the session proposal from Step 7, as two clearly separated items — the orchestrator sends these as separate messages (one per topic, per orchestrator rules).
 
 If something was degraded but this completed (either source returned `_pull_failed`), end with `[WARNING: <detail>]` (combine details if both sources degraded). If it did not complete (Step 1's missing state, or either source returned `_needs_rebootstrap`), end with `[ERROR: <detail>]` instead. See `robot/logging.md`. This is your final output — stop here.

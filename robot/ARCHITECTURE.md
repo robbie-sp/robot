@@ -15,7 +15,7 @@
 | Persistent memory | None at the platform level — all continuity is file-based state stored in Google Drive (see [Persistent state](#persistent-state-google-drive) below), read and written fresh by each run |
 | Google Calendar | Google Calendar MCP connector (account-level, connected) |
 | Gmail | Gmail MCP connector (account-level, connected) |
-| WhatsApp | Whapi.Cloud REST API (`https://gate.whapi.cloud`) — not an MCP connector; called via Bash/curl with a bearer token (`WHAPI_TOKEN`, set as a Routine environment variable and in a local `.env`) |
+| Messenger channel | Abstracted behind the `r-messenger` skill (`robot/r-messenger/SKILL.md`) so nothing else in this repo names the channel directly — see [Skills](#skills). Current implementation: Telegram Bot API (`https://api.telegram.org`) — not an MCP connector; called via Bash/curl with the bot token embedded in the URL (`TELEGRAM_BOT_TOKEN`, set as a Routine environment variable and in a local `.env`). Previous channel: WhatsApp via Whapi.Cloud — see `robot/whatsapp.md`, kept in place unreferenced as a rollback, not yet removed. |
 | Google Drive | Google Drive MCP connector — must be connected via the **local app's** MCP settings, not claude.ai connector settings (the latter did not surface Drive tools in Routine/Claude Code sessions) |
 
 Routines push to `claude/`-prefixed branches by default. A prompt can direct a routine to push to `main` instead — Claude Code allows this as long as `main` isn't branch-protected and carries no commits from anyone but Rob, which holds for this repo (private repos on this GitHub plan can't enable branch protection at all). No extra repo configuration is required for state-file commits to land on `main`.
@@ -24,21 +24,21 @@ Routines push to `claude/`-prefixed branches by default. A prompt can direct a r
 
 ## Request flow
 
-All requests — whether inbound from Rob via WhatsApp or triggered by a Routine — flow through a central orchestrator before reaching any domain skill.
+All requests — whether inbound from Rob via robot's messenger channel or triggered by a Routine — flow through a central orchestrator before reaching any domain skill.
 
 ```
-Inbound WhatsApp messages
+Inbound messenger messages
         ↓
-  WA polling Routine (hourly)
+  Messenger polling Routine (hourly)
         ↓
-  whatsapp-inbound-poll skill
+  r-messenger skill
   [thin reader: fetches messages, passes to orchestrator, writes state]
         ↓
 ┌───────────────────────────────────┐
 │          ORCHESTRATOR             │
 │  robot/orchestrator/SKILL.md      │
 │  • Routes by intent               │
-│  • Owns all WhatsApp sends        │
+│  • Owns all outbound sends        │
 │  • Handles cross-domain requests  │
 └──────────────┬────────────────────┘
                │
@@ -59,19 +59,19 @@ Routine fires
         ↓
   Appropriate domain skill
         ↓
-  Orchestrator sends WhatsApp reply
+  Orchestrator sends reply via r-messenger
 ```
 
-Domain skills **never send WhatsApp messages directly**. They return content to the orchestrator, which handles all outbound communication.
+Domain skills **never send messenger messages directly**. They return content to the orchestrator, which handles all outbound communication.
 
 ---
 
 ## Interface
 
-1. **WhatsApp** (primary mobile channel) — robot sends proactive messages (morning briefs, reminders, confirmations) to Rob's WhatsApp. Rob can reply with instructions or questions. Polling via a Routine checks for inbound messages. See `whatsapp.md` for channel setup.
+1. **Messenger channel** (primary mobile channel, via `r-messenger` — see [Platform](#platform) above for the current concrete implementation) — robot sends proactive messages (morning briefs, reminders, confirmations) to Rob via a dedicated bot account. Rob can reply with instructions or questions. Polling via a Routine checks for inbound messages. See `robot/telegram.md` for channel setup. (Previous channel: WhatsApp — see `whatsapp.md`, kept in place unreferenced as a rollback.)
 2. **Local Claude Code session** — direct access when at the computer, for anything ad hoc or interactive.
 
-Consequential actions (calendar events, emails sent) are proposed and confirmed via the WhatsApp thread, since Routines run unattended with no in-session approval step. Exceptions: invite accept/decline responses, and kid-admin's diary hand-off (see [Domains → Kids admin](#kids-admin-kid-admin)) — both are acted on immediately and the result is reported to Rob, rather than proposed and waited on.
+Consequential actions (calendar events, emails sent) are proposed and confirmed via the messenger thread, since Routines run unattended with no in-session approval step. Exceptions: invite accept/decline responses, and kid-admin's diary hand-off (see [Domains → Kids admin](#kids-admin-kid-admin)) — both are acted on immediately and the result is reported to Rob, rather than proposed and waited on.
 
 ---
 
@@ -156,8 +156,8 @@ Proposal replies are routed via orchestrator → fitness (interprets) → schedu
 
 | Skill | Location | Role |
 |---|---|---|
-| `whatsapp-inbound-poll` | `robot/whatsapp-skill/SKILL.md` | Polls WA Note to Self thread; passes new messages to orchestrator; writes state |
-| `orchestrator` | `robot/orchestrator/SKILL.md` | Routes all requests to domain skills; owns all WA sends; owns all interaction logging; owns error/warning flagging |
+| `r-messenger` | `robot/r-messenger/SKILL.md` | Polls robot's messenger channel for messages from Rob; passes new messages to orchestrator; writes state. Channel-agnostic by design — see the skill file's own note for which channel is currently wired up, or the Platform table above. |
+| `orchestrator` | `robot/orchestrator/SKILL.md` | Routes all requests to domain skills; owns all outbound sends (via `r-messenger`); owns all interaction logging; owns error/warning flagging |
 | `scheduler` (persona) | `.claude/agents/scheduler.md` + `scheduler/{mode}/SKILL.md` | All calendar and scheduling logic, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
 | `kid-admin` (persona) | `.claude/agents/kid-admin.md` + `kid-admin/{mode}/SKILL.md` | All school/kids-admin email monitoring, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
 | `fitness` (persona) | `.claude/agents/fitness.md` + `fitness/{mode}/SKILL.md` | Training log, coaching digest, weekly session proposals, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
@@ -191,13 +191,13 @@ The driver for this shape is cleaner skills, smaller per-call context, and easie
 
 ## Routines
 
-Each row is a Claude Code cloud Routine (schedule trigger) connected to this GitHub repo, created at [claude.ai/code/routines](https://claude.ai/code/routines). Every run is an independent session — a fresh clone, no memory of prior runs — so any continuity (dedup state, invite tracking) is read from and written to the Drive state files described in [Persistent state](#persistent-state-google-drive). Schedule triggers have a one-hour minimum interval, which is why WA polling is hourly rather than the 10-minute cadence Cowork used.
+Each row is a Claude Code cloud Routine (schedule trigger) connected to this GitHub repo, created at [claude.ai/code/routines](https://claude.ai/code/routines). Every run is an independent session — a fresh clone, no memory of prior runs — so any continuity (dedup state, invite tracking) is read from and written to the Drive state files described in [Persistent state](#persistent-state-google-drive). Schedule triggers have a one-hour minimum interval, which is why messenger polling is hourly rather than the 10-minute cadence Cowork used.
 
 Routine cron expressions run in **UTC** with no automatic DST adjustment — the times below are correct for BST (UTC+1, roughly late March–late October); shift by one hour during GMT months, or update the routines when the clocks change.
 
 | Routine | Cron (UTC) | Local time (BST) | What it does |
 |---|---|---|---|
-| WA polling | `4 * * * *` | hourly, :04 past | Runs `whatsapp-inbound-poll` → orchestrator |
+| Messenger polling | `4 * * * *` | hourly, :04 past | Runs `r-messenger` → orchestrator |
 | Morning brief + invite check (weekdays) | `30 6 * * 1-5` | 7:30am | Orchestrator → scheduler (morning-brief + invite-check) and kid-admin (daily-brief) |
 | Morning brief + invite check (weekends) | `30 7 * * 0,6` | 8:30am | Orchestrator → scheduler (morning-brief + invite-check) and kid-admin (daily-brief, self-silences since it's not a school day) |
 | Sunday weekly digest | `0 13 * * 0` | 2:00pm | Orchestrator → scheduler (weekly-digest) and kid-admin (weekly-digest), then orchestrator's own warning-digest check (`robot/scripts/warning_digest.py`) — see `robot/logging.md` → Flagging |
@@ -211,7 +211,7 @@ Routine cron expressions run in **UTC** with no automatic DST adjustment — the
 There is no platform-level memory system — each Routine run and each local Claude Code session starts fresh. Continuity across runs is entirely file-based, held in a Google Drive folder rather than committed to git (state used to be git-committed; that stopped once Drive was live — see `robot/drive-state-migration.md` history if it still exists).
 
 - **Folder:** `Robot State` — https://drive.google.com/drive/folders/1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv (ID `1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv`)
-- **Files:** `whatsapp-state.json`, `scheduler-state.json`, `kid-admin-state.json`, `fitness-log.json` (sessions, passive metrics, pending week proposal, rotating Hevy auth tokens — see `fitness/CONTEXT.md`), `robot-log-<YYYY-MM>.jsonl` (interaction log, one file per month — see `robot/logging.md`), `scheduler-memory.md` / `kid-admin-memory.md` / `fitness-memory.md` (short-term notes, auto-written by the orchestrator, consolidated into `CONTEXT.md` monthly via a PR — see `robot/memory.md`)
+- **Files:** `messenger-state.json`, `scheduler-state.json`, `kid-admin-state.json`, `fitness-log.json` (sessions, passive metrics, pending week proposal, rotating Hevy auth tokens — see `fitness/CONTEXT.md`), `robot-log-<YYYY-MM>.jsonl` (interaction log, one file per month — see `robot/logging.md`), `scheduler-memory.md` / `kid-admin-memory.md` / `fitness-memory.md` (short-term notes, auto-written by the orchestrator, consolidated into `CONTEXT.md` monthly via a PR — see `robot/memory.md`)
 - **Connector:** Google Drive MCP — tools appear as `search_files`, `create_file`, `download_file_content`, `read_file_content`, `get_file_metadata`, `get_file_permissions`, `copy_file`, `list_recent_files`. **No update or delete tool exists on this connector.**
 
 Because there's no way to overwrite or delete a file in place, state I/O uses a create-new + read-latest pattern:

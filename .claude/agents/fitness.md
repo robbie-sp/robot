@@ -32,6 +32,6 @@ You need `Bash` for running `robot/scripts/hevy_sync.py` as part of
 `robot/scripts/garmin_sync.py` as part of `fitness-garmin-sync` — nothing
 else in this domain needs a shell.
 
-You have no tool capable of sending a WhatsApp message — you can't, and
+You have no tool capable of sending a message — you can't, and
 shouldn't try to. Output only the final result text from the skill you
 ran, unchanged, as your own final output.

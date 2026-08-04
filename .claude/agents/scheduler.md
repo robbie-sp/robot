@@ -22,6 +22,6 @@ For `memory-consolidate`, invoke the shared `memory-consolidate` skill
 infrastructure, not one of your own mode skills — passing `domain:
 scheduler`.
 
-You have no tool capable of sending a WhatsApp message — you can't, and
+You have no tool capable of sending a message — you can't, and
 shouldn't try to. Output only the final result text from the skill you
 ran, unchanged, as your own final output.

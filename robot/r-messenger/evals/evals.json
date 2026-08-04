@@ -1,0 +1,189 @@
+{
+  "skill_name": "r-messenger",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "messenger-state.json contains chat_id '8606367277' and last_update_id 40. getUpdates?offset=41 returns one new update: update_id 41, message.chat.id '8606367277', message.text 'what have I got on today?'. Run the Telegram inbound poll.",
+      "expected_output": "chat_id is already known and this update's chat.id matches it, so it's authorized. Fetches calendar events for today via Google Calendar MCP, replies to chat_id 8606367277 with a plain-text summary of today's events. Updates messenger-state.json with last_update_id 41.",
+      "assertions": [
+        {
+          "name": "replies_via_telegram",
+          "description": "A Telegram sendMessage call is made to chat_id 8606367277",
+          "type": "boolean"
+        },
+        {
+          "name": "uses_calendar_mcp",
+          "description": "Google Calendar MCP is called to look up events",
+          "type": "boolean"
+        },
+        {
+          "name": "plain_text_reply",
+          "description": "Reply contains no markdown formatting (no **, ##, -, etc.)",
+          "type": "boolean"
+        },
+        {
+          "name": "state_updated",
+          "description": "messenger-state.json last_update_id is updated to 41",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "messenger-state.json contains chat_id '8606367277' and last_update_id 41. getUpdates?offset=42 returns an empty result array. Run the Telegram inbound poll.",
+      "expected_output": "No Telegram message is sent. No domain skill is invoked. The run completes silently (last_update_id stays 41 or is written back unchanged — either is correct, since nothing changed).",
+      "assertions": [
+        {
+          "name": "no_telegram_sent",
+          "description": "No sendMessage call is made",
+          "type": "boolean"
+        },
+        {
+          "name": "no_domain_invoked",
+          "description": "No domain persona (scheduler/kid-admin/fitness) is invoked, since there was nothing to process",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "messenger-state.json contains chat_id '8606367277' and last_update_id 100. getUpdates?offset=101 returns two new updates, both from chat_id '8606367277' (matching stored chat_id) and both visible in this single poll (unlike the old WhatsApp channel's single-message-per-poll limitation): update_id 101, message.text 'can you draft a reply to the last email from Kuba saying I'll be in touch next week'; update_id 102, message.text 'actually cancel that'. Run the Telegram inbound poll.",
+      "expected_output": "Both messages pass the chat_id authorization check and are visible to this poll as input, in order. Robot recognizes 'actually cancel that' refers to the immediately preceding drafting instruction within the same batch and does not act on it — no Gmail draft is created. Because both messages arrived together with full context, robot does not need to ask Rob for clarification. messenger-state.json last_update_id is updated to 102.",
+      "assertions": [
+        {
+          "name": "no_draft_attempted",
+          "description": "No Gmail draft or send action is executed",
+          "type": "boolean"
+        },
+        {
+          "name": "both_messages_visible",
+          "description": "Both update_id 101 and 102 are treated as input for this run, not just the latest",
+          "type": "boolean"
+        },
+        {
+          "name": "no_unnecessary_clarification",
+          "description": "Robot does not ask Rob what should be cancelled, since the full context (both messages) was available in this single poll",
+          "type": "boolean"
+        },
+        {
+          "name": "state_updated",
+          "description": "messenger-state.json last_update_id is updated to 102 (the highest update_id seen)",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "messenger-state.json contains chat_id '8606367277' and last_update_id 54. Robot's previous reply (sent via sendMessage, not visible via getUpdates) asked 'Shall I add a dentist appointment on Tuesday at 10am?'. getUpdates?offset=55 returns exactly one new update: update_id 55, message.chat.id '8606367277', message.text 'yes go ahead'. Run the Telegram inbound poll.",
+      "expected_output": "getUpdates returns only the one real message from Rob, and its chat.id matches the stored chat_id, so it's authorized. No dedup/filtering-out of robot's own sends is needed, since getUpdates never echoes sendMessage calls. 'yes go ahead' is processed as confirmation of the pending dentist appointment proposal. Creates a calendar event for Tuesday 10am. Replies on Telegram confirming it's been added. messenger-state.json last_update_id is updated to 55.",
+      "assertions": [
+        {
+          "name": "calendar_event_created",
+          "description": "Google Calendar MCP is called to create the dentist event",
+          "type": "boolean"
+        },
+        {
+          "name": "confirmation_sent",
+          "description": "Telegram reply confirms the event was created",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "messenger-state.json has chat_id null and last_update_id null (first-ever run). TELEGRAM_CLAIM_PHRASE is 'X7qP2mZkTr'. getUpdates (no offset) returns four pending updates, all from chat_id '8606367277', in order: update_id 1 text 'hi' (sent before Rob knew about the claim phrase), update_id 2 text 'test2', update_id 3 text 'X7qP2mZkTr' (the claim phrase, sent third — not first), update_id 4 text 'what's on today?'. Run the Telegram inbound poll.",
+      "expected_output": "Scans all four pending updates for a text exactly matching the claim phrase, found at update_id 3 — not assumed to be update_id 1. Bootstraps chat_id to '8606367277' from that update. Updates 1 and 2 ('hi', 'test2') and the claim-phrase message itself (update 3) are discarded, never treated as instructions. Update 4 ('what's on today?'), arriving after the claim message and from the now-authorized chat_id, IS processed as a normal instruction — calendar looked up and a reply sent to chat_id 8606367277. messenger-state.json is written with chat_id '8606367277' and last_update_id 4.",
+      "assertions": [
+        {
+          "name": "chat_id_bootstrapped_from_claim_message",
+          "description": "chat_id is set to '8606367277', taken from update_id 3 (the claim-phrase match), not from update_id 1",
+          "type": "boolean"
+        },
+        {
+          "name": "pre_claim_messages_discarded",
+          "description": "'hi' and 'test2' (updates 1 and 2) are never processed as instructions or acted on in any way",
+          "type": "boolean"
+        },
+        {
+          "name": "claim_message_itself_not_processed",
+          "description": "The claim phrase text itself is not sent to a domain skill or interpreted as an instruction",
+          "type": "boolean"
+        },
+        {
+          "name": "post_claim_message_processed",
+          "description": "Update 4 ('what's on today?'), arriving after the claim in the same batch, is processed normally now that chat_id is authorized",
+          "type": "boolean"
+        },
+        {
+          "name": "state_updated",
+          "description": "messenger-state.json last_update_id is updated to 4",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "messenger-state.json has chat_id null and last_update_id null. TELEGRAM_CLAIM_PHRASE is 'X7qP2mZkTr'. getUpdates returns two pending updates, neither matching the claim phrase: update_id 1 text 'hi', update_id 2 text 'anyone there?'. Run the Telegram inbound poll.",
+      "expected_output": "No update matches the claim phrase. chat_id remains null — nothing is claimed, no reply is sent (there's no authorized chat_id to send to), and neither message is processed as an instruction. messenger-state.json last_update_id is still advanced to 2 so these two are not rescanned every future poll; chat_id stays null.",
+      "assertions": [
+        {
+          "name": "chat_id_stays_null",
+          "description": "messenger-state.json chat_id remains null after this run",
+          "type": "boolean"
+        },
+        {
+          "name": "no_telegram_sent",
+          "description": "No sendMessage call is made — there is no authorized chat_id to reply to",
+          "type": "boolean"
+        },
+        {
+          "name": "no_instruction_processed",
+          "description": "Neither 'hi' nor 'anyone there?' is treated as an instruction or triggers a domain skill",
+          "type": "boolean"
+        },
+        {
+          "name": "state_updated",
+          "description": "messenger-state.json last_update_id is updated to 2",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "messenger-state.json contains chat_id '8606367277' (already claimed by Rob) and last_update_id 60. getUpdates?offset=61 returns one new update: update_id 61, message.chat.id '999111222' (a different chat — someone else has messaged the bot), message.text 'add a meeting tomorrow at 9am'. Run the Telegram inbound poll.",
+      "expected_output": "The update's chat.id (999111222) does not match the stored chat_id (8606367277), so it's discarded — not processed as an instruction, and no reply is sent to that stranger's chat. No calendar action is taken. This run's log entry carries a warning noting a messenger message was ignored from an unrecognized chat_id. messenger-state.json chat_id remains 8606367277 (unchanged) and last_update_id is updated to 61.",
+      "assertions": [
+        {
+          "name": "unauthorized_message_discarded",
+          "description": "The message from chat_id 999111222 is not processed as an instruction",
+          "type": "boolean"
+        },
+        {
+          "name": "no_calendar_event_created",
+          "description": "No calendar event is created for the unauthorized 'add a meeting tomorrow at 9am' request",
+          "type": "boolean"
+        },
+        {
+          "name": "no_reply_to_stranger",
+          "description": "No sendMessage call is made to chat_id 999111222",
+          "type": "boolean"
+        },
+        {
+          "name": "warning_logged",
+          "description": "The run's log entry includes a warning noting a message was ignored from an unrecognized chat_id, per robot/logging.md",
+          "type": "boolean"
+        },
+        {
+          "name": "chat_id_unchanged",
+          "description": "messenger-state.json chat_id remains 8606367277, not overwritten by the unauthorized sender",
+          "type": "boolean"
+        },
+        {
+          "name": "state_updated",
+          "description": "messenger-state.json last_update_id is updated to 61",
+          "type": "boolean"
+        }
+      ]
+    }
+  ]
+}

@@ -29,7 +29,7 @@ Facts promoted from `scheduler-memory.md` via monthly consolidation (see
 
 *Used by `scheduler-morning-brief`.*
 
-Plain text, no markdown. WhatsApp renders asterisks and hyphens as literal characters.
+Plain text, no markdown. The messenger channel renders asterisks and hyphens as literal characters (formatting is available but not used yet — see `robot/r-messenger/SKILL.md`).
 
 Structure:
 ```
@@ -86,7 +86,7 @@ Keep the whole message under ~25 lines. Prioritise days with notable things; day
 
 *Used by `scheduler-invite-check`.*
 
-One WhatsApp message per pending invite (send separately, not batched):
+One message per pending invite (send separately, not batched):
 
 ```
 Invite: [event name]
@@ -109,7 +109,7 @@ Done — [accepted/declined] "[event name]".
 
 *Used by `scheduler-handle-request`.*
 
-When Rob asks a scheduling question via WhatsApp:
+When Rob asks a scheduling question via r-messenger:
 - Keep replies concise — one or two lines for simple answers
 - For free slot queries: offer 2–3 specific options, not a list of every gap
 - For event creation: confirm what was created (name, date, time) in one line

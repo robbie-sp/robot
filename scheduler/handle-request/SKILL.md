@@ -1,6 +1,6 @@
 ---
 name: scheduler-handle-request
-description: Handles inbound scheduling asks from Rob via WhatsApp — questions, event creation/rescheduling/cancellation, invite accept/decline. Invoked by the scheduler persona only.
+description: Handles inbound scheduling asks from Rob via WhatsApp — questions, event creation/rescheduling/cancellation, invite accept/decline. Invoked by the r-scheduler agent only.
 ---
 
 # Scheduler — handle-request

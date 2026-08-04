@@ -1,6 +1,6 @@
 ---
 name: kid-admin-handle-request
-description: Handles inbound school/kids-admin asks from Rob via WhatsApp — what's on, homework, clubs, PT meetings. Invoked by the kid-admin persona only.
+description: Handles inbound school/kids-admin asks from Rob via WhatsApp — what's on, homework, clubs, PT meetings. Invoked by the kid-admin agent only.
 ---
 
 # Kid-admin — handle-request

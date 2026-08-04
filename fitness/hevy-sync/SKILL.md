@@ -1,6 +1,6 @@
 ---
 name: fitness-hevy-sync
-description: Pulls Rob's strength-training history from Hevy's unofficial API. Refreshes auth, fetches full workout history, transforms to fitness-log.json session shape. Invoked by the fitness persona only (normally chained from fitness-weekly-review).
+description: Pulls Rob's strength-training history from Hevy's unofficial API. Refreshes auth, fetches full workout history, transforms to fitness-log.json session shape. Invoked by the fitness agent only (normally chained from fitness-weekly-review).
 ---
 
 # Fitness — hevy-sync
@@ -23,7 +23,7 @@ Write the known `hevy_id` list to a temp JSON file (e.g. via Bash), as a plain J
 
 ```bash
 HEVY_ACCESS_TOKEN="<access_token>" HEVY_REFRESH_TOKEN="<refresh_token>" \
-  python3 robot/scripts/hevy_sync.py <path-to-known-ids-file>
+  python3 fitness/hevy-sync/hevy_sync.py <path-to-known-ids-file>
 ```
 
 Set the two env vars inline on the command (not exported into the wider shell session) so they don't linger longer than this one call needs.

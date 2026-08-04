@@ -1,6 +1,6 @@
 ---
 name: fitness-garmin-sync
-description: Pulls Rob's run/ride activities and passive conditioning metrics (VO2max, resting HR, sleep score) from Garmin Connect. Resumes a stored session where possible, falls back to credential login. Invoked by the fitness persona only (normally chained from fitness-weekly-review).
+description: Pulls Rob's run/ride activities and passive conditioning metrics (VO2max, resting HR, sleep score) from Garmin Connect. Resumes a stored session where possible, falls back to credential login. Invoked by the fitness agent only (normally chained from fitness-weekly-review).
 ---
 
 # Fitness — garmin-sync
@@ -47,7 +47,7 @@ the wider shell session):
 
 ```bash
 GARMIN_AUTH_JSON="<garmin_auth, or empty string if absent>" \
-  python3 robot/scripts/garmin_sync.py <path-to-known-ids-file>
+  python3 fitness/garmin-sync/garmin_sync.py <path-to-known-ids-file>
 ```
 
 Don't set `GARMIN_EMAIL`/`GARMIN_PASSWORD` explicitly here — they're

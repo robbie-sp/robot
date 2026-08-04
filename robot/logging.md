@@ -1,6 +1,6 @@
 # Interaction Logging
 
-Every interaction robot processes — inbound WhatsApp, outbound replies, routine triggers — gets one log entry. The orchestrator (`robot/orchestrator/SKILL.md`) is the single point that writes log entries, the same way the WhatsApp skill is the single point that sends messages.
+Every interaction robot processes — inbound WhatsApp, outbound replies, routine triggers — gets one log entry. The orchestrator (`robot/r-orchestrator/SKILL.md`) is the single point that writes log entries, the same way the WhatsApp skill is the single point that sends messages.
 
 ---
 
@@ -21,7 +21,7 @@ Log files live in the same Drive folder as state (`Robot State`, ID `1lwoEKtfoVl
   "timestamp": "2026-08-02T07:30:04Z",
   "trigger": "whatsapp-inbound",
   "direction": "inbound",
-  "skills": ["whatsapp-inbound-poll", "orchestrator", "scheduler"],
+  "skills": ["whatsapp-inbound-poll", "r-orchestrator", "r-scheduler"],
   "domain": "scheduler",
   "summary": "Rob asked: what's on today? -> replied with 3 events",
   "outcome": "ok",
@@ -47,13 +47,13 @@ Log files live in the same Drive folder as state (`Robot State`, ID `1lwoEKtfoVl
 
 **How a domain skill signals a warning:** append a final line to its returned output: `[WARNING: <short detail>]`. The orchestrator strips this line before forwarding the rest of the content to Rob, and folds `<short detail>` into that log entry's `outcome`. No marker line present means `ok`, unless the orchestrator itself detects a failure (e.g. a tool call throwing), in which case it logs `error: <detail>` directly.
 
-**How a domain skill signals an error:** same mechanism, `[ERROR: <short detail>]` instead of `[WARNING: ...]` — same stripping and folding, mapped to `outcome: error: <detail>`. This matters specifically for domain skills invoked as subagents (see `robot/orchestrator/SKILL.md`): the orchestrator can no longer directly witness an internal tool call throwing once the domain skill runs in an isolated context, so a subagent that hits an unrecoverable failure must say so explicitly in its returned text rather than relying on the orchestrator to notice.
+**How a domain skill signals an error:** same mechanism, `[ERROR: <short detail>]` instead of `[WARNING: ...]` — same stripping and folding, mapped to `outcome: error: <detail>`. This matters specifically for domain skills invoked as subagents (see `robot/r-orchestrator/SKILL.md`): the orchestrator can no longer directly witness an internal tool call throwing once the domain skill runs in an isolated context, so a subagent that hits an unrecoverable failure must say so explicitly in its returned text rather than relying on the orchestrator to notice.
 
 ---
 
 ## Flagging
 
-Logging a warning or error isn't enough on its own — Rob needs to actually notice. Two mechanisms, both implemented in `robot/orchestrator/SKILL.md` (this file defines the rule; the orchestrator file defines the mechanics):
+Logging a warning or error isn't enough on its own — Rob needs to actually notice. Two mechanisms, both implemented in `robot/r-orchestrator/SKILL.md` (this file defines the rule; the orchestrator file defines the mechanics):
 
 - **Errors are flagged immediately.** Any run that logs an `error: ...` outcome triggers a WhatsApp alert to Rob in that same run, prefixed `⚠️ Robot error:`.
 - **Warnings are flagged weekly.** The Sunday weekly-digest routine additionally scans the trailing 7 days of log entries for `warning: ...` outcomes and sends a rollup if any are found. Silence that week means no warnings, not that the check didn't run.

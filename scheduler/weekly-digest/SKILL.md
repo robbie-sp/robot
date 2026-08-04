@@ -1,6 +1,6 @@
 ---
 name: scheduler-weekly-digest
-description: Following week's calendar highlights, sent Sundays. Invoked by the scheduler persona only.
+description: Following week's calendar highlights, sent Sundays. Invoked by the r-scheduler agent only.
 ---
 
 # Scheduler — weekly-digest

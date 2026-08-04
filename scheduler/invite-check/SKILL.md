@@ -1,6 +1,6 @@
 ---
 name: scheduler-invite-check
-description: Finds pending calendar invites not yet asked about and prepares accept/decline prompts. Invoked by the scheduler persona only.
+description: Finds pending calendar invites not yet asked about and prepares accept/decline prompts. Invoked by the r-scheduler agent only.
 ---
 
 # Scheduler — invite-check

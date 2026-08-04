@@ -1,13 +1,13 @@
 ---
 name: memory-consolidate
-description: Shared memory-promotion skill, invoked by any domain persona (scheduler, kid-admin, fitness, future domains) for its `memory-consolidate` mode. Reads that domain's short-term MEMORY.md, proposes durable additions to its CONTEXT.md, and prunes MEMORY.md. Not domain-prefixed — one skill, parameterized by domain name, to avoid a near-duplicate copy per domain.
+description: Shared memory-promotion skill, invoked by any domain agent (scheduler, kid-admin, fitness, future domains) for its `memory-consolidate` mode. Reads that domain's short-term MEMORY.md, proposes durable additions to its CONTEXT.md, and prunes MEMORY.md. Not domain-prefixed — one skill, parameterized by domain name, to avoid a near-duplicate copy per domain.
 ---
 
 # Memory — consolidate
 
 Read before acting:
 - Mechanism definition: `robot/memory.md`
-- The calling persona passes a `domain` value (e.g. `scheduler`, `fitness`) — everything below is relative to that domain: `<domain>-memory.md` (Drive) and `<domain>/CONTEXT.md` (this repo).
+- The calling agent passes a `domain` value (e.g. `scheduler`, `fitness`) — everything below is relative to that domain: `<domain>-memory.md` (Drive) and `<domain>/CONTEXT.md` (this repo).
 
 **Step 1 — Read `<domain>-memory.md`** from Drive (see `robot/ARCHITECTURE.md` → Persistent state for the read procedure). No file found (first run for this domain, nothing captured yet) → nothing to propose, skip to Step 4 with an empty result.
 

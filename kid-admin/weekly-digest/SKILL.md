@@ -1,6 +1,6 @@
 ---
 name: kid-admin-weekly-digest
-description: Week-ahead kids section — clubs, homework due, deadlines, diary items — appended to the scheduler's Sunday weekly digest. Invoked by the kid-admin persona only.
+description: Week-ahead kids section — clubs, homework due, deadlines, diary items — appended to the scheduler's Sunday weekly digest. Invoked by the kid-admin agent only.
 ---
 
 # Kid-admin — weekly-digest

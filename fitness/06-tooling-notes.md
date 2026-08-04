@@ -1,6 +1,6 @@
 # Tooling & tracking — decided approach
 
-No unified third-party app. robot pulls from Rob's existing apps automatically and does the "what's my plan" / analysis layer itself via WhatsApp — see `fitness/CONTEXT.md` and the `fitness` persona (`.claude/agents/fitness.md` + mode skills under `fitness/`).
+No unified third-party app. robot pulls from Rob's existing apps automatically and does the "what's my plan" / analysis layer itself via WhatsApp — see `fitness/CONTEXT.md` and the `fitness` agent (`.claude/agents/fitness.md` + mode skills under `fitness/`).
 
 ## Current setup
 - **Hevy** — gym/strength session logging, including Simon's SL plan + accessories. Pulled automatically — recipe/auth/fragility in `fitness/CONTEXT.md` § Hevy, build history in `fitness/plans/01-hevy-integration.md`.

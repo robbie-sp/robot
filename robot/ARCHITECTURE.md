@@ -1,6 +1,8 @@
 # Architecture
 
-> Captures the platform decisions and domain structure for this personal AI steward. Updated as decisions are made.
+> Captures the platform decisions and structural design for this personal AI steward. Updated as decisions are made.
+>
+> This file covers *how the system is wired* — not what any given domain does. What a mode does lives in that mode's own `SKILL.md` (the `description:` frontmatter is the summary); domain preferences and format rules live in that domain's `CONTEXT.md`.
 
 ---
 
@@ -36,7 +38,7 @@ Inbound WhatsApp messages
         ↓
 ┌───────────────────────────────────┐
 │          ORCHESTRATOR             │
-│  robot/orchestrator/SKILL.md      │
+│  robot/r-orchestrator/SKILL.md    │
 │  • Routes by intent               │
 │  • Owns all WhatsApp sends        │
 │  • Handles cross-domain requests  │
@@ -44,10 +46,10 @@ Inbound WhatsApp messages
                │
     ┌──────────────┬──────────────┬──────────────┐
     ↓              ↓              ↓
-Scheduler persona  Kid-admin persona  Fitness persona
+Scheduler agent    Kid-admin agent    Fitness agent
 (subagent)         (subagent)         (subagent)
 .claude/agents/    .claude/agents/    .claude/agents/
-scheduler.md       kid-admin.md       fitness.md
+r-scheduler.md     kid-admin.md       fitness.md
 ```
 
 Routine triggers also route through the orchestrator:
@@ -62,7 +64,7 @@ Routine fires
   Orchestrator sends WhatsApp reply
 ```
 
-Domain skills **never send WhatsApp messages directly**. They return content to the orchestrator, which handles all outbound communication.
+Domain skills **never send WhatsApp messages directly**. They return content to the orchestrator, which handles all outbound communication. Domains also never call each other directly — any cross-domain hand-off (e.g. kid-admin flagging a diary date, fitness proposal replies that need scheduler to book them) is brokered by the orchestrator. The specifics of each hand-off are wired in `robot/r-orchestrator/SKILL.md`, not here.
 
 ---
 
@@ -71,121 +73,61 @@ Domain skills **never send WhatsApp messages directly**. They return content to 
 1. **WhatsApp** (primary mobile channel) — robot sends proactive messages (morning briefs, reminders, confirmations) to Rob's WhatsApp. Rob can reply with instructions or questions. Polling via a Routine checks for inbound messages. See `whatsapp.md` for channel setup.
 2. **Local Claude Code session** — direct access when at the computer, for anything ad hoc or interactive.
 
-Consequential actions (calendar events, emails sent) are proposed and confirmed via the WhatsApp thread, since Routines run unattended with no in-session approval step. Exceptions: invite accept/decline responses, and kid-admin's diary hand-off (see [Domains → Kids admin](#kids-admin-kid-admin)) — both are acted on immediately and the result is reported to Rob, rather than proposed and waited on.
+Consequential actions (calendar events, emails sent) are proposed and confirmed via the WhatsApp thread, since Routines run unattended with no in-session approval step. Exceptions: invite accept/decline responses, and kid-admin's diary hand-off (see `kid-admin/CONTEXT.md` → Diary hand-off protocol) — both are acted on immediately and the result is reported to Rob, rather than proposed and waited on.
 
 ---
 
 ## Domains
 
-### Scheduler (`scheduler/`)
+Three domains today: **scheduler**, **kid-admin**, **fitness**. Each lives in its own top-level folder (`scheduler/`, `kid-admin/`, `fitness/`) and follows the same shape — see [Domain skill pattern](#domain-skill-pattern) below for what that shape is. Registering a new domain means adding it to the orchestrator's routing table and domain-locations table (`robot/r-orchestrator/SKILL.md`) and to the table below — nothing else in this file changes per domain.
 
-Calendar awareness, event management, reminders.
-
-- **Connectors:** Google Calendar (primary calendar only)
-- **Persona:** `.claude/agents/scheduler.md` — invoked by the orchestrator via the Agent tool, never read inline. See [Domain skill pattern](#domain-skill-pattern) below.
-- **Mode skills:** `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`, plus the shared `memory-consolidate` mode (`robot/memory-consolidate/SKILL.md`, parameterized by domain — see `robot/memory.md`)
-- **Context:** `scheduler/CONTEXT.md`
-- **State:** `scheduler-state.json` in Drive (tracks invite IDs already surfaced to Rob) — see [Persistent state](#persistent-state-google-drive)
-- **Routines:**
-  - Morning brief + invite check — weekdays 7:30am, weekends 8:30am
-  - Weekly digest — Sundays 2pm
-
-**Scheduler modes:**
-
-| Mode | Triggered by | What it does |
+| Domain | Folder | Connector(s) |
 |---|---|---|
-| `morning-brief` | Morning scheduled task | Today + tomorrow events: name, time, location/link. Flags back-to-backs. Then runs invite-check. |
-| `invite-check` | Runs after morning-brief | Finds pending invites not yet asked about. Checks for conflicts. Asks Rob to accept/decline via WA. |
-| `weekly-digest` | Sunday 2pm task | Following week summary: early starts (<9am), evening events (>7pm), back-to-back days, key all-day events. |
-| `handle-request` | Inbound WA scheduling ask | Find free slots, create/reschedule/delete events, answer availability questions. |
-| `memory-consolidate` | Monthly memory-consolidation routine | Reads `scheduler-memory.md`, proposes `CONTEXT.md` § Learned additions via the shared skill, prunes the notes file — see `robot/memory.md`. |
+| Scheduler | `scheduler/` | Google Calendar (primary calendar only) |
+| Kid-admin | `kid-admin/` | Gmail (read-only) |
+| Fitness | `fitness/` | None — Hevy and Garmin are credential-based unofficial/community API pulls, not Google-connector-backed |
 
-Invite responses ("accept"/"decline") are routed via orchestrator → scheduler, acted on immediately, result reported.
-
-### Kids admin (`kid-admin/`)
-
-Monitors school email for Sam (Gordonbrock Primary) and Kate (Prendergast School) for anything Rob needs to act on or know about, cutting out newsletter noise.
-
-- **Connectors:** Gmail (read-only: `search_threads`, `get_message`, `get_thread`)
-- **Persona:** `.claude/agents/kid-admin.md` — invoked by the orchestrator via the Agent tool, never read inline. See [Domain skill pattern](#domain-skill-pattern) below.
-- **Mode skills:** `kid-admin/{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md` (`email-scan` is internal — shared by the other three, not orchestrator-routed), plus the shared `memory-consolidate` mode (`robot/memory-consolidate/SKILL.md`, parameterized by domain — see `robot/memory.md`)
-- **Context:** `kid-admin/CONTEXT.md`
-- **State:** `kid-admin-state.json` in Drive (scan cursor, currently-open flagged items, diary hand-off dedup) — see [Persistent state](#persistent-state-google-drive)
-- **Routines:** folded into the existing scheduler routines below, not a new schedule — `daily-brief` runs as part of the weekday/weekend morning-brief routine (self-silencing on non-school days) and `weekly-digest` runs as part of the Sunday weekly digest routine
-
-**Kid-admin modes:**
-
-| Mode | Triggered by | What it does |
-|---|---|---|
-| `email-scan` | Internal — called by the other three modes | Searches both schools' email domains since the last scan cursor, classifies actionable items (special-day instructions, clubs, homework, PT meetings, diary dates), updates `kid-admin-state.json`. |
-| `daily-brief` | Morning scheduled task | Special-day instructions, club deadlines, homework due, PT meetings due today/soon. Silent on weekends. |
-| `weekly-digest` | Sunday weekly-digest task | Week-ahead kids section: clubs, homework due, deadlines, diary items — appended after scheduler's own digest. |
-| `handle-request` | Inbound WA school/kids question | Answers from current state, re-scanning email only if the question implies new info. |
-| `memory-consolidate` | Monthly memory-consolidation routine | Reads `kid-admin-memory.md`, proposes `CONTEXT.md` § Learned additions via the shared skill, prunes the notes file — see `robot/memory.md`. |
-
-Diary-worthy items (inset days, sports days, performances) are flagged via a `[DIARY: ...]` trailer in a mode's output and handed to the scheduler persona by the orchestrator (`robot/orchestrator/SKILL.md` → Step 1b) to actually create the calendar event — kid-admin never touches the calendar directly. See `kid-admin/CONTEXT.md` → Diary hand-off protocol.
-
-Open items: kid-to-club mapping (taekwondo/design/wrap-around care/cheerleading) isn't yet confirmed; Prendergast's email pattern is assumed similar to Gordonbrock's Arbor-based setup but unverified; PDF/attachment parsing and WhatsApp/SMS channels are deferred.
-
-### Fitness (`fitness/`)
-
-Training log, coaching digest, weekly session proposals — training toward Hyrox Manchester Jan 2027.
-
-- **Connectors:** none — both Hevy and Garmin are credential-based unofficial/community API pulls (no MCP connector exists for either), not Google-connector-backed.
-- **Persona:** `.claude/agents/fitness.md` — invoked by the orchestrator via the Agent tool, never read inline. See [Domain skill pattern](#domain-skill-pattern) below.
-- **Mode skills:** `fitness/{weekly-review,propose-week,handle-request}/SKILL.md`, plus the internal (non-mode) `fitness/{hevy-sync,garmin-sync}/SKILL.md` data-pull skills and the shared `memory-consolidate` mode (`robot/memory-consolidate/SKILL.md`, parameterized by domain — see `robot/memory.md`)
-- **Context:** `fitness/CONTEXT.md`
-- **State:** `fitness-log.json` in Drive (training sessions, passive metrics, pending week proposal, rotating Hevy + Garmin auth tokens) — see [Persistent state](#persistent-state-google-drive)
-- **Routine:** Weekly review + proposal — Sundays 5:30pm (after the 2pm scheduler digest)
-- **Status:** Hevy and Garmin data pulls both built and confirmed live.
-
-**Fitness modes:**
-
-| Mode | Triggered by | What it does |
-|---|---|---|
-| `weekly-review` | Sunday scheduled task | Pulls Hevy strength history via `fitness-hevy-sync` and Garmin run/ride activities + passive metrics via `fitness-garmin-sync`, merges into `fitness-log.json`, analyses against goals/progress markers, produces the coaching digest. Then runs `propose-week`. |
-| `propose-week` | Runs after weekly-review, same run | Builds next week's sessions from the fixed template in `fitness/04-weekly-plan.md`, adjusted for adherence/soreness; writes `pending_week_proposal`. |
-| `handle-request` | Inbound WA fitness question, manual note, or reply to a pending proposal | Answers ad hoc questions, logs manual/subjective notes (soreness, knee flags), or interprets proposal feedback into an approved session list for the cross-domain hand-off to scheduler. |
-| `memory-consolidate` | Monthly memory-consolidation routine | Reads `fitness-memory.md`, proposes `CONTEXT.md` § Learned additions via the shared skill, prunes the notes file — see `robot/memory.md`. |
-
-Proposal replies are routed via orchestrator → fitness (interprets) → scheduler (books), acted on immediately, one confirmation reported — see `robot/orchestrator/SKILL.md` → Fitness proposal replies.
-
----
-
-## Skills
-
-| Skill | Location | Role |
-|---|---|---|
-| `whatsapp-inbound-poll` | `robot/whatsapp-skill/SKILL.md` | Polls WA Note to Self thread; passes new messages to orchestrator; writes state |
-| `orchestrator` | `robot/orchestrator/SKILL.md` | Routes all requests to domain skills; owns all WA sends; owns all interaction logging; owns error/warning flagging |
-| `scheduler` (persona) | `.claude/agents/scheduler.md` + `scheduler/{mode}/SKILL.md` | All calendar and scheduling logic, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
-| `kid-admin` (persona) | `.claude/agents/kid-admin.md` + `kid-admin/{mode}/SKILL.md` | All school/kids-admin email monitoring, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
-| `fitness` (persona) | `.claude/agents/fitness.md` + `fitness/{mode}/SKILL.md` | Training log, coaching digest, weekly session proposals, invoked as a subagent — see [Domain skill pattern](#domain-skill-pattern) |
-| `memory-consolidate` (shared) | `robot/memory-consolidate/SKILL.md` | Promotes durable notes from `<domain>-memory.md` into `CONTEXT.md` via a monthly PR; invoked by both domain personas, parameterized by domain name rather than duplicated per domain — see `robot/memory.md` |
-
-A few scripts back specific skills, rather than Claude re-deriving multi-step logic from prose each run — everything else in this repo is Claude following the `.md` specs above:
-- `robot/scripts/warning_digest.py` — stdlib-only. Filters the interaction log to warnings in the trailing window. See `robot/logging.md` → Flagging.
-- `robot/scripts/hevy_sync.py` — stdlib-only. Refreshes Hevy auth and pulls workout history, backing `fitness/hevy-sync/SKILL.md`. See `fitness/CONTEXT.md` § Hevy.
-- `robot/scripts/garmin_sync.py` — depends on the third-party `garminconnect` package (installed fresh each run, see `fitness/garmin-sync/SKILL.md`). Resumes/refreshes a Garmin session and pulls run/ride activities plus passive metrics. See `fitness/CONTEXT.md` § Garmin.
+For what each domain does, its state file, and its routine schedule, see that domain's own `CONTEXT.md` and the [Routines](#routines) and [Persistent state](#persistent-state-google-drive) sections below.
 
 ---
 
 ## Domain skill pattern
 
-Every domain (scheduler, kid-admin, and fitness today) follows the same shape:
+Every domain follows the same shape:
 
-1. **`.claude/agents/<domain>.md`** — a persona, not a skill description. Frame it in first person as an assistant ("You are Rob's `<domain>` assistant...") with exactly the tools that domain needs — the relevant MCP connector tools plus `Read` and `Skill` — nothing else. This is what the orchestrator invokes via the Agent tool (`subagent_type: '<domain>'`); it never reads domain files inline.
+1. **`.claude/agents/<domain>.md`** — an agent, not a skill description. Frame it in first person as an assistant ("You are Rob's `<domain>` assistant...") with exactly the tools that domain needs — the relevant MCP connector tools plus `Read`, `Skill`, and `ToolSearch` — nothing else. `ToolSearch` is there because MCP connector tools can start in a deferred, not-yet-callable state in a fresh session; an agent's first action should be resolving its own MCP tools via `ToolSearch` before doing anything else. This is what the orchestrator invokes via the Agent tool (`subagent_type` normally matches the domain name, e.g. `'kid-admin'` — the one exception is scheduler, whose agent is named `r-scheduler` to avoid a name collision with a bundled generic skill also called `scheduler`, see the `orchestrator`/`r-orchestrator` naming note in the [robot/ folder](#robot-folder) table below); it never reads domain files inline.
 2. **`<domain>/CONTEXT.md`** — format rules and domain preferences, single source of truth per the no-duplication rule.
 3. **`<domain>/<mode>/SKILL.md`** — one skill file per mode, with a domain-prefixed skill `name:` (e.g. `kid-admin-weekly-digest`) so mode names don't collide across domains. Each ends its output with the reply text, optionally trailed by `[WARNING: <detail>]` or `[ERROR: <detail>]` per `robot/logging.md`.
-4. Register the domain in the orchestrator's routing table and domain-locations table (`robot/orchestrator/SKILL.md`) and in this file's Domains/Skills sections.
+4. Register the domain in the orchestrator's routing table and domain-locations table (`robot/r-orchestrator/SKILL.md`) and in this file's Domains table.
 
-A domain can also have internal (non-mode) skills that aren't directly nameable by the orchestrator — e.g. `fitness/hevy-sync/SKILL.md` (invoked only by `fitness-weekly-review` to keep the Hevy API's mechanics out of that skill's own file) or `kid-admin/email-scan/SKILL.md` (invoked by all three of kid-admin's other modes to keep the Gmail search/classify logic in one place). These still get a domain-prefixed `name:` (collision-avoidance still applies) but aren't listed as a "mode" anywhere the orchestrator routes to. Whether an internal skill also emits its own `[WARNING:]`/`[ERROR:]` marker (per `robot/logging.md`) or returns bare structured data for its caller to translate is a per-skill choice, not a fixed rule — `kid-admin/email-scan` does the former, `fitness/hevy-sync` and `fitness/garmin-sync` the latter (see each skill's own file).
+A domain can also have internal (non-mode) skills that aren't directly nameable by the orchestrator — e.g. `fitness/hevy-sync/SKILL.md` (invoked only by `fitness-weekly-review` to keep the Hevy API's mechanics out of that skill's own file) or `kid-admin/email-scan/SKILL.md` (invoked by all three of kid-admin's other modes to keep the Gmail search/classify logic in one place). These still get a domain-prefixed `name:` (collision-avoidance still applies) but aren't listed as a "mode" anywhere the orchestrator routes to. Whether an internal skill also emits its own `[WARNING:]`/`[ERROR:]` marker (per `robot/logging.md`) or returns bare structured data for its caller to translate is a per-skill choice, not a fixed rule.
+
+Some internal skills are themselves backed by a script, rather than Claude re-deriving multi-step logic from prose each run — everything else in this repo is Claude following the `.md` specs above. A script lives alongside the skill it backs (e.g. `fitness/hevy-sync/hevy_sync.py` backs `fitness/hevy-sync/SKILL.md`), not in a central location, so the pairing is obvious from the folder. `robot/scripts/` holds the one exception: scripts that back robot-level infrastructure rather than any single domain (see [robot/ folder](#robot-folder) below).
 
 One deliberate exception to point 3: the `memory-consolidate` mode isn't a domain-prefixed skill file — every domain invokes the same shared `robot/memory-consolidate/SKILL.md`, parameterized by domain name, to avoid a near-duplicate copy per domain. See `robot/memory.md`.
 
-Scheduler is the reference implementation: `.claude/agents/scheduler.md` + `scheduler/CONTEXT.md` + `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`. Kid-admin and fitness both follow the same shape, each with their own internal skill as above.
+Scheduler is the reference implementation: `.claude/agents/r-scheduler.md` + `scheduler/CONTEXT.md` + `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`. Kid-admin and fitness both follow the same shape, each with their own internal skill(s) as above.
 
-The driver for this shape is cleaner skills, smaller per-call context, and easier extension — not permission fragmentation. One persona owns its domain's full tool set; splitting further by permission profile is a deliberate non-goal unless a concrete need arises. Fitness's persona additionally has `Bash` (for running `robot/scripts/hevy_sync.py` and `robot/scripts/garmin_sync.py`) — the tool set is "whatever the domain needs," not a fixed template every persona must match.
+The driver for this shape is cleaner skills, smaller per-call context, and easier extension — not permission fragmentation. One agent owns its domain's full tool set; splitting further by permission profile is a deliberate non-goal unless a concrete need arises. An agent's tool set is "whatever the domain needs," not a fixed template every agent must match — e.g. fitness's agent has `Bash` (for its data-pull scripts) where scheduler's and kid-admin's don't.
+
+---
+
+## robot/ folder
+
+Files that aren't specific to any one domain — shared mechanics used by every domain, or infrastructure the orchestrator itself owns.
+
+| File | Role |
+|---|---|
+| `robot/ARCHITECTURE.md` | This file |
+| `robot/whatsapp.md` | WhatsApp channel setup and conventions |
+| `robot/logging.md` | Interaction log schema and Drive append mechanics |
+| `robot/memory.md` | Domain memory mechanism — `MEMORY.md` capture, monthly `CONTEXT.md` promotion via PR |
+| `robot/r-orchestrator/SKILL.md` | Central orchestrator — routes all requests, owns all WhatsApp sends and all interaction logging |
+| `robot/memory-consolidate/SKILL.md` | Shared memory-promotion skill, invoked by every domain agent's `memory-consolidate` mode (see [Domain skill pattern](#domain-skill-pattern)) |
+| `robot/whatsapp-skill/SKILL.md` | WhatsApp inbound poll skill (thin reader/router) |
+| `robot/scripts/warning_digest.py` | Backs the weekly warning-digest check — see `robot/logging.md` → Flagging |
+
+**Naming note:** this environment ships a bundled, first-party `anthropic-skills` plugin with generic skills of its own — including ones named `orchestrator`, `scheduler`, `morning`, `schedule`, `whatsapp-inbound-poll`, and `consolidate-memory`. A same-named repo skill or agent is ambiguous to the Skill tool's name-based lookup and can silently resolve to the bundled generic version instead of this repo's own, even when the calling prompt references the repo file by path (confirmed: the `orchestrator` skill collided this way in practice — the bundled version was served instead of `robot/orchestrator/SKILL.md`, missing this repo's kid-admin routing, logging, and diary hand-off). The fix is an `r-` prefix on any identifier that actually collides: `robot/orchestrator/SKILL.md`'s skill `name:` is `r-orchestrator`, and `.claude/agents/scheduler.md` was renamed to `.claude/agents/r-scheduler.md` with `subagent_type: 'r-scheduler'`. Apply the same prefix to any future skill/agent name if it turns out to collide — most repo names (the domain-prefixed mode skills, `kid-admin`, `fitness`) don't and don't need it.
 
 ---
 
@@ -211,7 +153,7 @@ Routine cron expressions run in **UTC** with no automatic DST adjustment — the
 There is no platform-level memory system — each Routine run and each local Claude Code session starts fresh. Continuity across runs is entirely file-based, held in a Google Drive folder rather than committed to git (state used to be git-committed; that stopped once Drive was live — see `robot/drive-state-migration.md` history if it still exists).
 
 - **Folder:** `Robot State` — https://drive.google.com/drive/folders/1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv (ID `1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv`)
-- **Files:** `whatsapp-state.json`, `scheduler-state.json`, `kid-admin-state.json`, `fitness-log.json` (sessions, passive metrics, pending week proposal, rotating Hevy auth tokens — see `fitness/CONTEXT.md`), `robot-log-<YYYY-MM>.jsonl` (interaction log, one file per month — see `robot/logging.md`), `scheduler-memory.md` / `kid-admin-memory.md` / `fitness-memory.md` (short-term notes, auto-written by the orchestrator, consolidated into `CONTEXT.md` monthly via a PR — see `robot/memory.md`)
+- **Files:** `whatsapp-state.json`, `scheduler-state.json`, `kid-admin-state.json`, `fitness-log.json` (see `fitness/CONTEXT.md` § Training log schema), `robot-log-<YYYY-MM>.jsonl` (interaction log, one file per month — see `robot/logging.md`), `scheduler-memory.md` / `kid-admin-memory.md` / `fitness-memory.md` (short-term notes, auto-written by the orchestrator, consolidated into each domain's `CONTEXT.md` monthly via a PR — see `robot/memory.md`)
 - **Connector:** Google Drive MCP — tools appear as `search_files`, `create_file`, `download_file_content`, `read_file_content`, `get_file_metadata`, `get_file_permissions`, `copy_file`, `list_recent_files`. **No update or delete tool exists on this connector.**
 
 Because there's no way to overwrite or delete a file in place, state I/O uses a create-new + read-latest pattern:
@@ -227,10 +169,3 @@ Because there's no way to overwrite or delete a file in place, state I/O uses a 
 2. The previous version is **not** deleted — the folder accumulates one file per write, since there's no delete tool available. Periodically clear out stale versions by hand in the [Drive folder](https://drive.google.com/drive/folders/1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv) — this is a known, accepted tradeoff, not a bug.
 
 Domain-specific context that shouldn't rely on conversational memory (e.g. kids' school structure, current training programme) is stored as files in the relevant domain folder in this repo, not in Drive.
-
----
-
-## What is still to define
-
-- [ ] Kid-admin: kid-to-club mapping, confirmation of Prendergast's email pattern, whether wrap-around care needs a separate provider channel
-- [ ] Domain memory: `gh pr create` from a Routine is unverified — confirm `gh` is authenticated against this repo on the first live monthly consolidation run, or fall back per `robot/memory.md` → PR mechanics

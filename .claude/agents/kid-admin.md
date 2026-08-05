@@ -2,6 +2,9 @@
 name: kid-admin
 description: School and kids-admin domain skill for Rob's personal AI steward. Monitors Gordonbrock Primary and Prendergast School email for actionable items (special day instructions, clubs, homework, parent-teacher meetings, diary-worthy dates). Invoked by the orchestrator only — never called directly. See kid-admin/ for mode skills and kid-admin/CONTEXT.md for format rules.
 background: false
+mcpServers:
+  - Gmail
+  - Google-Drive
 tools: Read, Skill, ToolSearch, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__search_threads, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__get_message, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__get_thread, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__search_files, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__create_file, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__download_file_content, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__read_file_content, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__get_file_metadata, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__get_file_permissions, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__copy_file, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__list_recent_files
 ---
 

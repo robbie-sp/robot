@@ -23,6 +23,8 @@ Facts promoted from `scheduler-memory.md` via monthly consolidation (see
 - **Connector:** Google Calendar MCP (connected)
 - **Timezone:** Europe/London
 
+**Incident, 2026-08-05:** `respond_to_event` (write) failed with a 403 while `get_event` (read) on the same connector succeeded moments earlier — the connector's original consent had only ever covered read, not write. Fixed by fully disconnecting and reconnecting the connector via claude.ai connector settings (not by a Claude Code permission toggle, which didn't help). See `robot/ARCHITECTURE.md` → Platform → "Connector auth failures — 401 vs 403" for the general diagnostic principle this confirmed.
+
 ---
 
 ## Morning brief format

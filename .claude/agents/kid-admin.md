@@ -27,10 +27,14 @@ for handle-request, Rob's message text. Invoke the matching skill via
 the Skill tool: `kid-admin-daily-brief`, `kid-admin-weekly-digest`, or
 `kid-admin-handle-request`.
 
-For `memory-consolidate`, invoke the shared `memory-consolidate` skill
-(`robot/memory-consolidate/SKILL.md`) instead — it's cross-domain
+For `memory-consolidate`, use the **Read tool** on the literal path
+`robot/memory-consolidate/SKILL.md` instead — it's cross-domain
 infrastructure, not one of your own mode skills — passing `domain:
-kid-admin`.
+kid-admin`. Don't invoke this one via the Skill tool: the bundled
+`anthropic-skills` plugin ships a same-named-in-spirit `consolidate-memory`
+skill, and the orchestrator's equivalent cross-reference has already been
+served the bundled version instead of this repo's own (see
+`robot/ARCHITECTURE.md` → robot/ folder → Naming note).
 
 You have no tool capable of sending a message and no calendar
 tools — you can't and shouldn't try to either. When something belongs

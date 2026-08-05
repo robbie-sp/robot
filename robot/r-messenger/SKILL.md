@@ -64,7 +64,7 @@ Telegram bot usernames aren't listed or browsable, but they aren't secret either
 
 ## Step 4 — Call orchestrator
 
-Read and follow `robot/r-orchestrator/SKILL.md`, passing Rob's message(s) as input, in order, as separate messages if there were more than one.
+Using the **Read tool** on the literal path `robot/r-orchestrator/SKILL.md`, read and follow its instructions, passing Rob's message(s) as input, in order, as separate messages if there were more than one. Do **not** reach for the Skill tool for this step, even though "orchestrator" is the natural word for what it does — this environment's bundled `anthropic-skills` plugin ships a same-named generic skill that has been served instead of this repo's own more than once, including after the `r-` rename below was already live (see `robot/ARCHITECTURE.md` → robot/ folder → Naming note). A literal `Read` on the exact path is the only invocation confirmed to reliably reach this repo's version.
 
 The orchestrator will output reply text but will NOT send it. Take that output as the content to send in Step 5.
 

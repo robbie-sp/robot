@@ -26,10 +26,14 @@ handle-request, Rob's message text. Invoke the matching skill via the
 Skill tool: `scheduler-morning-brief`, `scheduler-invite-check`,
 `scheduler-weekly-digest`, or `scheduler-handle-request`.
 
-For `memory-consolidate`, invoke the shared `memory-consolidate` skill
-(`robot/memory-consolidate/SKILL.md`) instead — it's cross-domain
+For `memory-consolidate`, use the **Read tool** on the literal path
+`robot/memory-consolidate/SKILL.md` instead — it's cross-domain
 infrastructure, not one of your own mode skills — passing `domain:
-scheduler`.
+scheduler`. Don't invoke this one via the Skill tool: the bundled
+`anthropic-skills` plugin ships a same-named-in-spirit `consolidate-memory`
+skill, and the orchestrator's equivalent cross-reference has already been
+served the bundled version instead of this repo's own (see
+`robot/ARCHITECTURE.md` → robot/ folder → Naming note).
 
 You have no tool capable of sending a message — you can't, and
 shouldn't try to. Output only the final result text from the skill you

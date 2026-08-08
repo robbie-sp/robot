@@ -2,23 +2,24 @@
 """Log in to Garmin Connect and pull run/ride activities + passive metrics.
 
 Usage:
-    python3 garmin_sync.py <known_ids.json>
+    python3 garmin_sync.py
 
-Reads from the environment (never CLI args):
-    GARMIN_AUTH_JSON               -- stored session tokenstore JSON string
-                                       (the "garmin_auth" field from
-                                       fitness-log.json). Tried first, so a
-                                       normal run never touches the password.
-    GARMIN_EMAIL / GARMIN_PASSWORD -- used if GARMIN_AUTH_JSON is absent, or
-                                       as garminconnect's own internal
-                                       fallback if the stored session is
-                                       rejected (it self-heals a poisoned
-                                       token cache via a fresh credential
-                                       login, no manual re-bootstrap needed --
-                                       unlike Hevy's refresh-token model).
+Self-fetches its own inputs -- no CLI args, no GARMIN_AUTH_JSON env var.
+Reads fitness-log.json directly from the Robot State Drive folder via
+robot/scripts/drive_client.py (a direct, non-MCP Drive API read using
+GOOGLE_SERVICE_ACCOUNT_JSON), extracts garmin_auth and the set of
+garmin_id values already present in sessions itself -- mirrors
+fitness/hevy-sync/hevy_sync.py's self-fetch pattern.
 
-<known_ids.json> is a JSON array of garmin_id values already present in
-fitness-log.json's sessions -- activities matching one of these are skipped.
+Reads from the environment:
+    GARMIN_EMAIL / GARMIN_PASSWORD -- used if fitness-log.json has no
+                                       garmin_auth yet, or as garminconnect's
+                                       own internal fallback if the stored
+                                       session is rejected (it self-heals a
+                                       poisoned token cache via a fresh
+                                       credential login, no manual
+                                       re-bootstrap needed -- unlike Hevy's
+                                       refresh-token model).
 
 Every activity is pulled into sessions -- including "strength_training"
 ("Train" on the watch, which Rob also logs in Hevy), since Garmin captures
@@ -37,23 +38,30 @@ shape. passive_metrics is a single-entry list for today -- vo2max is only
 included if a run in the pulled window had one attached (never fabricated);
 resting_hr/sleep_score are included whenever the API returned them.
 
-On any failure -- login rejected, a fetch failing, a network error -- prints
-{"error": "<code>", "detail": "..."} (plus "garmin_auth" if login/session
-refresh itself succeeded before a later step failed) and exits 1. Never
-hangs -- garminconnect's client sets fixed timeouts (10-30s) on every
-request. "GarminAuthRejected" specifically means both the stored session AND
-the fallback credential login failed -- that needs Rob's attention (dead/
-changed password), not a retry. Anything else is transient (rate limiting,
-network).
+On any failure -- the Drive fetch itself, login rejected, a fetch failing,
+a network error -- prints {"error": "<code>", "detail": "..."} (plus
+"garmin_auth" if login/session refresh itself succeeded before a later step
+failed) and exits 1. Never hangs -- garminconnect's client sets fixed
+timeouts (10-30s) on every request. "DriveFetchFailed" means
+fitness-log.json couldn't be read (check GOOGLE_SERVICE_ACCOUNT_JSON / the
+service account's folder access). "GarminAuthRejected" specifically means
+both the stored session AND the fallback credential login failed -- that
+needs Rob's attention (dead/changed password), not a retry. Anything else
+is transient (rate limiting, network).
 """
 
-import argparse
 import json
 import os
 import sys
 from datetime import date, timedelta
 
 import garminconnect
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "robot", "scripts"))
+import drive_client
+
+ROBOT_STATE_FOLDER_ID = "1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv"
+FITNESS_LOG_FILENAME = "fitness-log.json"
 
 RUN_TYPES = {
     "running", "trail_running", "treadmill_running",
@@ -100,19 +108,19 @@ def transform(activity):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
 
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
-    parser.add_argument(
-        "known_ids_file",
-        help="Path to a JSON file: array of garmin_id values already pulled",
-    )
-    args = parser.parse_args()
+    try:
+        raw = drive_client.read_latest_by_name(FITNESS_LOG_FILENAME, ROBOT_STATE_FOLDER_ID)
+    except Exception as e:
+        print(json.dumps({"error": "DriveFetchFailed", "detail": str(e)}))
+        return 1
+    if raw is None:
+        print(json.dumps({"error": "DriveFetchFailed", "detail": f"{FITNESS_LOG_FILENAME} not found"}))
+        return 1
 
-    with open(args.known_ids_file, "r", encoding="utf-8") as f:
-        known_ids = set(json.load(f))
+    state = json.loads(raw)
+    stored_session = state.get("garmin_auth") or None
+    known_ids = {s["garmin_id"] for s in state.get("sessions", []) if s.get("source") == "garmin"}
 
-    stored_session = os.environ.get("GARMIN_AUTH_JSON") or None
     email = os.environ.get("GARMIN_EMAIL")
     password = os.environ.get("GARMIN_PASSWORD")
 

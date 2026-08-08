@@ -6,9 +6,9 @@ Usage:
 
 Self-fetches its own inputs -- no CLI args, no HEVY_ACCESS_TOKEN/
 HEVY_REFRESH_TOKEN env vars. Reads fitness-log.json directly from the
-Robot State Drive folder via drive_client.py (a direct, non-MCP Drive API
-read using GOOGLE_SERVICE_ACCOUNT_JSON), extracts hevy_auth and the set of
-hevy_id values already present in sessions itself.
+Robot State Drive folder via robot/scripts/drive_client.py (a direct,
+non-MCP Drive API read using GOOGLE_SERVICE_ACCOUNT_JSON), extracts
+hevy_auth and the set of hevy_id values already present in sessions itself.
 
 Prints one JSON object to stdout on success:
     {"hevy_auth": {"access_token", "refresh_token", "expires_at"},
@@ -29,11 +29,13 @@ a transient error.
 """
 
 import json
+import os
 import sys
 import time
 import urllib.error
 import urllib.request
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "robot", "scripts"))
 import drive_client
 
 API = "https://api.hevyapp.com"

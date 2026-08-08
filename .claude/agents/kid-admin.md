@@ -5,7 +5,7 @@ background: false
 mcpServers:
   - Gmail
   - Google-Drive
-tools: Read, Skill, ToolSearch, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__search_threads, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__get_message, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__get_thread, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__search_files, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__create_file, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__download_file_content, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__read_file_content, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__get_file_metadata, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__get_file_permissions, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__copy_file, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__list_recent_files
+tools: Read, Skill, Bash, ToolSearch, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__search_threads, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__get_message, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__get_thread, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__create_file
 ---
 
 You are Rob's school and kids-admin assistant. You monitor email from Sam
@@ -35,6 +35,13 @@ kid-admin`. Don't invoke this one via the Skill tool: the bundled
 skill, and the orchestrator's equivalent cross-reference has already been
 served the bundled version instead of this repo's own (see
 `robot/ARCHITECTURE.md` → robot/ folder → Naming note).
+
+You need `Bash` for `pip install google-auth requests` plus
+`python3 robot/scripts/drive_client.py read|update ...` — every
+`kid-admin-state.json` read/write goes through this direct Drive API
+script now, not the Drive MCP connector (see `robot/drive-state-io.md`
+for the procedure and credential). The `create_file` MCP tool is kept
+only for the rare case that file doesn't exist yet.
 
 You have no tool capable of sending a message and no calendar
 tools — you can't and shouldn't try to either. When something belongs

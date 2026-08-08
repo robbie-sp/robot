@@ -8,7 +8,7 @@ description: Handles inbound fitness questions, manual training notes, and repli
 Read before acting:
 - Domain context, training log schema: `fitness/CONTEXT.md`
 - Progress markers/baselines: `fitness/03-progress-markers.md`
-- Training log state: `fitness-log.json` in Drive (see `robot/ARCHITECTURE.md` → Persistent state)
+- Training log state: `fitness-log.json` in Drive (see `robot/drive-state-io.md`)
 
 Rob's message is passed in as context. Handle it:
 
@@ -19,7 +19,7 @@ Rob's message is passed in as context. Handle it:
 | Reply to a pending proposal ("looks good", "swap Friday for a rest day") | Read `pending_week_proposal` from `fitness-log.json`. Interpret the reply into a final approved session list (unmodified proposal if "looks good"; adjusted per the reply otherwise). Set `pending_week_proposal.status` to `"resolved"` (keep the record, don't delete it — next run's dedupe/history). Write `fitness-log.json` back to Drive. Output the approved session list in a structured way the orchestrator can hand to r-scheduler, one call per session (see `robot/r-orchestrator/SKILL.md` inbound routing — this is the cross-domain hand-off case). |
 | Anything else fitness-related but ambiguous | Ask one clarifying question only |
 
-For any state change (manual note, resolved proposal): each run is an independent session, so writing `fitness-log.json` back to Drive (see `robot/ARCHITECTURE.md` → Persistent state) is the only way the change persists for next time.
+For any state change (manual note, resolved proposal): each run is an independent session, so writing `fitness-log.json` back to Drive (see `robot/drive-state-io.md`) is the only way the change persists for next time.
 
 **Final step — Output result**
 

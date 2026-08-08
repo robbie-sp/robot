@@ -7,10 +7,10 @@ description: Searches both schools' email domains for new messages, classifies a
 
 Read before acting:
 - Domain/kids info and classification rules: `kid-admin/CONTEXT.md`
-- State: `kid-admin-state.json` in Drive (see `robot/ARCHITECTURE.md` → Persistent state)
+- State: `kid-admin-state.json` in Drive (see `robot/drive-state-io.md`)
 
-**Step 1 — Read kid-admin-state.json** from Drive (see `robot/ARCHITECTURE.md`
-→ Persistent state). No file found = first run: use `last_scanned_at` =
+**Step 1 — Read kid-admin-state.json** from Drive (see `robot/drive-state-io.md`).
+No file found = first run: use `last_scanned_at` =
 14 days ago, and empty lists for `seen_message_ids`, `open_items`,
 `flagged_diary_ids`.
 
@@ -50,7 +50,7 @@ trailer line per CONTEXT.md → Diary hand-off protocol, and add its id to
 
 Set `last_scanned_at` to now. Add all newly-seen message ids to
 `seen_message_ids` (trim to the most recent ~200). Write the updated
-file to Drive (see `robot/ARCHITECTURE.md` → Persistent state). Each run
+file to Drive (see `robot/drive-state-io.md`). Each run
 is an independent session with no memory of prior runs — the only
 continuity is this file in Drive.
 

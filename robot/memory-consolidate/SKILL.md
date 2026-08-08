@@ -9,7 +9,7 @@ Read before acting:
 - Mechanism definition: `robot/memory.md`
 - The calling agent passes a `domain` value (e.g. `scheduler`, `fitness`) — everything below is relative to that domain: `<domain>-memory.md` (Drive) and `<domain>/CONTEXT.md` (this repo).
 
-**Step 1 — Read `<domain>-memory.md`** from Drive (see `robot/ARCHITECTURE.md` → Persistent state for the read procedure). No file found (first run for this domain, nothing captured yet) → nothing to propose, skip to Step 4 with an empty result.
+**Step 1 — Read `<domain>-memory.md`** from Drive (see `robot/drive-state-io.md` for the read procedure). No file found (first run for this domain, nothing captured yet) → nothing to propose, skip to Step 4 with an empty result.
 
 **Step 2 — Read `<domain>/CONTEXT.md`**, in full, paying particular attention to the existing `## Learned` section and any other section a note might already be reflected in.
 
@@ -20,7 +20,7 @@ For each line:
 - Durable, not yet reflected anywhere in `CONTEXT.md` → keep as a **proposal**: one `- [YYYY-MM-DD] <fact>` line for `## Learned`, dated with today's date (not the note's original date).
 - Genuinely unclear whether it's durable yet (e.g. only mentioned once, might have been a one-off) → leave it in `<domain>-memory.md` unpruned, to be reconsidered next month once there's more signal.
 
-**Step 4 — Write the pruned `<domain>-memory.md`** back to Drive (create-new + read-latest, per `robot/ARCHITECTURE.md` → Persistent state) — containing only the notes carried over per Step 3's third bullet. If nothing was pruned and nothing needs to change, skip the write. If Step 1 found no file, skip this step too.
+**Step 4 — Write the pruned `<domain>-memory.md`** back to Drive (read/update procedure per `robot/drive-state-io.md`) — containing only the notes carried over per Step 3's third bullet. If nothing was pruned and nothing needs to change, skip the write. If Step 1 found no file, skip this step too.
 
 **Step 5 — Output result**
 

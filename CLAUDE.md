@@ -17,7 +17,7 @@ robot/           # Core robot files: architecture, orchestrator, skills, cross-d
 
 Each domain folder (`scheduler/`, `kid-admin/`, `fitness/`) has a `CONTEXT.md` plus one skill folder per mode, and all three follow the same structural pattern — see `robot/ARCHITECTURE.md` → Domain skill pattern for what that pattern is. `robot/` holds the files that aren't specific to any one domain — see `robot/ARCHITECTURE.md` → robot/ folder for the breakdown.
 
-Persistent state (messenger polling cursor, scheduler invite tracking, training log, etc.) lives in Google Drive, not as files in this repo — see `robot/ARCHITECTURE.md` → Persistent state. Don't look for local state files.
+Persistent state (messenger polling cursor, scheduler invite tracking, training log, etc.) lives in Google Drive, not as files in this repo — see `robot/ARCHITECTURE.md` → Persistent state for the file list, `robot/drive-state-io.md` for how reads/writes actually work. Don't look for local state files.
 
 When Rob says "robot" in conversation, he means the `robot/` subfolder (not the project root).
 

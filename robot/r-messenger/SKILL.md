@@ -23,7 +23,7 @@ The orchestrator has finished processing and is passing you content to send to R
 
 ## Step 1 — Read state
 
-Read `messenger-state.json` from Drive (see `robot/ARCHITECTURE.md` → Persistent state for the read procedure):
+Read `messenger-state.json` from Drive (see `robot/drive-state-io.md` for the read procedure):
 ```json
 {
   "chat_id": "<Telegram chat id, or null if not yet bootstrapped>",
@@ -78,7 +78,7 @@ Send each piece of content to Rob (see `robot/telegram.md` for send mechanics of
 
 ## Step 6 — Update state
 
-Write `messenger-state.json` to Drive (see `robot/ARCHITECTURE.md` → Persistent state for the write procedure):
+Write `messenger-state.json` to Drive (see `robot/drive-state-io.md` for the write procedure):
 - `chat_id`: the bootstrapped or existing chat id
 - `last_update_id`: the highest `update_id` seen this run (or unchanged if nothing new was fetched)
 

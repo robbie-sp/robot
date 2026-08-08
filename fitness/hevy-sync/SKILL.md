@@ -5,7 +5,7 @@ description: Pulls Rob's strength-training history from Hevy's unofficial API. R
 
 # Fitness — hevy-sync
 
-Single point of contact for Hevy I/O. Its job is turning the current `hevy_auth` token pair plus the set of already-known workout ids into a fresh token pair plus any genuinely new sessions. As of the direct Drive API trial (`robot/ARCHITECTURE.md` § Persistent state), it fetches those inputs itself — a direct, non-MCP read of `fitness-log.json` via `hevy-sync/drive_client.py` — rather than being handed them by the caller. It still does not *write* `fitness-log.json`, and it does not analyse, format, or send anything: the caller (`fitness-weekly-review`) still owns the write, so there's exactly one writer for that file per run.
+Single point of contact for Hevy I/O. Its job is turning the current `hevy_auth` token pair plus the set of already-known workout ids into a fresh token pair plus any genuinely new sessions. As of the direct Drive API migration (`robot/drive-state-io.md`), it fetches those inputs itself — a direct, non-MCP read of `fitness-log.json` via `robot/scripts/drive_client.py` — rather than being handed them by the caller. It still does not *write* `fitness-log.json`, and it does not analyse, format, or send anything: the caller (`fitness-weekly-review`) still owns the write, so there's exactly one writer for that file per run.
 
 Background on the API itself (auth model, endpoint findings, error signals, why this needed reverse-engineering) lives in `fitness/CONTEXT.md` § Hevy and `fitness/plans/01-hevy-integration.md` — read those for the "why"; this file is only the "how to run it."
 
@@ -19,7 +19,7 @@ Background on the API itself (auth model, endpoint findings, error signals, why 
 python3 fitness/hevy-sync/hevy_sync.py
 ```
 
-No arguments, no env vars to set inline — the script self-fetches `hevy_auth` and the known `hevy_id` set from `fitness-log.json` via `drive_client.py`, which reads `GOOGLE_SERVICE_ACCOUNT_JSON` from the environment (already present as a Routine/environment default — see `fitness/CONTEXT.md` § Data sources & auth, don't pass it inline).
+No arguments, no env vars to set inline — the script self-fetches `hevy_auth` and the known `hevy_id` set from `fitness-log.json` via `robot/scripts/drive_client.py`, which reads `GOOGLE_SERVICE_ACCOUNT_JSON` from the environment (already present as a Routine/environment default — see `fitness/CONTEXT.md` § Data sources & auth, don't pass it inline).
 
 **Step 2 — Handle the result**
 

@@ -22,8 +22,8 @@ Facts promoted from `fitness-memory.md` via monthly consolidation (see
 - `05-knee-care-and-warmup.md` — MRI findings, physio programs, VMO warm-up protocol
 - `06-tooling-notes.md` — tracking-tool decision record (Hevy + Garmin both automated)
 - `weekly-review/SKILL.md`, `propose-week/SKILL.md`, `handle-request/SKILL.md` — the three mode skills, invoked by the `fitness` agent (`.claude/agents/fitness.md`)
-- `hevy-sync/SKILL.md` — specialist skill wrapping the Hevy data pull, invoked by `fitness-weekly-review` (backed by `hevy-sync/hevy_sync.py`, which self-fetches its inputs from Drive via `hevy-sync/drive_client.py`)
-- `garmin-sync/SKILL.md` — specialist skill wrapping the Garmin data pull, invoked by `fitness-weekly-review` (backed by `garmin-sync/garmin_sync.py`)
+- `hevy-sync/SKILL.md` — specialist skill wrapping the Hevy data pull, invoked by `fitness-weekly-review` (backed by `hevy-sync/hevy_sync.py`, which self-fetches its inputs from Drive via `robot/scripts/drive_client.py`)
+- `garmin-sync/SKILL.md` — specialist skill wrapping the Garmin data pull, invoked by `fitness-weekly-review` (backed by `garmin-sync/garmin_sync.py`, which self-fetches its inputs from Drive via `robot/scripts/drive_client.py` the same way)
 - `plans/01-hevy-integration.md` — how the Hevy data pull was built (reference/history, not needed for day-to-day operation)
 - `plans/02-garmin-integration.md` — how the Garmin data pull was built (reference/history, not needed for day-to-day operation)
 - `plans/03-skills-routines-orchestrator.md` — this file, `SKILL.md`, and the orchestrator/architecture wiring were built from this plan
@@ -46,7 +46,7 @@ Undocumented/reverse-engineered `api.hevyapp.com` API (no official API without H
 
 Local `.env` (`HEVY_ACCESS_TOKEN`/`HEVY_REFRESH_TOKEN`) and a Routine environment variable were only ever needed to seed `hevy_auth` on the very first run — treat them as bootstrap-only, not the ongoing source of truth.
 
-**Reading `fitness-log.json` — direct Drive API trial (2026-08-08):** `hevy-sync` reads `fitness-log.json` itself via `hevy-sync/drive_client.py`, a direct (non-MCP) Drive API v3 read authenticated as a GCP service account, rather than being handed `hevy_auth`/known ids by its caller. This is scoped to `hevy-sync`'s own read only — see `robot/ARCHITECTURE.md` § Persistent state for why (the MCP connector's `download_file_content` always returns base64, expensive to decode through a Claude session's own context for a file this size) and for the trial's scope (writes, Garmin, and every other domain's Drive I/O are unchanged, still via MCP). Credential: `GOOGLE_SERVICE_ACCOUNT_JSON`, the full GCP service-account JSON key as one string, set as a Routine environment variable (and local `.env`) — unlike Hevy's tokens, this one is **static**, not rotating, so it doesn't need to be re-persisted after use. The service account has Editor access on the `Robot State` Drive folder, but can only read and update *existing* files, not create new ones — Google Drive service accounts have no storage quota of their own on a personal/consumer account (confirmed live: `files.create` fails `403 storageQuotaExceeded`; `files.update` on a file already owned by Rob works fine). If this credential is ever revoked/rotated, redo the one-time GCP setup (project, enable Drive API, create service account, share the folder) — there's no self-healing fallback the way Garmin's login has.
+**Reading and writing `fitness-log.json`:** both `hevy-sync` and `garmin-sync` self-fetch their own inputs (`hevy_auth`/`garmin_auth` plus already-known ids) via `robot/scripts/drive_client.py`, a direct (non-MCP) Drive API v3 read authenticated as a GCP service account, rather than being handed them by their caller. `fitness-weekly-review` reads the file the same way and, after merging in new sessions/metrics, writes it back via the same script's in-place `update` (no more Drive version pileup for this file). This is the repo-wide standard mechanism now, not a fitness-specific trial — full credential detail and the read/update/create-fallback procedure live in `robot/drive-state-io.md`; the only fitness-specific fact worth stating here is that `fitness-log.json` always exists by the time any of these three scripts/skills run, so none of them need the create-fallback path.
 
 **API behaviour worth knowing** (full detail/evidence in `plans/01-hevy-integration.md`):
 - Auth convention is web-flavoured (`Authorization: Bearer`, `x-api-key: shelobs_hevy_web`, `hevy-platform: web`) — the mobile-flavoured convention (`auth-token:`/`klean_kanteen_insulated`) rejects these tokens with `401`.
@@ -105,7 +105,7 @@ More importantly, **login supports session resume**, avoiding a password login o
 
 ## Training log schema — `fitness-log.json` (Drive, `Robot State` folder)
 
-Same create-new + read-latest pattern as `scheduler-state.json` (`robot/ARCHITECTURE.md` → Persistent state).
+Same read/update procedure as every other state file — see `robot/drive-state-io.md`.
 
 ```json
 {

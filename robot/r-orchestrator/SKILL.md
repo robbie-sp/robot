@@ -37,7 +37,7 @@ Invoke each domain skill's agent via the Agent tool (`subagent_type` matching th
 After collecting the scheduler's weekly-digest output, also run the warning digest check:
 
 1. Work out which monthly log file(s) fall inside the trailing 7 days (current UTC month, plus the previous month's file too if the window crosses the 1st).
-2. Download each via the Drive MCP read procedure (`robot/ARCHITECTURE.md` → Persistent state), base64-decode, and write each to a local file (e.g. via Bash).
+2. Read each via `robot/drive-state-io.md`'s procedure (`python3 robot/scripts/drive_client.py read robot-log-<YYYY-MM>.jsonl`), writing each to a local file (e.g. via Bash) for `warning_digest.py` to consume.
 3. Run `python3 robot/scripts/warning_digest.py <file...> --since-days 7`.
 4. Empty stdout → nothing to add. Non-empty stdout → hold it as a second message to send in Step 3, after the scheduler digest.
 

@@ -6,9 +6,9 @@ Every interaction robot processes — inbound messenger messages, outbound repli
 
 ## Storage
 
-Log files live in the same Drive folder as state (`Robot State`, ID `1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv` — see `robot/ARCHITECTURE.md` → Persistent state), using the Google Drive MCP connector.
+Log files live in the same Drive folder as state (`Robot State`, ID `1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv` — see `robot/ARCHITECTURE.md` → Persistent state), read/written per `robot/drive-state-io.md`.
 
-**Filename:** `robot-log-<YYYY-MM>.jsonl`, one file per calendar month (UTC) — e.g. `robot-log-2026-08.jsonl`. Monthly rotation keeps each file's size (and therefore each write's re-upload cost) bounded, since the Drive connector has no update/append tool and every write re-creates the whole file (see below).
+**Filename:** `robot-log-<YYYY-MM>.jsonl`, one file per calendar month (UTC) — e.g. `robot-log-2026-08.jsonl`. Monthly rotation keeps each file's size (and therefore each write's re-upload cost) bounded, since there's no true partial-append — every write re-sends the whole file's content, whether it lands as an in-place update or (the first write of a new month) a brand-new file (see below).
 
 **Format:** JSON Lines — one JSON object per line, newline-terminated. Not a single JSON document, so use `contentMimeType: 'text/plain'` when writing (not `application/json`).
 
@@ -62,15 +62,16 @@ Logging a warning or error isn't enough on its own — Rob needs to actually not
 
 ## Append mechanics
 
-The Drive MCP connector has no update or delete tool — only `create_file`. Logging reuses the same create-new + read-latest pattern as state files (`robot/ARCHITECTURE.md` → Persistent state), applied to accumulated text instead of a JSON object.
+Reads and in-place updates go through `robot/scripts/drive_client.py` (see `robot/drive-state-io.md` for the general procedure). Logging is the one place that still hits the MCP `create_file` fallback on a predictable, recurring basis — not just a rare first-time case — since `robot-log-<YYYY-MM>.jsonl`'s filename genuinely changes every calendar month.
 
 **Appending an entry:**
-1. `search_files` with `parentId = '1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv' and title = 'robot-log-<current YYYY-MM>.jsonl'`
-2. If multiple results, take the one with the greatest `modifiedTime`
-3. If found: `download_file_content` and base64-decode to get existing text. If not found: start with empty content (first entry of the month).
-4. Append the new entry as a new line: `existing_content + json.dumps(entry) + "\n"`
-5. `create_file` with `title: 'robot-log-<YYYY-MM>.jsonl'`, `parentId: '1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv'`, `textContent: <appended content>`, `contentMimeType: 'text/plain'`, `disableConversionToGoogleType: true`
+1. `python3 robot/scripts/drive_client.py read robot-log-<current YYYY-MM>.jsonl` via Bash.
+2. Exit `0`: existing text on stdout. Exit `3`: no file for this month yet — start with empty content (first entry of the month).
+3. Append the new entry as a new line: `existing_content + json.dumps(entry) + "\n"`.
+4. Write the appended content to a temp file, then:
+   - If Step 1 returned exit `0` (file already existed): `python3 robot/scripts/drive_client.py update robot-log-<YYYY-MM>.jsonl <temp-file>` — true in-place update, same file id, no new version.
+   - If Step 1 returned exit `3` (first entry of a new month): MCP `create_file` with `title: 'robot-log-<YYYY-MM>.jsonl'`, `parentId: '1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv'`, `textContent: <appended content>`, `contentMimeType: 'text/plain'`, `disableConversionToGoogleType: true`.
 
 Batch entries where possible (e.g. an orchestrator run that produces several log-worthy steps) rather than doing one Drive round-trip per entry.
 
-**Known tradeoff:** each write re-uploads the whole month's log so far, and the previous version isn't deleted — same accepted tradeoff as state files. Within a month, stale intermediate versions can be cleared out by hand in the Drive folder; unlike state files, the final version of each month's log is worth keeping as history rather than being periodically wiped.
+**Behavior change from the old create-new + read-latest pattern:** within a month, every append after the first is now a true in-place update instead of a brand-new version — no more accumulating a file per write during the month. The first entry of each month is still a create (a genuinely new filename), so that part is unchanged. Cost shape is the same either way (whole month's content re-fetched and re-written each time), so this isn't a regression — just fewer stale intermediate versions to clear out by hand. The final version of each month's log is still worth keeping as history rather than being periodically wiped, same as before.

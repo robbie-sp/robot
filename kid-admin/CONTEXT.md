@@ -18,6 +18,10 @@ Facts promoted from `kid-admin-memory.md` via monthly consolidation (see
 
 ---
 
+## State I/O
+
+`kid-admin-state.json` is read/written via the direct Drive API script (`robot/scripts/drive_client.py`), not the Drive MCP connector — see `robot/drive-state-io.md` for the procedure, and `fitness/CONTEXT.md` § Data sources & auth for the `GOOGLE_SERVICE_ACCOUNT_JSON` credential detail (same credential, don't restate it here).
+
 ## Kids
 
 | Name | Born | School |

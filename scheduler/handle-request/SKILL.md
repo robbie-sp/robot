@@ -7,7 +7,7 @@ description: Handles inbound scheduling asks from Rob via r-messenger — questi
 
 Read before acting:
 - Format rules: `scheduler/CONTEXT.md`
-- Invite state: `scheduler-state.json` in Drive (see `robot/ARCHITECTURE.md` → Persistent state)
+- Invite state: `scheduler-state.json` in Drive (see `robot/drive-state-io.md`)
 
 Rob's message is passed in as context. Handle it:
 
@@ -20,7 +20,7 @@ Rob's message is passed in as context. Handle it:
 | "Cancel / delete [event]" | Confirm with Rob before deleting unless he already said go ahead |
 | "accept" / "decline" + invite context | Match to `pending_invite_decisions` in scheduler-state.json, respond via Calendar MCP, remove entry, update scheduler-state.json |
 
-For accept/decline: act immediately. If state changed, write `scheduler-state.json` back to Drive (see `robot/ARCHITECTURE.md` → Persistent state) — each run is an independent session, so this is the only way the change persists for next time.
+For accept/decline: act immediately. If state changed, write `scheduler-state.json` back to Drive (see `robot/drive-state-io.md`) — each run is an independent session, so this is the only way the change persists for next time.
 
 **Final step — Output result**
 

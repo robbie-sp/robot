@@ -19,7 +19,7 @@ The PR review at promotion time is the confirm-first gate. Nothing reaches `CONT
 
 ## `MEMORY.md` format & location
 
-One file per domain: `scheduler-memory.md`, `kid-admin-memory.md`, `fitness-memory.md`, in the `Robot State` Drive folder (see `robot/ARCHITECTURE.md` → Persistent state for the folder ID and connector). Same create-new + read-latest procedure as every other state file in that section — reference it, don't re-derive it here.
+One file per domain: `scheduler-memory.md`, `kid-admin-memory.md`, `fitness-memory.md`, in the `Robot State` Drive folder (see `robot/ARCHITECTURE.md` → Persistent state for the folder ID). Same read/update procedure as every other state file — see `robot/drive-state-io.md`, reference it, don't re-derive it here.
 
 Plain text, one note per line:
 

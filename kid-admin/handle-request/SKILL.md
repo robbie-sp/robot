@@ -7,7 +7,7 @@ description: Handles inbound school/kids-admin asks from Rob via r-messenger —
 
 Read before acting:
 - Format rules: `kid-admin/CONTEXT.md`
-- State: `kid-admin-state.json` in Drive (see `robot/ARCHITECTURE.md` → Persistent state)
+- State: `kid-admin-state.json` in Drive (see `robot/drive-state-io.md`)
 
 Rob's message is passed in as context.
 

@@ -23,6 +23,10 @@ Facts promoted from `scheduler-memory.md` via monthly consolidation (see
 - **Connector:** Google Calendar MCP (connected)
 - **Timezone:** Europe/London
 
+## State I/O
+
+`scheduler-state.json` is read/written via the direct Drive API script (`robot/scripts/drive_client.py`), not the Drive MCP connector — see `robot/drive-state-io.md` for the procedure, and `fitness/CONTEXT.md` § Data sources & auth for the `GOOGLE_SERVICE_ACCOUNT_JSON` credential detail (same credential, don't restate it here).
+
 **Incident, 2026-08-05:** `respond_to_event` (write) failed with a 403 while `get_event` (read) on the same connector succeeded moments earlier — the connector's original consent had only ever covered read, not write. Fixed by fully disconnecting and reconnecting the connector via claude.ai connector settings (not by a Claude Code permission toggle, which didn't help). See `robot/ARCHITECTURE.md` → Platform → "Connector auth failures — 401 vs 403" for the general diagnostic principle this confirmed.
 
 ---

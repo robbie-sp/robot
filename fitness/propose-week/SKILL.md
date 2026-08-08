@@ -8,11 +8,11 @@ description: Builds next week's session proposal from the fixed weekly template,
 Read before acting:
 - Weekly template: `fitness/04-weekly-plan.md`
 - Message template: `fitness/CONTEXT.md` § Message templates
-- Training log state: `fitness-log.json` in Drive (see `robot/ARCHITECTURE.md` → Persistent state)
+- Training log state: `fitness-log.json` in Drive (see `robot/drive-state-io.md`)
 
 **Step 1 — Read state (only if not already in hand)**
 
-If invoked standalone (not chained from `fitness-weekly-review`), read `fitness-log.json` from Drive (see `robot/ARCHITECTURE.md` → Persistent state) first.
+If invoked standalone (not chained from `fitness-weekly-review`), read `fitness-log.json` from Drive (see `robot/drive-state-io.md`) first.
 
 **Step 2 — Build the proposal**
 
@@ -20,7 +20,7 @@ Start from the fixed template in `fitness/04-weekly-plan.md` (Football Tue, Gym 
 
 **Step 3 — Write `pending_week_proposal`**
 
-Set `fitness-log.json`'s `pending_week_proposal` to `{"proposed_at": <now, ISO>, "week_of": <next Monday's date>, "sessions": [...], "status": "awaiting_feedback"}`. Write the file back to Drive (see `robot/ARCHITECTURE.md` → Persistent state) — when chained from `fitness-weekly-review`, this is a second write in the same run, since the proposal only exists after analysis completes.
+Set `fitness-log.json`'s `pending_week_proposal` to `{"proposed_at": <now, ISO>, "week_of": <next Monday's date>, "sessions": [...], "status": "awaiting_feedback"}`. Write the file back to Drive (see `robot/drive-state-io.md`) — when chained from `fitness-weekly-review`, this is a second write in the same run, since the proposal only exists after analysis completes.
 
 **Step 4 — Output result**
 

@@ -20,9 +20,14 @@ Reads from the environment (never CLI args):
 <known_ids.json> is a JSON array of garmin_id values already present in
 fitness-log.json's sessions -- activities matching one of these are skipped.
 
-Only running/cycling activities are pulled into sessions ("run"/"ride") --
-strength sessions are Hevy's job and anything else (football, etc.) is
-logged manually, so pulling them here would double-log.
+Every activity is pulled into sessions -- including "strength_training"
+("Train" on the watch, which Rob also logs in Hevy), since Garmin captures
+useful data (heart rate, duration) Hevy doesn't. A later job is responsible
+for merging same-session Hevy/Garmin pairs; this script doesn't dedupe
+across sources, only within Garmin's own known_ids. Recognised
+run/cycling/cardio/strength types are mapped to the friendly
+"run"/"ride"/"cardio"/"strength" type names; anything else keeps Garmin's
+own activityType.typeKey as-is (e.g. "walking", "hiking", "football").
 
 Prints one JSON object to stdout on success:
     {"garmin_auth": "<tokenstore JSON string>",
@@ -58,6 +63,13 @@ RIDE_TYPES = {
     "cycling", "road_biking", "mountain_biking",
     "indoor_cycling", "gravel_cycling", "virtual_ride",
 }
+CARDIO_TYPES = {
+    "cardio", "indoor_cardio", "elliptical",
+    "indoor_rowing", "stair_climbing", "hiit",
+}
+STRENGTH_TYPES = {
+    "strength_training",  # Rob's "Train" activity type
+}
 
 
 def classify(type_key):
@@ -65,17 +77,18 @@ def classify(type_key):
         return "run"
     if type_key in RIDE_TYPES:
         return "ride"
-    return None
+    if type_key in CARDIO_TYPES:
+        return "cardio"
+    if type_key in STRENGTH_TYPES:
+        return "strength"
+    return type_key or "other"
 
 
 def transform(activity):
     type_key = activity.get("activityType", {}).get("typeKey", "")
-    kind = classify(type_key)
-    if kind is None:
-        return None
     return {
         "date": activity["startTimeLocal"][:10],
-        "type": kind,
+        "type": classify(type_key),
         "source": "garmin",
         "garmin_id": activity["activityId"],
         "distance_km": round((activity.get("distance") or 0) / 1000, 2),
@@ -136,7 +149,7 @@ def main():
         if activity.get("vO2MaxValue"):
             latest_vo2max = activity["vO2MaxValue"]
         entry = transform(activity)
-        if entry is None or entry["garmin_id"] in known_ids:
+        if entry["garmin_id"] in known_ids:
             continue
         new_activities.append(entry)
 

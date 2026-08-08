@@ -31,6 +31,7 @@ Facts promoted from `fitness-memory.md` via monthly consolidation (see
 ## Open items
 
 - **SL curl left/right split can't be auto-derived from Hevy.** Hevy's set data has no side/leg field, so matching pulled sessions to Simon's right-vs-left baseline (`03-progress-markers.md`) needs Rob's manual recall, not automation.
+- **Hevy/Garmin strength-session merge not built yet.** Since Rob started using Garmin's "Train" activity type for strength sessions (also logged in Hevy), the same session now lands in `sessions` twice — once per source. Nothing currently reconciles the pair into one entry; `weekly-review`'s session counts and suggestion rules will double-count until a merge step exists.
 - Tooling decision record: `06-tooling-notes.md`.
 
 ---
@@ -79,7 +80,7 @@ More importantly, **login supports session resume**, avoiding a password login o
 
 **Error signals** (confirmed live): a wrong password raises `GarminConnectAuthenticationError` cleanly — `401 Unauthorized (Invalid Username or Password)` — no hang, no silent empty result.
 
-**Data pull** (confirmed live against Rob's account): `get_activities_by_date(start, end)` for the last 7 days, `get_stats(date)` for resting HR (`restingHeartRate` field), `get_sleep_data(date)` for sleep score (`dailySleepDTO.sleepScores.overall.value`). VO2max is **not** reliably available from `get_max_metrics()` (returned empty on a real account with recent runs) — instead it's read off the most recent run activity's own `vO2MaxValue` field, which Garmin attaches directly to significant runs. `garmin_sync.py` only keeps `running`/`cycling`-family activity types in `sessions` (mapped to `"run"`/`"ride"`) — strength activities the watch also auto-records are dropped, since Hevy already owns those and double-logging them would inflate session counts.
+**Data pull** (confirmed live against Rob's account): `get_activities_by_date(start, end)` for the last 7 days, `get_stats(date)` for resting HR (`restingHeartRate` field), `get_sleep_data(date)` for sleep score (`dailySleepDTO.sleepScores.overall.value`). VO2max is **not** reliably available from `get_max_metrics()` (returned empty on a real account with recent runs) — instead it's read off the most recent run activity's own `vO2MaxValue` field, which Garmin attaches directly to significant runs. `garmin_sync.py` pulls every activity into `sessions`, no exclusions — including Garmin's `strength_training` type (the "Train" activity Rob starts on the watch for strength sessions also logged in Hevy), since Garmin captures data Hevy doesn't (heart rate, duration). This means a strength session can land in `sessions` twice, once from each source (`source: "hevy"` and `source: "garmin"`/`type: "strength"`) — reconciling those same-session pairs into one is a later job's responsibility, not this script's; it only dedupes within Garmin's own `garmin_id`s. `running`/`cycling`/general-cardio-family types are mapped to friendly `"run"`/`"ride"`/`"cardio"` (the cardio bucket covers watch types like `indoor_cardio`, `elliptical`, `indoor_rowing`, `stair_climbing`, `hiit`); anything else keeps Garmin's own `activityType.typeKey` as its `type` value verbatim (e.g. `walking`, `hiking`).
 
 **Transform** (implemented in `garmin-sync/garmin_sync.py`, documented here for reference) — each qualifying activity → one `sessions` entry:
 ```json

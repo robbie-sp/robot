@@ -2,13 +2,13 @@
 """Refresh Hevy auth and pull workout history via the unofficial API.
 
 Usage:
-    python3 hevy_sync.py <known_ids.json>
+    python3 hevy_sync.py
 
-Reads HEVY_ACCESS_TOKEN / HEVY_REFRESH_TOKEN from the environment (never
-passed as CLI args, to keep them out of process listings/shell history).
-<known_ids.json> is a JSON array of hevy_id strings already present in
-fitness-log.json's sessions -- workouts matching one of these are skipped,
-so re-running this doesn't re-append history that's already been pulled.
+Self-fetches its own inputs -- no CLI args, no HEVY_ACCESS_TOKEN/
+HEVY_REFRESH_TOKEN env vars. Reads fitness-log.json directly from the
+Robot State Drive folder via drive_client.py (a direct, non-MCP Drive API
+read using GOOGLE_SERVICE_ACCOUNT_JSON), extracts hevy_auth and the set of
+hevy_id values already present in sessions itself.
 
 Prints one JSON object to stdout on success:
     {"hevy_auth": {"access_token", "refresh_token", "expires_at"},
@@ -17,24 +17,29 @@ Prints one JSON object to stdout on success:
 new_sessions is sorted oldest-first and already in fitness-log.json's
 session shape (see fitness/CONTEXT.md).
 
-On any failure -- refresh rejected, a fetch failing, a network error --
-prints {"error": "<code or message>"} (plus "hevy_auth" if the refresh
-itself succeeded before a later step failed) and exits 1. Never hangs:
-every request has a fixed timeout. "InvalidRefreshToken" specifically
-means the stored refresh token is dead and Hevy needs re-bootstrapping
-(fitness/plans/01-hevy-integration.md Step 1), not a transient error.
+On any failure -- the Drive fetch itself, refresh rejected, a fetch
+failing, a network error -- prints {"error": "<code or message>"} (plus
+"hevy_auth" if the refresh itself succeeded before a later step failed)
+and exits 1. Never hangs: every request has a fixed timeout.
+"DriveFetchFailed" means fitness-log.json couldn't be read (check
+GOOGLE_SERVICE_ACCOUNT_JSON / the service account's folder access).
+"InvalidRefreshToken" means the stored refresh token is dead and Hevy
+needs re-bootstrapping (fitness/plans/01-hevy-integration.md Step 1), not
+a transient error.
 """
 
-import argparse
 import json
-import os
 import sys
 import time
 import urllib.error
 import urllib.request
 
+import drive_client
+
 API = "https://api.hevyapp.com"
 TIMEOUT_SECONDS = 15
+ROBOT_STATE_FOLDER_ID = "1lwoEKtfoVlacCcZ2PurfS_Gvp8wf1uQv"
+FITNESS_LOG_FILENAME = "fitness-log.json"
 
 
 def call(method, path, access_token=None, body=None):
@@ -113,20 +118,23 @@ def transform(workout):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
 
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("known_ids_file", help="Path to a JSON file: array of hevy_id strings already pulled")
-    args = parser.parse_args()
-
-    access_token = os.environ.get("HEVY_ACCESS_TOKEN")
-    refresh_token = os.environ.get("HEVY_REFRESH_TOKEN")
-    if not access_token or not refresh_token:
-        print(json.dumps({"error": "HEVY_ACCESS_TOKEN/HEVY_REFRESH_TOKEN not set"}))
+    try:
+        raw = drive_client.read_latest_by_name(FITNESS_LOG_FILENAME, ROBOT_STATE_FOLDER_ID)
+    except Exception as e:
+        print(json.dumps({"error": "DriveFetchFailed", "detail": str(e)}))
+        return 1
+    if raw is None:
+        print(json.dumps({"error": "DriveFetchFailed", "detail": f"{FITNESS_LOG_FILENAME} not found"}))
         return 1
 
-    with open(args.known_ids_file, "r", encoding="utf-8") as f:
-        known_ids = set(json.load(f))
+    state = json.loads(raw)
+    stored_auth = state.get("hevy_auth")
+    if not stored_auth:
+        print(json.dumps({"error": "DriveFetchFailed", "detail": "fitness-log.json has no hevy_auth"}))
+        return 1
+    known_ids = {s["hevy_id"] for s in state.get("sessions", []) if s.get("source") == "hevy"}
 
-    hevy_auth, error = refresh_tokens(access_token, refresh_token)
+    hevy_auth, error = refresh_tokens(stored_auth["access_token"], stored_auth["refresh_token"])
     if error:
         print(json.dumps({"error": error}))
         return 1

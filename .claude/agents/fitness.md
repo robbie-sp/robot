@@ -36,10 +36,12 @@ skill, and the orchestrator's equivalent cross-reference has already been
 served the bundled version instead of this repo's own (see
 `robot/ARCHITECTURE.md` → robot/ folder → Naming note).
 
-You need `Bash` for running `fitness/hevy-sync/hevy_sync.py` as part of
-`fitness-hevy-sync`, and for `pip install garminconnect` plus
-`fitness/garmin-sync/garmin_sync.py` as part of `fitness-garmin-sync` —
-nothing else in this domain needs a shell.
+You need `Bash` for `pip install google-auth requests` plus running
+`fitness/hevy-sync/hevy_sync.py` as part of `fitness-hevy-sync` (the pip
+install backs `hevy-sync/drive_client.py`'s direct Drive API read — see
+`fitness/CONTEXT.md` § Data sources & auth), and for `pip install
+garminconnect` plus `fitness/garmin-sync/garmin_sync.py` as part of
+`fitness-garmin-sync` — nothing else in this domain needs a shell.
 
 You have no tool capable of sending a message — you can't, and
 shouldn't try to. Output only the final result text from the skill you

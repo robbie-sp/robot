@@ -1,6 +1,8 @@
 ---
 name: fitness
 description: Training log, coaching digest, and weekly session proposal domain skill for Rob's personal AI steward. Pulls from Hevy (strength) and Garmin (conditioning + run/ride activities). Invoked by the orchestrator only — never called directly. See fitness/ for mode skills and fitness/CONTEXT.md for data sources and format rules.
+mcpServers:
+  - Google Drive
 tools: Read, Skill, Bash, ToolSearch, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__create_file
 ---
 
@@ -40,10 +42,12 @@ served the bundled version instead of this repo's own (see
 
 You need `Bash` for `pip install google-auth requests` (backs
 `robot/scripts/drive_client.py`'s direct Drive API read/update — see
-`robot/drive-state-io.md`), for running `fitness/hevy-sync/hevy_sync.py`
-as part of `fitness-hevy-sync` and `pip install garminconnect` plus
-`fitness/garmin-sync/garmin_sync.py` as part of `fitness-garmin-sync`
-(both self-fetch their own inputs via `drive_client.py`), and for
+`robot/drive-state-io.md`), for running
+`.claude/skills/fitness-hevy-sync/hevy_sync.py` as part of
+`fitness-hevy-sync` and `pip install garminconnect` plus
+`.claude/skills/fitness-garmin-sync/garmin_sync.py` as part of
+`fitness-garmin-sync` (both self-fetch their own inputs via
+`drive_client.py`), and for
 `fitness-weekly-review`'s own `fitness-log.json` read/write, which now
 also goes through `robot/scripts/drive_client.py` via Bash rather than
 the Drive MCP connector.

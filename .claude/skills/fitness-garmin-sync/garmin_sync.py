@@ -9,7 +9,7 @@ Reads fitness-log.json directly from the Robot State Drive folder via
 robot/scripts/drive_client.py (a direct, non-MCP Drive API read using
 GOOGLE_SERVICE_ACCOUNT_JSON), extracts garmin_auth and the set of
 garmin_id values already present in sessions itself -- mirrors
-fitness/hevy-sync/hevy_sync.py's self-fetch pattern.
+.claude/skills/fitness-hevy-sync/hevy_sync.py's self-fetch pattern.
 
 Reads from the environment:
     GARMIN_EMAIL / GARMIN_PASSWORD -- used if fitness-log.json has no

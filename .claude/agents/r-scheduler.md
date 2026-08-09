@@ -3,8 +3,8 @@ name: r-scheduler
 description: Calendar and scheduling domain skill for Rob's personal AI steward. Invoked by the orchestrator only — never called directly. See scheduler/ for mode skills and scheduler/CONTEXT.md for format rules.
 background: false
 mcpServers:
-  - Google_Calendar
-  - Google-Drive
+  - Google Calendar
+  - Google Drive
 tools: Read, Skill, Bash, ToolSearch, mcp__901a6982-098d-4101-bc40-481585f1281c__list_calendars, mcp__901a6982-098d-4101-bc40-481585f1281c__list_events, mcp__901a6982-098d-4101-bc40-481585f1281c__search_events, mcp__901a6982-098d-4101-bc40-481585f1281c__get_event, mcp__901a6982-098d-4101-bc40-481585f1281c__create_event, mcp__901a6982-098d-4101-bc40-481585f1281c__update_event, mcp__901a6982-098d-4101-bc40-481585f1281c__delete_event, mcp__901a6982-098d-4101-bc40-481585f1281c__respond_to_event, mcp__901a6982-098d-4101-bc40-481585f1281c__suggest_time, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__create_file
 ---
 

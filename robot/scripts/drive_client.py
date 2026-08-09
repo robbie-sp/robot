@@ -15,7 +15,7 @@ service-account JSON key as one string. Unlike Hevy's rotating refresh
 token, this credential is static -- it doesn't need to be re-persisted
 after use.
 
-Confirmed live (see fitness/hevy-sync's Phase 1 spike, robot/drive-state-io.md):
+Confirmed live (see fitness-hevy-sync's Phase 1 spike, robot/drive-state-io.md):
 the service account can read anything shared with it and can files.update
 an *existing* file, but files.create fails 403 storageQuotaExceeded --
 service accounts have no Drive storage quota on a personal/consumer
@@ -25,7 +25,8 @@ attempt it.
 
 Usable two ways:
   - As a module: `import drive_client` (scripts with their own logic, e.g.
-    fitness/hevy-sync/hevy_sync.py, fitness/garmin-sync/garmin_sync.py).
+    .claude/skills/fitness-hevy-sync/hevy_sync.py,
+    .claude/skills/fitness-garmin-sync/garmin_sync.py).
   - As a CLI, for prose-driven SKILL.md steps invoked via Bash:
       python3 drive_client.py read <filename>
       python3 drive_client.py update <filename> <content-file-path>

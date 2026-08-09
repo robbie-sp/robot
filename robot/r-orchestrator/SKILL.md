@@ -107,7 +107,7 @@ If a message doesn't match any domain skill, handle it yourself. Same rule: outp
 | Reply to a pending fitness proposal ("looks good", "swap Friday for a rest day") | **cross-domain** — see note below | fitness handle-request, then scheduler handle-request |
 | General question, unclear intent | Handle directly | — |
 
-**Fitness proposal replies (cross-domain):** invoke the fitness agent's `handle-request` skill first — it interprets the reply against `pending_week_proposal` in `fitness-log.json` and returns an approved session list (see `fitness/handle-request/SKILL.md`). Then invoke the r-scheduler agent's `handle-request` skill once per approved session ("Add [event] on [date/time]" per session) to actually create each one — r-scheduler remains the only agent that touches the calendar. Combine the results into one confirmation message summarising what got booked, rather than one message per session.
+**Fitness proposal replies (cross-domain):** invoke the fitness agent's `handle-request` skill first — it interprets the reply against `pending_week_proposal` in `fitness-log.json` and returns an approved session list (see `.claude/skills/fitness-handle-request/SKILL.md`). Then invoke the r-scheduler agent's `handle-request` skill once per approved session ("Add [event] on [date/time]" per session) to actually create each one — r-scheduler remains the only agent that touches the calendar. Combine the results into one confirmation message summarising what got booked, rather than one message per session.
 
 ---
 
@@ -119,7 +119,7 @@ Each domain is invoked via the Agent tool as a subagent, not read inline — see
 |---|---|---|
 | scheduler | `.claude/agents/r-scheduler.md` (`subagent_type: 'r-scheduler'`) | `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md` |
 | kid-admin | `.claude/agents/kid-admin.md` | `kid-admin/{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md` |
-| fitness | `.claude/agents/fitness.md` | `fitness/{weekly-review,propose-week,handle-request}/SKILL.md` (plus internal `fitness/{hevy-sync,garmin-sync}/SKILL.md`) |
+| fitness | `.claude/agents/fitness.md` | `.claude/skills/fitness-{weekly-review,propose-week,handle-request}/SKILL.md` (plus internal `.claude/skills/fitness-{hevy-sync,garmin-sync}/SKILL.md`) — relocated out of `fitness/` as a Skill-tool discovery experiment, see `robot/ARCHITECTURE.md` § Domain skill pattern |
 
 Every agent also invokes the shared `robot/memory-consolidate/SKILL.md` for its `memory-consolidate` mode, passing its own domain name — one skill shared across domains rather than a copy per domain, see `robot/memory.md`.
 

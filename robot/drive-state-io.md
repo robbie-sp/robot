@@ -43,4 +43,4 @@ MCP `create_file` — `title: '<filename>'`, `parentId: '1lwoEKtfoVlacCcZ2PurfS_
 
 ## Scripts that self-fetch instead of being handed state
 
-Some scripts (`fitness/hevy-sync/hevy_sync.py`, `fitness/garmin-sync/garmin_sync.py`) import `drive_client` directly as a Python module rather than shelling out to the CLI, and read their own inputs from `fitness-log.json` rather than being passed them by a caller — see each script's own docstring and `fitness/CONTEXT.md` for why. They only ever call `read_latest_by_name`, never `update_file` — the caller (`fitness-weekly-review`) still owns the one write for that file per run.
+Some scripts (`.claude/skills/fitness-hevy-sync/hevy_sync.py`, `.claude/skills/fitness-garmin-sync/garmin_sync.py`) import `drive_client` directly as a Python module rather than shelling out to the CLI, and read their own inputs from `fitness-log.json` rather than being passed them by a caller — see each script's own docstring and `fitness/CONTEXT.md` for why. They only ever call `read_latest_by_name`, never `update_file` — the caller (`fitness-weekly-review`) still owns the one write for that file per run.

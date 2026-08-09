@@ -16,7 +16,7 @@ Background on the API itself (auth model, endpoint findings, error signals, why 
 **Step 1 — Run the script**
 
 ```bash
-python3 fitness/hevy-sync/hevy_sync.py
+python3 .claude/skills/fitness-hevy-sync/hevy_sync.py
 ```
 
 No arguments, no env vars to set inline — the script self-fetches `hevy_auth` and the known `hevy_id` set from `fitness-log.json` via `robot/scripts/drive_client.py`, which reads `GOOGLE_SERVICE_ACCOUNT_JSON` from the environment (already present as a Routine/environment default — see `fitness/CONTEXT.md` § Data sources & auth, don't pass it inline).

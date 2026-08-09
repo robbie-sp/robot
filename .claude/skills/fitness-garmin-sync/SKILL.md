@@ -12,7 +12,7 @@ sessions, and today's passive metrics. As of the direct Drive API
 migration (`robot/drive-state-io.md`), it fetches those inputs itself — a
 direct, non-MCP read of `fitness-log.json` via `robot/scripts/drive_client.py`
 — rather than being handed them by the caller, mirroring
-`fitness/hevy-sync/hevy_sync.py`. It still does not *write*
+`.claude/skills/fitness-hevy-sync/hevy_sync.py`. It still does not *write*
 `fitness-log.json`, and it does not analyse, format, or send anything —
 the caller (`fitness-weekly-review`) still owns the write, so there's
 exactly one writer for that file per run.
@@ -40,7 +40,7 @@ pip install garminconnect
 Then run the script — no arguments, no env vars to set inline:
 
 ```bash
-python3 fitness/garmin-sync/garmin_sync.py
+python3 .claude/skills/fitness-garmin-sync/garmin_sync.py
 ```
 
 The script self-fetches `garmin_auth` and the known `garmin_id` set from

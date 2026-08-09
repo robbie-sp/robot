@@ -1,6 +1,6 @@
 # Fitness Domain Context
 
-Shared context for the fitness domain: the `fitness` agent (`.claude/agents/fitness.md`) and its mode skills (`fitness/{weekly-review,propose-week,handle-request}/SKILL.md`), plus the `fitness-hevy-sync` and `fitness-garmin-sync` data-pull skills (`fitness/{hevy-sync,garmin-sync}/SKILL.md`). Read this before running any mode — it holds Rob's training data sources, the training log schema, and format rules, so those don't get restated per-skill. Replaces the old `fitness/CLAUDE.md`. Also check `fitness-memory.md` (Drive, `Robot State` folder) for recent short-term notes not yet folded in here — see `robot/memory.md`.
+Shared context for the fitness domain: the `fitness` agent (`.claude/agents/fitness.md`) and its mode skills (`.claude/skills/fitness-{weekly-review,propose-week,handle-request}/SKILL.md`), plus the `fitness-hevy-sync` and `fitness-garmin-sync` data-pull skills (`.claude/skills/fitness-{hevy-sync,garmin-sync}/SKILL.md`) — relocated out of this folder as a Skill-tool discovery experiment, see `robot/ARCHITECTURE.md` § Domain skill pattern. Read this before running any mode — it holds Rob's training data sources, the training log schema, and format rules, so those don't get restated per-skill. Replaces the old `fitness/CLAUDE.md`. Also check `fitness-memory.md` (Drive, `Robot State` folder) for recent short-term notes not yet folded in here — see `robot/memory.md`.
 
 ---
 
@@ -21,9 +21,9 @@ Facts promoted from `fitness-memory.md` via monthly consolidation (see
 - `04-weekly-plan.md` — the agreed repeatable weekly structure
 - `05-knee-care-and-warmup.md` — MRI findings, physio programs, VMO warm-up protocol
 - `06-tooling-notes.md` — tracking-tool decision record (Hevy + Garmin both automated)
-- `weekly-review/SKILL.md`, `propose-week/SKILL.md`, `handle-request/SKILL.md` — the three mode skills, invoked by the `fitness` agent (`.claude/agents/fitness.md`)
-- `hevy-sync/SKILL.md` — specialist skill wrapping the Hevy data pull, invoked by `fitness-weekly-review` (backed by `hevy-sync/hevy_sync.py`, which self-fetches its inputs from Drive via `robot/scripts/drive_client.py`)
-- `garmin-sync/SKILL.md` — specialist skill wrapping the Garmin data pull, invoked by `fitness-weekly-review` (backed by `garmin-sync/garmin_sync.py`, which self-fetches its inputs from Drive via `robot/scripts/drive_client.py` the same way)
+- `.claude/skills/fitness-weekly-review/SKILL.md`, `.claude/skills/fitness-propose-week/SKILL.md`, `.claude/skills/fitness-handle-request/SKILL.md` — the three mode skills, invoked by the `fitness` agent (`.claude/agents/fitness.md`)
+- `.claude/skills/fitness-hevy-sync/SKILL.md` — specialist skill wrapping the Hevy data pull, invoked by `fitness-weekly-review` (backed by `hevy_sync.py` in the same folder, which self-fetches its inputs from Drive via `robot/scripts/drive_client.py`)
+- `.claude/skills/fitness-garmin-sync/SKILL.md` — specialist skill wrapping the Garmin data pull, invoked by `fitness-weekly-review` (backed by `garmin_sync.py` in the same folder, which self-fetches its inputs from Drive via `robot/scripts/drive_client.py` the same way)
 - `plans/01-hevy-integration.md` — how the Hevy data pull was built (reference/history, not needed for day-to-day operation)
 - `plans/02-garmin-integration.md` — how the Garmin data pull was built (reference/history, not needed for day-to-day operation)
 - `plans/03-skills-routines-orchestrator.md` — this file, `SKILL.md`, and the orchestrator/architecture wiring were built from this plan
@@ -40,7 +40,7 @@ Facts promoted from `fitness-memory.md` via monthly consolidation (see
 
 ### Hevy (strength sessions) — built, confirmed live 2026-08-02
 
-Undocumented/reverse-engineered `api.hevyapp.com` API (no official API without Hevy Pro, which Rob doesn't want to require). **The actual implementation is `fitness/hevy-sync/hevy_sync.py`, run via `fitness/hevy-sync/SKILL.md`** — this section is background on how the API behaves, not a second copy of the mechanics; don't hand-run curl for this in normal operation, use the script.
+Undocumented/reverse-engineered `api.hevyapp.com` API (no official API without Hevy Pro, which Rob doesn't want to require). **The actual implementation is `.claude/skills/fitness-hevy-sync/hevy_sync.py`, run via `.claude/skills/fitness-hevy-sync/SKILL.md`** — this section is background on how the API behaves, not a second copy of the mechanics; don't hand-run curl for this in normal operation, use the script.
 
 **Auth model:** a one-time interactive browser login (done — see `plans/01-hevy-integration.md` Step 1) produced an initial `access_token`/`refresh_token` pair. From that point on, **all continuity lives in Drive state, not env vars** — see `hevy_auth` in the Training log schema below. The refresh token **rotates on every use**, so a static Routine environment variable can't hold it; `weekly-review` (via `hevy-sync`) reads the last-saved pair from `fitness-log.json`, refreshes, and writes the newly-rotated pair straight back. Confirmed in practice (2026-08-03): if anything else uses the account's session between runs (e.g. Rob browsing hevy.com and its background auto-refresh firing), the stored pair goes stale — surfaces as `InvalidRefreshToken`, handled the same as a dead bootstrap (re-run `plans/01-hevy-integration.md` Step 1).
 
@@ -69,7 +69,7 @@ Local `.env` (`HEVY_ACCESS_TOKEN`/`HEVY_REFRESH_TOKEN`) and a Routine environmen
 
 ### Garmin (passive metrics + run/ride activities) — built, confirmed live 2026-08-03
 
-Uses the `garminconnect` PyPI package (pulls in `curl_cffi`, `requests`, `ua-generator` — no separate `garth` dependency, this package has its own auth client). **The actual implementation is `fitness/garmin-sync/garmin_sync.py`, run via `fitness/garmin-sync/SKILL.md`** — this section is background on how the library behaves, not a second copy of the mechanics.
+Uses the `garminconnect` PyPI package (pulls in `curl_cffi`, `requests`, `ua-generator` — no separate `garth` dependency, this package has its own auth client). **The actual implementation is `.claude/skills/fitness-garmin-sync/garmin_sync.py`, run via `.claude/skills/fitness-garmin-sync/SKILL.md`** — this section is background on how the library behaves, not a second copy of the mechanics.
 
 **Auth model:** `garminconnect.Garmin(email, password).login(tokenstore=...)` tries a **cascading 5-strategy login chain** internally (mobile+cffi → mobile+requests → widget+cffi → portal+cffi → portal+requests), built specifically for resilience against the kind of Cloudflare/TLS bot-detection that broke the older `python-garminconnect`/`garth` stack in March 2026 (see `plans/02-garmin-integration.md` for that history). Confirmed live: the two mobile strategies got 429-rate-limited on every login attempted during testing, but the chain fell through automatically to a working strategy — no CAPTCHA, no manual step, login succeeded every time.
 

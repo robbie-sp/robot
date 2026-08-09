@@ -2,7 +2,7 @@
 name: fitness
 description: Training log, coaching digest, and weekly session proposal domain skill for Rob's personal AI steward. Pulls from Hevy (strength) and Garmin (conditioning + run/ride activities). Invoked by the orchestrator only — never called directly. See fitness/ for mode skills and fitness/CONTEXT.md for data sources and format rules.
 mcpServers:
-  - Google Drive
+  - Google-Drive
 tools: Read, Skill, Bash, ToolSearch, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__create_file
 ---
 

@@ -4,7 +4,7 @@ description: School and kids-admin domain skill for Rob's personal AI steward. M
 background: false
 mcpServers:
   - Gmail
-  - Google Drive
+  - Google-Drive
 tools: Read, Skill, Bash, ToolSearch, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__search_threads, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__get_message, mcp__9ca71172-c7fa-4776-b098-b65ea1278f22__get_thread, mcp__85c55c75-55aa-4eab-b601-b8874c02eece__create_file
 ---
 

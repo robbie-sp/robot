@@ -63,8 +63,10 @@ attributed to a specific kid.
   domain. Search threads matching `gordonbrock.lewisham.sch.uk` or
   `prendergast-school.com` in the sender.
 - Scan messages since the `last_scanned_at` cursor in
-  `kid-admin-state.json` (see `robot/ARCHITECTURE.md` → Persistent
-  state). First run (no state file yet): look back 14 days.
+  `kid-admin-state.json`, read via `robot/scripts/drive_client.py` (see
+  `robot/drive-state-io.md` for the procedure — same file as this
+  domain's own § State I/O above). First run (no state file yet): look
+  back 14 days.
 - Attachments: if a message has an attachment, mention that a letter
   exists ("see attached letter for full details") but do not attempt to
   fetch or parse its content. No PDF-capable tool exists on this Gmail

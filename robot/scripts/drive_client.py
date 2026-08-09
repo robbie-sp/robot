@@ -30,6 +30,9 @@ Usable two ways:
   - As a CLI, for prose-driven SKILL.md steps invoked via Bash:
       python3 drive_client.py read <filename>
       python3 drive_client.py update <filename> <content-file-path>
+      python3 drive_client.py list <filename>              # every live copy, newest first
+      python3 drive_client.py dedupe <filename> [--dry-run] # trash all but the newest copy
+      python3 drive_client.py sweep [--dry-run]              # dedupe every name in the folder
     Exit codes: 0 = success, 3 = file not found (caller should treat a
     `read` miss as first-run-with-defaults, and an `update` miss as
     "fall back to MCP create_file, this is a genuine first-time create"),
@@ -57,9 +60,9 @@ def _get_session():
     return AuthorizedSession(creds)
 
 
-def search_latest(name, parent_id=ROBOT_STATE_FOLDER_ID):
-    """Return (file_id, modifiedTime) for the most recently modified file
-    matching `name` inside Drive folder `parent_id`, or None if not found."""
+def search_all(name, parent_id=ROBOT_STATE_FOLDER_ID):
+    """Return every non-trashed file matching `name` inside Drive folder
+    `parent_id`, as a list of {id, modifiedTime}, newest first."""
     session = _get_session()
     q = f"name = '{name}' and '{parent_id}' in parents and trashed = false"
     resp = session.get(
@@ -68,10 +71,47 @@ def search_latest(name, parent_id=ROBOT_STATE_FOLDER_ID):
         timeout=15,
     )
     resp.raise_for_status()
-    files = resp.json()["files"]
+    return resp.json()["files"]
+
+
+def search_latest(name, parent_id=ROBOT_STATE_FOLDER_ID):
+    """Return (file_id, modifiedTime) for the most recently modified file
+    matching `name` inside Drive folder `parent_id`, or None if not found."""
+    files = search_all(name, parent_id)
     if not files:
         return None
     return files[0]["id"], files[0]["modifiedTime"]
+
+
+def trash_file(file_id):
+    """Move a file to trash (soft delete) in place. Raises on failure.
+    A metadata patch, not a media upload -- same files.update permission
+    as update_file, so the service account can trash a file it doesn't
+    own the same way it can overwrite one (see drive-state-io.md)."""
+    session = _get_session()
+    resp = session.patch(
+        f"{DRIVE_API}/files/{file_id}",
+        json={"trashed": True},
+        timeout=15,
+    )
+    resp.raise_for_status()
+
+
+def dedupe_by_name(name, parent_id=ROBOT_STATE_FOLDER_ID, dry_run=False):
+    """Find every file matching `name`, keep the most recently modified,
+    trash the rest. Returns (kept_id, [trashed_ids]). No-op (kept=None)
+    if 0 or 1 files match."""
+    files = search_all(name, parent_id)
+    if len(files) <= 1:
+        return (files[0]["id"] if files else None), []
+    kept = files[0]
+    stale = files[1:]
+    trashed_ids = []
+    for f in stale:
+        if not dry_run:
+            trash_file(f["id"])
+        trashed_ids.append(f["id"])
+    return kept["id"], trashed_ids
 
 
 def read_latest_by_name(name, parent_id=ROBOT_STATE_FOLDER_ID):
@@ -115,6 +155,57 @@ def update_latest_by_name(name, content, parent_id=ROBOT_STATE_FOLDER_ID):
     return file_id
 
 
+def list_folder(parent_id=ROBOT_STATE_FOLDER_ID):
+    """Return every non-trashed file directly in folder `parent_id`, as a
+    list of {id, name, modifiedTime}."""
+    session = _get_session()
+    q = f"'{parent_id}' in parents and trashed = false"
+    files = []
+    page_token = None
+    while True:
+        params = {
+            "q": q,
+            "fields": "nextPageToken,files(id,name,modifiedTime)",
+            "orderBy": "name,modifiedTime desc",
+            "pageSize": 1000,
+        }
+        if page_token:
+            params["pageToken"] = page_token
+        resp = session.get(f"{DRIVE_API}/files", params=params, timeout=15)
+        resp.raise_for_status()
+        data = resp.json()
+        files.extend(data["files"])
+        page_token = data.get("nextPageToken")
+        if not page_token:
+            break
+    return files
+
+
+def sweep_duplicates(parent_id=ROBOT_STATE_FOLDER_ID, dry_run=False):
+    """Dedupe every filename in the folder that has more than one live
+    copy. Returns a list of {name, kept_id, trashed_ids} for each name
+    that had duplicates (names with 0 or 1 files are omitted)."""
+    files = list_folder(parent_id)
+    by_name = {}
+    for f in files:
+        by_name.setdefault(f["name"], []).append(f)
+
+    results = []
+    for name, group in by_name.items():
+        if len(group) <= 1:
+            continue
+        group.sort(key=lambda f: f["modifiedTime"], reverse=True)
+        kept = group[0]
+        stale = group[1:]
+        trashed_ids = []
+        for f in stale:
+            if not dry_run:
+                trash_file(f["id"])
+            trashed_ids.append(f["id"])
+        results.append({"name": name, "kept_id": kept["id"], "trashed_ids": trashed_ids})
+    return results
+
+
 def _cli_read(args):
     try:
         content = read_latest_by_name(args.name, args.parent)
@@ -141,6 +232,38 @@ def _cli_update(args):
     return 0
 
 
+def _cli_list(args):
+    try:
+        files = search_all(args.name, args.parent)
+    except Exception as e:
+        print(json.dumps({"error": str(e)}), file=sys.stderr)
+        return 1
+    print(json.dumps(files, indent=2))
+    return 0 if files else 3
+
+
+def _cli_dedupe(args):
+    try:
+        kept_id, trashed_ids = dedupe_by_name(args.name, args.parent, dry_run=args.dry_run)
+    except Exception as e:
+        print(json.dumps({"error": str(e)}), file=sys.stderr)
+        return 1
+    if kept_id is None:
+        return 3
+    print(json.dumps({"status": "ok", "kept_id": kept_id, "trashed_ids": trashed_ids, "dry_run": args.dry_run}, indent=2))
+    return 0
+
+
+def _cli_sweep(args):
+    try:
+        results = sweep_duplicates(args.parent, dry_run=args.dry_run)
+    except Exception as e:
+        print(json.dumps({"error": str(e)}), file=sys.stderr)
+        return 1
+    print(json.dumps({"dry_run": args.dry_run, "deduped": results}, indent=2))
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -155,6 +278,22 @@ def main():
     p_update.add_argument("content_file")
     p_update.add_argument("--parent", default=ROBOT_STATE_FOLDER_ID)
     p_update.set_defaults(func=_cli_update)
+
+    p_list = sub.add_parser("list", help="List every live file matching a name, newest first")
+    p_list.add_argument("name")
+    p_list.add_argument("--parent", default=ROBOT_STATE_FOLDER_ID)
+    p_list.set_defaults(func=_cli_list)
+
+    p_dedupe = sub.add_parser("dedupe", help="Trash every file matching a name except the most recently modified")
+    p_dedupe.add_argument("name")
+    p_dedupe.add_argument("--parent", default=ROBOT_STATE_FOLDER_ID)
+    p_dedupe.add_argument("--dry-run", action="store_true")
+    p_dedupe.set_defaults(func=_cli_dedupe)
+
+    p_sweep = sub.add_parser("sweep", help="Dedupe every filename in the folder that has more than one live copy")
+    p_sweep.add_argument("--parent", default=ROBOT_STATE_FOLDER_ID)
+    p_sweep.add_argument("--dry-run", action="store_true")
+    p_sweep.set_defaults(func=_cli_sweep)
 
     args = parser.parse_args()
     return args.func(args)

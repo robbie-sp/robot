@@ -23,7 +23,7 @@ The orchestrator has finished processing and is passing you content to send to R
 
 ## Step 1 — Read state
 
-Read `whatsapp-state.json` from Drive (see `robot/ARCHITECTURE.md` → Persistent state for the read procedure):
+Read `whatsapp-state.json` from Drive via `robot/scripts/drive_client.py` (see `robot/drive-state-io.md` for the read procedure):
 ```json
 {
   "last_polled_at": "<ISO timestamp or null>",
@@ -75,7 +75,7 @@ Save each returned `message.id`.
 
 ## Step 6 — Update state
 
-Write `whatsapp-state.json` to Drive (see `robot/ARCHITECTURE.md` → Persistent state for the write procedure):
+Write `whatsapp-state.json` to Drive via `robot/scripts/drive_client.py` (see `robot/drive-state-io.md` for the write procedure):
 - `last_polled_at`: current UTC ISO timestamp
 - `robot_sent_ids`: previous list + IDs from Step 5, trimmed to last 100
 

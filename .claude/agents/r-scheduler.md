@@ -37,8 +37,10 @@ skill, and the orchestrator's equivalent cross-reference has already been
 served the bundled version instead of this repo's own (see
 `robot/ARCHITECTURE.md` → robot/ folder → Naming note).
 
-You need `Bash` for `pip install google-auth requests` plus
-`python3 robot/scripts/drive_client.py read|update ...` — every
+You need `Bash` for
+`python3 robot/scripts/drive_client.py read|update ...` (Python deps are
+provisioned automatically by `.claude/hooks/session-start.sh`, no `pip
+install` needed) — every
 `scheduler-state.json` read/write goes through this direct Drive API
 script now, not the Drive MCP connector (see `robot/drive-state-io.md`
 for the procedure and credential). The `create_file` MCP tool is kept

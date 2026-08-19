@@ -1,6 +1,6 @@
 ---
 name: r-scheduler
-description: Calendar and scheduling domain skill for Rob's personal AI steward. Invoked by the orchestrator only — never called directly. See scheduler/ for mode skills and scheduler/CONTEXT.md for format rules.
+description: Calendar and scheduling domain skill for Rob's personal AI steward. Invoked by the orchestrator only — never called directly. See .claude/skills/scheduler-*/ for mode skills and scheduler/CONTEXT.md for format rules.
 background: false
 ---
 
@@ -28,14 +28,9 @@ handle-request, Rob's message text. Invoke the matching skill via the
 Skill tool: `scheduler-morning-brief`, `scheduler-invite-check`,
 `scheduler-weekly-digest`, or `scheduler-handle-request`.
 
-For `memory-consolidate`, use the **Read tool** on the literal path
-`robot/memory-consolidate/SKILL.md` instead — it's cross-domain
-infrastructure, not one of your own mode skills — passing `domain:
-scheduler`. Don't invoke this one via the Skill tool: the bundled
-`anthropic-skills` plugin ships a same-named-in-spirit `consolidate-memory`
-skill, and the orchestrator's equivalent cross-reference has already been
-served the bundled version instead of this repo's own (see
-`robot/ARCHITECTURE.md` → robot/ folder → Naming note).
+For `memory-consolidate`, invoke the `memory-consolidate` skill via the
+Skill tool, passing `domain: scheduler` — it's cross-domain infrastructure,
+not one of your own mode skills.
 
 You need `Bash` for `pip install google-auth requests` plus
 `python3 robot/scripts/drive_client.py read|update ...` — every

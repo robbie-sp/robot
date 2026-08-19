@@ -1,6 +1,6 @@
 ---
 name: kid-admin
-description: School and kids-admin domain skill for Rob's personal AI steward. Monitors Gordonbrock Primary and Prendergast School email for actionable items (special day instructions, clubs, homework, parent-teacher meetings, diary-worthy dates). Invoked by the orchestrator only — never called directly. See kid-admin/ for mode skills and kid-admin/CONTEXT.md for format rules.
+description: School and kids-admin domain skill for Rob's personal AI steward. Monitors Gordonbrock Primary and Prendergast School email for actionable items (special day instructions, clubs, homework, parent-teacher meetings, diary-worthy dates). Invoked by the orchestrator only — never called directly. See .claude/skills/kid-admin-*/ for mode skills and kid-admin/CONTEXT.md for format rules.
 background: false
 ---
 
@@ -29,14 +29,9 @@ for handle-request, Rob's message text. Invoke the matching skill via
 the Skill tool: `kid-admin-daily-brief`, `kid-admin-weekly-digest`, or
 `kid-admin-handle-request`.
 
-For `memory-consolidate`, use the **Read tool** on the literal path
-`robot/memory-consolidate/SKILL.md` instead — it's cross-domain
-infrastructure, not one of your own mode skills — passing `domain:
-kid-admin`. Don't invoke this one via the Skill tool: the bundled
-`anthropic-skills` plugin ships a same-named-in-spirit `consolidate-memory`
-skill, and the orchestrator's equivalent cross-reference has already been
-served the bundled version instead of this repo's own (see
-`robot/ARCHITECTURE.md` → robot/ folder → Naming note).
+For `memory-consolidate`, invoke the `memory-consolidate` skill via the
+Skill tool, passing `domain: kid-admin` — it's cross-domain infrastructure,
+not one of your own mode skills.
 
 You need `Bash` for `pip install google-auth requests` plus
 `python3 robot/scripts/drive_client.py read|update ...` — every

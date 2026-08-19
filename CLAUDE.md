@@ -15,7 +15,7 @@ fitness/         # Workouts, goals, progress tracking
 robot/           # Core robot files: architecture, orchestrator, skills, cross-domain context
 ```
 
-Each domain folder (`scheduler/`, `kid-admin/`, `fitness/`) has a `CONTEXT.md` plus one skill folder per mode, and all three follow the same structural pattern — see `robot/ARCHITECTURE.md` → Domain skill pattern for what that pattern is. `robot/` holds the files that aren't specific to any one domain — see `robot/ARCHITECTURE.md` → robot/ folder for the breakdown.
+Each domain folder (`scheduler/`, `kid-admin/`, `fitness/`) holds a `CONTEXT.md` plus any domain reference docs; the actual mode skills for all three domains live under `.claude/skills/<domain>-<mode>/`, Claude Code's own skill-discovery path — see `robot/ARCHITECTURE.md` → Domain skill pattern for what that pattern is. `robot/` holds the files that aren't specific to any one domain — see `robot/ARCHITECTURE.md` → robot/ folder for the breakdown.
 
 Persistent state (messenger polling cursor, scheduler invite tracking, training log, etc.) lives in Google Drive, not as files in this repo — see `robot/ARCHITECTURE.md` → Persistent state for the file list, `robot/drive-state-io.md` for how reads/writes actually work. Don't look for local state files.
 
@@ -30,7 +30,7 @@ All requests — inbound messenger messages or a scheduled Routine trigger — g
 Information should live in exactly one place. Do not repeat content across files — reference it instead. The only exception is routing information (e.g. a chat ID or file path needed to make an API call or read the right file).
 
 Examples:
-- Messenger send mechanics, bot setup, channel conventions → `robot/telegram.md` only (current channel; the skill that reads it, `robot/r-messenger/SKILL.md`, is channel-agnostic by design)
+- Messenger send mechanics, bot setup, channel conventions → `robot/telegram.md` only (current channel; the skill that reads it, `.claude/skills/r-messenger/SKILL.md`, is channel-agnostic by design)
 - Calendar format rules, highlight criteria → `scheduler/CONTEXT.md` only
 - Full architecture, request flow, and the domain skill pattern → `robot/ARCHITECTURE.md` only
 - Skills should reference context files, not restate their contents

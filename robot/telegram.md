@@ -33,7 +33,7 @@ Until step 4 is done, the channel has no `chat_id` to send to — outbound sends
 
 ## Authorization
 
-Telegram bot usernames aren't listed or browsable, but they aren't secret — a username can be guessed, scanned for, or leaked (a screenshot, a shared link). Two protections, both implemented in `robot/r-messenger/SKILL.md` Step 3:
+Telegram bot usernames aren't listed or browsable, but they aren't secret — a username can be guessed, scanned for, or leaked (a screenshot, a shared link). Two protections, both implemented in `.claude/skills/r-messenger/SKILL.md` Step 3:
 
 1. **Claim-phrase-gated bootstrap.** `chat_id` isn't set from "whoever messages first" — it's only set once a message's text exactly matches `TELEGRAM_CLAIM_PHRASE`. The poll skill scans the whole batch of pending messages for the phrase, wherever it falls, not just position one — so it works correctly even with unrelated messages (testing, accidental sends) already queued ahead of it. Anything before or including the claim message is discarded, never treated as an instruction.
 2. **Per-message chat_id check, every poll, not just at bootstrap.** Once `chat_id` is known, every subsequent poll filters incoming updates to that `chat_id` — a message from any other chat is silently discarded (with a `[WARNING: ...]` noted for the log, so it still surfaces in the weekly digest) rather than processed as an instruction. Outbound replies always go to the stored `chat_id` regardless, so a stranger could never see robot's replies either way — but the real risk this closes is instruction injection, not reply leakage.
@@ -91,7 +91,7 @@ curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getUpdates?offset=<last
 
 `getUpdates` returns every update since `offset`, in order — the full backlog, not just the single latest message. This is a direct fix over the previous channel's limitation (see `robot/whapi-messages-list-bug.md` if still present): two messages from Rob inside one polling hour are both seen, not just the second.
 
-`getUpdates` doesn't echo the bot's own sends, so there's no self-message dedup step the way the old WhatsApp channel needed — but a returned update being "not from robot" isn't the same as "from Rob"; see Authorization above for the claim-phrase and chat_id-filter checks that actually establish that, both implemented in `robot/r-messenger/SKILL.md` Step 3.
+`getUpdates` doesn't echo the bot's own sends, so there's no self-message dedup step the way the old WhatsApp channel needed — but a returned update being "not from robot" isn't the same as "from Rob"; see Authorization above for the claim-phrase and chat_id-filter checks that actually establish that, both implemented in `.claude/skills/r-messenger/SKILL.md` Step 3.
 
 The Routine should:
 1. Read the latest chat state

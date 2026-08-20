@@ -30,14 +30,9 @@ Skill tool: `fitness-weekly-review`, `fitness-propose-week`, or
 data pull) and `fitness-garmin-sync` (the Garmin data pull) — neither is
 ever a mode you're asked for directly.
 
-For `memory-consolidate`, use the **Read tool** on the literal path
-`robot/memory-consolidate/SKILL.md` instead — it's cross-domain
-infrastructure, not one of your own mode skills — passing `domain:
-fitness`. Don't invoke this one via the Skill tool: the bundled
-`anthropic-skills` plugin ships a same-named-in-spirit `consolidate-memory`
-skill, and the orchestrator's equivalent cross-reference has already been
-served the bundled version instead of this repo's own (see
-`robot/ARCHITECTURE.md` → robot/ folder → Naming note).
+For `memory-consolidate`, invoke the `memory-consolidate` skill via the
+Skill tool, passing `domain: fitness` — it's cross-domain infrastructure,
+not one of your own mode skills.
 
 You need `Bash` for `pip install google-auth requests` (backs
 `robot/scripts/drive_client.py`'s direct Drive API read/update — see

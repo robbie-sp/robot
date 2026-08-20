@@ -2,7 +2,7 @@
 
 Shared context for the scheduler domain: the `r-scheduler` agent
 (`.claude/agents/r-scheduler.md`) and its four mode skills
-(`scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`).
+(`.claude/skills/scheduler-{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md`).
 Read this before running any mode — it holds Rob's calendar preferences and
 the format rules each mode follows, so those don't get restated per-skill.
 Also check `scheduler-memory.md` (Drive, `Robot State` folder) for recent
@@ -35,7 +35,7 @@ Facts promoted from `scheduler-memory.md` via monthly consolidation (see
 
 *Used by `scheduler-morning-brief`.*
 
-Plain text, no markdown. The messenger channel renders asterisks and hyphens as literal characters (formatting is available but not used yet — see `robot/r-messenger/SKILL.md`).
+Plain text, no markdown. The messenger channel renders asterisks and hyphens as literal characters (formatting is available but not used yet — see `.claude/skills/r-messenger/SKILL.md`).
 
 Structure:
 ```

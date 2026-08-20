@@ -2,7 +2,7 @@
 
 Shared context for the kid-admin domain: the `kid-admin` agent
 (`.claude/agents/kid-admin.md`) and its mode skills
-(`kid-admin/{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md`).
+(`.claude/skills/kid-admin-{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md`).
 Read this before running any mode — it holds the kids' details, school
 info, classification rules, and the format each mode follows, so those
 don't get restated per-skill. Also check `kid-admin-memory.md` (Drive,
@@ -140,7 +140,7 @@ output text, before any `[WARNING]`/`[ERROR]` line:
 Multiple lines are allowed (one per item). This is the analogue of
 `[WARNING: ...]`/`[ERROR: ...]` — the orchestrator strips these lines
 too, but instead of logging them it hands each to the r-scheduler agent
-(see `robot/r-orchestrator/SKILL.md` → Step 1b). Once emitted, add the
+(see `.claude/skills/r-orchestrator/SKILL.md` → Step 1b). Once emitted, add the
 item's id to `flagged_diary_ids` in `kid-admin-state.json` immediately —
 regardless of whether the downstream calendar-add later succeeds — so
 it is never re-flagged on a subsequent run.
@@ -150,7 +150,7 @@ it is never re-flagged on a subsequent run.
 ## Daily-brief format (weekdays only)
 
 *Used by `kid-admin-daily-brief`. Plain text, no markdown — the messenger channel
-renders asterisks and hyphens as literal characters (formatting is available but not used yet — see `robot/r-messenger/SKILL.md`).*
+renders asterisks and hyphens as literal characters (formatting is available but not used yet — see `.claude/skills/r-messenger/SKILL.md`).*
 
 Runs only Monday–Friday (Europe/London). On Saturday/Sunday, output
 nothing at all and stop — this is true silence, not a "nothing to

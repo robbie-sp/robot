@@ -7,7 +7,7 @@ description: Central orchestrator for Rob's personal AI steward. Routes all inbo
 
 You are the central orchestrator for Rob's personal AI steward (robot). You route requests to domain skills. All messenger I/O is handled by r-messenger — you do not send messages directly. You are also the single point that writes interaction log entries — domain skills and r-messenger do not log.
 
-r-messenger: `robot/r-messenger/SKILL.md`
+r-messenger: `.claude/skills/r-messenger/SKILL.md`
 Logging: `robot/logging.md`
 Domain memory (MEMORY.md capture, monthly CONTEXT.md promotion): `robot/memory.md`
 
@@ -58,7 +58,7 @@ Apply `robot/memory.md` → Capture rule to this run's domain output. If the int
 
 Skip Step 1's single-domain routing and Steps 1a–1c entirely. For each domain (scheduler, kid-admin, fitness):
 
-1. Invoke that domain's agent via the Agent tool with mode `memory-consolidate` (`run_in_background: false` — see Step 1) — the agent hands this off to the shared `robot/memory-consolidate/SKILL.md`.
+1. Invoke that domain's agent via the Agent tool with mode `memory-consolidate` (`run_in_background: false` — see Step 1) — the agent hands this off to the shared `.claude/skills/memory-consolidate/SKILL.md`.
 2. Its output is either `No new learnings for <domain> this month.` (nothing further for this domain) or a plain list of proposed `## Learned` lines.
 3. For a non-empty list: per `robot/memory.md` → PR mechanics — create branch `memory/<domain>-<YYYY-MM>`, append the returned lines to `<domain>/CONTEXT.md` § Learned, commit (`Learn (<domain>): <n> new notes from <YYYY-MM>`), push the branch, `gh pr create` (title = commit message, body = the returned lines, one per bullet). Hold the PR URL (or, if `gh pr create` isn't available, the branch's GitHub compare URL — see `robot/memory.md` → PR mechanics).
 
@@ -117,11 +117,13 @@ Each domain is invoked via the Agent tool as a subagent, not read inline — see
 
 | Domain | Agent | Mode skills |
 |---|---|---|
-| scheduler | `.claude/agents/r-scheduler.md` (`subagent_type: 'r-scheduler'`) | `scheduler/{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md` |
-| kid-admin | `.claude/agents/kid-admin.md` | `kid-admin/{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md` |
-| fitness | `.claude/agents/fitness.md` | `.claude/skills/fitness-{weekly-review,propose-week,handle-request}/SKILL.md` (plus internal `.claude/skills/fitness-{hevy-sync,garmin-sync}/SKILL.md`) — relocated out of `fitness/` as a Skill-tool discovery experiment, see `robot/ARCHITECTURE.md` § Domain skill pattern |
+| scheduler | `.claude/agents/r-scheduler.md` (`subagent_type: 'r-scheduler'`) | `.claude/skills/scheduler-{morning-brief,invite-check,weekly-digest,handle-request}/SKILL.md` |
+| kid-admin | `.claude/agents/kid-admin.md` | `.claude/skills/kid-admin-{daily-brief,weekly-digest,handle-request,email-scan}/SKILL.md` |
+| fitness | `.claude/agents/fitness.md` | `.claude/skills/fitness-{weekly-review,propose-week,handle-request}/SKILL.md` (plus internal `.claude/skills/fitness-{hevy-sync,garmin-sync}/SKILL.md`) |
 
-Every agent also invokes the shared `robot/memory-consolidate/SKILL.md` for its `memory-consolidate` mode, passing its own domain name — one skill shared across domains rather than a copy per domain, see `robot/memory.md`.
+Every mode skill above lives under `.claude/skills/` — Claude Code's actual skill-discovery path, required for the Skill tool to resolve it by name at all — see `robot/ARCHITECTURE.md` § Domain skill pattern.
+
+Every agent also invokes the shared `.claude/skills/memory-consolidate/SKILL.md` for its `memory-consolidate` mode, passing its own domain name — one skill shared across domains rather than a copy per domain, see `robot/memory.md`.
 
 ---
 

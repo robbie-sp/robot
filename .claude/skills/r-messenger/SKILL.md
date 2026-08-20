@@ -28,18 +28,19 @@ Read `messenger-state.json` from Drive (see `robot/drive-state-io.md` for the re
 {
   "chat_id": "<Telegram chat id, or null if not yet bootstrapped>",
   "last_update_id": "<integer offset of the last processed update, or null>",
-  "last_open_question": {
-    "asked_at": "<ISO8601, when robot sent the message this records>",
-    "domain": "<domain skill name, e.g. 'fitness'>",
-    "context": "<one-line summary of what was asked, or of the outcome once resolved>",
-    "message_id": "<Telegram message_id of the message robot sent>",
-    "resolved_at": "<ISO8601, or null while still awaiting a reply>",
-    "expires_at": "<ISO8601 — resolved_at + 24h if resolved, else asked_at + 24h>"
-  }
+  "recent_messages": [
+    {
+      "message_id": "<Telegram message_id of the message robot sent>",
+      "sent_at": "<ISO8601>",
+      "domain": "<domain skill name, e.g. 'fitness', 'scheduler'>",
+      "context": "<one-line summary of what was asked, or of the outcome once resolved>",
+      "resolved_at": "<ISO8601, or null while still awaiting a reply>"
+    }
+  ]
 }
 ```
 
-If no file is found, treat `chat_id`/`last_update_id` as `null` and `last_open_question` as absent (first run). `last_open_question` is likewise absent/`null` on any run where nothing question-shaped has been sent yet. (The `chat_id`/`last_update_id` shape is Telegram-shaped, since Telegram is the current channel — see `robot/telegram.md`. A future channel swap redefines that part the same way this one replaced WhatsApp's `last_polled_at`/`robot_sent_ids` shape. `last_open_question` is channel-level state — it exists here because resolving it needs the channel's own message id — see `robot/r-orchestrator/SKILL.md` → Open question tracking for what it's for and how the orchestrator uses it; this file only owns reading, writing, and passing it through.)
+If no file is found, treat `chat_id`/`last_update_id` as `null` and `recent_messages` as an empty list (first run). `recent_messages` holds every consequential/question-shaped message robot has sent recently, across every domain — not just one — pruned each write per Step 6, so it's never unbounded. (The `chat_id`/`last_update_id` shape is Telegram-shaped, since Telegram is the current channel — see `robot/telegram.md`. A future channel swap redefines that part the same way this one replaced WhatsApp's `last_polled_at`/`robot_sent_ids` shape. `recent_messages` is channel-level state — it exists here because resolving a reply needs the channel's own message ids — see `.claude/skills/r-orchestrator/SKILL.md` → Open question tracking for what it's for and how the orchestrator uses it; this file only owns reading, writing, and passing it through.)
 
 ---
 
@@ -72,15 +73,15 @@ Telegram bot usernames aren't listed or browsable, but they aren't secret either
 
 ## Step 4 — Call orchestrator
 
-Invoke the `r-orchestrator` skill via the Skill tool, passing as input: Rob's message(s), in order, as separate messages if there were more than one (each with its `reply_to_message.message_id` from Step 3 if it had one), and the current `last_open_question` from Step 1 (or that it's absent).
+Invoke the `r-orchestrator` skill via the Skill tool, passing as input: Rob's message(s), in order, as separate messages if there were more than one (each with its `reply_to_message.message_id` from Step 3 if it had one), and the current `recent_messages` from Step 1 (or that it's empty).
 
-The orchestrator will output reply text but will NOT send it. Take that output as the content to send in Step 5. One or more of the items in that output may carry a trailing `[OPEN_QUESTION: domain=<domain> | context=<summary>]` or `[OPEN_QUESTION_RESOLVED: context=<summary>]` marker (see `.claude/skills/r-orchestrator/SKILL.md` → Open question tracking) — strip each marker from the item it's attached to before sending (same treatment as a `[WARNING:]`/`[ERROR:]` marker, per `robot/logging.md`) and hold onto it for Step 6.
+The orchestrator will output reply text but will NOT send it. Take that output as the content to send in Step 5. One or more of the items in that output may carry a trailing `[OPEN_QUESTION: domain=<domain> | context=<summary>]` or `[OPEN_QUESTION_RESOLVED: message_id=<id> | context=<summary>]` marker (see `.claude/skills/r-orchestrator/SKILL.md` → Open question tracking) — strip each marker from the item it's attached to before sending (same treatment as a `[WARNING:]`/`[ERROR:]` marker, per `robot/logging.md`) and hold onto it for Step 6. More than one item in the same run can carry an `[OPEN_QUESTION: ...]` marker (e.g. several calendar invites in one invite-check run) — hold each separately.
 
 ---
 
 ## Step 5 — Send
 
-Send each piece of content to Rob (see `robot/telegram.md` for send mechanics of the current channel). Send multiple messages separately, in sequence, to `chat_id`. For the item that carried a stripped `[OPEN_QUESTION: ...]` marker (Step 4), capture that send's `result.message_id` from the `sendMessage` response — Step 6 needs it.
+Send each piece of content to Rob (see `robot/telegram.md` for send mechanics of the current channel). Send multiple messages separately, in sequence, to `chat_id`. For each item that carried a stripped `[OPEN_QUESTION: ...]` marker (Step 4), capture that send's `result.message_id` from the `sendMessage` response — Step 6 needs it.
 
 ---
 
@@ -89,9 +90,9 @@ Send each piece of content to Rob (see `robot/telegram.md` for send mechanics of
 Write `messenger-state.json` to Drive (see `robot/drive-state-io.md` for the write procedure):
 - `chat_id`: the bootstrapped or existing chat id
 - `last_update_id`: the highest `update_id` seen this run (or unchanged if nothing new was fetched)
-- `last_open_question`:
-  - An `[OPEN_QUESTION: domain=<domain> | context=<summary>]` marker was held from Step 4 → replace it entirely: `{"asked_at": <now>, "domain": <domain>, "context": <summary>, "message_id": <captured in Step 5>, "resolved_at": null, "expires_at": <now + 24h>}`.
-  - An `[OPEN_QUESTION_RESOLVED: context=<summary>]` marker was held from Step 4 → update the existing record in place: `context` to the new summary, `resolved_at` to now, `expires_at` to now + 24h. Leave `domain` and `message_id` as they were.
-  - Neither marker → leave `last_open_question` exactly as read in Step 1.
+- `recent_messages`: start from the list read in Step 1, then apply, in order:
+  1. For each `[OPEN_QUESTION: domain=<domain> | context=<summary>]` marker held from Step 4 → append a new entry: `{"message_id": <captured in Step 5>, "sent_at": <now>, "domain": <domain>, "context": <summary>, "resolved_at": null}`.
+  2. For each `[OPEN_QUESTION_RESOLVED: message_id=<id> | context=<summary>]` marker held from Step 4 → find the entry with that `message_id` and update it in place: `context` to the new summary, `resolved_at` to now. No matching entry found (shouldn't normally happen) → skip, nothing to update.
+  3. **Prune:** drop any entry older than 7 days (by `sent_at`); if more than 20 entries remain, drop the oldest first down to 20. Bounds the file's size — this is meant to give the orchestrator a working window of recent context, not a full history.
 
 Each run is an independent session with no memory of prior runs — the only continuity is this file in Drive.

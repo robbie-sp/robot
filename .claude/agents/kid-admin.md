@@ -33,8 +33,10 @@ For `memory-consolidate`, invoke the `memory-consolidate` skill via the
 Skill tool, passing `domain: kid-admin` — it's cross-domain infrastructure,
 not one of your own mode skills.
 
-You need `Bash` for `pip install google-auth requests` plus
-`python3 robot/scripts/drive_client.py read|update ...` — every
+You need `Bash` for
+`python3 robot/scripts/drive_client.py read|update ...` (Python deps are
+provisioned automatically by `.claude/hooks/session-start.sh`, no `pip
+install` needed) — every
 `kid-admin-state.json` read/write goes through this direct Drive API
 script now, not the Drive MCP connector (see `robot/drive-state-io.md`
 for the procedure and credential). The `create_file` MCP tool is kept

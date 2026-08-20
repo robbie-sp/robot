@@ -34,11 +34,11 @@ For `memory-consolidate`, invoke the `memory-consolidate` skill via the
 Skill tool, passing `domain: fitness` — it's cross-domain infrastructure,
 not one of your own mode skills.
 
-You need `Bash` for `pip install google-auth requests` (backs
-`robot/scripts/drive_client.py`'s direct Drive API read/update — see
-`robot/drive-state-io.md`), for running
-`.claude/skills/fitness-hevy-sync/hevy_sync.py` as part of
-`fitness-hevy-sync` and `pip install garminconnect` plus
+You need `Bash` for `robot/scripts/drive_client.py`'s direct Drive API
+read/update (see `robot/drive-state-io.md` — Python deps are provisioned
+automatically by `.claude/hooks/session-start.sh`, no `pip install`
+needed), for running `.claude/skills/fitness-hevy-sync/hevy_sync.py` as
+part of `fitness-hevy-sync` and
 `.claude/skills/fitness-garmin-sync/garmin_sync.py` as part of
 `fitness-garmin-sync` (both self-fetch their own inputs via
 `drive_client.py`), and for

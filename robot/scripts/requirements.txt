@@ -1,0 +1,12 @@
+# Python deps for every script under robot/ and .claude/skills/*/ that
+# shells out to or imports robot/scripts/drive_client.py (direct Drive API
+# v3 access — see robot/drive-state-io.md) or talks to a third-party API
+# directly (Garmin Connect).
+#
+# Installed automatically by .claude/hooks/session-start.sh into a venv at
+# session start. Don't `pip install` these ad hoc in a skill/agent step —
+# add the package here instead, same no-duplication rule as the rest of
+# this repo (see root CLAUDE.md).
+google-auth
+requests
+garminconnect

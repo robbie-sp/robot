@@ -93,6 +93,8 @@ curl -s "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/getUpdates?offset=<last
 
 `getUpdates` doesn't echo the bot's own sends, so there's no self-message dedup step the way the old WhatsApp channel needed — but a returned update being "not from robot" isn't the same as "from Rob"; see Authorization above for the claim-phrase and chat_id-filter checks that actually establish that, both implemented in `.claude/skills/r-messenger/SKILL.md` Step 3.
 
+**`reply_to_message`.** When Rob uses Telegram's reply gesture (swipe/long-press on a specific message, then reply) instead of just typing a new message, that update's `message.reply_to_message.message_id` names the exact prior message he's answering — robot's own `sendMessage` `result.message_id` from when it sent that message. This is optional on Rob's part (a plain typed message has no `reply_to_message` at all) and is not required for a reply to be actionable — see `.claude/skills/r-orchestrator/SKILL.md` → Open question tracking for how it's used, as a stronger disambiguator, alongside the `recent_messages` fallback.
+
 The Routine should:
 1. Read the latest chat state
 2. Call `getUpdates` with the stored offset

@@ -14,14 +14,14 @@ A single-owner platform on which AI agents carry out work across several areas o
 
 Agent capacity is abundant and getting cheaper. What is scarce is **the owner's attention, and the owner's ability to verify work they did not produce.**
 
-The platform is therefore not best understood as a system for getting work done. It is an **attention-allocation system staffed by agents**. The Inbox — the single place where matters awaiting the owner sit — is the product. Everything else either feeds the Inbox or earns the right to bypass it.
+The platform is therefore not best understood as a system for getting work done. It is an **attention-allocation system staffed by agents**. The product is the entire platform and the apps on top of it; the Inbox — the single place where matters awaiting the owner sit — is its focal point. Everything else either feeds the Inbox or earns the right to bypass it.
 
-Every concept below is shaped by that: work carries a declared cost of verification, autonomy is earned rather than granted, and the system's success is measured by how little of the owner's attention it needs to spend.
+Every concept below is shaped by that: work carries a declared cost of verification, autonomy is earned rather than granted, and the system's success is measured by how little of the owner's attention it needs to spend while quality remains high.
 
 ## 3. Principles
 
 1. **The system heals and learns.** Not as an aspiration but as a mechanism: a failure becomes a test case, a correction becomes a change to durable knowledge, and both pass through review. Progress is observable as growth and pass rate of the verification set — never asserted.
-2. **The owner contributes only where required.** "Required" is defined by Policy and shrinks over time, through earned autonomy, a bounded attention budget, declared defaults when the owner does not answer, and low-friction resolution.
+2. **The owner contributes only where required.** "Required" is defined by an evolving Policy and shrinks over time, through earned autonomy, a bounded attention budget, declared defaults when the owner does not answer, and low-friction resolution.
 3. **Apps own their domain; the platform owns governance.** An app knows its subject completely. It does not decide when work happens, who approves it, or what counts as failure.
 4. **Nothing requires the owner to go and look.** Anything that matters arrives at the Inbox. Surfaces the owner must remember to visit are surfaces that will be forgotten, and in a system acting on the owner's behalf the worst failure is a silent one.
 5. **Single owner.** Not a constraint to be designed around later — a defining property.

@@ -40,7 +40,7 @@ Four layers and one role:
 
 ## 5. Platform
 
-The platform holds no domain knowledge and no domain logic. It governs.
+The platform holds no domain knowledge and no domain logic. It governs, and it provides the surface on which the owner meets the system.
 
 ### Inbox
 

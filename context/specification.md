@@ -46,16 +46,15 @@ The platform holds no domain knowledge and no domain logic. It governs, and it p
 
 The single place where matters awaiting the owner sit. The owner's whole interface to everything the system is doing, and the only channel by which the system asks for anything.
 
-An **Item** in the Inbox is of one kind:
+A **Note** in the Inbox is of one kind:
 
 - **Decide** — a choice only the owner can make.
-- **Review** — work done, offered for confirmation.
-- **Reply** — something only the owner can provide: a preference, an authorisation, access to something.
+- **Review** — work done, offered for confirmation and feedback.
+- **Steer** — a preference or a direction only the owner can give.
+- **Authorise** — permission or access only the owner can grant.
 - **Info** — something the owner should know, requiring nothing.
 
-Every Item carries: its originating app, a priority, a deadline where one exists, **what happens if the owner never answers**, and the provenance of anything it asserts. Resolution is expected to be possible without the owner being at a desk, because an Item that is laborious to resolve will not be resolved, and autonomy that is never confirmed never advances.
-
-The expected state of the Inbox is empty.
+Every Note carries: its originating app, a priority, a deadline where one exists, **what happens if the owner never answers**, and the provenance of anything it asserts.
 
 ### Policy
 
@@ -83,7 +82,7 @@ The immutable record of what the system has done. Written by the system, queried
 
 Not a component and not a surface. Monitoring is the live reading of Registry, History and Ledger together: are triggers firing, are capabilities still usable, is work failing, is spend tracking, are evals passing.
 
-Its output is **Inbox Items**. A lapsed authorisation, a trigger that has gone quiet, a stalled project, a regression in the verification set, spend running hot — each reaches the owner as an Item. Consistent with Principle 4, there is no dashboard the owner is expected to consult.
+Its output is **Inbox Notes**. A lapsed authorisation, a trigger that has gone quiet, a stalled project, a regression in the verification set, spend running hot — each reaches the owner as a Note. Consistent with Principle 4, there is no dashboard the owner is expected to consult.
 
 One regular delivery is relied upon as the system's liveness signal: its **absence** is meaningful to the owner.
 
@@ -126,7 +125,7 @@ Every app declares the following. This list is the platform's only interface to 
 
 ### Views
 
-Apps offer two kinds of relationship with the owner, and both are necessary: **Inbox Items** come to the owner, and **Views** are places the owner goes to look. A domain whose value is in being browsed — a position, a trend, a board — needs a View; it is not well served by items arriving.
+Apps offer two kinds of relationship with the owner, and both are necessary: **Inbox Notes** come to the owner, and **Views** are places the owner goes to look. A domain whose value is in being browsed — a position, a trend, a board — needs a View; it is not well served by notes arriving.
 
 ---
 
@@ -144,7 +143,7 @@ A Manager:
 
 That last responsibility is the Manager's reason for existing, and the governing rule of the whole design follows from it:
 
-> **Only Managers place Items on the Inbox.** Triggers, Tasks and Sessions never do so directly.
+> **Only Managers place Notes in the Inbox.** Triggers, Tasks and Sessions never do so directly.
 
 Without that rule, every app independently decides it deserves the owner's attention, and the Inbox becomes something the owner stops reading.
 
@@ -152,7 +151,7 @@ A Manager operates under Policy like anything else. It holds no privileged stand
 
 **The platform app's Manager is the front door.** Anything the owner raises that is not addressed to a particular app arrives there, to be answered, routed, or decomposed across several apps.
 
-**Absorption is deferred.** A Manager is the right place for the judgement of what to absorb, but it has nothing yet to judge against. For now every Item a Manager raises reaches the Inbox, and what should have been absorbed is learnt by watching which Items the owner ignores. Tuning follows observation rather than preceding it.
+**Absorption is deferred.** A Manager is the right place for the judgement of what to absorb, but it has nothing yet to judge against. For now every Note a Manager raises reaches the Inbox, and what should have been absorbed is learnt by watching which Notes the owner ignores. Tuning follows observation rather than preceding it.
 
 ---
 
@@ -250,7 +249,7 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 
 ## 11. Invariants
 
-1. **Only Managers place Items on the Inbox.**
+1. **Only Managers place Notes in the Inbox.**
 2. **Changes to Policy, and anything the system writes about itself, are never autonomous.** They are always a decision for the owner. A system that can promote its own autonomy has no autonomy model.
 3. **Changes to the platform never ratchet.** Autonomy for them remains at "always ask", permanently, because a platform fault can disable the means by which the owner would be told of it.
 4. **An app does not leave Trial without a verification set.** Otherwise there is nothing to distinguish learning from drift.
@@ -262,7 +261,7 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 
 ## 12. Boundaries
 
-- **Single owner.** Items have one recipient and requests have one source. The moment work requires coordination between people — review by others, requests from others — it does not belong here.
+- **Single owner.** Notes have one recipient and requests have one source. The moment work requires coordination between people — review by others, requests from others — it does not belong here.
 - **The platform holds no domain logic.** Anything particular to a subject belongs to an app.
 - **The platform does not define how work is carried out.** It governs work; it does not specify the manner of its execution.
 - **Diagnosing a failed platform is out of band** and not a platform concern.
@@ -272,6 +271,6 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 
 ## 13. Open questions
 
-- **The Inbox's item kinds.** Decide, Review, Reply and Info have been tested against few real cases.
+- **The Inbox's note kinds.** Decide, Review, Steer, Authorise and Info have been tested against few real cases.
 - **The attention budget.** Deferred by decision, not unresolved: everything reaches the Inbox until there is evidence of what should not. The question it leaves open is what a Manager would eventually weigh one domain's claim against another's with.
 - **Order of adoption.** Which domains come first. Value concentrates where work is frequent and verification is cheap.

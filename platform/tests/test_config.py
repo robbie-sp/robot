@@ -1,0 +1,44 @@
+from pathlib import Path
+
+from core.config import load_config
+
+
+def test_defaults_when_file_missing(tmp_path):
+    c = load_config(tmp_path / "none.toml")
+    assert c.port == 8765
+    assert c.max_sessions == 2
+    assert c.github_sweep_minutes == 10
+    assert c.validate_max_rounds == 2
+    assert c.merge_method == "squash"
+    assert c.runtime_dir == Path("~/.local/share/robot").expanduser()
+
+
+def test_file_overrides(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('max_sessions = 1\nrepos = ["a/b"]\n')
+    c = load_config(p)
+    assert c.max_sessions == 1
+    assert c.repos == ["a/b"]
+
+
+def test_implementation_defaults(tmp_path):
+    c = load_config(tmp_path / "none.toml")
+    assert c.owner_github_login == "robbie-sp"
+    assert c.repos == ["robbie-sp/robot"]
+    assert c.session_timeout_minutes == 120
+    assert c.pi_args == []
+    assert c.core_repo == "robbie-sp/robot"
+    assert c.pi_command == ["pi"]
+    assert c.gh_bin == "gh"
+    assert c.git_remote_template == "https://github.com/{repo}.git"
+    assert c.apps_dir == Path(__file__).resolve().parents[2] / "apps"
+    assert c.checkout_dir == Path("~/robot-core").expanduser()
+
+
+def test_tilde_expanded_in_file(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('runtime_dir = "~/x"\napps_dir = "~/a"\ncheckout_dir = "~/c"\n')
+    c = load_config(p)
+    assert c.runtime_dir == Path.home() / "x"
+    assert c.apps_dir == Path.home() / "a"
+    assert c.checkout_dir == Path.home() / "c"

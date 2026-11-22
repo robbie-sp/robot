@@ -2,7 +2,6 @@ from alembic import context
 from sqlalchemy import create_engine
 
 import core.schema  # noqa: F401  (registers every model on Base.metadata)
-from core.config import load_config
 from core.db import Base
 
 config = context.config
@@ -10,10 +9,13 @@ target_metadata = Base.metadata
 
 
 def _url() -> str:
-    configured = config.get_main_option("sqlalchemy.url")
-    if configured:
-        return configured
-    return f"sqlite:///{load_config().runtime_dir / 'core.db'}"
+    url = context.get_x_argument(as_dictionary=True).get(
+        "url"
+    ) or config.get_main_option("sqlalchemy.url")
+    if not url:
+        msg = "no database URL: set sqlalchemy.url or pass `-x url=sqlite:///<path>`"
+        raise RuntimeError(msg)
+    return url
 
 
 def run_migrations_offline() -> None:

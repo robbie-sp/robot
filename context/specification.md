@@ -208,7 +208,7 @@ A Project's characteristic failure is not collapse but **silence**. One that has
 
 ### Session
 
-One bounded engagement with an agent — a single exchange or many, with the owner present or not. It is where agent work happens, and it carries the outcome and the cost. Work that needs no judgement may be carried out without one. Its internal unit is a turn; turns are not a domain concept.
+One bounded engagement with an agent — a single exchange or many, with the owner present or not. It is where agent work happens, and it carries the outcome and the cost. Its internal unit is a turn; turns are not a domain concept.
 
 Three modes:
 

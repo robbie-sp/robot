@@ -54,7 +54,7 @@ A **Note** in the Inbox is of one kind:
 - **Authorise** — permission or access only the owner can grant.
 - **Info** — something the owner should know, requiring nothing.
 
-Every Note carries: its originating app, a priority, a deadline where one exists, **what happens if the owner never answers**, and the provenance of anything it asserts.
+Every Note carries: its originating app, a priority, and the provenance of anything it asserts.
 
 A Note is answered in place. It carries the responses it will accept: a quick one such as approve or decline, or an open thread where a quick answer will not do. The owner may also start a Note of their own, and that is how anything the owner raises reaches the system.
 

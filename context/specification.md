@@ -14,7 +14,7 @@ A single-owner platform on which AI agents carry out work across several areas o
 
 Agent capacity is abundant and getting cheaper. What is scarce is **the owner's attention, and the owner's ability to verify work they did not produce.**
 
-The platform is therefore not best understood as a system for getting work done. It is an **attention-allocation system staffed by agents**. The product is the entire platform and the apps on top of it; the Inbox — the single place where matters awaiting the owner sit — is its focal point. Everything else either feeds the Inbox or earns the right to bypass it.
+The platform is therefore not best understood as a system for getting work done. It is an **attention-allocation system staffed by agents**. The product is the entire platform and the apps on top of it; the Inbox is its focal point. Everything else either feeds the Inbox or earns the right to bypass it.
 
 Every concept below is shaped by that: work carries a declared cost of verification, autonomy is earned rather than granted, and the system's success is measured by how little of the owner's attention it needs to spend while quality remains high.
 

@@ -183,6 +183,16 @@ A Task also carries its **cost of verification** — how expensive it is for the
 
 A Task is the continuity container for its own work: it persists across however many Sessions are needed.
 
+A Task is in one of five states:
+
+- **Ready** — not started, with nothing stopping it.
+- **Active** — being worked.
+- **Blocked** — waiting on something it names: the owner, another app, or the world.
+- **Done** — its deliverable produced.
+- **Abandoned** — closed without one.
+
+A Blocked Task always names what it waits on, which is what lets a Manager tell work that is waiting properly from work that has been forgotten. A Task awaiting the owner's approval is Blocked on the owner with a Decide note out, rather than a state of its own.
+
 ### Project
 
 An optional grouping of Tasks sharing a goal. The goal is the stable element; the set of Tasks is expected to evolve, and a changed breakdown is the normal case rather than an event requiring ceremony.

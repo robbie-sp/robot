@@ -52,6 +52,7 @@ A **Note** in the Inbox is of one kind:
 - **Review** — work done, offered for confirmation and feedback.
 - **Steer** — a preference or a direction only the owner can give.
 - **Authorise** — permission or access only the owner can grant.
+- **Do** — a Task for the owner to perform.
 - **Info** — something the owner should know, requiring nothing.
 
 Every Note carries: its originating app, a priority, and the provenance of anything it asserts.
@@ -288,6 +289,6 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 
 ## 13. Open questions
 
-- **The Inbox's note kinds.** Decide, Review, Steer, Authorise and Info have been tested against few real cases.
+- **The Inbox's note kinds.** Decide, Review, Steer, Authorise, Do and Info have been tested against few real cases.
 - **The attention budget.** Deferred by decision, not unresolved: everything reaches the Inbox until there is evidence of what should not. The question it leaves open is what a Manager would eventually weigh one domain's claim against another's with.
 - **Order of adoption.** Which domains come first. Value concentrates where work is frequent and verification is cheap.

@@ -1,0 +1,627 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>robot — desktop UI prototype</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ===== tokens: "Warm & soft", D-radius ===== */
+.app{--bg:#fbf6f1;--panel:#fff;--sunk:#f6efe8;--line:#efe5da;--line2:#e4d7c8;--ink:#2d2620;--ink2:#7a6e63;--ink3:#a39586;--ink4:#c4b6a6;
+ --acc:#b5573b;--acc2:#94432c;--accS:#f6e1d8;--accT:#fbf0eb;--accB:#dca592;
+ --dB:#e2e7fa;--dF:#3b55c4;--redB:#fde2e1;--redF:#c0362c;--rB:#e3f3dc;--rF:#3d8a2a;--sB:#dcf0f3;--sF:#0b7285;--aB:#f3e3f5;--aF:#9c36b5;--oB:#fff1c9;--oF:#a06e00;--iB:#efe9e3;--iF:#8a7e72;
+ --ok:#3d9a50;--warn:#e8a10c;--bad:#d9480f;--run:#3b82c4;
+ --r:8px;--r2:10px;--sh:0 1px 3px rgba(120,80,40,.07);
+ font-family:'DM Sans',system-ui,sans-serif;font-size:13.5px;color:var(--ink);background:var(--bg);
+ display:flex;flex-direction:column;height:820px;min-height:600px;overflow:hidden;border:1px solid var(--line);border-radius:12px;position:relative}
+body{margin:0;padding:12px;background:var(--background,#ece6df)}
+.app *{box-sizing:border-box}
+.app a{color:inherit;text-decoration:none}
+.mono{font-family:'DM Mono',monospace;font-size:12px}
+/* top */
+.top{height:50px;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line);flex-shrink:0;background:var(--bg)}
+.logo{font-weight:700;font-size:19px;color:var(--acc);letter-spacing:-.02em;width:160px;display:flex;align-items:center;gap:8px}
+.logo i{width:22px;height:22px;border-radius:7px;background:var(--acc);display:inline-block;position:relative}
+.logo i:after{content:'';position:absolute;inset:6px;border-radius:50%;background:#fff}
+.search{flex:1;max-width:460px;padding:8px 14px;border-radius:999px;background:var(--panel);border:1px solid var(--line);color:var(--ink3);cursor:pointer;display:flex;gap:8px}
+.search kbd{margin-left:auto;font-family:'DM Mono';font-size:11px;background:var(--sunk);border-radius:5px;padding:1px 6px;color:var(--ink2)}
+.live{margin-left:auto;display:flex;align-items:center;gap:7px;color:var(--ink2);font-size:12.5px;cursor:pointer}
+.av{width:30px;height:30px;border-radius:50%;background:var(--accS);color:var(--acc2);display:flex;align-items:center;justify-content:center;font-weight:700}
+/* body */
+.main{flex:1;display:flex;min-height:0}
+.rail{width:200px;flex-shrink:0;padding:10px 8px;border-right:1px solid var(--line);overflow-y:auto}
+.ri{display:flex;align-items:center;gap:9px;padding:6px 10px;border-radius:var(--r);color:var(--ink2);font-weight:600;cursor:pointer;margin-bottom:1px}
+.ri:hover{background:var(--sunk)}
+.ri.on{background:var(--accS);color:var(--acc2)}
+.ri .c{margin-left:auto;font-size:11.5px;background:var(--acc);color:#fff;border-radius:999px;padding:0 7px;line-height:18px}
+.ri .c.q{background:transparent;color:var(--ink3)}
+.ri .g{width:16px;text-align:center;opacity:.8}
+.rl{margin:14px 10px 4px;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--ink4)}
+.dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;display:inline-block}
+.ok{background:var(--ok)}.warn{background:var(--warn)}.bad{background:var(--bad)}.run{background:var(--run)}.idle{background:var(--ink4)}
+.view{flex:1;display:flex;min-width:0;min-height:0}
+.list{width:340px;flex-shrink:0;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.lh{padding:14px 14px 8px;display:flex;align-items:center;gap:8px}
+.lh h2{margin:0;font-size:17px}
+.ls{flex:1;overflow-y:auto;padding:4px 10px 14px}
+.det{flex:1;overflow-y:auto;padding:22px 28px;min-width:0}
+.page{flex:1;overflow-y:auto;padding:22px 28px;min-width:0}
+.lg{margin:12px 4px 6px;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--ink3)}
+.card{background:var(--panel);border-radius:var(--r2);box-shadow:var(--sh);padding:10px 12px;margin-bottom:7px;cursor:pointer;border:1px solid transparent}
+.card:hover{border-color:var(--line2)}
+.card.on{border-color:var(--accB);background:var(--accT)}
+.card .t{font-weight:600;display:flex;gap:7px;align-items:center}
+.card .s{color:var(--ink3);font-size:12px;margin-top:4px;display:flex;gap:6px;align-items:center}
+.card.dim{opacity:.7}
+.k{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;letter-spacing:.02em}
+.k.Decide{background:var(--dB);color:var(--dF)}.k.Review{background:var(--rB);color:var(--rF)}.k.Steer{background:var(--sB);color:var(--sF)}
+.k.Authorise{background:var(--aB);color:var(--aF)}.k.Do{background:var(--oB);color:var(--oF)}.k.Info{background:var(--iB);color:var(--iF)}
+.tag{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--sunk);color:var(--ink2);white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.tag.Internal{background:#e7eefb;color:#3a5ea8}.tag.Trusted{background:var(--rB);color:var(--rF)}.tag.Unknown{background:#fde2e1;color:#c0362c}
+.tag.acc{background:var(--accS);color:var(--acc2)}
+.st{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap}
+.st.Ready{background:#eef0f4;color:#5b6475}.st.Active{background:#dfeefa;color:#2a6aa8}.st.Blocked{background:var(--redB);color:var(--redF)}.st.Done{background:var(--rB);color:var(--rF)}.st.Abandoned{background:var(--iB);color:var(--iF)}
+.st.Running{background:#dfeefa;color:#2a6aa8}.st.Held{background:var(--oB);color:var(--oF)}.st.Ended{background:var(--iB);color:var(--iF)}.st.Live{background:var(--rB);color:var(--rF)}.st.Paused{background:var(--oB);color:var(--oF)}
+h1{font-size:23px;margin:6px 0 4px;letter-spacing:-.01em}
+h3{font-size:14px;margin:22px 0 8px}
+.meta{color:var(--ink3);font-size:12.5px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.prose{line-height:1.6;max-width:640px;margin:14px 0}
+.box{background:var(--panel);border-radius:var(--r2);box-shadow:var(--sh);padding:14px 16px;margin:12px 0}
+.box.sunk{background:var(--sunk);box-shadow:none}
+.quote{background:var(--sunk);border-radius:var(--r);padding:12px 14px;line-height:1.55;white-space:pre-wrap}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;background:#f4ece4;font-weight:700;font-size:12.5px;cursor:pointer;border:0;color:var(--ink);font-family:inherit}
+.btn:hover{background:#ece1d6}
+.btn.p{background:var(--acc);color:#fff}.btn.p:hover{background:var(--acc2)}
+.btn.sm{padding:4px 10px;font-size:11.5px}
+.btn.ghost{background:transparent;border:1px solid var(--line2)}
+.acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.prov{display:flex;flex-direction:column;gap:6px;font-size:12.5px}
+.prov div{display:flex;gap:8px;align-items:center}
+.thread{margin-top:8px;display:flex;flex-direction:column;gap:10px}
+.msg{display:flex;gap:10px}
+.msg .who{width:26px;height:26px;border-radius:50%;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:var(--sunk);color:var(--ink2)}
+.msg.me .who{background:var(--accS);color:var(--acc2)}
+.msg .bub{background:var(--panel);box-shadow:var(--sh);border-radius:var(--r2);padding:9px 12px;line-height:1.5;max-width:560px}
+.msg.me .bub{background:var(--accT)}
+.msg .nm{font-size:11.5px;color:var(--ink3);margin-bottom:2px}
+.input{width:100%;border:1px solid var(--line2);border-radius:var(--r2);padding:10px 12px;font-family:inherit;font-size:13px;background:var(--panel);color:var(--ink);resize:none}
+.input:focus{outline:2px solid var(--accS);border-color:var(--accB)}
+.opt{display:flex;gap:10px;align-items:flex-start;padding:11px 13px;border:1.5px solid var(--line);border-radius:var(--r2);margin-bottom:7px;cursor:pointer;background:var(--panel)}
+.opt:hover{border-color:var(--accB)}
+.opt.on{border-color:var(--acc);background:var(--accT)}
+.opt .rad{width:16px;height:16px;border-radius:50%;border:2px solid var(--line2);margin-top:2px;flex-shrink:0}
+.opt.on .rad{border:5px solid var(--acc)}
+.opt small{display:block;color:var(--ink3);margin-top:2px}
+.chips{display:flex;gap:5px;flex-wrap:wrap;padding:0 14px 8px}
+.chip{font-size:11.5px;font-weight:600;padding:3px 10px;border-radius:999px;background:transparent;border:1px solid var(--line2);color:var(--ink2);cursor:pointer}
+.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+table.t{width:100%;border-collapse:collapse;background:var(--panel);border-radius:var(--r2);box-shadow:var(--sh);overflow:hidden}
+table.t th{text-align:left;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ink3);padding:9px 12px;border-bottom:1px solid var(--line);background:#fffaf6}
+table.t td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+table.t tr:last-child td{border-bottom:0}
+table.t tr.cl{cursor:pointer}table.t tr.cl:hover td{background:var(--accT)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:14px 0 18px}
+.tab{padding:8px 14px;font-weight:600;color:var(--ink2);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tab.on{color:var(--acc2);border-color:var(--acc)}
+.grid{display:grid;gap:12px}
+.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}.g5{grid-template-columns:repeat(5,1fr)}
+.stat{background:var(--panel);border-radius:var(--r2);box-shadow:var(--sh);padding:14px 16px}
+.stat .l{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3)}
+.stat .v{font-size:24px;font-weight:700;margin-top:4px}
+.stat .d{font-size:12px;color:var(--ink3);margin-top:2px}
+.up{color:var(--ok)}.down{color:var(--bad)}
+.aut{font-size:11px;font-weight:700;padding:3px 8px;border-radius:6px;white-space:nowrap;cursor:pointer;display:inline-block}
+.aut.a0{background:var(--redB);color:var(--redF)}.aut.a1{background:var(--oB);color:var(--oF)}.aut.a2{background:var(--sB);color:var(--sF)}.aut.a3{background:var(--rB);color:var(--rF)}
+.term{background:#2d2620;color:#efe5da;border-radius:var(--r2);padding:14px 16px;font-family:'DM Mono',monospace;font-size:12px;line-height:1.75}
+.term .tc{color:#f4a77a}.term .dim{color:#a39586}.term .okc{color:#9ad39f}
+.side{width:280px;flex-shrink:0;border-left:1px solid var(--line);padding:18px;overflow-y:auto}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:7px 10px;font-size:12.5px}
+.kv dt{color:var(--ink3)}.kv dd{margin:0}
+.empty{color:var(--ink3);text-align:center;padding:60px 20px}
+.bar{height:8px;border-radius:4px;background:var(--sunk);overflow:hidden}.bar i{display:block;height:100%;background:var(--acc);border-radius:4px}
+/* calendar */
+.cal{display:grid;grid-template-columns:50px repeat(7,1fr);background:var(--panel);border-radius:var(--r2);box-shadow:var(--sh);overflow:hidden;font-size:11.5px}
+.cal .h{padding:8px;font-weight:700;text-align:center;border-bottom:1px solid var(--line);background:#fffaf6}
+.cal .hr{height:34px;border-bottom:1px dashed var(--line);color:var(--ink4);padding:2px 6px;font-size:10px}
+.cal .col{position:relative;border-left:1px solid var(--line)}
+.ev{position:absolute;left:3px;right:3px;border-radius:6px;padding:3px 6px;font-weight:600;font-size:11px;overflow:hidden}
+/* overlay */
+.ov{position:absolute;inset:0;background:rgba(45,38,32,.28);display:none;align-items:flex-start;justify-content:center;padding-top:80px;z-index:20}
+.ov.show{display:flex}
+.modal{background:var(--bg);border-radius:12px;box-shadow:0 20px 50px rgba(60,40,20,.25);width:600px;max-width:90%;overflow:hidden}
+.modal .mh{padding:14px 18px;border-bottom:1px solid var(--line);font-weight:700;display:flex;align-items:center}
+.modal .mb{padding:16px 18px}
+.pal input{width:100%;border:0;background:transparent;font-size:16px;padding:16px 18px;font-family:inherit;outline:none;border-bottom:1px solid var(--line);color:var(--ink)}
+.pal .pi{padding:9px 18px;display:flex;gap:10px;align-items:center;cursor:pointer}
+.pal .pi:hover,.pal .pi.sel{background:var(--accS)}
+.pal .pg{padding:8px 18px 2px;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--ink4)}
+.toast{position:absolute;bottom:18px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--ink);color:#fff;padding:10px 18px;border-radius:999px;font-weight:600;opacity:0;transition:.25s;z-index:30;pointer-events:none}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.wa{display:flex;gap:14px;align-items:center;padding:16px;border-radius:var(--r2);background:var(--aB);color:var(--aF);margin-top:12px}
+.wa .fp{width:46px;height:46px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:22px}
+.part{border:1px solid var(--line);border-radius:var(--r2);padding:12px 14px;margin-bottom:8px;background:var(--panel)}
+.part .ph{display:flex;align-items:center;gap:8px;font-weight:600}
+.diff{font-family:'DM Mono',monospace;font-size:12px;line-height:1.7;background:var(--panel);border-radius:var(--r);padding:10px 12px;border:1px solid var(--line)}
+.diff .del{background:#fde2e1;color:#a5281f;display:block}.diff .add{background:var(--rB);color:#2b6b1d;display:block}
+.note-legend{display:flex;gap:6px;flex-wrap:wrap}
+.cap{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cap .opt{margin:0}
+.banner{background:var(--oB);color:#7a5400;border-radius:var(--r2);padding:10px 14px;font-size:12.5px;display:flex;gap:10px;align-items:center;margin-bottom:12px}
+.row{display:flex;gap:10px;align-items:center}
+.sp{flex:1}
+.sub{color:var(--ink3);font-size:12.5px}
+.lock{color:var(--ink3);font-size:12px}
+.wiki h4{margin:16px 0 6px}
+.wiki p,.wiki li{line-height:1.6}
+</style></head><body>
+
+<div class="app" id="app">
+ <div class="top">
+  <div class="logo"><i></i>robot</div>
+  <div class="search" onclick="openPal()">⌕ Search, jump to, or raise a Note… <kbd>⌘K</kbd></div>
+  <div class="live" onclick="go('p/monitoring')" title="Liveness: today's morning brief arrived at 07:00"><span class="dot ok"></span>All well · brief 07:00</div>
+  <div class="btn p sm" onclick="openCompose()">＋ Raise a Note</div>
+  <div class="av">R</div>
+ </div>
+ <div class="main">
+  <nav class="rail" id="rail"></nav>
+  <div class="view" id="view"></div>
+ </div>
+ <div class="ov" id="ov" onclick="if(event.target===this)closeOv()"><div class="modal" id="modal"></div></div>
+ <div class="toast" id="toast"></div>
+</div>
+
+<script>
+/* ================= FAKE DATA ================= */
+const APPS={
+ platform:{name:'Platform',icon:'◎',health:'ok',life:'Live',subject:'The platform itself: Inbox, Policy, Registry, Ledger, Monitoring.'},
+ scheduler:{name:'Scheduler',icon:'▦',health:'ok',life:'Live',subject:'The family calendar, invitations, the morning brief and the week plan.'},
+ kidadmin:{name:'Kid admin',icon:'✎',health:'ok',life:'Live',subject:'School, clubs, admin deadlines and kit for Ella (9) and Leo (6).'},
+ fitness:{name:'Fitness',icon:'♥',health:'warn',life:'Live',subject:'Training plan, workouts, goals and progress. Half-marathon in April.'},
+ learnings:{name:'Learnings',icon:'✦',health:'ok',life:'Live',subject:'Learns from outcomes: Knowledge corrections, Skill changes, new eval cases.'}
+};
+const KINDS=['Decide','Review','Steer','Authorise','Do','Info'];
+let NOTES=[
+ {id:'n1',kind:'Decide',app:'scheduler',pri:'High',time:'10m',title:'Swim gala clashes with Leo’s football on Sat 14th',
+  body:'Ella’s county swim gala (Ponds Forge, 09:00–12:30) overlaps with Leo’s home fixture (Hallam Rec, 10:00). You’re the only driver on Saturday morning.',
+  prov:[['Ella swim club email, 3 Mar','Trusted'],['Leo football fixtures (FA Full-Time)','Trusted'],['Family calendar','Internal']],
+  options:[['Take Ella to the gala; ask Sam’s dad to take Leo','I’ll draft a message to Sam’s dad for you to approve'],['Take Leo to football; Ella withdraws from the gala','I’ll draft the withdrawal to the swim club'],['Split: drop Ella 08:30, football 10:00, back for finals 11:45','Tight: 22 min each way']]},
+ {id:'n2',kind:'Review',app:'kidadmin',pri:'Normal',time:'25m',title:'Reply to school trip email',
+  body:'Oakfield Primary asked for consent and £12 for the Year 4 museum trip on 14 March. I’ve drafted a reply confirming Ella will attend, and added a Task to pay by 7 March.',
+  draft:'Hi Mrs Patel,\n\nThanks — Ella will be coming on the 14th. Consent form attached; payment to follow via ParentPay this week.\n\nRob',
+  prov:[['Email from office@oakfield.sch.uk, 4 Mar 08:12','Trusted']],deliv:'Message (email reply) + Task “Pay £12 on ParentPay”',verify:'Low'},
+ {id:'n3',kind:'Authorise',app:'platform',pri:'High',time:'1h',title:'Garmin Connect access lapses on Thursday',
+  body:'The Garmin channel’s authorisation expires in 3 days. Without it, Fitness can’t read runs or sleep, and the weekly plan will be built blind.',
+  scope:[['Activities','read'],['Sleep & HRV','read'],['Workouts','change: push planned sessions']],prov:[['Registry: channel garmin-connect','Internal']]},
+ {id:'n4',kind:'Do',app:'kidadmin',pri:'Normal',time:'due Fri 07:30',title:'Pack Ella’s swim kit for the gala',
+  body:'Costume, cap (club, not school), goggles ×2, towel, dryrobe, snacks, water. Gala bag is in the hall cupboard.',prov:[['Ella swim club email, 3 Mar','Trusted']],due:'Fri 13 Mar, 07:30'},
+ {id:'n5',kind:'Steer',app:'fitness',pri:'Normal',time:'2h',title:'How hard should next week be?',
+  body:'You’re 7 weeks out from the half. Last week was 41 km, with a heavy calf on Thursday’s intervals. Sleep has averaged 6h10. I can push to 45 km or hold at 40 with an easier quality session.',
+  suggest:['Hold at 40 km, swap intervals for tempo','Push to 45 km as planned','Deload week: 30 km'],prov:[['Garmin: last 14 days','Internal'],['Hevy: strength log','Internal']]},
+ {id:'n6',kind:'Review',app:'kidadmin',pri:'Normal',time:'3h',title:'Leo’s spring football fixtures (12 matches)',cross:true,
+  body:'The spring fixture list arrived. This needs both Kid admin and Scheduler, so I’ve brought it to you as one Note.',
+  parts:[['kidadmin','Add 12 fixtures and kit reminders to Leo’s list','Act and report','applied'],['scheduler','Add 12 calendar events (Sat mornings, 2 away)','Always ask','needs you']],
+  prov:[['Email from fixtures@hallamjfc.org, via FA Full-Time','Trusted']]},
+ {id:'n7',kind:'Decide',app:'kidadmin',pri:'Normal',time:'4h',title:'Party invitation for Leo, from an unknown sender',held:true,
+  body:'An invitation to “Max’s 7th at SplashZone, Sun 22 Mar 14:00” arrived from an address you haven’t trusted. I prepared an RSVP and a calendar hold, but held both because the sender is Unknown.',
+  prov:[['Email from bookings@splashzone-parties.co.uk','Unknown'],['SPF/DKIM pass, not on your trusted list','Unknown']]},
+ {id:'n8',kind:'Decide',app:'platform',pri:'Low',time:'6h',title:'“Garage clear-out” has gone quiet',
+  body:'No activity on this Project for 34 days. 3 of 7 Tasks done; the next one (“Book tip run”) is yours and hasn’t moved.',prov:[['Monitoring: project last activity','Internal']],
+  options:[['Continue — nudge me this weekend','I’ll put a Do Note in on Saturday morning'],['Abandon the project','Open Tasks are closed as Abandoned']]},
+ {id:'n9',kind:'Review',app:'learnings',pri:'Low',time:'Yesterday',title:'Knowledge correction: Ella’s swimming night',
+  body:'Three times this month, Scheduler assumed swimming was on Tuesday. The club moved it to Wednesday in January. Proposed change to Knowledge:',
+  diff:['- Ella swims Tuesdays 17:30–18:30 at Hillsborough','+ Ella swims Wednesdays 17:45–18:45 at Hillsborough (since Jan 2027)'],
+  prov:[['3 corrected Scheduler sessions','Internal'],['Club email, 9 Jan','Trusted']],page:'kid-admin/ella/activities'},
+ {id:'n10',kind:'Review',app:'platform',pri:'Normal',time:'Yesterday',title:'Platform change: add “sleep chart” to the View catalog',platform:true,
+  body:'Fitness asked for a sleep-stage chart that the View catalog can’t draw yet. This is a platform change, so it always asks you (it never ratchets). Evals pass on the branch.',
+  prov:[['PR #41 · platform/views/catalog','Internal'],['Eval run #318: 212/212 pass','Internal']]},
+ {id:'n11',kind:'Info',app:'platform',pri:'Low',time:'07:00',title:'Morning brief — Wednesday 11 March',
+  body:'3 events today, the bin goes out tonight (recycling), and a dry 9°C morning for your run. Everything is healthy. This Note is the daily liveness signal: if it ever doesn’t arrive, something is wrong.',prov:[['Platform Manager (fixed logic)','Internal']]},
+ {id:'n12',kind:'Info',app:'scheduler',pri:'Low',time:'Yesterday',title:'Promoted: accepting invites from Trusted senders',
+  body:'After 20 sound outcomes in a row, “Accept invite from a Trusted sender” has moved from Propose then act → Act and report. You can demote it at any time.',prov:[['Ratchet','Internal']]},
+ {id:'n13',kind:'Info',app:'fitness',pri:'Low',time:'Mon',title:'Fitness spend is 2.1× its usual this week',
+  body:'Mostly from re-planning sessions after the Garmin sync failed twice. No action needed; flagged because it’s over threshold.',prov:[['Ledger','Internal']]}
+];
+const THREADS={n5:[['fitness','Fitness','Calf feels tight but not sore today — that’s from your check-in note on Tuesday.'],['me','You','What did the physio say last time this happened?'],['fitness','Fitness','In Nov 2026 she advised 48h off intervals and extra calf raises. Knowledge page: fitness/injuries/calf.']]};
+const TASKS=[
+ {id:'t1',title:'Pay £12 for Year 4 museum trip',app:'kidadmin',state:'Ready',perf:'Owner',due:'7 Mar',verify:'Low',deliv:'Change to records'},
+ {id:'t2',title:'Draft reply to school trip email',app:'kidadmin',state:'Blocked',perf:'System',blocked:'Owner — Review Note',verify:'Low',deliv:'Message'},
+ {id:'t3',title:'Plan next training week',app:'fitness',state:'Blocked',perf:'System',blocked:'Owner — Steer Note',verify:'Medium',deliv:'Change to records',project:'p1'},
+ {id:'t4',title:'Build week plan (16–22 Mar)',app:'scheduler',state:'Active',perf:'System',verify:'Medium',deliv:'Document'},
+ {id:'t5',title:'Sync Hevy workouts',app:'fitness',state:'Active',perf:'Code',verify:'Low',deliv:'Change to data'},
+ {id:'t6',title:'Pack Ella’s swim kit',app:'kidadmin',state:'Ready',perf:'Owner',due:'13 Mar',verify:'—',deliv:'Nothing'},
+ {id:'t7',title:'Add spring fixtures to calendar',app:'scheduler',state:'Blocked',perf:'System',blocked:'Owner — Review Note',verify:'Low',deliv:'Change to commitments'},
+ {id:'t8',title:'Book tip run',app:'platform',state:'Ready',perf:'Owner',verify:'—',deliv:'Nothing',project:'p3'},
+ {id:'t9',title:'Weekly learnings review',app:'learnings',state:'Done',perf:'System',verify:'Medium',deliv:'Proposals or findings'},
+ {id:'t10',title:'Shortlist secondary schools (open evenings)',app:'kidadmin',state:'Active',perf:'System',verify:'High',deliv:'Document',project:'p4'},
+ {id:'t11',title:'Compare villa options, Algarve, Aug',app:'platform',state:'Blocked',perf:'System',blocked:'World — waiting on 2 replies',verify:'Medium',deliv:'Proposals or findings',project:'p2'},
+ {id:'t12',title:'RSVP to Max’s party',app:'kidadmin',state:'Blocked',perf:'System',blocked:'Owner — held (Unknown sender)',verify:'Low',deliv:'Message'},
+ {id:'t13',title:'Renew Garmin authorisation',app:'platform',state:'Blocked',perf:'Owner',blocked:'Owner — Authorise Note',verify:'—',deliv:'Nothing'},
+ {id:'t14',title:'Order new running shoes',app:'fitness',state:'Abandoned',perf:'System',verify:'Low',deliv:'—'}
+];
+const PROJECTS=[
+ {id:'p1',name:'Half-marathon, 26 April',app:'fitness',goal:'Finish under 1:50, uninjured.',last:'2h ago',done:18,total:31,quiet:false},
+ {id:'p2',name:'Summer holiday 2027',app:'platform',goal:'Two weeks in the Algarve with a pool, booked by end of March, under £4k.',last:'1d ago',done:3,total:9,quiet:false,multi:['scheduler','platform']},
+ {id:'p3',name:'Garage clear-out',app:'platform',goal:'Car fits in the garage again.',last:'34d ago',done:3,total:7,quiet:true},
+ {id:'p4',name:'Ella — secondary school application',app:'kidadmin',goal:'Application in by 31 Oct with three ranked choices.',last:'3d ago',done:2,total:8,quiet:false}
+];
+const SESSIONS=[
+ {id:'s1',title:'Build week plan (16–22 Mar)',app:'scheduler',mode:'Attended',state:'Running',task:'t4',dur:'3m 12s',cost:'£0.09',trust:'Trusted',model:'claude-sonnet'},
+ {id:'s2',title:'Shortlist secondary schools',app:'kidadmin',mode:'Unattended',state:'Running',task:'t10',dur:'11m',cost:'£0.31',trust:'Unknown',model:'claude-sonnet'},
+ {id:'s3',title:'Draft reply to school trip email',app:'kidadmin',mode:'Unattended',state:'Held',task:'t2',dur:'48s',cost:'£0.02',trust:'Trusted',model:'claude-haiku'},
+ {id:'s4',title:'Plan next training week',app:'fitness',mode:'Unattended',state:'Held',task:'t3',dur:'2m 40s',cost:'£0.07',trust:'Internal',model:'claude-sonnet'},
+ {id:'s5',title:'Weekly learnings review',app:'learnings',mode:'Unattended',state:'Ended',task:'t9',dur:'6m',cost:'£0.22',trust:'Internal',model:'claude-opus'},
+ {id:'s6',title:'Open: thinking about summer holiday',app:'platform',mode:'Open',state:'Ended',dur:'14m',cost:'£0.18',trust:'Internal',model:'claude-opus'}
+];
+const AUT=['Always ask','Propose then act','Act and report','Act silently'];
+const POLICY={
+ scheduler:[['Accept invite from Trusted sender',2,48],['Add event to family calendar',0,31],['Morning brief',3,22],['Week plan',1,12]],
+ kidadmin:[['Reply to school email',0,9],['Track deadline / kit',2,26],['RSVP to invitation',0,4]],
+ fitness:[['Weekly training plan',1,15],['Sync workouts (code)',3,8],['Push planned workouts to Garmin',0,5]],
+ learnings:[['Propose Knowledge correction',0,14],['Propose eval case',0,11]],
+ platform:[['Platform change',0,212,true],['Change app Policy defaults / capabilities',0,212,true],['Liveness brief',3,6]]
+};
+const TRIGGERS={
+ scheduler:[['Morning brief','Schedule','Daily 07:00','Today 07:00','Tomorrow 07:00'],['New calendar invite','Event','MaterialArrived: calendar','2h ago','—'],['Week plan','Schedule','Sun 18:00','Sun','Sun 15 Mar'],['Coming-due sweep','Schedule','Daily 06:30','Today 06:30','Tomorrow']],
+ kidadmin:[['School email','Event','MaterialArrived: email from school list','25m ago','—'],['Deadline sweep','Schedule','Daily 06:30','Today','Tomorrow'],['Kit check','Schedule','Thu 19:00','Last Thu','Thu']],
+ fitness:[['Sync Hevy','Schedule','Hourly','14m ago','in 46m'],['Weekly plan','Schedule','Sun 17:00','Sun','Sun'],['Run completed','Event','MaterialArrived: garmin activity','Mon','—']],
+ learnings:[['Weekly review','Schedule','Mon 05:00','Mon','Mon'],['Deliverable declined','Event','Fact: DeliverableDeclined (all apps)','Yesterday','—']],
+ platform:[['Liveness brief','Schedule','Daily 07:00','07:00','07:00'],['Threshold breach','Event','Fact: ThresholdBreached','Mon','—'],['Quiet projects','Schedule','Daily 05:00','05:00','05:00']]
+};
+const KNOW=[
+ {id:'k1',title:'Ella — activities',scope:'App · Kid admin',path:'kid-admin/ella/activities',fresh:'Confirmed 2 Mar',status:'active',prov:'Session s-0213, Note n-0991'},
+ {id:'k2',title:'Calf strain — what helps',scope:'App · Fitness',path:'fitness/injuries/calf',fresh:'Confirmed Nov 2026 · stale?',status:'active',prov:'Open session 18 Nov'},
+ {id:'k3',title:'Calendar format rules',scope:'App · Scheduler',path:'scheduler/format',fresh:'Confirmed 20 Feb',status:'active',prov:'Migrated from scheduler/CONTEXT.md'},
+ {id:'k4',title:'How Rob likes to be asked',scope:'Platform',path:'platform/owner-preferences',fresh:'Confirmed 1 Mar',status:'active',prov:'Open session 1 Mar'},
+ {id:'k5',title:'Algarve villas shortlist criteria',scope:'Project · Summer holiday',path:'projects/summer-2027/criteria',fresh:'Confirmed 10 Mar',status:'active',prov:'Open session s6'},
+ {id:'k6',title:'Leo is in the U7s',scope:'App · Kid admin',path:'kid-admin/leo/football',fresh:'Archived 1 Sep',status:'archived',prov:'Superseded: moved up to U8s'}
+];
+const HISTORY=[
+ ['11:42:10','NoteRaised','kidadmin','Manager','n2 Review “Reply to school trip email”'],
+ ['11:42:09','RequestHeld','kidadmin','Session s3','ApplyDeliverable(message) — autonomy: Always ask'],
+ ['11:41:58','ToolCalled','kidadmin','Session s3','gmail.read_message (trust: Trusted)'],
+ ['11:40:02','MaterialArrived','platform','Intake','email · office@oakfield.sch.uk · Trusted'],
+ ['11:31:20','TaskCompleted','fitness','Code','t5 Sync Hevy workouts'],
+ ['11:30:00','TriggerFired','fitness','Scheduler','Sync Hevy (hourly)'],
+ ['10:12:44','AutonomyPromoted','scheduler','Ratchet','Accept invite from Trusted: Propose then act → Act and report'],
+ ['09:05:13','DeliverableApplied','scheduler','Route','Calendar event “Dentist — Leo” (Act and report)'],
+ ['07:00:00','NoteRaised','platform','Manager (fixed)','n11 Info “Morning brief”'],
+ ['06:30:01','TriggerFired','kidadmin','Scheduler','Deadline sweep (daily)']
+];
+const ORIG=[
+ ['Rob (owner)','all channels','Internal'],['Oakfield Primary office','office@oakfield.sch.uk','Trusted'],['Hallam JFC fixtures','fixtures@hallamjfc.org','Trusted'],['Ella’s swim club','@hillsboroughswim.org.uk','Trusted'],['Sam (Leo’s friend’s dad)','Telegram · +44 77…','Trusted'],['SplashZone Parties','bookings@splashzone-parties.co.uk','Unknown'],['The web','any page fetched','Unknown']
+];
+const CHANNELS=[
+ ['Gmail','Email','ok','Polls every 5m','Authorised · renews automatically'],['Google Calendar','Calendar','ok','Polls every 5m','Authorised'],['Telegram','Chat','ok','Polls every 1m','Bot token'],['Garmin Connect','Account API','warn','Polls hourly','Expires Thu 12 Mar'],['Hevy','Account API','ok','Polls hourly','API key'],['Web','Fetched on demand','ok','—','—']
+];
+
+/* ================= HELPERS ================= */
+const $=s=>document.querySelector(s);
+const app=k=>APPS[k];
+const appTag=k=>`<span class="tag">${app(k).icon} ${app(k).name}</span>`;
+const kind=k=>`<span class="k ${k}">${k}</span>`;
+const st=s=>`<span class="st ${s.replace(/ .*/,'')}">${s}</span>`;
+const trust=t=>`<span class="tag ${t}">${t}</span>`;
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)}
+function go(h){location.hash=h}
+function act(m,noteId){toast(m);if(noteId){const n=NOTES.find(x=>x.id===noteId);n.done=true;const nx=NOTES.find(x=>!x.done&&x.kind!=='Info');setTimeout(()=>go('inbox/'+(nx?nx.id:'')),400)}}
+let INBOX_FILTER='All';
+
+/* ================= RAIL ================= */
+function rail(r){
+ const open=NOTES.filter(n=>!n.done&&n.kind!=='Info').length;
+ const on=p=>r.startsWith(p)?'on':'';
+ const it=(h,g,l,extra='')=>`<a class="ri ${on(h)}" href="#${h}"><span class="g">${g}</span>${l}${extra}</a>`;
+ $('#rail').innerHTML=
+  it('inbox','✉','Inbox',`<span class="c">${open}</span>`)+
+  it('open','✧','Open session')+
+  `<div class="rl">Apps</div>`+
+  ['scheduler','kidadmin','fitness','learnings'].map(k=>`<a class="ri ${on('app/'+k)}" href="#app/${k}"><span class="g">${app(k).icon}</span>${app(k).name}<span class="c q"><span class="dot ${app(k).health}"></span></span></a>`).join('')+
+  `<div class="rl">Work</div>`+
+  it('tasks','☐','Tasks',`<span class="c q">${TASKS.filter(t=>t.state!=='Done'&&t.state!=='Abandoned').length}</span>`)+
+  it('projects','◫','Projects',`<span class="c q">${PROJECTS.length}</span>`)+
+  it('sessions','▶','Sessions',`<span class="c q"><span class="dot run"></span> 2</span>`)+
+  `<div class="rl">Platform</div>`+
+  [['policy','⚖','Policy'],['sources','⇄','Sources & trust'],['registry','▤','Registry'],['ledger','£','Ledger'],['monitoring','◔','Monitoring'],['history','↺','History'],['knowledge','❦','Knowledge'],['evals','✓','Evals']].map(([k,g,l])=>it('p/'+k,g,l)).join('');
+}
+
+/* ================= INBOX ================= */
+function inbox(id){
+ const vis=NOTES.filter(n=>!n.done&&(INBOX_FILTER==='All'||n.kind===INBOX_FILTER));
+ const need=vis.filter(n=>n.kind!=='Info'),info=vis.filter(n=>n.kind==='Info');
+ if(!id&&need[0])id=need[0].id;
+ const card=n=>`<div class="card ${n.id===id?'on':''} ${n.kind==='Info'?'dim':''}" onclick="go('inbox/${n.id}')">
+   <div class="t">${kind(n.kind)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${n.title}</span></div>
+   <div class="s">${app(n.app).icon} ${app(n.app).name}${n.cross?' + Scheduler':''} · ${n.time}${n.pri==='High'?' · <b style="color:var(--redF)">High</b>':''}${n.held?' · <span class="tag Unknown" style="font-size:10px;padding:0 6px">held</span>':''}</div></div>`;
+ const n=NOTES.find(x=>x.id===id);
+ return `<div class="list">
+  <div class="lh"><h2>Inbox</h2><span class="sp"></span><span class="btn sm ghost" onclick="toast('Filter by app')">All apps ▾</span></div>
+  <div class="chips">${['All',...KINDS].map(k=>`<span class="chip ${INBOX_FILTER===k?'on':''}" onclick="INBOX_FILTER='${k}';route()">${k}</span>`).join('')}</div>
+  <div class="ls">
+   <div class="lg">Needs you · ${need.length}</div>${need.map(card).join('')||'<div class="sub" style="padding:8px">Nothing needs you. 🎉</div>'}
+   <div class="lg">For information · ${info.length}</div>${info.map(card).join('')}
+  </div></div>
+  <div class="det">${n?noteDetail(n):'<div class="empty">Inbox zero. Nothing needs you right now.</div>'}</div>`;
+}
+function noteDetail(n){
+ let resp='';
+ if(n.kind==='Decide'&&n.held){
+  resp=`<h3>What I prepared (held)</h3>
+   <div class="part"><div class="ph">✉ RSVP: “Leo would love to come!”</div></div>
+   <div class="part"><div class="ph">▦ Calendar hold: Sun 22 Mar 14:00–16:00, SplashZone</div></div>
+   <div class="acts"><button class="btn p" onclick="act('Approved once: RSVP sent, calendar hold added','${n.id}')">Approve once</button>
+   <button class="btn" onclick="act('Approved, and SplashZone is now Trusted','${n.id}')">Approve & trust this sender</button>
+   <button class="btn ghost" onclick="act('Declined. Nothing sent','${n.id}')">Decline</button></div>`;
+ } else if(n.kind==='Decide'){
+  resp=`<h3>Choose</h3>${n.options.map((o,i)=>`<div class="opt ${i===0?'on':''}" onclick="this.parentNode.querySelectorAll('.opt').forEach(e=>e.classList.remove('on'));this.classList.add('on')"><span class="rad"></span><div>${o[0]}<small>${o[1]}</small></div></div>`).join('')}
+   <div class="acts"><button class="btn p" onclick="act('Decision recorded. ${app(n.app).name} will carry on','${n.id}')">Confirm choice</button><button class="btn ghost" onclick="toast('Opened a thread')">Something else…</button><button class="btn ghost" onclick="act('Snoozed until this evening','${n.id}')">Later</button></div>`;
+ } else if(n.kind==='Review'&&n.cross){
+  resp=`<h3>Parts</h3>${n.parts.map(p=>`<div class="part"><div class="ph">${appTag(p[0])}<span>${p[1]}</span><span class="sp"></span><span class="aut ${p[2]==='Always ask'?'a0':'a2'}">${p[2]}</span></div>
+   <div class="row" style="margin-top:8px">${p[3]==='applied'?'<span class="sub">✓ Applied under Kid admin’s Policy. Reported here.</span><span class="sp"></span><button class="btn sm ghost" onclick="toast(\'Undo requested\')">Undo</button>':'<span class="sub">Waiting for you</span><span class="sp"></span><button class="btn sm p" onclick="toast(\'Scheduler part approved\')">Approve part</button><button class="btn sm ghost" onclick="toast(\'Scheduler part declined\')">Decline</button>'}</div></div>`).join('')}
+   <div class="acts"><button class="btn p" onclick="act('All parts approved','${n.id}')">Approve all</button><button class="btn ghost" onclick="toast('Opened fixtures list')">View the 12 fixtures</button></div>`;
+ } else if(n.kind==='Review'&&n.diff){
+  resp=`<h3>Proposed change · <span class="mono">${n.page}</span></h3><div class="diff">${n.diff.map(l=>`<span class="${l[0]==='-'?'del':'add'}">${l}</span>`).join('')}</div>
+   <div class="acts"><button class="btn p" onclick="act('Knowledge updated, provenance recorded','${n.id}')">Accept change</button><button class="btn" onclick="toast('Edit before accepting')">Edit</button><button class="btn ghost" onclick="act('Declined and remembered, so it won’t be proposed again','${n.id}')">Decline</button></div>`;
+ } else if(n.kind==='Review'&&n.platform){
+  resp=`<div class="banner">🔒 Platform change: always asks, and never ratchets (Invariant 2).</div>
+   <div class="box sunk"><div class="row"><b>PR #41</b><span class="sub">platform/views/catalog · +184 −3 · 4 files</span><span class="sp"></span><span class="tag Trusted">Evals 212/212</span></div></div>
+   <div class="acts"><button class="btn p" onclick="act('Merged. Deploys on next timer','${n.id}')">Approve & merge</button><button class="btn" onclick="toast('Opening diff…')">View diff</button><button class="btn ghost" onclick="act('Declined','${n.id}')">Decline</button></div>`;
+ } else if(n.kind==='Review'){
+  resp=`<h3>Draft message</h3><div class="quote">${n.draft}</div>
+   <div class="row" style="margin-top:10px"><span class="sub">Deliverable: ${n.deliv} · Cost to verify: ${n.verify}</span></div>
+   <div class="acts"><button class="btn p" onclick="act('Approved: Kid admin will send the reply','${n.id}')">Approve & send</button><button class="btn" onclick="toast('Editing the draft')">Edit</button><button class="btn ghost" onclick="act('Declined','${n.id}')">Decline</button></div>`;
+ } else if(n.kind==='Steer'){
+  resp=`<h3>Your steer</h3><div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:10px">${n.suggest.map(s=>`<span class="chip" onclick="this.closest('.det').querySelector('textarea').value=this.textContent">${s}</span>`).join('')}</div>
+   <textarea class="input" rows="3" placeholder="Say it in your own words…"></textarea>
+   <div class="acts"><button class="btn p" onclick="act('Steer sent to Fitness','${n.id}')">Send steer</button></div>`;
+ } else if(n.kind==='Authorise'){
+  resp=`<h3>Access requested</h3><table class="t"><tr><th>Scope</th><th>Access</th></tr>${n.scope.map(s=>`<tr><td>${s[0]}</td><td>${s[1]}</td></tr>`).join('')}</table>
+   <div class="wa"><div class="fp">☝</div><div><b>Confirm it’s you</b><div style="font-size:12.5px">Authorise answers need your fingerprint or device PIN (WebAuthn).</div></div></div>
+   <div class="acts"><button class="btn p" onclick="act('Garmin re-authorised until Mar 2028','${n.id}')">Grant with fingerprint</button><button class="btn ghost" onclick="act('Declined. Fitness will run without Garmin','${n.id}')">Decline</button></div>`;
+ } else if(n.kind==='Do'){
+  resp=`<div class="box"><div class="kv"><dt>Due</dt><dd><b>${n.due}</b></dd><dt>Performer</dt><dd>You (the system can’t do this one)</dd><dt>Task</dt><dd><a href="#tasks/t6" style="color:var(--acc2)">Pack Ella’s swim kit →</a></dd></div></div>
+   <div class="acts"><button class="btn p" onclick="act('Marked done','${n.id}')">✓ Done</button><button class="btn" onclick="act('Snoozed to Thursday evening','${n.id}')">Remind me Thu 19:00</button><button class="btn ghost" onclick="toast('Opened thread')">Can’t, reply…</button></div>`;
+ } else {
+  resp=`<div class="acts"><button class="btn" onclick="act('Got it','${n.id}')">Got it</button>${n.id==='n12'?`<button class="btn ghost" onclick="act('Demoted back to Propose then act','${n.id}')">Demote</button>`:''}<button class="btn ghost" onclick="toast('Opened thread')">Reply…</button></div>`;
+ }
+ const th=THREADS[n.id];
+ return `<div class="meta">${kind(n.kind)}${appTag(n.app)}${n.cross?appTag('scheduler')+'<span class="sub">led by Kid admin</span>':''}<span>· ${n.pri} priority · ${n.time}</span><span class="sp"></span><span class="btn sm ghost" onclick="act('Snoozed','${n.id}')">Snooze</span></div>
+ <h1>${n.title}</h1>
+ <div class="prose">${n.body}</div>
+ ${resp}
+ <h3>Where this came from</h3><div class="prov">${n.prov.map(p=>`<div>${trust(p[1])}<span>${p[0]}</span></div>`).join('')}</div>
+ <h3>Thread</h3>
+ <div class="thread">${(th||[]).map(m=>`<div class="msg ${m[0]==='me'?'me':''}"><div class="who">${m[0]==='me'?'R':app(m[0]).icon}</div><div><div class="nm">${m[1]}</div><div class="bub">${m[2]}</div></div></div>`).join('')}
+  <div class="row"><input class="input" placeholder="Reply in thread, ask a question or give context…" onkeydown="if(event.key==='Enter'){toast('Sent to ${app(n.app).name} Manager');this.value=''}"></div></div>`;
+}
+
+/* ================= OPEN SESSION ================= */
+function openSession(){
+ return `<div class="page" style="display:flex;flex-direction:column;max-width:880px;margin:0 auto;width:100%">
+  <div class="meta"><span class="tag acc">✧ Open session</span><span>with the front door · no Task · started 14:02</span><span class="sp"></span><span class="sub">£0.04 so far</span></div>
+  <h1>Thinking about the summer holiday</h1>
+  <div class="thread" style="margin-top:14px">
+   <div class="msg me"><div class="who">R</div><div><div class="nm">You</div><div class="bub">I want to sort summer. Two weeks in August, somewhere warm with a pool, kids are 9 and 6. Budget maybe £4k all in.</div></div></div>
+   <div class="msg"><div class="who">◎</div><div><div class="nm">robot</div><div class="bub">Your calendar is clear 1–16 Aug and 8–22 Aug. Last year you said the Algarve villa was “perfect apart from the 40-minute drive to a beach”. Should I treat <b>walk to a beach</b> as a must-have?</div></div></div>
+   <div class="msg me"><div class="who">R</div><div><div class="nm">You</div><div class="bub">Yes, must-have. And a short flight from Manchester, under 3h.</div></div></div>
+   <div class="msg"><div class="who">◎</div><div><div class="nm">robot</div><div class="bub">That makes sense as a Project: <i>“Two weeks in the Algarve, beach walkable, pool, under £4k, booked by end of March.”</i> I’d also save the criteria to Knowledge so I don’t ask again next year. Ready to capture?</div></div></div>
+  </div>
+  <div class="sp" style="min-height:20px"></div>
+  <div class="box" style="margin-top:16px">
+   <textarea class="input" rows="2" placeholder="Think out loud…"></textarea>
+   <div class="row" style="margin-top:8px"><span class="sub">Open sessions end with a capture step, so nothing you decide here is lost.</span><span class="sp"></span><button class="btn" onclick="toast('Sent')">Send</button><button class="btn p" onclick="openCapture()">Finish & capture…</button></div>
+  </div></div>`;
+}
+function openCapture(){
+ $('#modal').innerHTML=`<div class="mh">Capture this session<span class="sp"></span><span class="btn sm ghost" onclick="closeOv()">✕</span></div>
+ <div class="mb"><p class="sub" style="margin-top:0">Where should what we settled go? Choose one or more. Each goes through its normal review.</p>
+ <div class="cap">
+  <div class="opt on" onclick="this.classList.toggle('on')"><span class="rad"></span><div><b>New Project or Task</b><small>Project: “Summer holiday 2027” (goal as drafted)</small></div></div>
+  <div class="opt on" onclick="this.classList.toggle('on')"><span class="rad"></span><div><b>Knowledge</b><small>projects/summer-2027/criteria: beach walkable, pool, ≤3h from MAN</small></div></div>
+  <div class="opt" onclick="this.classList.toggle('on')"><span class="rad"></span><div><b>Policy change</b><small>e.g. let Scheduler hold dates without asking</small></div></div>
+  <div class="opt" onclick="this.classList.toggle('on')"><span class="rad"></span><div><b>Nothing</b><small>It was just thinking aloud</small></div></div>
+ </div>
+ <div class="acts" style="justify-content:flex-end"><button class="btn ghost" onclick="closeOv()">Back to session</button><button class="btn p" onclick="closeOv();toast('Captured: Project created, Knowledge proposal sent for review');go('projects/p2')">Capture & end</button></div></div>`;
+ $('#ov').classList.add('show');
+}
+
+/* ================= SESSIONS ================= */
+function sessions(id){
+ id=id||'s1';const s=SESSIONS.find(x=>x.id===id);
+ const grp=(lab,f)=>{const l=SESSIONS.filter(f);return l.length?`<div class="lg">${lab} · ${l.length}</div>`+l.map(x=>`<div class="card ${x.id===id?'on':''}" onclick="go('sessions/${x.id}')"><div class="t"><span class="dot ${x.state==='Running'?'run':x.state==='Held'?'warn':'idle'}"></span>${x.title}</div><div class="s">${app(x.app).icon} ${app(x.app).name} · ${x.mode} · ${x.dur}</div></div>`).join(''):''};
+ const stream=s.id==='s1'?`<span class="dim">14:21:03</span> context: Task t4, Knowledge scheduler/*, family calendar
+<span class="dim">14:21:05</span> <span class="tc">→ calendar.list_events</span>(16–22 Mar) <span class="dim">· Internal</span>
+<span class="dim">14:21:06</span> <span class="okc">← 14 events</span>
+<span class="dim">14:21:09</span> <span class="tc">→ kidadmin.upcoming</span>(week) <span class="dim">· offered capability</span>
+<span class="dim">14:21:10</span> <span class="okc">← 6 items</span> (swim gala Sat, trip Fri, PE kit Tue/Thu)
+<span class="dim">14:21:31</span> thinking: Wed swim moved, per Knowledge (updated 2 Mar)
+<span class="dim">14:22:40</span> <span class="tc">→ stage_deliverable</span>(document: “Week plan 16–22 Mar”)
+<span class="dim">14:22:41</span> drafting conflict summary…▌`:s.state==='Held'?`<span class="dim">…</span>
+<span class="tc">→ stage_deliverable</span>(message)
+<span class="okc">← staged</span>
+<span class="dim">session ended · ApplyDeliverable → held (Always ask) · Note raised</span>`:`<span class="dim">session ended · outcome recorded · transcript stored</span>`;
+ return `<div class="list"><div class="lh"><h2>Sessions</h2><span class="sp"></span><a class="btn sm" href="#open">✧ Open</a></div><div class="ls">
+   ${grp('Running',x=>x.state==='Running')}${grp('Held for you',x=>x.state==='Held')}${grp('Ended today',x=>x.state==='Ended')}</div></div>
+  <div class="det"><div class="meta">${st(s.state)}<span class="tag">${s.mode}</span>${appTag(s.app)}</div><h1>${s.title}</h1>
+   <div class="term" style="white-space:pre-wrap;margin-top:14px">${stream}</div>
+   ${s.mode==='Attended'&&s.state==='Running'?`<div class="row" style="margin-top:10px"><input class="input" placeholder="Steer this session… e.g. “Leo’s football is cancelled Sat”"><button class="btn p" onclick="toast('Steer sent')">Steer</button><button class="btn ghost" onclick="toast('Session stopped')">Stop</button></div>`:''}
+   ${s.mode==='Unattended'&&s.state==='Running'?`<div class="row" style="margin-top:10px"><button class="btn" onclick="toast('Now attended: you can steer')">Attend & steer</button><button class="btn ghost" onclick="toast('Session stopped')">Stop</button></div>`:''}
+   ${s.state==='Held'?`<div class="acts"><a class="btn p" href="#inbox/${s.id==='s3'?'n2':'n5'}">Go to the Note →</a></div>`:''}
+  </div>
+  <div class="side"><h3 style="margin-top:0">Session</h3><dl class="kv">
+   <dt>Task</dt><dd>${s.task?`<a style="color:var(--acc2)" href="#tasks/${s.task}">${TASKS.find(t=>t.id===s.task).title}</a>`:'— (Open)'}</dd>
+   <dt>Mode</dt><dd>${s.mode}</dd><dt>Duration</dt><dd>${s.dur}</dd><dt>Cost</dt><dd>${s.cost}</dd><dt>Model</dt><dd class="mono">${s.model}</dd>
+   <dt>Lowest trust read</dt><dd>${trust(s.trust)}</dd><dt>Container</dt><dd class="mono">no network · broker only</dd></dl>
+   <h3>Staged deliverables</h3><div class="sub">${s.state==='Running'?'Week plan (document), drafting':'1 staged'}</div>
+   ${s.trust==='Unknown'?`<div class="banner" style="margin-top:14px">This session has read Unknown material, so its reactions will be held for you.</div>`:''}
+  </div>`;
+}
+
+/* ================= TASKS / PROJECTS ================= */
+let TASK_FILTER='Open';
+function tasks(id){
+ const f={Open:t=>t.state!=='Done'&&t.state!=='Abandoned',Mine:t=>t.perf==='Owner'&&t.state!=='Done',Blocked:t=>t.state==='Blocked',All:()=>true}[TASK_FILTER];
+ const l=TASKS.filter(f);
+ return `<div class="page"><div class="row"><h1 style="margin:0">Tasks</h1><span class="sp"></span>${['Open','Mine','Blocked','All'].map(k=>`<span class="chip ${TASK_FILTER===k?'on':''}" onclick="TASK_FILTER='${k}';route()">${k}</span>`).join('')}<span class="btn sm ghost" onclick="toast('Filter by app')">All apps ▾</span></div>
+  <p class="sub">One list, whoever does the work: the system, code, or you.</p>
+  <table class="t"><tr><th>Task</th><th>App</th><th>State</th><th>Performer</th><th>Due</th><th>Waiting on</th></tr>
+  ${l.map(t=>`<tr class="cl" onclick="openTask('${t.id}')"><td><b>${t.title}</b>${t.project?`<div class="sub">◫ ${PROJECTS.find(p=>p.id===t.project).name}</div>`:''}</td><td>${appTag(t.app)}</td><td>${st(t.state)}</td><td>${t.perf==='Owner'?'<b>You</b>':t.perf}</td><td>${t.due||'—'}</td><td class="sub">${t.blocked||''}</td></tr>`).join('')}</table></div>`;
+}
+function openTask(id){
+ const t=TASKS.find(x=>x.id===id);const sess=SESSIONS.filter(s=>s.task===id);
+ $('#modal').innerHTML=`<div class="mh">${st(t.state)}&nbsp; ${t.title}<span class="sp"></span><span class="btn sm ghost" onclick="closeOv()">✕</span></div><div class="mb">
+  <dl class="kv"><dt>App</dt><dd>${appTag(t.app)}</dd><dt>Performer</dt><dd>${t.perf==='Owner'?'You':t.perf}</dd><dt>Due</dt><dd>${t.due||'—'}</dd>
+  <dt>Waiting on</dt><dd>${t.blocked||'—'}</dd><dt>Deliverable</dt><dd>${t.deliv}</dd><dt>Cost to verify</dt><dd>${t.verify}</dd>
+  <dt>Project</dt><dd>${t.project?PROJECTS.find(p=>p.id===t.project).name:'—'}</dd></dl>
+  <h3>Sessions</h3>${sess.length?sess.map(s=>`<div class="card" onclick="closeOv();go('sessions/${s.id}')"><div class="t">${st(s.state)} ${s.title}</div><div class="s">${s.mode} · ${s.dur} · ${s.cost}</div></div>`).join(''):'<div class="sub">None yet.</div>'}
+  <h3>History</h3><div class="sub mono">TaskCreated · Trigger “School email” · 11:40<br>SessionStarted · s3 · 11:41<br>RequestHeld · ApplyDeliverable · 11:42</div>
+  <div class="acts" style="justify-content:flex-end">${t.perf==='Owner'?'<button class="btn p" onclick="closeOv();toast(\'Marked done\')">✓ Done</button>':''}<button class="btn ghost" onclick="closeOv();toast('Abandoned')">Abandon</button></div></div>`;
+ $('#ov').classList.add('show');
+}
+function projects(id){
+ id=id||'p1';const p=PROJECTS.find(x=>x.id===id);const ts=TASKS.filter(t=>t.project===id);
+ return `<div class="list"><div class="lh"><h2>Projects</h2></div><div class="ls">${PROJECTS.map(x=>`<div class="card ${x.id===id?'on':''}" onclick="go('projects/${x.id}')"><div class="t">${x.name}</div><div class="s">${app(x.app).icon} ${app(x.app).name} · ${x.done}/${x.total} · ${x.quiet?'<b style="color:var(--redF)">quiet '+x.last+'</b>':x.last}</div><div class="bar" style="margin-top:7px"><i style="width:${x.done/x.total*100}%"></i></div></div>`).join('')}</div></div>
+ <div class="det"><div class="meta">${appTag(p.app)}${(p.multi||[]).filter(a=>a!==p.app).map(appTag).join('')}<span>· last activity ${p.last}</span></div><h1>${p.name}</h1>
+  ${p.quiet?`<div class="banner">This project has gone quiet. A Decide Note is waiting: <a href="#inbox/n8" style="font-weight:700">continue or abandon →</a></div>`:''}
+  <div class="box"><div class="sub" style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em">Goal</div><div style="font-size:15px;margin-top:4px">${p.goal}</div></div>
+  <h3>Tasks · ${p.done}/${p.total} done <span class="sub" style="font-weight:400">(how the work is broken down is expected to change)</span></h3>
+  <table class="t">${(ts.length?ts:[{title:'(remaining tasks, illustrative)',state:'Ready',perf:'System',app:p.app}]).map(t=>`<tr><td>${t.title}</td><td>${st(t.state)}</td><td>${t.perf==='Owner'?'<b>You</b>':t.perf}</td><td class="sub">${t.blocked||''}</td></tr>`).join('')}
+  <tr><td class="sub">✓ ${p.done} done tasks hidden</td><td></td><td></td><td></td></tr></table>
+  <h3>Knowledge scoped here</h3><div class="sub">projects/${p.id}/… · ${p.id==='p2'?'criteria (from Open session)':'2 pages'}</div></div>`;
+}
+
+/* ================= APP PAGE ================= */
+function appPage(k,tab){
+ tab=tab||'views';const a=app(k);
+ const tabs=[['views','Views'],['tasks','Tasks'],['triggers','Triggers'],['policy','Policy'],['health','Health'],['knowledge','Knowledge']];
+ let body='';
+ if(tab==='views')body=appView(k);
+ if(tab==='tasks')body=`<table class="t"><tr><th>Task</th><th>State</th><th>Performer</th><th>Due</th></tr>${TASKS.filter(t=>t.app===k).map(t=>`<tr class="cl" onclick="openTask('${t.id}')"><td>${t.title}</td><td>${st(t.state)}</td><td>${t.perf}</td><td>${t.due||'—'}</td></tr>`).join('')}</table>`;
+ if(tab==='triggers')body=`<table class="t"><tr><th>Trigger</th><th>Kind</th><th>Rule</th><th>Last fired</th><th>Next</th><th></th></tr>${(TRIGGERS[k]||[]).map(t=>`<tr><td><b>${t[0]}</b></td><td><span class="tag">${t[1]}</span></td><td class="mono">${t[2]}</td><td>${t[3]}</td><td>${t[4]}</td><td><span class="btn sm ghost" onclick="toast('Fired on request')">Run now</span></td></tr>`).join('')}</table>`;
+ if(tab==='policy')body=policyRows(k)+`<p class="sub">Changing an app’s Policy defaults always asks you. Autonomy ratchets per task type. <a href="#p/policy" style="color:var(--acc2)">All Policy →</a></p>`;
+ if(tab==='health')body=`<div class="grid g3">${[['Triggers firing','ok','All on time'],['Channels read',k==='fitness'?'warn':'ok',k==='fitness'?'Garmin expires Thu':'All authorised'],['Evals','ok','94% pass'],['Tasks failing','ok','0 this week'],['Sessions held','ok','1 waiting on you'],['Spend',k==='fitness'?'warn':'ok',k==='fitness'?'2.1× usual':'Normal']].map(h=>`<div class="stat"><div class="row"><span class="dot ${h[1]}"></span><b>${h[0]}</b></div><div class="d">${h[2]}</div></div>`).join('')}</div>`;
+ if(tab==='knowledge')body=`<table class="t"><tr><th>Page</th><th>Freshness</th><th>Status</th></tr>${KNOW.filter(x=>x.scope.includes(a.name)).map(x=>`<tr class="cl" onclick="go('p/knowledge/${x.id}')"><td><b>${x.title}</b><div class="sub mono">${x.path}</div></td><td>${x.fresh}</td><td><span class="tag">${x.status}</span></td></tr>`).join('')||'<tr><td class="sub">No pages yet</td></tr>'}</table>`;
+ return `<div class="page"><div class="meta"><span class="dot ${a.health}"></span>${st(a.life)}<span>${a.subject}</span><span class="sp"></span><span class="btn sm ghost" onclick="toast('${a.name} paused: Triggers and Sessions stopped')">Pause app</span><span class="btn sm" onclick="openCompose('${k}')">Raise a Note to ${a.name}</span></div>
+  <h1>${a.icon} ${a.name}</h1>
+  <div class="tabs">${tabs.map(t=>`<a class="tab ${t[0]===tab?'on':''}" href="#app/${k}/${t[0]}">${t[1]}</a>`).join('')}</div>${body}</div>`;
+}
+function appView(k){
+ if(k==='scheduler'){
+  const days=['Mon 16','Tue 17','Wed 18','Thu 19','Fri 20','Sat 21','Sun 22'];
+  const ev=[[0,1,1.5,'School run','#ffe4d6','#b4400c'],[0,5.5,1,'Dentist — Leo','#dcf0f3','#0b7285'],[1,10,1,'PE kit (Ella)','#fff1c9','#8a5e00'],[2,8.75,1,'Swim — Ella','#e3f3dc','#2f6f20'],[3,2,2,'Work offsite','#efe9e3','#6a5f55'],[4,0,8,'Y4 museum trip','#f3e3f5','#8a2fa0'],[5,0,3.5,'Swim gala ⚠','#ffe4d6','#b4400c'],[5,1,1.5,'Football ⚠','#ffe4d6','#b4400c'],[6,6,2,'Max’s party (held)','#fde2e1','#c0362c']];
+  return `<div class="row" style="margin-bottom:10px"><b>Week of 16 March</b><span class="sp"></span><span class="btn sm ghost">‹</span><span class="btn sm ghost">Today</span><span class="btn sm ghost">›</span></div>
+  <div class="cal"><div class="h"></div>${days.map(d=>`<div class="h">${d}</div>`).join('')}
+   <div>${[8,9,10,11,12,13,14,15,16,17,18].map(h=>`<div class="hr">${h}:00</div>`).join('')}</div>
+   ${days.map((d,i)=>`<div class="col">${[...Array(11)].map(()=>'<div class="hr"></div>').join('')}${ev.filter(e=>e[0]===i).map(e=>`<div class="ev" style="top:${e[1]*34}px;height:${e[2]*34-3}px;background:${e[4]};color:${e[5]};${e[3].includes('Football')?'left:50%;':''}${e[3].includes('gala')?'right:50%;':''}">${e[3]}</div>`).join('')}</div>`).join('')}
+  </div><p class="sub">An app View: A2UI, bound to Scheduler’s named queries. Clashes link to their Notes.</p>`;
+ }
+ if(k==='kidadmin'){
+  const col=(name,items)=>`<div><h3 style="margin-top:0">${name}</h3>${items.map(i=>`<div class="card" style="cursor:default"><div class="t">${i[0]}</div><div class="s">${i[1]}${i[2]?` · <b style="color:${i[2]==='You'?'var(--acc2)':'var(--ink2)'}">${i[2]}</b>`:''}</div></div>`).join('')}</div>`;
+  return `<div class="grid g3">${col('This week',[['Pay £12 museum trip','Ella · due Sat 7 Mar','You'],['Pack swim kit','Ella · Fri 07:30','You'],['PE kit Tue & Thu','Leo · recurring',''],['Spelling test Fri','Ella','']])}
+  ${col('Coming up',[['Museum trip, 14 Mar','Ella · consent sent',''],['Swim gala, 14 Mar','Ella · clash: Decide',''],['Max’s party, 22 Mar','Leo · held',''],['Easter holiday club booking','both · opens 20 Mar','']])}
+  ${col('Later',[['Secondary school open evenings','Ella · Sep–Oct',''],['Football subs renewal','Leo · 1 May',''],['Passport renewal','Leo · expires Aug','']])}</div>`;
+ }
+ if(k==='fitness'){
+  const km=[22,26,28,31,30,34,36,33,38,41,40,45];const mx=50,w=560,h=150;
+  const pts=km.map((v,i)=>`${30+i*(w-40)/(km.length-1)},${h-15-(v/mx)*(h-30)}`).join(' ');
+  return `<div class="grid g4" style="margin-bottom:14px">${[['This week','28 / 40 km'],['Long run','16 km · Sun'],['Sleep avg','6h10 ↓'],['Race in','46 days']].map(s=>`<div class="stat"><div class="l">${s[0]}</div><div class="v" style="font-size:20px">${s[1]}</div></div>`).join('')}</div>
+  <div class="grid g2"><div class="box" style="margin:0"><b>Weekly distance</b><svg viewBox="0 0 ${w} ${h}" style="width:100%;margin-top:8px"><polyline points="${pts}" fill="none" style="stroke:var(--acc)" stroke-width="2.5"/><polyline points="30,${h-15} ${pts} ${w-10},${h-15}" style="fill:var(--acc)" opacity=".08"/>${km.map((v,i)=>`<circle cx="${30+i*(w-40)/(km.length-1)}" cy="${h-15-(v/mx)*(h-30)}" r="3" style="fill:var(--acc)"/>`).join('')}<line x1="30" x2="${w-10}" y1="${h-15-(45/mx)*(h-30)}" y2="${h-15-(45/mx)*(h-30)}" stroke="#a39586" stroke-dasharray="4 4"/><text x="${w-60}" y="${h-20-(45/mx)*(h-30)}" font-size="10" fill="#a39586">peak 45</text></svg></div>
+  <div class="box" style="margin:0"><b>Recent</b><table class="t" style="box-shadow:none;margin-top:6px">${[['Tue','Intervals 6×800','9.2 km','calf tight'],['Mon','Strength — legs','45 min','Hevy'],['Sun','Long run','16.1 km','5:31/km'],['Fri','Easy','7.0 km','']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="sub">${r[3]}</td></tr>`).join('')}</table></div></div>`;
+ }
+ return `<div class="grid g2"><div><h3 style="margin-top:0">Proposals in review</h3>${[['Knowledge: Ella swims Wednesdays','In Inbox'],['Eval case: clash detection with away fixtures','PR #44'],['Skill change: morning brief weather wording','PR #43']].map(p=>`<div class="card"><div class="t">${p[0]}</div><div class="s">${p[1]}</div></div>`).join('')}</div>
+ <div><h3 style="margin-top:0">Repeating issues</h3>${[['Garmin sync failures re-trigger planning','4 sessions · Fitness'],['Calendar invites with no location','7 items · Scheduler']].map(p=>`<div class="card"><div class="t">${p[0]}</div><div class="s">${p[1]}</div></div>`).join('')}
+ <h3>Last week</h3><div class="sub">12 Knowledge proposals · 9 accepted · 2 declined (remembered) · 1 pending. Eval set grew 188 → 212.</div></div></div>`;
+}
+function policyRows(k){
+ return `<table class="t"><tr><th>Task type</th><th>Autonomy</th><th>Verification set</th><th>Trust needed to react</th><th>Last change</th></tr>${POLICY[k].map(p=>`<tr><td><b>${p[0]}</b></td><td>${p[3]?`<span class="aut a0">Always ask</span> <span class="lock">🔒 never ratchets</span>`:`<span class="aut a${p[1]}" onclick="toast('Change autonomy (asks you to confirm)')">${AUT[p[1]]} ▾</span>`}</td><td>${p[2]} cases</td><td>${p[1]===3?'—':'Trusted'}</td><td class="sub">${p[1]===2&&k==='scheduler'?'Promoted yesterday':'—'}</td></tr>`).join('')}</table>`;
+}
+
+/* ================= PLATFORM ================= */
+function platform(k,sub){
+ const H=(t,s)=>`<h1>${t}</h1><p class="sub" style="margin-top:0">${s}</p>`;
+ if(k==='policy')return `<div class="page">${H('Policy','What the system may do without asking, per app and task type. It ratchets: a run of sound outcomes promotes a task type, and one bad outcome demotes it.')}
+  <div class="note-legend" style="margin-bottom:14px">${AUT.map((a,i)=>`<span class="aut a${i}">${a}</span>`).join('')}</div>
+  ${Object.keys(POLICY).map(a=>`<h3>${app(a).icon} ${app(a).name}</h3>${policyRows(a)}`).join('')}
+  <h3>Recent ratchet changes</h3><table class="t">${[['Yesterday','Scheduler · Accept invite from Trusted','Propose then act → Act and report','↑ 20 sound in a row'],['3 Mar','Fitness · Push workouts to Garmin','Act and report → Always ask','↓ pushed wrong week'],['20 Feb','Fitness · Sync workouts','Act and report → Act silently','↑ 30 sound']].map(r=>`<tr><td class="sub">${r[0]}</td><td><b>${r[1]}</b></td><td>${r[2]}</td><td class="${r[3][0]==='↑'?'up':'down'}">${r[3]}</td></tr>`).join('')}</table></div>`;
+ if(k==='sources')return `<div class="page">${H('Sources & trust','Where material comes from, and how far each originator is trusted. Only you grant or withdraw trust.')}
+  <h3>Channels</h3><table class="t"><tr><th>Channel</th><th>Kind</th><th>Health</th><th>Reading</th><th>Authorisation</th></tr>${CHANNELS.map(c=>`<tr><td><b>${c[0]}</b></td><td>${c[1]}</td><td><span class="dot ${c[2]}"></span></td><td class="sub">${c[3]}</td><td>${c[4]}${c[2]==='warn'?' <a href="#inbox/n3" style="color:var(--acc2);font-weight:700">Renew →</a>':''}</td></tr>`).join('')}</table>
+  <h3>Originators</h3><table class="t"><tr><th>Who</th><th>Address</th><th>Trust</th><th></th></tr>${ORIG.map(o=>`<tr><td><b>${o[0]}</b></td><td class="mono">${o[1]}</td><td>${trust(o[2])}</td><td>${o[2]==='Internal'?'':`<span class="btn sm ghost" onclick="toast('${o[2]==='Trusted'?'Trust withdrawn':'Now Trusted'}')">${o[2]==='Trusted'?'Withdraw':'Trust'}</span>`}</td></tr>`).join('')}</table>
+  <div class="box sunk"><b>Suggested:</b> trust <span class="mono">coach@hallamjfc.org</span>? 6 messages this term, all about fixtures. <span class="btn sm" onclick="toast('Now Trusted')" style="margin-left:8px">Trust</span> <span class="btn sm ghost" onclick="toast('Dismissed')">Not now</span></div></div>`;
+ if(k==='registry')return `<div class="page">${H('Registry','What exists, and whether it is well.')}
+  <table class="t"><tr><th>App</th><th>Lifecycle</th><th>Health</th><th>Offers</th><th>Consumes</th><th></th></tr>${Object.entries(APPS).map(([id,a])=>`<tr class="cl" onclick="go('${id==='platform'?'p/monitoring':'app/'+id}')"><td><b>${a.icon} ${a.name}</b></td><td>${st(a.life)}</td><td><span class="dot ${a.health}"></span></td><td class="sub">${{platform:'notes, history.read',scheduler:'commitments.upcoming, dated-commitment.handle',kidadmin:'kids.upcoming',fitness:'training.load',learnings:'—'}[id]}</td><td class="sub">${{platform:'all channels',scheduler:'calendar rw, gmail r',kidadmin:'gmail r, telegram rw',fitness:'garmin rw, hevy r',learnings:'facts r (all apps)'}[id]}</td><td><span class="btn sm ghost" onclick="event.stopPropagation();toast('${a.name} paused')">Pause</span></td></tr>`).join('')}</table>
+  <h3>Tools</h3><table class="t"><tr><th>Tool</th><th>Tier</th><th>Health</th><th>Used by</th></tr>${[['gmail','Platform','ok','Kid admin, Scheduler'],['google-calendar','Platform','ok','Scheduler'],['telegram','Platform','ok','Kid admin'],['garmin-connect','App · Fitness','warn','Fitness'],['hevy','App · Fitness','ok','Fitness'],['web-fetch','Platform','ok','all']].map(r=>`<tr><td class="mono">${r[0]}</td><td>${r[1]}</td><td><span class="dot ${r[2]}"></span></td><td class="sub">${r[3]}</td></tr>`).join('')}</table>
+  <h3>Skills</h3><table class="t"><tr><th>Skill</th><th>Tier</th><th>Version</th><th>Verification</th></tr>${[['clash-detection','App · Scheduler','v7','31 cases · 100%'],['school-email-triage','App · Kid admin','v4','9 cases · 89%'],['week-plan','App · Fitness','v12','15 cases · 93%'],['draft-reply','Platform','v3','22 cases · 95%']].map(r=>`<tr><td class="mono">${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`).join('')}</table></div>`;
+ if(k==='ledger'){
+  const sp=[['Scheduler',9.4],['Kid admin',6.1],['Fitness',14.8],['Learnings',7.2],['Platform',3.3]];const mx=16;
+  return `<div class="page">${H('Ledger','What the system is spending, per app and class of work.')}
+  <div class="grid g4">${[['March so far','£40.80','on track for £112'],['Budget','£150 / mo','27% used'],['Today','£2.14','31 sessions'],['Top model','sonnet','62% of spend']].map(s=>`<div class="stat"><div class="l">${s[0]}</div><div class="v">${s[1]}</div><div class="d">${s[2]}</div></div>`).join('')}</div>
+  <h3>By app, this month</h3><div class="box">${sp.map(s=>`<div class="row" style="margin:6px 0"><span style="width:90px">${s[0]}</span><div class="bar" style="flex:1;height:14px"><i style="width:${s[1]/mx*100}%;${s[0]==='Fitness'?'background:var(--warn)':''}"></i></div><span class="mono" style="width:60px;text-align:right">£${s[1].toFixed(2)}</span></div>`).join('')}</div>
+  <h3>By class of work</h3><table class="t"><tr><th>App</th><th>Task type</th><th>Runs</th><th>Model tier</th><th>Spend</th></tr>${[['Fitness','Weekly training plan',9,'sonnet','£8.10'],['Learnings','Weekly review',2,'opus','£6.90'],['Scheduler','Morning brief',11,'haiku','£0.88'],['Kid admin','School email triage',23,'haiku','£1.40'],['Kid admin','Secondary school research',4,'sonnet','£3.20']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td class="mono">${r[3]}</td><td class="mono">${r[4]}</td></tr>`).join('')}</table></div>`;
+ }
+ if(k==='monitoring'){
+  const spark=a=>`<svg viewBox="0 0 100 26" style="width:100%;height:26px;margin-top:6px"><polyline points="${a.map((v,i)=>`${i*100/(a.length-1)},${26-v*24}`).join(' ')}" fill="none" style="stroke:var(--acc)" stroke-width="1.8"/></svg>`;
+  const card=(l,v,d,a)=>`<div class="stat"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d}</div>${spark(a)}</div>`;
+  return `<div class="page">${H('Monitoring','How the system is doing. Anything that crosses a threshold reaches you as a Note, so you never need to check this page.')}
+  <div class="banner" style="background:var(--rB);color:var(--rF)">● Liveness: morning brief delivered 07:00 · dead-man’s switch pinged 2m ago · all log subscribers up to date</div>
+  <h3>Health</h3><div class="grid g5">${[['Triggers','ok','27/27 on time'],['Channels','warn','Garmin expires Thu'],['Tools','ok','6/6 usable'],['Subscribers','ok','lag 0'],['Backups','ok','03:00 ✓']].map(h=>`<div class="stat"><div class="row"><span class="dot ${h[1]}"></span><b>${h[0]}</b></div><div class="d">${h[2]}</div></div>`).join('')}</div>
+  <h3>Activity · last 7 days</h3><div class="grid g4">${card('Sessions','214','↑ 8%',[.3,.4,.35,.5,.45,.6,.55])}${card('Notes raised','46','33 answered · 9 ignored',[.5,.4,.6,.3,.5,.4,.45])}${card('Messages sent','18','all approved',[.2,.3,.25,.3,.2,.4,.3])}${card('Failures','3','Garmin sync ×2, 1 timeout',[.1,.1,.4,.1,.6,.1,.1])}</div>
+  <h3>Quality & learning</h3><div class="grid g4">${card('First-time approval','87%','<span class="up">↑ 4 pts</span>',[.6,.62,.7,.68,.75,.8,.87])}${card('Edits before approval','11%','<span class="up">↓ 3 pts</span>',[.5,.45,.4,.42,.35,.3,.25])}${card('Eval set','212','94% pass',[.4,.45,.5,.6,.7,.8,.9])}${card('Stale Knowledge','4 pages','past freshness',[.2,.25,.3,.3,.35,.3,.3])}</div>
+  <h3>Ignored Notes <span class="sub" style="font-weight:400">(this is how the system learns what to stop sending you)</span></h3>
+  <table class="t">${[['Info','Scheduler · “Invite accepted” reports','7 of 8 unread'],['Info','Fitness · “Workout synced”','5 of 5 unread']].map(r=>`<tr><td>${kind(r[0])}</td><td>${r[1]}</td><td class="sub">${r[2]}</td></tr>`).join('')}</table></div>`;
+ }
+ if(k==='history')return `<div class="page">${H('History','The immutable record of everything the system has done. You query it; nothing relies on it as memory.')}
+  <div class="row" style="margin-bottom:12px"><input class="input mono" value="app:kidadmin OR type:AutonomyPromoted  since:today" style="flex:1"><button class="btn p" onclick="toast('Query run')">Query</button></div>
+  <table class="t"><tr><th>Time</th><th>Fact</th><th>App</th><th>Principal</th><th>Detail</th></tr>${HISTORY.map(h=>`<tr><td class="mono">${h[0]}</td><td class="mono"><b>${h[1]}</b></td><td>${app(h[2]).icon} ${app(h[2]).name}</td><td class="sub">${h[3]}</td><td>${h[4]}</td></tr>`).join('')}</table></div>`;
+ if(k==='knowledge'){
+  const p=KNOW.find(x=>x.id===sub)||KNOW[0];
+  return `<div class="list"><div class="lh"><h2>Knowledge</h2></div><div class="chips"><span class="chip on">All scopes</span><span class="chip">Platform</span><span class="chip">App</span><span class="chip">Project</span><span class="chip">Archived</span></div><div class="ls">
+   ${KNOW.map(x=>`<div class="card ${x.id===p.id?'on':''} ${x.status==='archived'?'dim':''}" onclick="go('p/knowledge/${x.id}')"><div class="t">${x.title}</div><div class="s">${x.scope} · ${x.fresh}</div></div>`).join('')}</div></div>
+   <div class="det wiki"><div class="meta"><span class="tag">${p.scope}</span><span class="tag">${p.status}</span><span class="mono">${p.path}.md</span></div><h1>${p.title}</h1>
+   <div class="box sunk"><dl class="kv"><dt>Last confirmed</dt><dd>${p.fresh}</dd><dt>Provenance</dt><dd>${p.prov}</dd><dt>Changes</dt><dd>Reviewed in the Inbox, then committed</dd></dl></div>
+   <h4>Swimming</h4><p>Wednesdays 17:45–18:45 at Hillsborough Leisure Centre (since Jan 2027). Club cap, not school cap. Galas roughly monthly, usually Saturday mornings.</p>
+   <h4>Music</h4><p>Piano with Mrs Hale, Mondays 16:15, at her house. Practice book goes back every week.</p>
+   <h4>See also</h4><ul><li><a style="color:var(--acc2)">kid-admin/ella/school</a></li><li><a style="color:var(--acc2)">scheduler/format</a></li></ul>
+   <div class="acts"><button class="btn" onclick="toast('Proposal created, goes to the Inbox for review')">Propose an edit</button><button class="btn ghost" onclick="toast('Marked confirmed today')">Still true ✓</button><button class="btn ghost" onclick="toast('Archive proposed')">Archive</button></div></div>`;
+ }
+ if(k==='evals')return `<div class="page">${H('Evals','The verification set. It grows from every failure and correction. No task type rises above Always ask without one.')}
+  <table class="t"><tr><th>App</th><th>Cases</th><th>Pass rate</th><th>Trend</th><th>Last run</th><th></th></tr>${[['scheduler',48,98,'+6 this month'],['kidadmin',39,92,'+4'],['fitness',28,89,'+5 · 2 failing'],['learnings',25,96,'+3'],['platform',212,100,'+24']].map(r=>`<tr><td><b>${app(r[0]).icon} ${app(r[0]).name}</b></td><td>${r[1]}</td><td><div class="row"><div class="bar" style="width:120px"><i style="width:${r[2]}%;${r[2]<90?'background:var(--warn)':''}"></i></div>${r[2]}%</div></td><td class="sub">${r[3]}</td><td class="sub">today 05:00</td><td><span class="btn sm ghost" onclick="toast('Eval run started')">Run</span></td></tr>`).join('')}</table>
+  <h3>Recent failures</h3><table class="t">${[['fitness','week-plan: ignores injury flag when load < 35 km','from correction 3 Mar'],['fitness','garmin-push: wrong ISO week at year boundary','from failure 3 Mar']].map(r=>`<tr><td>${appTag(r[0])}</td><td class="mono">${r[1]}</td><td class="sub">${r[2]}</td></tr>`).join('')}</table></div>`;
+ return '<div class="empty">Not designed yet</div>';
+}
+
+/* ================= OVERLAYS ================= */
+function closeOv(){$('#ov').classList.remove('show')}
+function openCompose(to){
+ $('#modal').innerHTML=`<div class="mh">Raise a Note<span class="sp"></span><span class="btn sm ghost" onclick="closeOv()">✕</span></div><div class="mb">
+  <div class="row" style="margin-bottom:10px"><span class="sub" style="width:30px">To</span>${['front door',...Object.keys(APPS).filter(a=>a!=='platform')].map(a=>`<span class="chip ${(to||'front door')===a?'on':''}" onclick="this.parentNode.querySelectorAll('.chip').forEach(c=>c.classList.remove('on'));this.classList.add('on')">${a==='front door'?'◎ Front door':app(a).icon+' '+app(a).name}</span>`).join('')}</div>
+  <textarea class="input" rows="5" placeholder="Ask, tell or hand over anything… e.g. “Leo needs new football boots before Saturday”"></textarea>
+  <div class="row" style="margin-top:10px"><span class="sub">Not sure which app? The front door routes it, or splits it across apps.</span><span class="sp"></span><button class="btn ghost" onclick="closeOv();go('open')">Start an Open session instead</button><button class="btn p" onclick="closeOv();toast('Note raised: the front door is on it')">Send</button></div></div>`;
+ $('#ov').classList.add('show');setTimeout(()=>$('#modal textarea').focus(),50);
+}
+function openPal(){
+ const items=[['Jump to','✉','Inbox','inbox'],['Jump to','✧','Open session','open'],['Jump to','▦','Scheduler · week','app/scheduler'],['Jump to','✎','Kid admin','app/kidadmin'],['Jump to','♥','Fitness','app/fitness'],['Jump to','⚖','Policy','p/policy'],['Jump to','◔','Monitoring','p/monitoring'],
+  ['Notes','◆','Swim gala clashes with football','inbox/n1'],['Notes','✓','Reply to school trip email','inbox/n2'],['Tasks','☐','Pay £12 for Year 4 museum trip','tasks/t1'],['Knowledge','❦','Ella — activities','p/knowledge/k1'],['Actions','＋','Raise a Note…','!compose'],['Actions','⏸','Pause an app…','p/registry']];
+ window._items=items;$('#modal').innerHTML=`<div class="pal"><input placeholder="Search, jump to, or type anything to raise a Note…" oninput="document.getElementById('palList').innerHTML=palRender(this.value.toLowerCase())"><div id="palList" style="max-height:380px;overflow-y:auto;padding-bottom:8px">${palRender('')}</div></div>`;
+ $('#ov').classList.add('show');setTimeout(()=>$('.pal input').focus(),50);
+}
+function palRender(q){const items=window._items||[];{let g='',h='';items.filter(i=>!q||i[2].toLowerCase().includes(q)).forEach(i=>{if(i[0]!==g){g=i[0];h+=`<div class="pg">${g}</div>`}h+=`<div class="pi" onclick="palGo('${i[3]}')"><span>${i[1]}</span>${i[2]}</div>`});
+  if(q)h+=`<div class="pg">Raise</div><div class="pi" onclick="closeOv();toast('Note raised to front door: “'+document.querySelector('.pal input').value+'”')"><span>＋</span>Raise “${q}” as a Note to the front door</div>`;return h}
+}
+function palGo(h){closeOv();if(h==='!compose')openCompose();else if(h.startsWith('tasks/')){go('tasks');setTimeout(()=>openTask(h.split('/')[1]),50)}else go(h)}
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='k'){e.preventDefault();openPal()}if(e.key==='Escape')closeOv()});
+
+/* ================= ROUTER ================= */
+function route(){
+ const r=location.hash.slice(1)||'inbox';const [a,b,c]=r.split('/');
+ rail(r);let html='';
+ if(a==='inbox')html=inbox(b);
+ else if(a==='open')html=openSession();
+ else if(a==='sessions')html=sessions(b);
+ else if(a==='tasks')html=tasks();
+ else if(a==='projects')html=projects(b);
+ else if(a==='app')html=appPage(b,c);
+ else if(a==='p')html=platform(b,c);
+ $('#view').innerHTML=html;
+ if(a==='tasks'&&b)openTask(b);
+}
+window.addEventListener('hashchange',route);route();
+</script>
+</body></html>

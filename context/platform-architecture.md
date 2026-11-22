@@ -1,6 +1,6 @@
 # Platform Architecture
 
-> **Scope.** How the platform defined in [`specification.md`](specification.md) is built, at the highest level: what runs where, the major components and their single responsibilities, how the invariants are enforced, and how the system is deployed. It uses the specification's vocabulary and does not redefine it — read that first. It says nothing about delivery order or implementation steps; §20 lists what is left to planning.
+> **Scope.** How the platform defined in [`specification.md`](specification.md) is built, at the highest level: what runs where, the major components and their single responsibilities, how instructions travel, how the invariants are enforced, and how the system is deployed. It uses the specification's vocabulary and does not redefine it — read that first. It says nothing about delivery order or implementation steps; §21 lists what is left to planning.
 >
 > `robot/ARCHITECTURE.md` describes the system running today, which this platform replaces and is not constrained by.
 >
@@ -10,33 +10,34 @@
 
 ## 1. Summary
 
-One Python service, **Core**, runs on the owner's Linux machine (rob-mini) and *is* the platform. It holds the Inbox, Policy, Registry and Ledger, runs Triggers, Tasks, Managers and Sessions, measures everything through Monitoring, and owns the Stores.
+One Python service, **Core**, runs on the owner's Linux machine (rob-mini) and *is* the platform. It holds the Inbox, Policy, Registry and Ledger, runs Triggers, Tasks and Sessions, reads every outside channel, measures everything through Monitoring, and owns the Stores.
 
-Agent work runs in a **container per Session**, driven by **pi** over its RPC protocol. A container has no network: its only ways out are Core's **capability broker** (Tools, over MCP) and Core's **model gateway** (model calls). That is what makes Policy and the invariants enforceable rather than trusted.
+Every instruction — from the owner, an agent, an app, a Trigger or Core itself — travels **one route**: a typed Request on a durable log, decided once by Policy and dispatched to its declared handlers. What happens as a result is recorded as Facts on the same log, which is History.
 
-Every instruction — from the owner, an agent, an app, a Trigger or Core itself — travels **one route**: a typed Request on a durable log, checked once by Policy and dispatched to its declared handlers. What happens as a result is recorded as Facts on the same log, which is History.
+Agent work runs in a **container per Session**, driven by **pi** over its RPC protocol. Agents read and prepare; they never change the world directly. A change reaches the world only when a staged Deliverable is applied, under the Policy of the app that owns it. Outside material is read once per channel by the platform, and every item carries the **trust level** of its originator, which decides whether reactions to it need the owner first.
 
-**Apps** are packages in the monorepo — a manifest that is the app contract, plus Skills, Manager instructions, View definitions, eval cases and, where needed, Python code for Tool servers and code Tasks.
+**Apps** are packages in the monorepo: a manifest that is the app contract, Skills, Manager instructions, View definitions, eval cases and, where needed, Python code for Tool servers and code Tasks.
 
-The owner uses **one web app (PWA) served by Core**, installed on Linux, Windows, macOS and Android, reached over a private **Tailscale** network, with **Web Push** for notifications. There are no native shells, no app stores and no developer accounts.
+The owner uses **one web app (PWA) served by Core**, installed on Linux, Windows, macOS and Android, reached over a private **Tailscale** network, with **Web Push** for notifications. There are no native shells, app stores or developer accounts.
 
 ```
    owner's devices (tailnet): installed PWA on desktop and Android
                      │ HTTPS + WebSocket (tailscale serve)        ▲ Web Push
 ┌─────────────────── rob-mini ───────────────────────────────────┼──────────┐
 │  ┌──────────────────────── CORE (Python, systemd) ─────────────┴───────┐  │
-│  │ Client API · Inbox · Policy · Registry · Ledger · History           │  │
-│  │ Scheduler · Task engine · Session runner · Monitoring · Notifier    │  │
-│  │ Route · Capability broker (MCP) · Model gateway                     │  │
+│  │ Client API · Route · Inbox · Policy · Ratchet · Registry · Ledger   │  │
+│  │ History · Scheduler · Task engine · Session runner · Knowledge      │  │
+│  │ Intake · Capability broker · Model gateway · Monitoring · Notifier  │  │
 │  └──────▲─────────────────────▲──────────────────────────▲─────────────┘  │
 │         │ MCP                 │ model calls              │ RPC (stdio)    │
 │  ┌──────┴─────────────────────┴──────────────────────────┴───────┐        │
 │  │ Session containers: pi + workspace + read-only Knowledge      │        │
 │  └───────────────────────────────────────────────────────────────┘        │
-│  App Tool servers (MCP subprocesses)    SQLite files · Knowledge repo     │
+│  App Tool servers and code Tasks (processes, app user)                    │
+│  SQLite files · Knowledge repo                                            │
 └───────────────────────────────────────────────────────────────────────────┘
-   outbound only: model providers · external services (via Tools) ·
-   push services · off-site backup · dead-man's switch
+   outbound only: channels read by Intake · model providers · external
+   services (via Tools) · push services · off-site backup · dead-man's switch
 ```
 
 ---
@@ -45,11 +46,11 @@ The owner uses **one web app (PWA) served by Core**, installed on Linux, Windows
 
 These govern the code as much as the architecture.
 
-1. **Fail loudly and simply.** Errors propagate; they are not wrapped, translated or retried by default. A failed Session fails its Task with the traceback in History, and Monitoring makes it visible. If Core crashes, systemd restarts it.
+1. **Fail loudly and simply.** Errors propagate; they are not wrapped, translated or retried by default. A failure is recorded as a Fact and handled by the declared rule for that kind of work; Monitoring makes it visible. If Core crashes, systemd restarts it.
 2. **Do not over-guard.** No defensive handling of `None` or malformed data inside the system. Contracts are typed (Pydantic models, generated TypeScript types), everything lives in one repo, and tests catch a contract change. Bad data raises.
 3. **Few documents.** The specification and this document explain what code cannot. Everything else is code with plain docstrings.
-4. **Single responsibility, at every level.** Components, modules, classes and functions each do one thing. Components emit facts; those that record, measure or react subscribe, rather than every component calling History, Ledger and metrics itself (§4.1).
-5. **Single owner; outages are acceptable.** Nothing is built for scale, high availability or zero-downtime deployment. A mechanism earns a place only by honouring a specification principle or invariant; anything else is deferred (§19).
+4. **Single responsibility, at every level.** Components, modules, classes and functions each do one thing. Handlers append Facts; components that record, measure or react subscribe to them.
+5. **Single owner; outages are acceptable.** Nothing is built for scale, high availability or zero-downtime deployment. A mechanism earns a place only by honouring a specification principle or invariant; anything else is deferred (§20).
 
 ---
 
@@ -59,138 +60,178 @@ These govern the code as much as the architecture.
 |---|---|
 | Host | rob-mini (Linux), Core as a systemd service. No other execution host |
 | Backend | Python: strict type checking, Pydantic for contracts, `uv` for environments |
+| Instructions | One route: typed Requests on a durable log, decided once by Policy, dispatched to declared handlers; outcomes are Facts; the log is History |
+| Agent execution | pi in RPC mode, one rootless container per Session; agents read and stage, never act |
+| Acting on the world | Only by applying a staged Deliverable, under the owning app's Policy |
+| Outside material | Read once per channel by the platform; every item carries its originator's trust level |
+| Apps | Packages in the monorepo; Tool servers and code Tasks run as processes; a Manager is a role |
 | Client | One TypeScript PWA served by Core, installed on every device |
-| Network | Tailscale only; Core is never internet-exposed; inputs from the world are pulled by Tools |
-| Device auth | Tailscale identity; WebAuthn for user presence on Authorise answers |
+| Network and auth | Tailscale only; Core never internet-exposed; WebAuthn for user presence on Authorise answers |
 | Push | Web Push (VAPID), payload end-to-end encrypted |
-| Agent execution | pi in RPC mode, one rootless container per Session |
-| Apps | Packages in the monorepo; Tools as MCP subprocesses; a Manager is a role |
-| Views | A2UI 1.0, bound to app-declared named queries |
-| Note bodies | Markdown plus typed accepted responses; optionally an A2UI surface |
-| Internal communication | One route: every instruction is a Request on a durable log in `core.db`, checked once by Policy and dispatched to declared handlers; outcomes are Facts; the log is History |
-| Operational stores | SQLite files, plain SQL, forward-only migrations |
-| Knowledge | Separate private git repo of markdown; Core the only committer |
+| Views and Note bodies | A2UI 1.0 Views bound to named queries; Notes are markdown plus typed responses |
+| Stores | SQLite files, plain SQL, forward-only migrations; Knowledge in a separate private git repo of markdown |
 | Repos | Monorepo for platform and apps; separate Knowledge repo |
-| Deploy | Pull, sync, migrate, restart; rollback by previous commit and pre-migration snapshot |
-| Learning | An ordinary Learnings app, fed by Facts through its Triggers |
+| Deploy | Pull, sync, migrate, restart; rollback by previous commit and pre-migration copy |
+| Learning | An ordinary Learnings app, fed by Facts |
 
 ---
 
-## 4. Core components
+## 4. Terms
+
+The specification's vocabulary is used throughout. These mechanism terms belong to this document only.
+
+| Term | Meaning |
+|---|---|
+| **Request** | An instruction on the route: asks for something to be done (distinct from the specification's "at the owner's request", which is a kind of Trigger) |
+| **Fact** | A record that something happened, appended by the handler that made it happen |
+| **Route** | The single path every Request travels (§6) |
+| **Adapter** | Translates an outside form — HTTPS, MCP, a model call, a clock tick — into Requests; holds no logic |
+| **Handler** | What carries out a Request: a Core component, a Tool, or an app task type |
+| **Principal** | Who a Request is made by: the owner, an app's Manager role, a work Session, a code Task, a Tool server, or a Core component |
+| **Domain request** | A Request an app publishes naming a need in its own terms, answered by every app that declares it handles that need |
+| **Code Task** | A Task carried out by a Python function in an app package, with no agent |
+| **Staged Deliverable** | A Deliverable prepared but not yet applied to the world |
+| **Artifact** | A stored file — an ingested item, a transcript, a staged Deliverable — that messages reference |
+
+---
+
+## 5. Core components
 
 Each component has one responsibility.
 
 | Component | Responsibility |
 |---|---|
-| **Route** | The one path for every instruction: appends each Request to the log, obtains Policy's decision, dispatches to the request type's declared handlers, and returns replies to the waiting caller (§4.1) |
-| **Client API** | Adapter for the owner: serves the PWA, turns HTTPS commands into Requests from the owner principal (Tailscale identity), reads Stores directly for the Inbox and Views, and pushes a projection of Facts over WebSocket |
-| **Inbox** | Handles Note requests: raise, answer, thread |
-| **Policy** | A pure decision invoked by the Route: given principal, request type, task type and taint, returns *allow*, *ask* or *deny*; holds autonomy levels and runs the ratchet on recorded outcomes |
-| **Registry** | Apps, their lifecycle state and versions, the capabilities each offers and consumes, health |
+| **Route** | Appends each Request to the log, obtains Policy's decision, dispatches to the Request type's declared handlers, holds Requests Policy says to ask about, and returns replies to the caller (§6) |
+| **Client API** | Adapter for the owner: serves the PWA, turns HTTPS commands into Requests from the owner principal, reads the Stores directly for the Inbox and Views, and pushes relevant Facts over WebSocket |
+| **Inbox** | Handles Note Requests: raise, answer, thread |
+| **Policy** | A pure decision: given the principal, the app acted for, the target app, the Request type, the task type and the source trust, returns *allow*, *ask* or *deny* |
+| **Ratchet** | Subscribes to outcome Facts; promotes and demotes autonomy, recording each change as a Fact |
+| **Registry** | Apps and their lifecycle state, declared capabilities, declared Health definitions, and channels |
 | **Ledger** | Records cost from usage and Tool-call Facts |
-| **History** | The log: the append-only record of every Request and Fact, which subscribers read (§4.1) |
-| **Scheduler** | Holds Triggers; when one fires, submits a Request (normally to create a Task); applies each Trigger's missed-fire rule |
-| **Task engine** | Handles Task requests: Task and Project state, blocking reasons, dates and performer; turns a request handled by apps into child Tasks and gathers them; decides when a staged Deliverable is applied and submits the request to apply it |
-| **Session runner** | Starts, streams, steers and stops containers running pi; assembles each Session's context |
-| **Capability broker** | All MCP traffic: adapter for Sessions and code Tasks (one endpoint each, listing what Policy allows, every call becoming a Request), and handler for Tool calls (forwarding to the owning Tool server with credentials added) |
-| **Model gateway** | Adapter and handler for model calls: each is a Request, forwarded to the provider with the key added and streamed back; usage recorded as a Fact |
-| **Monitoring** | Measurement (§13): computes health, activity, quality and learning-loop measures; flags threshold breaches |
+| **History** | The log: append, and cursor reads for subscribers (§6) |
+| **Scheduler** | Holds Triggers; when one fires, submits a Request to create a Task; applies each Trigger's missed-fire rule |
+| **Task engine** | Handles Task Requests: Task and Project state, blocking reasons, dates, performer and failure rules; requests Sessions and code runs for Ready Tasks; turns domain requests into child Tasks and gathers them; submits the Request to apply a staged Deliverable when it may be applied |
+| **Session runner** | Runs agent Sessions in containers and code Tasks as processes, within the concurrency limit; assembles each Session's context; streams Attended Sessions to the PWA |
+| **Knowledge** | Handles Knowledge-change Requests (commits with provenance), maintains the search index, and provides scoped read-only mounts to the Session runner |
+| **Intake** | Reads each channel once, verifies each item's originator, stamps its trust level, stores it and records a Fact (§8) |
+| **Capability broker** | All MCP traffic: adapter for Sessions (one endpoint each; every call becomes a Request) and handler for Tool calls (forwarding to the Tool's server with the credential it needs); tracks the lowest trust level each Session has read |
+| **Model gateway** | Adapter and handler for model calls: forwards to the provider with the key added and streams the reply back; records usage as a Fact |
+| **Monitoring** | Measurement (§15): computes health, activity, cost, quality and learning-loop measures; records threshold breaches as Facts |
 | **Notifier** | Delivers "a Note needs you" to devices: WebSocket to open clients, Web Push to the rest |
 
 The eval runner is not a component: running a verification set is a Task whose Sessions the Session runner starts against recorded fixtures.
 
-### 4.1 The route
+---
 
-Every instruction in the system travels one route, whoever issues it: the owner, an agent, an app, a Trigger or a Core component. Adapters at the edge — the Client API for HTTPS, the broker for MCP, the model gateway for model calls, the Scheduler for time — only translate an instruction into a typed message with its principal; they hold no logic.
+## 6. The route
 
-Two kinds of message share one append-only log in `core.db`, and that log is History:
+Every instruction travels one route, whoever issues it. Adapters at the edge — the Client API for HTTPS, the broker for MCP, the model gateway for model calls, the Scheduler for time — translate an instruction into a Request and nothing more.
 
-- **Request** — asks for something. It carries its type, principal, payload and a correlation id. The Route appends it, obtains Policy's decision once (*allow*; *deny*, raised to the caller; or *ask*, which holds the request until the owner answers), dispatches it to the handlers its type declares, and resolves the waiting caller with the reply — streamed, for model calls. A handler that raises produces a failure Fact and the error is raised to the caller.
-- **Fact** — something happened (`TaskCompleted`, `NoteAnswered`, `ToolCalled`, `DeliverableApplied`). A handler appends a Fact **in the same transaction** as the state change that caused it, so a crash never separates the two. Subscribers — Ledger, Monitoring, Notifier, the Scheduler for event Triggers — are async tasks holding a cursor, woken after each commit and catching up from their cursor at startup. A subscriber that writes to `core.db` advances its cursor in the same transaction as its writes, so it processes each Fact exactly once; the Notifier, whose effects are outside, may at worst send a duplicate push. A subscriber that raises stops at that Fact, without skipping or retrying; Monitoring reports it, and a restart resumes from the cursor.
+**Two kinds of message** share one append-only log in `core.db`, and that log is History.
 
-**Handlers are declared.** Each Request type states how many handlers it takes: **exactly one** for instructions with a known owner (call a Tool, raise a Note, create a Task, apply a Deliverable, call a model), or **one or more** for domain requests that apps publish without knowing who answers — for example *a dated commitment exists*. Tests check that every Request type has its handlers and that every declared handler names a real type. At runtime, a Request whose handlers are all Paused fails loudly.
+- **A Request** carries its type, principal, the app and Task it acts for, its source trust (for Requests from a Session, the lowest trust level that Session has read), a payload, and a correlation id. The Route appends it, obtains Policy's decision once, and acts on it:
+  - *allow* — dispatches it to its handlers and returns the reply: synchronously for Tool and model calls; at once with the child Task ids for a domain request, whose results then arrive as Task state.
+  - *deny* — raises the refusal to the caller.
+  - *ask* — holds it (below).
+- **A Fact** records what happened (`TaskCompleted`, `NoteAnswered`, `ToolCalled`, `RequestHeld`, `DeliverableApplied`). A handler appends a Fact **in the same transaction** as the state change that caused it, so a crash never separates the two. Subscribers — Ledger, Ratchet, Monitoring, Notifier, the Task engine, and the Scheduler for event Triggers — are async tasks holding a cursor, woken after each commit and catching up from their cursor at startup. A subscriber that writes to `core.db` advances its cursor in the same transaction, so it processes each Fact exactly once; the Notifier may at worst send a duplicate push. A subscriber that raises stops at that Fact, without skipping or retrying; Monitoring reports it and a restart resumes from the cursor.
 
-**Requests across apps.** A domain request names a need in its own domain's terms, not a handler's operation, so the publishing app knows the shared vocabulary but nothing about the apps that answer. The Task engine turns it into one child Task in each app that declares a handler for it; the publishing Task is Blocked on its children, so gathering their answers is ordinary Task state. Each child stages its own Deliverable, and the publishing app's Manager raises one Note for the whole matter (§7).
+**Held Requests.** When Policy says *ask*, the Route records `RequestHeld` and replies *held* at once; no caller waits. The Task the Request acts for becomes **Blocked on the owner** — this is what approval is. The **leading app's Manager role** raises the Note: for work published as a domain request, the publishing app; otherwise the app whose Policy asked. Because absorption is deferred, this part of every Manager role is fixed code. The Note's accepted responses are owner Requests to approve or decline the held Request; the Route dispatches it on approval, or records the decline, and the Task engine moves the Task on.
 
-**What stays direct**, because it is not an instruction: Core reading its own Stores (serving the Inbox and Views, computing measures) — such reads change nothing and are not governed, whereas a read *by an agent* is a Tool call and travels the route; pure functions the Route itself uses, such as Policy's decision; and code within one component.
+**Handlers are declared.** Each Request type states how many handlers it takes: **exactly one** for instructions with a known owner (call a Tool, raise a Note, create a Task, apply a Deliverable, call a model), or **one or more** for domain requests. A handler is a Core component, a Tool (served by Core or by an app's Tool server, through the broker), or an app task type, for which the Task engine creates a child Task. Tests check that every Request type has its handlers and that every declared handler names a real type. At runtime, a Request whose handlers are all Paused fails loudly.
+
+**Domain requests across apps.** A domain request names a need in its own domain's terms — *a dated commitment exists*, not *create a calendar event* — so the publishing app knows the shared vocabulary but nothing about who answers. The Task engine creates one child Task in each app that declares a handler for it; the publishing Task is Blocked on its children, so gathering their answers is ordinary Task state. Each child stages its own Deliverables, and the publishing app's Manager raises one Note for the whole matter (§9).
+
+**What stays direct**, because it is not an instruction: Core reading its own Stores; app code reading app data (§11); pure functions the Route uses, such as Policy's decision; the stream of an Attended Session to the PWA (steering it is a Request); and code within one component.
 
 Rules that keep the route legible:
 
 - Facts are notifications, not workflow: multi-step work is Task state, never a chain of messages.
 - Every message is a typed model in the monorepo. Instructions are named as actions, domain requests as needs, Facts in the past tense. The vocabulary of domain requests lives in `apps/shared/`.
-- Sessions, code Tasks and Tool servers never touch the log: they reach the route only through the broker. Policy decides which domain requests an app may publish and handle and which Facts its Triggers may subscribe to (Invariant 5).
-- Large payloads — Tool results, transcripts — are stored as artifacts that messages reference.
+- Sessions never touch the log; they reach the route only through the broker. The tool list the broker offers a Session is a convenience; the Route's decision is authoritative.
+- Large payloads are artifacts that messages reference.
 - No external message broker; one would earn its place only if Core spanned more than one process or machine.
 
 ---
 
-## 5. Principals and the Manager role
+## 7. Principals and the Manager role
 
-Every Request carries one principal: the **owner** (a device on the tailnet), the **Manager role** of an app, a **work Session**, a **code Task**, an app's **Tool server**, or a **Core component**. Policy decides by principal.
+Every Request carries one principal, and Policy decides by principal (§4).
 
-A Manager is a role, not a process type. For most apps the role is held by an agent Session, started by the app's own Triggers on the events a Manager judges — a Task finishing, blocking or going quiet; a Note answered; a periodic plan review. For the **platform app**, parts of the role are held by fixed code: the liveness delivery, Authorise Notes for lapsing Tool authorisations, and Notes for Monitoring's threshold breaches. Invariant 1 holds because Policy, on the route, denies a request to raise a Note from any principal but the Manager role, whoever holds it.
+A Manager is a role, not a process type. For most apps the judgement part of the role is held by an agent Session, started by the app's own Triggers on the Facts a Manager judges — a Task finishing, blocking or going quiet; a Note answered; a periodic plan review. Parts that need no judgement are fixed code: raising the Note for a held Request (§6), and, for the **platform app**, the liveness delivery, Authorise Notes for lapsing authorisations, and Notes for Monitoring's threshold breaches. Policy denies raising a Note to any principal but **the owner or a Manager role**, which is how Invariant 1 holds.
 
-The platform app's agent Manager is the front door: an owner-raised Note not addressed to an app starts a Session there, which answers it, publishes a domain request, calls a Tool another app offers, or decomposes it into several of these.
-
----
-
-## 6. Capabilities and enforcement
-
-**Broker.** Each Session gets one MCP endpoint listing exactly the Tools and domain requests Policy allows its app and task type, for reading or changing as permitted; every call becomes a Request on the route. When the route dispatches a Tool call, the broker forwards it to the owning Tool server with credentials added; credentials live only in Core. Apps reach one another only through the route — by publishing domain requests other apps declare they handle, or by calling Tools other apps offer (Invariant 5). Each app's State is a separate database file that only its own Tool servers and code Tasks open.
-
-**Taint, static per task type.** Every task type declares whether it **ingests** material from outside the owner's control and whether it **acts** on the world, and every Tool is labelled the same way. Policy denies acting Tools to ingesting task types unless Policy explicitly allows that class to do both (Invariant 4). Taint propagates: a Deliverable descended from ingested material — directly, or through Tasks and requests derived from it — is **never applied without the owner's answer**; Policy returns *ask* for its application whatever the class's autonomy. Work derived from outside material may still be done and staged freely; it cannot reach the world unanswered.
-
-**Model gateway.** pi is configured with Core as its model provider. The gateway adds the real key and records usage, so keys never enter a container and the Ledger is exact regardless of harness.
+The platform app's agent Manager is the front door: an owner-raised Note not addressed to an app starts a Session there, which answers it, publishes a domain request, or creates Tasks.
 
 ---
 
-## 7. Work
+## 8. Sources and trust
 
-**Triggers.** Schedule, event and on-request Triggers are held in the operational store and rebuilt at startup; event Triggers fire from the Scheduler's subscription to the log, and a firing Trigger submits a Request (§4.1). Because rob-mini can be down, each Trigger declares a missed-fire rule; the default is to run once on recovery.
+**Intake.** The platform reads each channel once. For each kind of channel — email, calendar, chat, an account's API — Intake has one reader, which polls on a schedule (a Trigger with a missed-fire rule), verifies each new item's originator, stamps its trust level, stores the item as an artifact and records a `MaterialArrived` Fact. Channels are registered in the Registry; their authorisations are granted through Authorise Notes and their credentials held by Core. Material an agent fetches on demand through a reading Tool — a web page, a mail search — is stamped by the same rules.
 
-**Tasks.** A Task is performed by the owner, by an **agent** (through one or more Sessions), or by **code** — a Python function in the app package, run in a container like a Session but without a model, for work that needs no judgement (sweeps, checks, syncs).
+**Trust levels** are those of the specification: Internal, Trusted, Unknown. An item takes the trust of whoever verifiably sent or authored it, with no exceptions:
 
-**Deliverables: Sessions produce, the owning app applies.** A Session stages its Deliverable — a pull request, a change set to records, a draft message, a document, a data change, proposals. When it may be applied, the Task engine submits a request to apply it, handled by the capability of the app that owns that change, under that app's Policy:
+- Each kind of channel defines how it verifies an originator — for email, sender authentication (SPF, DKIM, DMARC); for chat, the platform's verified sender. **What cannot be verified is Unknown**, whatever it claims.
+- A forward or reply takes the trust of its verified sender: from a Trusted person, Trusted; from the owner, Internal.
+- An attachment takes its item's trust. A link followed from an item is a new item from the web, and Unknown.
+- Something in the owner's own accounts written by someone else — an invitation, a shared document — takes its author's trust.
+
+**Two settings in Policy.** How far each originator is trusted (one list, across all apps); and, per app and where needed per task type, how much trust is needed to react without the owner.
+
+**The check is made when material becomes a reaction.** When a Session publishes a domain request, creates a Task or stages a Deliverable, the Request carries the lowest trust level that Session has read — tracked by the broker, not reported by the agent. If it is below the app's threshold, Policy says *ask* and the reaction is held for the owner (§6). Once a reaction is allowed or approved, the work that follows from it is not marked: scheduler and fitness act on a structured domain request, under their own Policy.
+
+**Growing trust.** A Note holding a reaction to an Unknown originator offers *approve this once* and *approve and trust this sender*. The system may suggest trusting an originator; only the owner grants or withdraws trust.
+
+**Reacting to new material.** Each app's Triggers declare which `MaterialArrived` Facts interest it, by simple filters such as channel, originator or kind. Every interested app reacts independently. An item no app is interested in is recorded and nothing more.
+
+---
+
+## 9. Work
+
+**Triggers** create Tasks. Schedule, event and on-request Triggers are held in `core.db` and rebuilt at startup; event Triggers fire from the Scheduler's subscription to the log. Because rob-mini can be down, each Trigger declares a missed-fire rule; the default is to run once on recovery.
+
+**Tasks** are performed by the owner, by an **agent** (through one or more Sessions) or by **code**. For a Ready Task performed by the system, the Task engine requests a Session or a code run, which the Session runner starts within the concurrency limit. When the work fails, the failure is recorded and the task type's declared failure rule applies: back to Ready, Abandoned, or Blocked on the owner with a Note through the Manager.
+
+**Agents read and stage; applying acts.** In a Session an agent may read whatever its Policy allows, publish domain requests and create Tasks, and stage Deliverables — a pull request, a change to records, a draft message, a document, a data change, proposals. It never changes the world directly. When a Session ends, the Task engine submits a Request to apply each staged Deliverable; it is handled by the capability of the app that owns the change, under that app's Policy:
 
 | Autonomy | What happens to a staged Deliverable |
 |---|---|
-| Always ask | The Manager raises a Decide or Review Note; applied only on approval |
+| Always ask | Held: the leading app's Manager raises a Decide or Review Note; applied only on approval |
 | Propose then act | The plan is approved before work proceeds; resulting Deliverables then apply without further asks (reading open in the specification) |
 | Act and report | Applied; the Manager raises an Info Note |
 | Act silently | Applied; recorded in History only |
 
-Proposals and findings become Tasks or Notes only through the Manager.
+Something that must happen in the world before work can continue — send a message, then handle the reply — is two Tasks, not one Session.
 
-**Work spanning apps.** When a domain request is answered by several apps (§4.1), each part is applied under the Policy of the app that owns it — each app answers for its own part. The publishing app leads: its Manager raises one Note for the whole matter, asking about the parts that need the owner and reporting the parts that do not. The owner may answer the whole or part by part.
+**Work spanning apps.** When a domain request is answered by several apps, each part is applied under the Policy of the app that owns it. The publishing app leads: its Manager raises one Note for the whole matter, asking about the parts that need the owner and reporting the parts that do not; the owner may answer the whole or part by part. Where the apps' parts conflict, the publishing Task is Blocked on the platform app, whose Manager decides or escalates to the owner.
 
-**Projects.** A Project is a goal and its evolving set of Tasks, held by the Task engine. Its last activity is a Monitoring measure; a silent Project reaches the owner as a Decide Note (continue or abandon) through the owning app's Manager. Knowledge scoped to a Project, or to the subject it acts on, lives under that scope in the Knowledge repo (§12).
+**Projects** are a goal and its evolving set of Tasks, held by the Task engine. A Project's last activity is a Monitoring measure; a silent Project reaches the owner as a Decide Note (continue or abandon) through the owning app's Manager. Knowledge scoped to a Project, or to the subject it acts on, lives under that scope in the Knowledge repo.
 
-**Policy and the ratchet.** Autonomy levels live in the operational store. Every applied or declined Deliverable records an outcome against its class; Policy promotes after a run of sound outcomes and demotes on a bad one, and records both. No class rises above the floor without a verification set (Invariant 3). Platform change is never evaluated for promotion (Invariant 2).
+**Policy and the ratchet.** Autonomy levels and trust settings live in `core.db`. Every applied or declined Deliverable records an outcome; the Ratchet promotes a class after a run of sound outcomes and demotes it on a bad one. It never promotes a task type whose app has no verification set (Invariant 3), and never evaluates platform change (Invariant 2). The owner changes Policy through a Request — from a Note, or from an Open Session's capture step; trust levels change only that way.
 
 ---
 
-## 8. Sessions
+## 10. Sessions
 
 Every agent Session runs in its own **rootless container** (Podman) holding:
 
 - the Task's **workspace** (for software work, a fresh clone of the target repository);
-- the in-scope parts of the **Knowledge repo**, mounted read-only — scope is enforced by what is mounted;
+- the in-scope parts of the **Knowledge repo**, mounted read-only by the Knowledge component — scope is enforced by what is mounted;
 - **pi** in RPC mode, driven by the Session runner over stdio;
-- network limited to the broker and the model gateway. Development task types may add access to package registries; nothing else does.
+- network limited to the broker and the model gateway; development task types may add package registries.
 
-pi's own shell and file tools are therefore confined to the workspace. Core's pi integration is one module with a narrow surface; another harness would be a sibling module, not a framework.
+pi's own shell and file tools are therefore confined to the workspace, and everything beyond it goes through the broker, which records what the Session reads and its lowest trust level. Core's pi integration is one module with a narrow surface; another harness would be a sibling module, not a framework.
 
-**Modes.** *Unattended* Sessions report to their Task and Manager. *Attended* Sessions stream to the PWA, where the owner can steer. *Open* Sessions are started by the owner with no Task and end in a **mandatory capture step**: a new Project or Task, a Knowledge change, a Policy change, or explicitly nothing. Captured changes follow their normal review path.
+**Modes.** *Unattended* Sessions report to their Task. *Attended* Sessions stream to the PWA, where the owner can steer. *Open* Sessions are started by the owner with no Task and end in a **mandatory capture step**: a new Project or Task, a Knowledge change, a Policy change, or explicitly nothing. Captured changes follow their normal review path.
 
 ---
 
-## 9. Apps
+## 11. Apps
 
 An app is a directory `apps/<name>/` in the monorepo:
 
 | Contract field | In the package |
 |---|---|
-| Subject, Triggers, Task types, Policy defaults, Capabilities consumed and offered, Health | `manifest` — typed, validated at startup |
+| Subject, Triggers, Task types (with failure rules), Policy defaults, Health | `manifest` — typed, validated at startup |
+| Capabilities consumed and offered | `manifest` — Tools used and offered, and domain requests published and handled |
 | Data | State schema and migrations; **named read queries** over it |
 | Views | A2UI definitions that reference named queries |
 | Knowledge | Scope declaration; content in the Knowledge repo |
@@ -201,18 +242,20 @@ An app is a directory `apps/<name>/` in the monorepo:
 
 Platform-tier Skills live in `apps/shared/`. The platform app lives in `platform/` with Core.
 
-**Lifecycle** is Registry data: Live, Paused, Retired. Paused stops an app's Triggers and Sessions immediately. Autonomy is a separate dimension, held by Policy.
+**App code at runtime.** Tool servers and code Tasks run as ordinary processes under an app system user, separate from Core's. Core passes the credential a Tool call needs with the call. App code may read any app's State; it changes another app's data only through that app's offered capability — kept so by review and tests in the one repo, not by fences. Core's database and secrets file are readable only by Core's user, so app code cannot touch the platform itself.
 
-**Changing an app** is a pull request. Core runs the app's evals on the branch, and may merge it itself if Policy for that app's change class allows — except that the following are always-ask, whoever proposes them:
+**Lifecycle** is Registry data: Live, Paused, Retired. Paused stops an app's Triggers, Sessions and handlers immediately. Autonomy is a separate dimension, held by Policy.
+
+**Changing an app** is a pull request. Core runs the app's evals on the branch and may merge it itself if Policy for that app's change class allows — except that the following are always-ask, whoever proposes them:
 
 - anything under `platform/` (stricter than the specification's governing parts alone, for simplicity);
-- any change to a manifest's Policy defaults or consumed capabilities, so an app can never raise its own autonomy or reach.
+- any change to a manifest's Policy defaults or capabilities, so an app can never raise its own autonomy or reach.
 
-Policy defaults seed Policy only when an app is first installed.
+Policy defaults seed Policy only when an app is first installed. An approved change to an app's capabilities updates its scope in Policy; autonomy is never re-seeded.
 
 ---
 
-## 10. Views and Notes
+## 12. Views and Notes
 
 **Note bodies** are markdown plus the Note's typed accepted responses (approve, decline, choose, free text, open thread). A Note that needs richer content carries an A2UI surface.
 
@@ -220,112 +263,106 @@ Policy defaults seed Policy only when an app is first installed.
 
 ---
 
-## 11. Client
+## 13. Client
 
 **One PWA.** The Inbox, the Session console and app Views are a TypeScript web app served by Core and installed from the browser on each device (Chrome or Edge on desktop; Chrome on Android, which installs it as a home-screen app). It updates whenever Core deploys. Any browser on the tailnet works as a fallback.
 
-**Protocol.** HTTPS for commands, each becoming a Request on the route, and for reads served directly from the Stores; one WebSocket carrying a projection of Facts. Pydantic models in Core are the single source of truth; TypeScript types are generated from them, and a mismatch fails the build. On reconnect the client re-fetches; while offline it shows its last Inbox read-only.
+**Protocol.** HTTPS for commands, each becoming a Request, and for reads served directly from the Stores; one WebSocket carrying relevant Facts and Attended Session streams. Pydantic models in Core are the single source of truth; TypeScript types are generated from them, and a mismatch fails the build. On reconnect the client re-fetches; while offline it shows its last Inbox read-only.
 
-**Auth.** Core listens behind `tailscale serve`, which provides HTTPS and the caller's tailnet identity; only the owner's devices are on the tailnet. Answers to Authorise Notes additionally require WebAuthn user presence (fingerprint or device PIN). OAuth consent for Tools is carried by Authorise Notes, with the redirect returning to Core over the tailnet.
+**Auth.** Core listens only behind `tailscale serve`, which provides HTTPS and the caller's tailnet identity; only the owner's devices are on the tailnet, and nothing is exposed to the internet. Answers to Authorise Notes additionally require WebAuthn user presence (fingerprint or device PIN). OAuth consent for channels and Tools is carried by Authorise Notes, with the redirect returning to Core over the tailnet.
 
-**Notifications.** The Notifier sends Web Push with the Note's kind and summary in an end-to-end-encrypted payload, so the notification shows even if the tailnet is not connected; answering needs it. Quick responses are action buttons on the notification. Free-text responses open the app — the main limitation of a PWA against a native app (§19).
+**Notifications.** The Notifier sends Web Push with the Note's kind and summary in an end-to-end-encrypted payload, so the notification shows even if the tailnet is not connected; answering needs it. Quick responses are action buttons on the notification; free-text responses open the app.
 
 ---
 
-## 12. Stores
+## 14. Stores
 
 | Store | Medium |
 |---|---|
-| **Operational** — Inbox, Tasks, Projects, Triggers, Policy, Registry, Ledger, Session metadata | `core.db` (SQLite) |
-| **History** | The log of Requests and Facts (§4.1): an append-only table in `core.db` — in the same file as the state it records, so both commit together; update and delete rejected by the database; readable by Sessions through a Tool labelled *ingests* |
-| **State** — each app's operational state and durable domain data | `state/<app>.db` (SQLite), one file per app, schema and migrations in the app package |
+| **State (system)** — Inbox, Tasks, Projects, Triggers, Policy and trust settings, Registry, Ledger, Session metadata, and the History log | `core.db` (SQLite). History is an append-only table: update and delete are rejected by the database; it is in the same file as the state it records, so both commit together; Sessions read it through a Tool |
+| **State (apps)** — each app's operational state and durable domain data | `state/<app>.db` (SQLite), one file per app, schema and migrations in the app package |
 | **Knowledge** | Separate private git repo of markdown |
 | **Evals** | Cases in the monorepo with their app; results in `core.db` |
-| **Artifacts** — transcripts, attachments, staged Deliverables | Filesystem |
-| **Secrets** | A file readable only by Core's system user; included in backups only encrypted |
+| **Artifacts** — ingested items, transcripts, staged Deliverables | Filesystem |
+| **Secrets** | A file readable only by Core's user; included in backups only encrypted |
 
 **Migrations.** Numbered plain-SQL files, applied in order at startup, tracked with SQLite's `user_version`. Forward-only: a database file is copied before migrating, and rollback restores that copy. Database access is plain SQL, no ORM.
 
-**Knowledge.** Markdown pages, organised by scope (platform, app, project, subject) and cross-linked in the manner of an LLM-maintained wiki. Front-matter carries scope, provenance (the Sessions and Notes it came from), when it was last confirmed, and status: **active** or **archived**, with a reason. Proposals the owner declines are recorded as **declined** so they are not proposed again. A Knowledge change is an ordinary Deliverable (a document change): reviewed in the Inbox, committed by Core with its provenance. A full-text index is derived from the repo for retrieval. Kept separate from the monorepo because it is personal data that changes constantly and should not trigger tests or deploys.
+**Knowledge.** Markdown pages, organised by scope (platform, app, project, subject) and cross-linked in the manner of an LLM-maintained wiki. Front-matter carries scope, provenance (the Sessions and Notes it came from), when it was last confirmed, and status: **active** or **archived**, with a reason. Proposals the owner declines are recorded as **declined** so they are not proposed again. A Knowledge change is an ordinary staged Deliverable, reviewed in the Inbox and committed by the Knowledge component with its provenance. It is kept apart from the monorepo because it is personal data that changes constantly and should not trigger tests or deploys.
 
-**Backup.** SQLite files and artifacts are backed up off-site continuously or nightly; both repos are pushed to private remotes.
+**Backup.** SQLite files and artifacts are backed up off-site; both repos are pushed to private remotes.
 
 ---
 
-## 13. Monitoring
+## 15. Monitoring
 
-Monitoring is a component with one responsibility: **measurement**. It subscribes to Facts and reads the Stores to compute:
+Monitoring has one responsibility: **measurement**. It subscribes to Facts and reads the Stores to compute:
 
-- **health** — Triggers firing, Tools usable, Tool authorisations nearing expiry, apps failing, event-log subscribers stuck or lagging;
-- **activity** — Sessions run, Notes raised, answered and ignored, messages sent, warnings and failures;
+- **health** — each app's current health against the definition declared in its manifest; Triggers firing; channels being read; Tools usable; authorisations nearing expiry; log subscribers stuck or lagging;
+- **activity** — Sessions run, Notes raised, answered and ignored, messages sent, warnings and failures, items more than one app reacted to;
 - **cost** — spend by app, class of work and model;
 - **learning loop** — verification-set size and pass rate per app, Knowledge proposals accepted and declined, Knowledge past its freshness;
 - **quality** — first-time approval rate, owner corrections and declines, edits made to Deliverables before approval.
 
-It does not raise Notes itself. Threshold breaches go to the platform app's Manager role, which raises them (Invariant 1). Its measures are browsable as a platform-app View; nothing relies on the owner looking (Principle 4).
+A threshold breach is recorded as a Fact; a platform-app Trigger hands it to the platform Manager role, which raises the Note. Measures are browsable as a platform-app View; nothing relies on the owner looking (Principle 4).
 
 ---
 
-## 14. Learning
+## 16. Learning
 
-Learning is not Core machinery. Core records the signals as Facts — Session ended, Task failed, Deliverable declined or corrected, Note ignored, eval results — and a **Learnings app** consumes them through ordinary Triggers. It proposes Knowledge corrections, Skill changes and new eval cases, and finds issues that repeat across Sessions. Its proposals reach the owner through its Manager and land only through review. How often it runs is that app's design.
+Learning is not Core machinery. Core records the signals as Facts — Session ended, Task failed, Deliverable declined or corrected, Note ignored, eval results — and a **Learnings app** consumes them through ordinary Triggers; Policy grants it these Facts from every app. It proposes Knowledge corrections, Skill changes and new eval cases, and finds issues that repeat across Sessions. A Knowledge proposal is a staged Deliverable reviewed in the Inbox; a Skill or eval change is a pull request reviewed as a change to the app it touches. How often it runs is that app's design.
 
-The owner's half of Principle 1 is the capture step at the end of every Open Session (§8).
-
----
-
-## 15. Network and security
-
-- Core listens only on the tailnet, via `tailscale serve`. Nothing is exposed to the internet.
-- Inputs from the world are pulled by Tools labelled *ingests* (polling mail, calendars, APIs).
-- Credentials exist only in Core's secrets file and are used only by the broker and the model gateway.
-- Agent-written code — Sessions, Tool servers, code Tasks — never runs inside Core's process.
+The owner's half of Principle 1 is the capture step at the end of every Open Session (§10).
 
 ---
 
-## 16. Repos, deploy and backup
+## 17. Repos and deploy
 
-**Monorepo**: `platform/` (Core, PWA, the platform app, platform evals) and `apps/` (one directory per app, plus `apps/shared/`). One test suite covers every contract. The change class of a pull request follows from the paths it touches (§9).
+**Monorepo**: `platform/` (Core, PWA, the platform app, platform evals) and `apps/` (one directory per app, plus `apps/shared/`). One test suite covers every contract. A pull request's change class follows from the paths it touches (§11).
 
-**Knowledge repo**: separate and private (§12).
+**Knowledge repo**: separate and private (§14).
 
 **Deploy.** When `main` has a new commit with passing tests, a systemd timer on rob-mini runs the deploy script: pull, `uv sync`, copy the databases, migrate, restart Core. If Core fails to come up, the owner rolls back by checking out the previous commit and restoring the copied databases — by hand or with `doctor`. Invariant 2 is satisfied at merge, where the owner reviews every platform change; deploying is mechanical.
 
 ---
 
-## 17. Out of band
+## 18. Out of band
 
 Diagnosing a failed platform is out of band (specification §12). The architecture provides three things for it:
 
 - **Liveness delivery** — a daily Info Note at a fixed time, raised by fixed code in the platform app's Manager role (Invariant 6).
-- **Dead-man's switch** — Core pings an external check-in service on a schedule; if the pings stop, that service alerts the owner by email. This turns the liveness delivery's absence into something the owner is told, rather than something he must notice.
+- **Dead-man's switch** — Core pings an external check-in service on a schedule, **only while every log subscriber is keeping up**; if the pings stop, that service alerts the owner by email. A dead process and a stuck pipeline are both noticed without the owner having to look.
 - **`doctor`** — a command-line tool on rob-mini that works when Core does not: status of Core, Stores, containers and tailnet; rollback; restoring a backup.
 
 ---
 
-## 18. How the invariants are enforced
+## 19. How the invariants are enforced
 
 | Invariant | Mechanism |
 |---|---|
-| 1. Only Managers place Notes | Policy, on the route, denies raising a Note to any principal but the Manager role (§5) |
-| 2. Platform changes never ratchet | Paths under `platform/` are always-ask; Policy never evaluates platform change for promotion; apps cannot change their own Policy defaults or consumed capabilities without the owner (§9) |
-| 3. Nothing rises above the floor without a verification set | Policy refuses promotion for an app without one (§7) |
-| 4. Taking in and acting are separate | Task types and Tools declare *ingests*/*acts*; Policy on the route denies the combination, and holds for the owner the application of anything descended from ingested material (§6) |
-| 5. Apps interact only through offered capability | The route is the only path between apps — published domain requests to declared handlers, and offered Tools; each app's State is a separate file only it opens (§6) |
-| 6. A liveness delivery | Fixed-code platform Manager, backed by the dead-man's switch (§17) |
+| 1. Only Managers place Notes | Policy denies raising a Note to any principal but the owner or a Manager role (§7) |
+| 2. Platform changes never ratchet | `platform/` and manifest Policy or capability changes are always-ask (§11); the Ratchet never evaluates platform change; app code cannot read Core's database or secrets (§11) |
+| 3. Nothing rises above the floor without a verification set | The Ratchet never promotes a task type whose app has none (§9) |
+| 4. Taking in and acting are separate | Agents never act; acting is applying a staged Deliverable (§9). A reaction to material below the app's trust threshold is held for the owner; trust is set only by the owner (§8) |
+| 5. Apps change one another's data only through offered capability | Changes travel the route to the owning app's handler; direct changes are excluded by review and tests (§11) |
+| 6. A liveness delivery | Fixed-code platform Manager, backed by a dead-man's switch that also stops when the pipeline is stuck (§18) |
 
 ---
 
-## 19. Deferred, with the seam that keeps them cheap
+## 20. Deferred, with the seam that keeps them cheap
 
 Not built now; each can be added without reshaping anything above.
 
 | Deferred | Seam |
 |---|---|
+| One lead per item when several apps react to it | Claims declared with the existing `MaterialArrived` filters; Monitoring already counts multi-app reactions |
+| Triage of items no app is interested in | A platform-app Trigger on unclaimed `MaterialArrived` Facts |
+| Forwarded content treated as Unknown | Intake's verification rules |
+| Containers for Tool servers and code Tasks | The Session runner's container support |
 | Model tiers per task type, per-Session cost ceilings | Model gateway |
 | A second harness | Sibling to the pi module |
 | Egress proxy with per-class allowlists | Container network profiles |
-| Webhook ingress (e.g. Tailscale Funnel) | A new adapter on the route, its Requests labelled *ingests* |
+| Webhook channels (e.g. via Tailscale Funnel) | A new Intake reader |
 | MCP Apps for Views the catalog cannot express | A2UI catalog and a sandboxed frame in the PWA |
 | Search/describe/call bridge for large Tool catalogs | Broker |
 | Automated restore drills | A platform Trigger and a Monitoring measure |
@@ -334,22 +371,22 @@ Not built now; each can be added without reshaping anything above.
 
 ---
 
-## 20. Left to planning
+## 21. Left to planning
 
-Libraries (web framework, async runtime, SQLite access, Web Push, WebAuthn), the PWA's framework around the A2UI React renderer, container image contents, the manifest and protocol schemas, the platform A2UI catalog's first components, eval fixture format, backup and dead-man's-switch services, and all questions of delivery order and migration from the current system.
-
----
-
-## 21. Influences
-
-OpenClaw and Hermes Agent, two open-source personal-agent platforms, were studied. Taken from them: a single long-lived daemon with a typed client protocol; in-process messaging with durable state in SQLite and no external broker — but one route for every instruction, where OpenClaw grew three overlapping hook systems; taint after reading outside material; one durable scheduler that coalesces missed runs; a `doctor` tool; A2UI for agent-authored UI; a learning loop that archives rather than deletes — here put behind review, with provenance; and the `SKILL.md` format. Not taken: in-process, unsandboxed plugins, chat channels as the owner's surface, and unreviewed memory writes.
+Libraries (web framework, async runtime, SQLite access, Web Push, WebAuthn), the PWA's framework around the A2UI React renderer, container image contents, the manifest, Request and Fact schemas, the first domain-request vocabulary, the platform A2UI catalog's first components, the Intake readers' verification details per channel, eval fixture format, backup and dead-man's-switch services, and all questions of delivery order and migration from the current system.
 
 ---
 
-## 22. Open questions
+## 22. Influences
+
+OpenClaw and Hermes Agent were studied. Taken from them: a single long-lived daemon with a typed client protocol and durable state in SQLite, marking work that has read outside material, a scheduler that coalesces missed runs, a `doctor` tool, A2UI, a learning loop that archives rather than deletes, and the `SKILL.md` format; avoided, their in-process unsandboxed plugins, overlapping hook systems, chat channels as the owner's surface, and unreviewed memory writes.
+
+---
+
+## 23. Open questions
 
 - **PWA limits.** Free-text answers open the app rather than replying inline from the notification; desktop notifications need the browser running in the background; Firefox on desktop cannot install the PWA.
-- **Concurrency.** How many Sessions rob-mini runs at once, and how the Scheduler prioritises when saturated.
+- **Concurrency.** How many Sessions rob-mini runs at once, and how the Task engine prioritises when saturated.
 - **Young dependencies.** pi (0.x) sits behind one module and A2UI (just reached 1.0) behind the renderer; churn is contained but real.
-- **Shared capability.** Platform-tier Skills in `apps/shared/` ratchet like app changes; the specification's open question on a stricter bar applies.
-- Specification open questions that the architecture inherits: the meaning of *propose then act*, and the ratchet's signal for silent work.
+- **Shared capability.** Platform-tier Skills and the domain-request vocabulary in `apps/shared/` ratchet like app changes; the specification's open question on a stricter bar applies.
+- **Specification questions this architecture proposes answers to:** conflicting Policy across apps (each part under its owning app's Policy, §9) and approval as a Task state (Blocked on the owner, §6). Still open there: the meaning of *propose then act*, and the ratchet's signal for silent work.

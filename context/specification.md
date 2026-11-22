@@ -32,7 +32,7 @@ Every concept below is shaped by that: work carries a declared cost of verificat
 
 Four layers and one role:
 
-- **Platform** — governance. Inbox, Policy, Registry, Ledger.
+- **Platform** — governance. Inbox, Policy, Registry, Ledger, Monitoring.
 - **Apps** — domains. Each owns its subject entirely.
 - **Work** — Triggers, Tasks, Projects, Sessions.
 - **Stores** — Knowledge, State, History, Evals.
@@ -67,7 +67,7 @@ What the system is permitted to do, expressed per app and per class of work. Thr
 
 - **Autonomy** — one of: always ask · propose then act · act and report · act silently.
 - **Capability scope** — which capabilities may be used, and whether for reading or for changing things.
-- **Content trust** — whether work touching material from outside the owner's control may act directly, or must surface first.
+- **Content trust** — how far each Source is trusted (§9), and how much trust work in each app needs before it may react to material without surfacing it first.
 
 Policy **ratchets**. A class of work earns promotion after a run of sound outcomes and is demoted on a bad one. This is the mechanism by which Principle 2 is delivered; without it, the owner either approves everything forever or grants blanket trust once and lives with the consequences.
 
@@ -245,7 +245,19 @@ Both exist at two tiers:
 
 The tier describes where a capability is defined and maintained, not who may use it: Policy governs use independently, and a shared tool is not unrestricted merely because it is shared.
 
-**Apps are themselves providers.** An app offers capability to other apps, retaining ownership of its own subject. Where one domain uncovers something belonging to another, it uses that app's offered capability; apps never reach into each other, and no app learns another's subject.
+**Apps are themselves providers.** An app offers capability to other apps, retaining ownership of its own subject. Where one domain uncovers something belonging to another, it uses that app's offered capability; an app may read another's data but never changes it directly, and no app learns another's subject.
+
+### Sources
+
+A **Source** is where material comes from. It has two levels: the **channel** through which material arrives — a mailbox, a calendar, a chat, an account, the web — and the **originator** of each item within it, such as the sender of an email.
+
+Every item carries the **trust level** of its originator:
+
+- **Internal** — the owner and the system itself, including what the owner's own accounts and devices produce.
+- **Trusted** — originators the owner has named.
+- **Unknown** — everything else, and anything whose originator cannot be verified.
+
+Trust is granted and withdrawn only by the owner. The system may suggest trusting an originator; it never raises a trust level itself.
 
 ---
 
@@ -271,8 +283,8 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 1. **Only Managers place Notes in the Inbox.**
 2. **Changes to the platform never ratchet.** Autonomy for them remains at "always ask", permanently, because a platform fault can disable the means by which the owner would be told of it. A system that can promote its own autonomy has no autonomy model. The platform here means the governing parts: the Inbox, Policy, the Registry, the Ledger and these invariants. An app's own domain logic, knowledge and skills are not the platform, and they ratchet like any other work.
 3. **No class of work rises above the autonomy floor without a verification set.** Otherwise there is nothing to distinguish learning from drift.
-4. **Work that takes in material from outside the owner's control does not also act on the world.** Taking in and acting are separate Tasks with the owner between them, unless Policy has explicitly said otherwise for that class of work.
-5. **Apps interact only through offered capability**, never by reaching into one another.
+4. **Work that takes in material from outside the owner's control does not also act on the world.** Taking in and acting are separate, with the owner between them, unless Policy has explicitly said otherwise for that class of work or the material comes from a Source trusted enough for it.
+5. **Apps change one another's data only through offered capability.** An app may read another's data; it never changes it directly.
 6. **One regular delivery is relied upon as the liveness signal**, so that its absence is informative.
 
 ---
@@ -294,4 +306,4 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 - **Review of shared capability.** A regression in a platform-tier capability degrades several domains at once. One idea: a higher verification bar, and a stricter standard of review for change, than app-tier capabilities carry.
 - **"Propose then act".** It could mean the plan is approved and the work then proceeds without further asks, or that the system acts after a notice period unless the owner objects.
 - **The ratchet's signal for silent work.** A "run of sound outcomes" is observable where the owner reviews or is told; for work that acts silently there is no owner signal to count.
-- **Approval as a Task state.** A Task waiting on the owner's approval could be Blocked on the owner with a Decide note out, or could have a state of its own.
+- **Approval as a Task state.** A Task waiting on the owner's approval could be Blocked on the owner with a Decide note out, or could have a state of its own. The architecture proposes the former.

@@ -1,0 +1,183 @@
+import json
+import sys
+import time
+
+from session_support import FAKE_PI, write_scenario
+
+from core.work.sessions.app import SessionSpec
+from core.work.sessions.harness import run_pi
+
+PI_COMMAND = [sys.executable, str(FAKE_PI)]
+
+
+def make_spec(tmp_path, *, system_prompt_files=()):
+    workdir = tmp_path / "work"
+    workdir.mkdir(exist_ok=True)
+    return SessionSpec(
+        prompt="do the thing",
+        system_prompt_files=list(system_prompt_files),
+        cwd=workdir,
+        env={
+            "DEV_OUTCOME_PATH": str(tmp_path / "outcome.json"),
+            "DEV_TASK_ID": "7",
+            "DEV_STEP_KIND": "execute",
+        },
+        name="proj/1/execute-3",
+    )
+
+
+def records(artifacts):
+    lines = (artifacts / "events.jsonl").read_bytes().split(b"\n")
+    return [json.loads(line) for line in lines if line]
+
+
+async def test_harness_normal_session(tmp_path, monkeypatch):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
+    )
+    common = tmp_path / "common.md"
+    kind = tmp_path / "execute.md"
+    spec = make_spec(tmp_path, system_prompt_files=[common, kind])
+    artifacts = tmp_path / "artifacts"
+
+    result = await run_pi(spec, artifacts, 20, PI_COMMAND, ["--model", "m"])
+
+    assert result.settled
+    assert not result.aborted
+    assert not result.timed_out
+    assert result.exit_code == 0
+    assert result.error is None
+    assert result.tokens == 1234
+    assert result.cost_usd == 0.5
+    assert json.loads((tmp_path / "outcome.json").read_text())["summary"] == "ok"
+    events = records(artifacts)
+    started = events[0]
+    assert started["type"] == "fake_pi_started"
+    assert started["argv"] == [
+        "--mode",
+        "rpc",
+        "--session-dir",
+        str(artifacts / "pi"),
+        "--name",
+        "proj/1/execute-3",
+        "--approve",
+        "--append-system-prompt",
+        str(common),
+        "--append-system-prompt",
+        str(kind),
+        "--model",
+        "m",
+    ]
+    assert started["cwd"] == str(spec.cwd)
+    assert started["dev_env"] == {
+        "DEV_OUTCOME_PATH": str(tmp_path / "outcome.json"),
+        "DEV_STEP_KIND": "execute",
+        "DEV_TASK_ID": "7",
+    }
+    types = [event["type"] for event in events]
+    assert "agent_settled" in types
+    assert {"id": "s1", "command": "get_session_stats"}.items() <= next(
+        event for event in events if event.get("id") == "s1"
+    ).items()
+    assert (artifacts / "stderr.log").exists()
+
+
+async def test_framing_unicode_separator(tmp_path, monkeypatch):
+    hostile = '{"type":"message_update","x":"a\u2028b\u2029c"}'
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"emit": [hostile], "outcome": {"status": "done"}}]},
+    )
+    artifacts = tmp_path / "artifacts"
+
+    result = await run_pi(make_spec(tmp_path), artifacts, 20, PI_COMMAND, [])
+
+    assert result.settled
+    assert {"type": "message_update", "x": "a\u2028b\u2029c"} in records(artifacts)
+
+
+async def test_non_json_record_fails_session(tmp_path, monkeypatch):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"emit": ["not json"], "outcome": {"status": "done"}}]},
+    )
+    artifacts = tmp_path / "artifacts"
+
+    result = await run_pi(make_spec(tmp_path), artifacts, 20, PI_COMMAND, [])
+
+    assert not result.settled
+    assert result.error is not None
+    assert result.error.startswith("pi wrote a record that is not JSON")
+    assert b"\nnot json\n" in (artifacts / "events.jsonl").read_bytes()
+
+
+async def test_crash_is_not_settled(tmp_path, monkeypatch):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"behaviour": "crash"}]},
+    )
+
+    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_COMMAND, [])
+
+    assert not result.settled
+    assert result.exit_code == 1
+    assert result.tokens is None
+    assert result.error == "pi exited with code 1 before agent_settled"
+
+
+async def test_timeout_aborts(tmp_path, monkeypatch):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"behaviour": "hang"}]},
+    )
+    artifacts = tmp_path / "artifacts"
+    started = time.monotonic()
+
+    result = await run_pi(make_spec(tmp_path), artifacts, 1, PI_COMMAND, [])
+
+    assert time.monotonic() - started < 15
+    assert result.timed_out
+    assert not result.settled
+    assert result.error == "timed out after 1s"
+    assert {"type": "agent_settled", "aborted": True} in records(artifacts)
+
+
+async def test_extension_ui_cancelled(tmp_path, monkeypatch):
+    notify = {
+        "type": "extension_ui_request",
+        "id": "ui-notify",
+        "method": "notify",
+        "message": "hello",
+    }
+    confirm = {
+        "type": "extension_ui_request",
+        "id": "ui-confirm",
+        "method": "confirm",
+        "title": "Allow?",
+        "message": "Really?",
+    }
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {
+            "execute": [
+                {
+                    "emit": [json.dumps(notify), json.dumps(confirm)],
+                    "outcome": {"status": "done"},
+                }
+            ]
+        },
+    )
+
+    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_COMMAND, [])
+
+    # The fake pi exits without settling unless the confirm, and only the
+    # confirm, is answered with a cancellation.
+    assert result.settled
+    assert result.error is None

@@ -1,0 +1,80 @@
+import asyncio
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+import pytest
+from pydantic import ValidationError
+from sqlalchemy import select
+
+from core.history import FactRow, payload_of
+from core.work.sessions.app import BaseOutcome, OutcomeInvalid, SessionSpec
+
+if TYPE_CHECKING:
+    from core.services import Services
+    from core.work.sessions.runner import SessionRunner
+
+FAKE_PI = Path(__file__).resolve().parent / "fakes" / "fake_pi.py"
+
+
+class EchoApp:
+    """A trivial SessionApp: prompts with the Step id, accepts any BaseOutcome."""
+
+    def spec(self, db, step, workdir, outcome_path):
+        return SessionSpec(
+            prompt=f"work step {step.id}",
+            system_prompt_files=[],
+            cwd=workdir,
+            env={"ECHO_APP": "1"},
+            name=f"test/{step.kind}-{step.id}",
+        )
+
+    def parse_outcome(self, db, step, data):
+        try:
+            return BaseOutcome.model_validate(data)
+        except ValidationError as exc:
+            raise OutcomeInvalid(str(exc)) from exc
+
+
+def write_scenario(path, monkeypatch, scenario):
+    """Write a fake pi scenario and point `FAKE_PI_SCENARIO` at it."""
+    path.write_text(json.dumps(scenario))
+    monkeypatch.setenv("FAKE_PI_SCENARIO", str(path))
+    return path
+
+
+def facts_of(db, *types):
+    rows = db.scalars(
+        select(FactRow).where(FactRow.type.in_(types)).order_by(FactRow.id)
+    )
+    return [payload_of(row) for row in rows]
+
+
+@dataclass
+class RunnerEnv:
+    services: Services
+    runner: SessionRunner
+    tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch
+
+    def scenario(self, scenario):
+        return write_scenario(
+            self.tmp_path / "scenario.json", self.monkeypatch, scenario
+        )
+
+    async def run_until(self, predicate, within_s=20):
+        """Run the runner until `predicate(db)` holds, then cancel it."""
+        task = asyncio.create_task(self.runner.run())
+        try:
+            async with asyncio.timeout(within_s):
+                while not task.done():
+                    with self.services.transaction() as db:
+                        if predicate(db):
+                            return
+                    await asyncio.sleep(0.05)
+                await task
+        finally:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task

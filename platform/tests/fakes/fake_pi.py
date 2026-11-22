@@ -1,0 +1,212 @@
+"""A fake pi: speaks the RPC subset the harness uses and acts out a scenario.
+
+Run as `[sys.executable, this file]`. Standalone: stdlib, `git`, and the `gh` on
+`PATH` (the fake gh in tests). `FAKE_PI_SCENARIO` names a JSON file
+`{"<kind-key>": [entry, ...]}`; the kind key is `project-plan` for a Project
+Step (empty `DEV_TASK_ID`), else `DEV_STEP_KIND`. Each prompt consumes the next
+entry of its kind; the counters, and the PR opened on each branch, live in
+`<scenario>.state` under the lock `<scenario>.lock`.
+
+An entry: `{"behaviour": "normal"|"crash"|"hang"|"no_outcome"|"bad_json",
+"edits": {path: content}, "commit": bool, "push": bool, "open_pr": bool,
+"comment": str|null, "outcome": {...}, "emit": [raw lines]}`. In the outcome,
+the value `"$PR"` becomes the branch's PR number and `"$SHA"` the HEAD commit.
+An emitted dialog `extension_ui_request` must be answered by exactly
+`{"type": "extension_ui_response", "id": <its id>, "cancelled": true}`, or the
+fake exits with code 3 without settling.
+"""
+
+import fcntl
+import json
+import os
+import subprocess
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+
+TOKENS = 1234
+COST_USD = 0.5
+DIALOG_METHODS = {"select", "confirm", "input", "editor"}
+DEFAULT_OUTCOME = {"status": "done", "summary": "fake pi did its work"}
+
+
+def send(record):
+    """Write one record: a dict as JSON, a str as the raw line."""
+    line = record if isinstance(record, str) else json.dumps(record)
+    sys.stdout.buffer.write(line.encode() + b"\n")
+    sys.stdout.buffer.flush()
+
+
+def read_command():
+    line = sys.stdin.buffer.readline()
+    return None if not line else json.loads(line)
+
+
+def run(*command):
+    return subprocess.run(
+        command, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+@contextmanager
+def locked_state():
+    scenario = os.environ["FAKE_PI_SCENARIO"]
+    with Path(f"{scenario}.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = Path(f"{scenario}.state")
+        state = (
+            json.loads(path.read_text()) if path.exists() else {"next": {}, "prs": {}}
+        )
+        yield state
+        path.write_text(json.dumps(state))
+
+
+def kind_key():
+    if os.environ["DEV_TASK_ID"] == "":
+        return "project-plan"
+    return os.environ["DEV_STEP_KIND"]
+
+
+def take_entry(key):
+    scenario = json.loads(Path(os.environ["FAKE_PI_SCENARIO"]).read_text())
+    with locked_state() as state:
+        index = state["next"].get(key, 0)
+        state["next"][key] = index + 1
+    return scenario[key][index]
+
+
+def branch():
+    return run("git", "rev-parse", "--abbrev-ref", "HEAD")
+
+
+def branch_pr():
+    with locked_state() as state:
+        return state["prs"][branch()]
+
+
+def open_pr(key):
+    url = run("gh", "pr", "create", "--title", f"fake pi {key}", "--body", "fake")
+    number = int(url.rsplit("/", 1)[1])
+    with locked_state() as state:
+        state["prs"][branch()] = number
+    return number
+
+
+def act(entry, key):
+    """Apply the entry's edits, commit, push, PR and comment, in that order."""
+    for name, content in entry.get("edits", {}).items():
+        path = Path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+    if entry.get("commit"):
+        run("git", "add", "-A")
+        run("git", "commit", "-m", f"fake pi: {key}")
+    if entry.get("push"):
+        run("git", "push", "-u", "origin", "HEAD")
+    if entry.get("open_pr"):
+        open_pr(key)
+    if entry.get("comment") is not None:
+        run("gh", "pr", "comment", str(branch_pr()), "--body", entry["comment"])
+
+
+def resolve(value):
+    """Replace the `$PR` and `$SHA` placeholders anywhere in an outcome."""
+    if value == "$PR":
+        return branch_pr()
+    if value == "$SHA":
+        return run("git", "rev-parse", "HEAD")
+    if isinstance(value, dict):
+        return {k: resolve(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [resolve(v) for v in value]
+    return value
+
+
+def await_cancellation(ui_id):
+    expected = {"type": "extension_ui_response", "id": ui_id, "cancelled": True}
+    answer = read_command()
+    if answer != expected:
+        sys.stderr.write(f"expected {expected}, got {answer}\n")
+        sys.exit(3)
+
+
+def emit(lines):
+    for line in lines:
+        send(line)
+        record = json.loads(line)
+        if (
+            record.get("type") == "extension_ui_request"
+            and record.get("method") in DIALOG_METHODS
+        ):
+            await_cancellation(record["id"])
+
+
+def prompt(command):
+    send(
+        {
+            "id": command.get("id"),
+            "type": "response",
+            "command": "prompt",
+            "success": True,
+            "data": {"disposition": "started"},
+        }
+    )
+    key = kind_key()
+    entry = take_entry(key)
+    behaviour = entry.get("behaviour", "normal")
+    send({"type": "agent_start"})
+    emit(entry.get("emit", []))
+    if behaviour == "crash":
+        sys.exit(1)
+    if behaviour == "hang":
+        return
+    act(entry, key)
+    outcome_path = Path(os.environ["DEV_OUTCOME_PATH"])
+    if behaviour == "normal":
+        outcome = resolve(entry.get("outcome", DEFAULT_OUTCOME))
+        outcome_path.write_text(json.dumps(outcome))
+    elif behaviour == "bad_json":
+        outcome_path.write_text("{not json")
+    send({"type": "agent_end", "messages": [], "willRetry": False})
+    send({"type": "agent_settled", "aborted": False})
+
+
+def main():
+    send(
+        {
+            "type": "fake_pi_started",
+            "argv": sys.argv[1:],
+            "cwd": str(Path.cwd()),
+            "dev_env": {k: v for k, v in os.environ.items() if k.startswith("DEV_")},
+        }
+    )
+    while (command := read_command()) is not None:
+        match command["type"]:
+            case "prompt":
+                prompt(command)
+            case "get_session_stats":
+                send(
+                    {
+                        "id": command.get("id"),
+                        "type": "response",
+                        "command": "get_session_stats",
+                        "success": True,
+                        "data": {"tokens": {"total": TOKENS}, "cost": COST_USD},
+                    }
+                )
+            case "abort":
+                send({"type": "response", "command": "abort", "success": True})
+                send({"type": "agent_settled", "aborted": True})
+            case other:
+                send(
+                    {
+                        "type": "response",
+                        "command": other,
+                        "success": False,
+                        "error": f"fake pi does not support {other}",
+                    }
+                )
+
+
+if __name__ == "__main__":
+    main()

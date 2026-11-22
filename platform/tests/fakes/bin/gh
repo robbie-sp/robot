@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(os.environ["FAKE_GH_ROOT"])
 GIT_IDENTITY = ["-c", "user.name=fake-gh", "-c", "user.email=fake-gh@localhost"]
-MERGER = os.environ.get("FAKE_GH_USER", "robbie-sp")
+GH_USER = os.environ.get("FAKE_GH_USER", "robbie-sp")
 
 
 class GhError(Exception):
@@ -142,7 +142,7 @@ def cmd_pr_merge(args):
             git("push", "origin", pr["base"], cwd=tmp)
         git("--git-dir", bare_of(repo), "branch", "-D", pr["head"])
         pr["state"] = "merged"
-        pr["merged_by"] = MERGER
+        pr["merged_by"] = GH_USER
         pr["files"] = files
 
 
@@ -154,6 +154,26 @@ def cmd_pr_close(args):
         if pr["state"] == "merged":
             raise GhError(f"Pull request #{number} is already merged")
         pr["state"] = "closed"
+
+
+def cmd_pr_comment(args):
+    repo = option(args, "-R") or repo_from_origin()
+    number = int(args[0])
+    with locked_state() as state:
+        pr = get_pr(state, repo, number)
+        comment_id = state["next_comment_id"]
+        state["next_comment_id"] += 1
+        pr["comments"].append(
+            {
+                "id": comment_id,
+                "kind": "pr_comment",
+                "author": GH_USER,
+                "body": option(args, "--body"),
+                "path": None,
+                "line": None,
+            }
+        )
+    print(f"{url_of(repo, number)}#issuecomment-{comment_id}")
 
 
 def cmd_api(args):
@@ -198,6 +218,7 @@ def main(argv):
         ("pr", "view"): cmd_pr_view,
         ("pr", "merge"): cmd_pr_merge,
         ("pr", "close"): cmd_pr_close,
+        ("pr", "comment"): cmd_pr_comment,
     }
     if argv[0] == "api":
         cmd_api(argv[1:])

@@ -1,0 +1,222 @@
+"""The pi harness: the only module that knows pi's command line and RPC protocol."""
+
+import asyncio
+import json
+import os
+from dataclasses import dataclass
+from typing import IO, TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from core.work.sessions.app import SessionSpec
+
+SHUTDOWN_GRACE_S = 30
+READ_CHUNK = 65536
+# Extension UI methods that block until answered; the rest are fire-and-forget.
+DIALOG_METHODS = frozenset({"select", "confirm", "input", "editor"})
+
+
+@dataclass(frozen=True)
+class HarnessResult:
+    """How a pi Session ended; `error` is None only for a clean settle."""
+
+    settled: bool
+    aborted: bool
+    timed_out: bool
+    exit_code: int | None
+    tokens: int | None
+    cost_usd: float | None
+    error: str | None
+
+
+class _Protocol:
+    """One pi process: commands to its stdin, records from its stdout."""
+
+    def __init__(self, process: asyncio.subprocess.Process, events: IO[bytes]) -> None:
+        self._process = process
+        self._events = events
+        self.records: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        self.protocol_error: str | None = None
+
+    async def send(self, command: dict[str, Any]) -> None:
+        stdin = self._process.stdin
+        if stdin is None or stdin.is_closing():
+            return
+        stdin.write(json.dumps(command).encode() + b"\n")
+        try:
+            await stdin.drain()
+        except BrokenPipeError, ConnectionResetError:
+            # pi has exited; the reader sees that as end of stdout.
+            return
+
+    def close_stdin(self) -> None:
+        stdin = self._process.stdin
+        if stdin is not None and not stdin.is_closing():
+            stdin.close()
+
+    async def read(self) -> None:
+        """Split stdout on LF only, log every record, and queue it; None at EOF."""
+        stdout = self._process.stdout
+        if stdout is None:
+            msg = "pi was started without a stdout pipe"
+            raise RuntimeError(msg)
+        pending = b""
+        while chunk := await stdout.read(READ_CHUNK):
+            *lines, pending = (pending + chunk).split(b"\n")
+            for line in lines:
+                self._record(line)
+        self._record(pending)
+        await self.records.put(None)
+
+    def _record(self, line: bytes) -> None:
+        line = line.removesuffix(b"\r")
+        if not line:
+            return
+        self._events.write(line + b"\n")
+        self._events.flush()
+        if self.protocol_error is not None:
+            return
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError as exc:
+            self.protocol_error = f"pi wrote a record that is not JSON: {exc}"
+            self.records.put_nowait(None)
+            return
+        self.records.put_nowait(record)
+
+
+@dataclass
+class _Progress:
+    settled: bool = False
+    aborted: bool = False
+    tokens: int | None = None
+    cost_usd: float | None = None
+    error: str | None = None
+
+
+async def _converse(pi: _Protocol, prompt: str, progress: _Progress) -> None:
+    """Send the prompt and follow the run until settled and stats are read."""
+    await pi.send({"id": "p1", "type": "prompt", "message": prompt})
+    while (record := await pi.records.get()) is not None:
+        match record:
+            case {"type": "extension_ui_request", "id": ui_id, "method": method} if (
+                method in DIALOG_METHODS
+            ):
+                await pi.send(
+                    {"type": "extension_ui_response", "id": ui_id, "cancelled": True}
+                )
+            case {"type": "agent_settled", "aborted": aborted}:
+                progress.settled = True
+                progress.aborted = aborted
+                await pi.send({"id": "s1", "type": "get_session_stats"})
+            case {"type": "response", "id": "s1", "success": True, "data": data}:
+                progress.tokens = data["tokens"]["total"]
+                progress.cost_usd = data["cost"]
+                return
+            case {"type": "response", "id": "s1"}:
+                return
+            case {"type": "response", "id": "p1", "success": False, "error": error}:
+                progress.error = f"pi rejected the prompt: {error}"
+                return
+            case _:
+                pass
+
+
+async def _shut_down(process: asyncio.subprocess.Process, pi: _Protocol) -> None:
+    """Close stdin, then SIGTERM after the grace period, then SIGKILL after another."""
+    pi.close_stdin()
+    try:
+        await asyncio.wait_for(process.wait(), SHUTDOWN_GRACE_S)
+    except TimeoutError:
+        process.terminate()
+        try:
+            await asyncio.wait_for(process.wait(), SHUTDOWN_GRACE_S)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+
+
+def _error(
+    progress: _Progress, *, timed_out: bool, timeout_s: float, code: int | None
+) -> str | None:
+    if timed_out:
+        return f"timed out after {timeout_s:g}s"
+    if progress.error is not None:
+        return progress.error
+    if not progress.settled:
+        return f"pi exited with code {code} before agent_settled"
+    if progress.aborted:
+        return "pi aborted the run"
+    return None
+
+
+async def run_pi(
+    spec: SessionSpec,
+    artifacts_dir: Path,
+    timeout_s: float,
+    pi_command: list[str],
+    pi_args: list[str],
+) -> HarnessResult:
+    """Run one pi Session over RPC, logging to `artifacts_dir`, within `timeout_s`."""
+    await asyncio.to_thread(artifacts_dir.mkdir, parents=True, exist_ok=True)
+    command = [
+        *pi_command,
+        "--mode",
+        "rpc",
+        "--session-dir",
+        str(artifacts_dir / "pi"),
+        "--name",
+        spec.name,
+        "--approve",
+        *(
+            arg
+            for path in spec.system_prompt_files
+            for arg in ("--append-system-prompt", str(path))
+        ),
+        *pi_args,
+    ]
+    with (
+        (artifacts_dir / "events.jsonl").open("ab") as events,
+        (artifacts_dir / "stderr.log").open("ab") as stderr,
+    ):
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            cwd=spec.cwd,
+            env=os.environ | spec.env,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=stderr,
+        )
+        pi = _Protocol(process, events)
+        reader = asyncio.create_task(pi.read())
+        progress = _Progress()
+        timed_out = False
+        try:
+            try:
+                async with asyncio.timeout(timeout_s):
+                    await _converse(pi, spec.prompt, progress)
+            except TimeoutError:
+                timed_out = True
+                await pi.send({"type": "abort"})
+            await _shut_down(process, pi)
+            await reader
+        finally:
+            # On cancellation or an error, never leave pi running.
+            reader.cancel()
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+    if progress.error is None and pi.protocol_error is not None:
+        progress.error = pi.protocol_error
+    return HarnessResult(
+        settled=progress.settled,
+        aborted=progress.aborted,
+        timed_out=timed_out,
+        exit_code=process.returncode,
+        tokens=progress.tokens,
+        cost_usd=progress.cost_usd,
+        error=_error(
+            progress, timed_out=timed_out, timeout_s=timeout_s, code=process.returncode
+        ),
+    )

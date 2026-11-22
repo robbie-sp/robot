@@ -1,0 +1,280 @@
+import asyncio
+import json
+from dataclasses import replace
+from typing import TYPE_CHECKING, cast
+
+from sqlalchemy import select
+
+from core.db import transaction
+from core.history import FactContext, append
+from core.tools.github.tool import GitHubError
+from core.work.handlers import WORK_PRINCIPAL
+from core.work.projects.models import ProjectRow
+from core.work.sessions.app import BaseOutcome, OutcomeInvalid
+from core.work.sessions.facts import (
+    SessionEnded,
+    SessionFailed,
+    SessionInterrupted,
+    SessionStarted,
+)
+from core.work.sessions.harness import run_pi
+from core.work.sessions.models import SessionRow
+from core.work.steps.facts import StepActivated, StepDone, StepFailed, StepInterrupted
+from core.work.steps.models import StepRow
+from core.work.tasks.facts import TaskPrRecorded
+from core.work.tasks.models import TaskRow
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from sqlalchemy.orm import Session
+
+    from core.services import Services
+    from core.work.sessions.app import SessionApp, SessionSpec
+    from core.work.sessions.harness import HarnessResult
+
+
+class SessionRunner:
+    """Runs a Session for each startable Step and records how each one ended.
+
+    `apps` holds each app's `SessionApp`, keyed by the app's name (`ProjectRow.app`).
+    """
+
+    def __init__(self, services: Services, apps: dict[str, SessionApp]) -> None:
+        self._services = services
+        self._apps = apps
+
+    def startable(self, db: Session) -> list[StepRow]:
+        """Pending Steps to start now, oldest first.
+
+        At most one active Step per Project, at most `max_sessions` active in all,
+        and only in active Projects.
+        """
+        active_projects = list(
+            db.scalars(select(StepRow.project_id).where(StepRow.state == "active"))
+        )
+        busy = set(active_projects)
+        capacity = self._services.config.max_sessions - len(active_projects)
+        pending = db.scalars(
+            select(StepRow)
+            .join(ProjectRow, ProjectRow.id == StepRow.project_id)
+            .where(StepRow.state == "pending", ProjectRow.state == "active")
+            .order_by(StepRow.id)
+        )
+        startable: list[StepRow] = []
+        for step in pending:
+            if len(startable) >= capacity:
+                break
+            if step.project_id in busy:
+                continue
+            busy.add(step.project_id)
+            startable.append(step)
+        return startable
+
+    async def run(self) -> None:
+        """On each Bus wake, start every startable Step; run until cancelled."""
+        bus = self._services.bus
+        async with asyncio.TaskGroup() as sessions:
+            generation = bus.generation
+            while True:
+                with transaction(self._services.engine) as db:
+                    steps = self.startable(db)
+                for step in steps:
+                    await self._start(sessions, step)
+                generation = await bus.wait(generation)
+
+    async def _start(self, sessions: asyncio.TaskGroup, step: StepRow) -> None:
+        """Prepare the workdir, record the start, then run the Session in a task."""
+        with transaction(self._services.engine) as db:
+            project = db.get_one(ProjectRow, step.project_id)
+            task = None if step.task_id is None else db.get_one(TaskRow, step.task_id)
+        workdir = await asyncio.to_thread(self._prepare_workdir, project, task)
+        with self._services.transaction() as db:
+            step = db.get_one(StepRow, step.id)
+            ctx = self._context(db, step)
+            session_id = append(db, SessionStarted(step_id=step.id), ctx).id
+            append(db, StepActivated(step_id=step.id), ctx)
+            artifacts_dir = (
+                self._services.config.runtime_dir
+                / "artifacts"
+                / "sessions"
+                / str(session_id)
+            )
+            artifacts_dir.mkdir(parents=True)
+            outcome_path = artifacts_dir / "outcome.json"
+            spec = self._apps[project.app].spec(db, step, workdir, outcome_path)
+        spec = replace(
+            spec,
+            env=spec.env
+            | {
+                "DEV_OUTCOME_PATH": str(outcome_path),
+                "DEV_TASK_ID": "" if step.task_id is None else str(step.task_id),
+                "DEV_STEP_ID": str(step.id),
+                "DEV_STEP_KIND": step.kind,
+                "DEV_SESSION_ID": str(session_id),
+            },
+        )
+        sessions.create_task(
+            self._session(step.id, session_id, spec, artifacts_dir, outcome_path)
+        )
+
+    def _prepare_workdir(self, project: ProjectRow, task: TaskRow | None) -> Path:
+        """Make the Step's worktree: the Task's branch, or detached for a Project."""
+        worktrees = self._services.config.runtime_dir / "worktrees"
+        if task is None:
+            path = worktrees / f"project-{project.id}"
+            branch = None
+        else:
+            if task.branch is None:
+                msg = f"task {task.id} has a Step but no branch"
+                raise ValueError(msg)
+            path = worktrees / str(task.id)
+            branch = task.branch
+        self._services.github.ensure_worktree(
+            project.repo, path, branch, project.base_branch
+        )
+        return path
+
+    async def _session(
+        self,
+        step_id: int,
+        session_id: int,
+        spec: SessionSpec,
+        artifacts_dir: Path,
+        outcome_path: Path,
+    ) -> None:
+        config = self._services.config
+        result = await run_pi(
+            spec,
+            artifacts_dir,
+            config.session_timeout_minutes * 60,
+            config.pi_command,
+            config.pi_args,
+        )
+        await asyncio.to_thread(
+            self._finish_in_transaction, step_id, session_id, result, outcome_path
+        )
+
+    def _finish_in_transaction(
+        self,
+        step_id: int,
+        session_id: int,
+        result: HarnessResult,
+        outcome_path: Path,
+    ) -> None:
+        with self._services.transaction() as db:
+            self.finish(
+                db, db.get_one(StepRow, step_id), session_id, result, outcome_path
+            )
+
+    def finish(
+        self,
+        db: Session,
+        step: StepRow,
+        session_id: int,
+        result: HarnessResult,
+        outcome_path: Path,
+    ) -> None:
+        """Record how the Session on `step` ended, and so how the Step did."""
+        ctx = self._context(db, step)
+        outcome = self._outcome(db, step, result, outcome_path)
+        if isinstance(outcome, str):
+            append(
+                db,
+                SessionFailed(
+                    session_id=session_id,
+                    error=outcome,
+                    tokens=result.tokens,
+                    cost_usd=result.cost_usd,
+                ),
+                ctx,
+            )
+            append(db, StepFailed(step_id=step.id, error=outcome), ctx)
+            return
+        append(
+            db,
+            SessionEnded(
+                session_id=session_id,
+                outcome=outcome.model_dump(mode="json"),
+                tokens=result.tokens,
+                cost_usd=result.cost_usd,
+            ),
+            ctx,
+        )
+        if outcome.status == "failed":
+            # BaseOutcome requires an error on a failed outcome.
+            error = cast("str", outcome.error)
+            append(db, StepFailed(step_id=step.id, error=error), ctx)
+            return
+        if outcome.pr_number is not None and step.task_id is not None:
+            pr_error = self._record_pr(db, ctx, step.task_id, outcome.pr_number)
+            if pr_error is not None:
+                append(db, StepFailed(step_id=step.id, error=pr_error), ctx)
+                return
+        append(
+            db, StepDone(step_id=step.id, result=outcome.model_dump(mode="json")), ctx
+        )
+
+    def _outcome(
+        self, db: Session, step: StepRow, result: HarnessResult, outcome_path: Path
+    ) -> BaseOutcome | str:
+        """Return the Session's valid outcome, or the error that failed it."""
+        if result.error is not None:
+            return result.error
+        if not outcome_path.exists():
+            return f"no outcome written to {outcome_path}"
+        try:
+            data = json.loads(outcome_path.read_text())
+        except json.JSONDecodeError as exc:
+            return f"outcome is not valid JSON: {exc}"
+        app = db.get_one(ProjectRow, step.project_id).app
+        try:
+            return self._apps[app].parse_outcome(db, step, data)
+        except OutcomeInvalid as exc:
+            return f"invalid outcome: {exc}"
+
+    def _record_pr(
+        self, db: Session, ctx: FactContext, task_id: int, number: int
+    ) -> str | None:
+        """Check the reported PR is open on the Task's branch; record it if new.
+
+        Return the error that fails the Step, or None.
+        """
+        task = db.get_one(TaskRow, task_id)
+        repo = db.get_one(ProjectRow, task.project_id).repo
+        not_found = f"PR #{number} not found on branch {task.branch}"
+        try:
+            pr = self._services.github.pr_view(repo, number)
+        except GitHubError as exc:
+            return f"{not_found}: {exc}"
+        if pr.state != "open" or pr.head_ref != task.branch:
+            return f"{not_found} (#{number} is {pr.state}, on {pr.head_ref})"
+        if task.pr_number != number:
+            append(
+                db,
+                TaskPrRecorded(task_id=task_id, pr_number=number, pr_url=pr.url),
+                ctx,
+            )
+        return None
+
+    def recover(self, db: Session) -> None:
+        """At startup, mark every still-running Session and its Step interrupted."""
+        running = db.scalars(
+            select(SessionRow)
+            .where(SessionRow.state == "running")
+            .order_by(SessionRow.id)
+        ).all()
+        for session in running:
+            step = db.get_one(StepRow, session.step_id)
+            ctx = self._context(db, step)
+            append(db, SessionInterrupted(session_id=session.id), ctx)
+            append(db, StepInterrupted(step_id=step.id), ctx)
+
+    def _context(self, db: Session, step: StepRow) -> FactContext:
+        return FactContext(
+            principal=WORK_PRINCIPAL,
+            app=db.get_one(ProjectRow, step.project_id).app,
+            project_id=step.project_id,
+            task_id=step.task_id,
+            step_id=step.id,
+        )

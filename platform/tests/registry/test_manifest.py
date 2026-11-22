@@ -1,0 +1,124 @@
+from pathlib import Path
+
+import pytest
+import yaml
+from pydantic import ValidationError
+from sqlalchemy import select
+
+from core.db import transaction
+from core.policy import AutonomyRow, PolicyRefused, level, set_level
+from core.registry import AppRow, Manifest, import_object, install, load_manifests
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+def development() -> Manifest:
+    return load_manifests(REPO / "apps")[0]
+
+
+def manifest_data() -> dict:
+    return yaml.safe_load((REPO / "apps/development/manifest.yaml").read_text())
+
+
+def test_development_manifest_valid():
+    m = development()
+    assert m.name == "development"
+    assert m.manager == "development.manager:Manager"
+    assert m.project_steps == ["plan"]
+    assert m.gates == [
+        "change_project_plan",
+        "accept_task_plan",
+        "merge_pr",
+        "merge_platform_pr",
+    ]
+    assert m.task_types["build"].steps == ["plan", "execute", "validate"]
+    assert m.task_types["cleanup"].steps == ["execute", "validate"]
+    assert m.task_types["cleanup"].verification_cost == "medium"
+    assert m.task_types["build"].on_failure == "retry_once_then_block"
+    assert m.capabilities.consumed.tools == ["github"]
+    assert m.capabilities.consumed.channels == ["github"]
+
+
+def test_load_manifests_reads_every_app_directory(tmp_path):
+    for name in ("b", "a"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "manifest.yaml").write_text(
+            yaml.safe_dump(manifest_data() | {"name": name})
+        )
+    (tmp_path / "not-an-app").mkdir()
+    assert [m.name for m in load_manifests(tmp_path)] == ["a", "b"]
+
+
+def test_policy_defaults_must_match_gates():
+    data = manifest_data()
+    del data["policy_defaults"]["merge_pr"]
+    with pytest.raises(ValidationError, match="policy_defaults"):
+        Manifest.model_validate(data)
+
+
+def test_build_and_cleanup_task_types_required():
+    data = manifest_data()
+    del data["task_types"]["cleanup"]
+    with pytest.raises(ValidationError, match="cleanup"):
+        Manifest.model_validate(data)
+
+
+def test_unknown_step_kind_rejected():
+    data = manifest_data()
+    data["task_types"]["build"]["steps"] = ["plan", "deploy"]
+    with pytest.raises(ValidationError):
+        Manifest.model_validate(data)
+
+
+def test_import_object():
+    assert import_object("pathlib:Path") is Path
+    with pytest.raises(ModuleNotFoundError):
+        import_object("no_such_module:Thing")
+    with pytest.raises(AttributeError):
+        import_object("pathlib:NoSuchThing")
+
+
+def test_install_inserts_app_and_seeds_policy(engine):
+    m = development()
+    with transaction(engine) as db:
+        install(db, m)
+    with transaction(engine) as db:
+        app = db.get_one(AppRow, "development")
+        assert app.lifecycle == "live"
+        assert app.manifest_hash
+        assert len(db.scalars(select(AutonomyRow)).all()) == 4
+
+
+def test_install_seeds_once(engine):
+    m = development()
+    with transaction(engine) as db:
+        install(db, m)
+        db.get_one(AutonomyRow, ("development", "merge_pr")).level = "act_silently"
+    with transaction(engine) as db:
+        install(db, m)
+        assert level(db, "development", "merge_pr") == "act_silently"
+
+
+def test_install_again_updates_only_the_hash(engine):
+    m = development()
+    with transaction(engine) as db:
+        install(db, m)
+        app = db.get_one(AppRow, "development")
+        app.manifest_hash = "stale"
+        app.lifecycle = "paused"
+    with transaction(engine) as db:
+        install(db, m)
+        app = db.get_one(AppRow, "development")
+        assert app.manifest_hash != "stale"
+        assert app.lifecycle == "paused"
+
+
+def test_platform_gate_pinned_after_install(engine):
+    with transaction(engine) as db:
+        install(db, development())
+    with transaction(engine) as db:
+        row = db.get_one(AutonomyRow, ("development", "merge_platform_pr"))
+        assert row.pinned is True
+        assert row.level == "always_ask"
+        with pytest.raises(PolicyRefused):
+            set_level(db, "development", "merge_platform_pr", "act_silently")

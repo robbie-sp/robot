@@ -1,0 +1,27 @@
+name: development
+subject: >
+  Changes to the owner's GitHub repositories: planning, implementation, validation and merge.
+  Not deployment; nothing outside a repository.
+manager: development.manager:Manager        # the Manager role: fixed code in v1
+project_steps: [plan]
+task_types:
+  build:
+    steps: [plan, execute, validate]
+    deliverable: a pull request, applied by merge
+    verification_cost: high
+    on_failure: retry_once_then_block
+  cleanup:
+    steps: [execute, validate]
+    deliverable: a pull request removing the Project's design documents, applied by merge
+    verification_cost: medium
+    on_failure: retry_once_then_block
+gates: [change_project_plan, accept_task_plan, merge_pr, merge_platform_pr]
+policy_defaults:
+  change_project_plan: always_ask
+  accept_task_plan:    always_ask
+  merge_pr:            always_ask
+  merge_platform_pr:   always_ask      # pinned by policy regardless (Invariant 2)
+capabilities:
+  consumed:
+    tools: [github]
+    channels: [github]

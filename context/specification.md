@@ -3,6 +3,8 @@
 > **Scope of this document.** It defines the concepts and the domain language of the platform — *what things are and how they relate*. It deliberately says nothing about how anything is built, hosted, stored, scheduled, or executed, nor in what order it is delivered. Any sentence describing a mechanism belongs in a different document.
 >
 > This is the source of truth for vocabulary. Terms defined here are used consistently everywhere else; synonyms are not introduced.
+>
+> **Nothing here is permanent.** This document is expected to be refined as the system is built, and a later session is welcome to question anything it says and to propose something better.
 
 ---
 

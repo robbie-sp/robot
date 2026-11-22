@@ -1,0 +1,136 @@
+from collections.abc import Callable
+from typing import Literal
+
+from sqlalchemy.orm import Session
+
+from core.history import FactContext, FactRow, append, ctx_of, payload_of
+from core.policy import SCOPE, Policy
+from core.route.facts import (
+    RequestAllowed,
+    RequestApproved,
+    RequestDeclined,
+    RequestHeld,
+    RequestWithdrawn,
+)
+from core.route.models import RequestRow, mark_done
+from core.route.requests import Request, RequestWithdrawRequested
+
+ROUTE_PRINCIPAL = "core:route"
+OWNER = "owner"
+
+type Handler = Callable[[Session, FactRow, Request], None]
+
+
+class RequestNotHeld(Exception):  # noqa: N818
+    """The Request is not in the held state."""
+
+
+class Router:
+    """Decides each Request with Policy, logs it and dispatches to its handler.
+
+    A handler that raises propagates; the caller's transaction rolls back.
+    """
+
+    def __init__(self, policy: Policy) -> None:
+        self._policy = policy
+        self._handlers: dict[type[Request], Handler] = {}
+
+    def register(self, request_type: type[Request], handler: Handler) -> None:
+        """Register the one handler of a Request type; a duplicate raises."""
+        if request_type in self._handlers:
+            msg = f"duplicate handler for {request_type.__name__}"
+            raise ValueError(msg)
+        self._handlers[request_type] = handler
+
+    def assert_complete(self) -> None:
+        """Raise if any Request type in `SCOPE` has no registered handler."""
+        registered = {request_type.__name__ for request_type in self._handlers}
+        missing = sorted(set(SCOPE) - registered)
+        if missing:
+            msg = f"Request types without a handler: {', '.join(missing)}"
+            raise ValueError(msg)
+
+    def submit(
+        self, db: Session, request: Request, ctx: FactContext
+    ) -> Literal["allowed", "held"]:
+        """Check scope, log the Request and Policy's decision, dispatch if allowed."""
+        request_type = type(request).__name__
+        gate = request.gate()
+        decision = self._policy.decide(db, ctx.principal, ctx.app, request_type, gate)
+        self._handler(request)
+        row = append(db, request, ctx)
+        decided_ctx = ctx_of(row, ROUTE_PRINCIPAL, request_id=row.id)
+        if decision.outcome == "hold":
+            if gate is None:
+                msg = f"{request_type} was held without a gate"
+                raise ValueError(msg)
+            append(db, RequestHeld(request_id=row.id, gate=gate), decided_ctx)
+            return "held"
+        append(
+            db,
+            RequestAllowed(request_id=row.id, gate=gate, level=decision.level),
+            decided_ctx,
+        )
+        self._dispatch(db, row, request)
+        return "allowed"
+
+    def approve(self, db: Session, request_id: int) -> None:
+        """Approve a held Request and dispatch it."""
+        row, request = self._held(db, request_id)
+        append(
+            db,
+            RequestApproved(request_id=request_id),
+            ctx_of(row, OWNER, request_id=request_id),
+        )
+        self._dispatch(db, row, request)
+
+    def decline(
+        self, db: Session, request_id: int, response: str, text: str | None
+    ) -> None:
+        """Decline a held Request."""
+        row, _ = self._held(db, request_id)
+        append(
+            db,
+            RequestDeclined(request_id=request_id, response=response, text=text),
+            ctx_of(row, OWNER, request_id=request_id),
+        )
+
+    def withdraw(self, db: Session, request_id: int, reason: str) -> None:
+        """Withdraw a held Request."""
+        row, _ = self._held(db, request_id)
+        append(
+            db,
+            RequestWithdrawn(request_id=request_id, reason=reason),
+            ctx_of(row, ROUTE_PRINCIPAL, request_id=request_id),
+        )
+
+    def _handler(self, request: Request) -> Handler:
+        return self._handlers[type(request)]
+
+    def _held(self, db: Session, request_id: int) -> tuple[FactRow, Request]:
+        state = db.get_one(RequestRow, request_id).state
+        if state != "held":
+            msg = f"Request {request_id} is {state}, not held"
+            raise RequestNotHeld(msg)
+        row = db.get_one(FactRow, request_id)
+        request = payload_of(row)
+        if not isinstance(request, Request):
+            msg = f"Fact {request_id} is a {row.type}, not a Request"
+            raise TypeError(msg)
+        return row, request
+
+    def _dispatch(self, db: Session, row: FactRow, request: Request) -> None:
+        self._handler(request)(db, row, request)
+        mark_done(db, row.id)
+
+
+def register_route(router: Router) -> None:
+    """Register the route's own handler: withdrawing a held Request."""
+
+    def withdraw(db: Session, _row: FactRow, request: Request) -> None:
+        if not isinstance(request, RequestWithdrawRequested):
+            msg = f"expected RequestWithdrawRequested, got {type(request).__name__}"
+            raise TypeError(msg)
+        router.withdraw(db, request.request_id, request.reason)
+
+    router.register(RequestWithdrawRequested, withdraw)

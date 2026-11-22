@@ -3,6 +3,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from core.db import make_engine, migrate
+from core.policy import Policy
+from core.route import Router
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -18,3 +20,8 @@ def engine(tmp_path: Path) -> Generator[Engine]:
     engine = make_engine(db_path)
     yield engine
     engine.dispose()
+
+
+@pytest.fixture
+def router() -> Router:
+    return Router(Policy())

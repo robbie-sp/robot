@@ -1003,24 +1003,7 @@ The list is exactly design § Write-backs.
 
 ---
 
-### Task 17: Real smoke run on `robbie-sp/robot` (needs the owner)
-
-The run targets `robbie-sp/robot` itself (owner's decision).
-
-v1 isn't merged yet, so the smoke Project's PRs target `main`, which doesn't have `platform/`. The Project must be a **small, genuinely useful change outside `platform/` and `apps/`**, so its merges are real improvements and not throwaway. It will be proposed to the owner at run time.
-
-- [ ] **Step 1: Ask the owner before starting.** This is a confirmation, not a design question. It spends real model cost and opens and merges real PRs on `robot`. Propose the smoke Project (e.g. a stale-reference fix in `robot/` docs) and get a yes.
-- [ ] **Step 2: Run Core** from this branch with:
-  - a temp `runtime_dir` and port `8766` (so it can't collide with a later installed Core);
-  - `repos = ["robbie-sp/robot"]`;
-  - `core_repo = "robbie-sp/robot"`.
-
-  Raise the agreed Project and walk every gate in the UI to Project complete, including leaving one PR comment to exercise the comment loop.
-- [ ] **Step 3: Fix defects** (each with a regression test in the owning task's tests), then rerun `platform/check`. Commit `fix: smoke-run defects`.
-
----
-
-### Task 18: Cleanup and PR
+### Task 17: Cleanup and PR
 
 - [ ] **Step 1:** Delete `docs/superpowers/specs/2026-11-22-development-app-v1-design.md` and this plan, after confirming that everything lasting is in code, docstrings or the write-backs (design Decision 6).
 - [ ] **Step 2: Run** `platform/check` and expect PASS. Commit `chore: remove v1 design and plan (Decision 6)`.

@@ -39,3 +39,4 @@ ignore = [
 
 [tool.pyrefly]
 project-includes = ["platform", "apps"]
+search-path = ["platform/tests"]

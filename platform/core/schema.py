@@ -3,4 +3,8 @@
 import core.history.models
 import core.inbox.models
 import core.policy.models
-import core.route.models  # noqa: F401
+import core.route.models
+import core.work.projects.models
+import core.work.sessions.models
+import core.work.steps.models
+import core.work.tasks.models  # noqa: F401

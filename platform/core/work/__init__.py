@@ -1,0 +1,143 @@
+"""work: Projects, Tasks, Steps and Sessions.
+
+Entity ids come from the Fact that creates the entity, so no id is known before
+its insert and no counter exists:
+
+- a Project's id is the id of its `ProjectCreateRequested` Fact, and a Step's the
+  id of its `StepStartRequested` Fact;
+- a Task's id is the id of its `TaskCreated` Fact and a Session's the id of its
+  `SessionStarted` Fact. Neither Fact carries the id in its payload (the id is
+  its own Fact id), and neither Fact's context can name its own Task.
+
+Positions number all of a Project's Tasks, abandoned and done ones included.
+They are dense from 1 with the cleanup Task last: `TaskCreated` shifts later
+Tasks up and `TaskMoved` renumbers.
+
+Importing this package registers the projectors of every work Fact.
+"""
+
+import core.work.projects.projectors
+import core.work.steps.projectors
+import core.work.tasks.projectors  # noqa: F401
+from core.work.handlers import (
+    GitHubCloser,
+    PlanChangeInvalid,
+    TaskNotBlocked,
+    TaskNotOpen,
+)
+from core.work.plan_change import (
+    AbandonOp,
+    CreateOp,
+    EditOp,
+    MoveOp,
+    PlanChange,
+    PlanOp,
+    ProjectPlanChangeRequested,
+    ProjectRevision,
+    plan_change_errors,
+)
+from core.work.projects.facts import (
+    ProjectAbandoned,
+    ProjectAbandonRequested,
+    ProjectCompleted,
+    ProjectCompleteRequested,
+    ProjectCreated,
+    ProjectCreateRequested,
+    ProjectPlanChanged,
+    ProjectRevised,
+)
+from core.work.projects.models import ProjectRow, project_is_active
+from core.work.register import register
+from core.work.sessions.facts import (
+    SessionEnded,
+    SessionFailed,
+    SessionInterrupted,
+    SessionStarted,
+)
+from core.work.sessions.models import SessionRow
+from core.work.slug import slugify
+from core.work.steps.facts import (
+    StepActivated,
+    StepCreated,
+    StepDone,
+    StepFailed,
+    StepInterrupted,
+    StepKind,
+    StepStartRequested,
+)
+from core.work.steps.models import StepRow
+from core.work.tasks.facts import (
+    TaskAbandoned,
+    TaskAbandonRequested,
+    TaskActivated,
+    TaskBlocked,
+    TaskBlockRequested,
+    TaskCompleted,
+    TaskCompleteRequested,
+    TaskCreated,
+    TaskEdited,
+    TaskMoved,
+    TaskPlanAccepted,
+    TaskPlanAcceptRequested,
+    TaskPrRecorded,
+    TaskUnblocked,
+    TaskUnblockRequested,
+)
+from core.work.tasks.models import TaskRow
+
+__all__ = [
+    "AbandonOp",
+    "CreateOp",
+    "EditOp",
+    "GitHubCloser",
+    "MoveOp",
+    "PlanChange",
+    "PlanChangeInvalid",
+    "PlanOp",
+    "ProjectAbandonRequested",
+    "ProjectAbandoned",
+    "ProjectCompleteRequested",
+    "ProjectCompleted",
+    "ProjectCreateRequested",
+    "ProjectCreated",
+    "ProjectPlanChangeRequested",
+    "ProjectPlanChanged",
+    "ProjectRevised",
+    "ProjectRevision",
+    "ProjectRow",
+    "SessionEnded",
+    "SessionFailed",
+    "SessionInterrupted",
+    "SessionRow",
+    "SessionStarted",
+    "StepActivated",
+    "StepCreated",
+    "StepDone",
+    "StepFailed",
+    "StepInterrupted",
+    "StepKind",
+    "StepRow",
+    "StepStartRequested",
+    "TaskAbandonRequested",
+    "TaskAbandoned",
+    "TaskActivated",
+    "TaskBlockRequested",
+    "TaskBlocked",
+    "TaskCompleteRequested",
+    "TaskCompleted",
+    "TaskCreated",
+    "TaskEdited",
+    "TaskMoved",
+    "TaskNotBlocked",
+    "TaskNotOpen",
+    "TaskPlanAcceptRequested",
+    "TaskPlanAccepted",
+    "TaskPrRecorded",
+    "TaskRow",
+    "TaskUnblockRequested",
+    "TaskUnblocked",
+    "plan_change_errors",
+    "project_is_active",
+    "register",
+    "slugify",
+]

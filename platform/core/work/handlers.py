@@ -178,8 +178,8 @@ def change_project_plan(db: Session, row: FactRow, request: Request) -> None:
     if errors:
         msg = "; ".join(errors)
         raise PlanChangeInvalid(msg)
-    created: list[int] = []
-    for op in change.ops:
+    created: dict[int, int] = {}
+    for index, op in enumerate(change.ops):
         match op:
             case CreateOp():
                 after = (
@@ -198,7 +198,7 @@ def change_project_plan(db: Session, row: FactRow, request: Request) -> None:
                     ),
                     _ctx(row, project_id=project_id),
                 )
-                created.append(created_row.id)
+                created[index] = created_row.id
             case EditOp():
                 task = db.get_one(TaskRow, op.task_id)
                 append(

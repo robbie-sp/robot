@@ -100,6 +100,48 @@ def test_plan_change_create_edit_move_abandon(engine, router):
         ]
 
 
+def test_new_reference_indexes_ops_when_edit_precedes_creates(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (first,) = add_tasks(db, router, project_id, "First")
+        change = PlanChange(
+            ops=[
+                EditOp(op="edit", task_id=first, title="First!", description=None),
+                create("A"),
+                create("B", after="new:1"),
+            ]
+        )
+        apply_plan(db, router, project_id, change)
+        assert titles(db, project_id) == [
+            "First!",
+            "A",
+            "B",
+            "Clean up design documents",
+        ]
+
+
+def test_new_reference_names_op_index_not_create_count(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (first,) = add_tasks(db, router, project_id, "First")
+        change = PlanChange(
+            ops=[
+                EditOp(op="edit", task_id=first, title="First!", description=None),
+                create("A"),
+                create("B"),
+                create("C", after="new:1"),
+            ]
+        )
+        apply_plan(db, router, project_id, change)
+        assert titles(db, project_id) == [
+            "First!",
+            "A",
+            "C",
+            "B",
+            "Clean up design documents",
+        ]
+
+
 def test_plan_change_is_dense_with_cleanup_last_after_every_op(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)

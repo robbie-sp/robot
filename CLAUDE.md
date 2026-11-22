@@ -6,6 +6,10 @@ This file provides guidance to Claude when working in this directory.
 
 Configuration and context for a personal AI steward built on Claude Code. Scheduled and background work runs as cloud Routines against this repo; no application code lives here — this folder contains domain context, skill definitions, and reference documents that inform how Claude assists with life organisation.
 
+## Platform specification
+
+The platform this project is becoming is defined conceptually in [`context/specification.md`](context/specification.md) — the Desk, Apps and their contract, Managers, Triggers, Tasks, Projects, Sessions, Policy, Capabilities and the four stores. That document is the source of truth for the domain language: it sets out what the concepts are, and deliberately says nothing about how anything is implemented. Read it before any work on the shape of the platform, and use its vocabulary rather than introducing synonyms.
+
 ## Layout
 
 ```

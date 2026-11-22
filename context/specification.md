@@ -21,7 +21,7 @@ Every concept below is shaped by that: work carries a declared cost of verificat
 ## 3. Principles
 
 1. **The system heals and learns.** Not as an aspiration but as a mechanism: a failure becomes a test case, a correction becomes a change to durable knowledge, and both pass through review. Progress is observable as growth and pass rate of the verification set — never asserted.
-2. **The owner contributes only where required.** "Required" is defined by an evolving Policy and shrinks over time, through earned autonomy, a bounded attention budget, declared defaults when the owner does not answer, and low-friction resolution.
+2. **The owner contributes only where required.** "Required" is defined by an evolving Policy and shrinks over time, through earned autonomy, a bounded attention budget, and low-friction resolution.
 3. **Apps own their domain; the platform owns governance.** An app knows its subject completely. It does not decide when work happens, who approves it, or what counts as failure.
 4. **Nothing requires the owner to go and look.** Anything that matters arrives at the Inbox. Surfaces the owner must remember to visit are surfaces that will be forgotten, and in a system acting on the owner's behalf the worst failure is a silent one.
 5. **Single owner.** Not a constraint to be designed around later — a defining property.
@@ -154,7 +154,7 @@ A Manager operates under Policy like anything else. It holds no privileged stand
 
 **The platform app's Manager is the front door.** Anything the owner raises that is not addressed to a particular app arrives there, to be answered, routed, or decomposed across several apps.
 
-**Work that spans two apps is owned by both.** Each answers for its own part under its own Policy, and where their Policies differ the stricter applies. The app that started the work leads it and raises the Note, so the owner sees one matter and not two. The platform app's Manager arbitrates where the two cannot agree, and escalates where neither should decide alone.
+**Work that spans two apps is owned by both.** Each answers for its own part under its own Policy. The app that started the work leads it and raises the Note, so the owner sees one matter and not two. The platform app's Manager arbitrates where the two cannot agree, and escalates where neither should decide alone.
 
 **Absorption is deferred.** A Manager is the right place for the judgement of what to absorb, but it has nothing yet to judge against. For now every Note a Manager raises reaches the Inbox, and what should have been absorbed is learnt by watching which Notes the owner ignores. Tuning follows observation rather than preceding it.
 
@@ -194,7 +194,7 @@ A Task is in one of five states:
 - **Done** — its deliverable produced.
 - **Abandoned** — closed without one.
 
-A Blocked Task always names what it waits on, which is what lets a Manager tell work that is waiting properly from work that has been forgotten. A Task awaiting the owner's approval is Blocked on the owner with a Decide note out, rather than a state of its own.
+A Blocked Task always names what it waits on, which is what lets a Manager tell work that is waiting properly from work that has been forgotten.
 
 ### Project
 
@@ -243,7 +243,7 @@ Both exist at two tiers:
 
 The tier describes where a capability is defined and maintained, not who may use it: Policy governs use independently, and a shared tool is not unrestricted merely because it is shared.
 
-A shared capability is used by every app, so a regression in one degrades several domains at once, quietly. Platform-tier capabilities therefore carry a higher verification bar and a stricter standard of review for change than app-tier ones. The asymmetry is deliberate.
+A shared capability is used by every app, so a regression in one degrades several domains at once, quietly.
 
 **Apps are themselves providers.** An app offers capability to other apps, retaining ownership of its own subject. Where one domain uncovers something belonging to another, it uses that app's offered capability; apps never reach into each other, and no app learns another's subject.
 
@@ -283,7 +283,6 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 - **The platform holds no domain logic.** Anything particular to a subject belongs to an app.
 - **The platform does not define how work is carried out.** It governs work; it does not specify the manner of its execution.
 - **Diagnosing a failed platform is out of band** and not a platform concern.
-- **Reversal of the system's changes to itself is not offered as a capability.** Knowledge is reviewed and versioned, so recovery is possible by inspection; a dedicated undo is a deliberate omission in favour of simplicity.
 
 ---
 
@@ -292,3 +291,6 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 - **The Inbox's note kinds.** Decide, Review, Steer, Authorise, Do and Info have been tested against few real cases.
 - **The attention budget.** Deferred by decision, not unresolved: everything reaches the Inbox until there is evidence of what should not. The question it leaves open is what a Manager would eventually weigh one domain's claim against another's with.
 - **Order of adoption.** Which domains come first. Value concentrates where work is frequent and verification is cheap.
+- **Conflicting Policy across apps.** Where two apps own a piece of work and their Policies differ, something has to settle it. One idea: the stricter applies.
+- **Review of shared capability.** A regression in a platform-tier capability degrades several domains at once. One idea: a higher verification bar, and a stricter standard of review for change, than app-tier capabilities carry.
+- **Approval as a Task state.** A Task waiting on the owner's approval could be Blocked on the owner with a Decide note out, or could have a state of its own.

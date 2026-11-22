@@ -85,9 +85,9 @@ The immutable record of what the system has done. Written by the system, queried
 
 ### Monitoring
 
-Not a component and not a surface. Monitoring is the live reading of Registry, History and Ledger together: are triggers firing, are capabilities still usable, is work failing, is spend tracking, are evals passing.
+The measurement of how the system is doing, read from Registry, History, Ledger and Evals together: are triggers firing, are capabilities still usable, is work failing, is spend tracking, are evals passing, how is the learning loop progressing, and how good is the work as the owner judges it.
 
-Its output is **Inbox Notes**. A lapsed authorisation, a trigger that has gone quiet, a stalled project, a regression in the verification set, spend running hot — each reaches the owner as a Note. Consistent with Principle 4, there is no dashboard the owner is expected to consult.
+Its output is **Inbox Notes**, raised through the platform app's Manager. A lapsed authorisation, a trigger that has gone quiet, a stalled project, a regression in the verification set, spend running hot — each reaches the owner as a Note. Its measures may also be browsed as a View, but consistent with Principle 4, nothing relies on the owner consulting it.
 
 One regular delivery is relied upon as the system's liveness signal: its **absence** is meaningful to the owner.
 
@@ -105,9 +105,9 @@ An **App** is a domain. It owns its subject completely and owns nothing about go
 
 ### App lifecycle
 
-**Proposed** → **Trial** → **Live** → **Paused** → **Retired**.
+**Live** → **Paused** → **Retired**.
 
-An app is never born trusted. In **Trial** it does its work but its autonomy is pinned at the floor and its output reaches the Inbox for confirmation; it advances by the ordinary operation of the ratchet. **Paused** is always available to the owner, for any app, at any time.
+Lifecycle and autonomy are separate dimensions. An app is never born trusted: every one of its task types starts at the autonomy floor, its output reaches the Inbox for confirmation, and it rises only by the ordinary operation of the ratchet. **Paused** is always available to the owner, for any app, at any time. An app that is only an idea is not yet in the Registry; building it is ordinary work.
 
 ### The app contract
 
@@ -125,7 +125,7 @@ Every app declares the following. This list is the platform's only interface to 
 | **Task types** | For each: its deliverable, its cost of verification, and what should happen when it fails |
 | **Policy defaults** | Starting autonomy and content-trust posture per task type |
 | **Manager** | The judgement this app applies before spending the owner's attention |
-| **Evals** | The verification set, which must exist before the app leaves Trial |
+| **Evals** | The verification set, which must exist before any of the app's task types rises above the autonomy floor |
 | **Health** | What "this app is working" means, observably |
 
 ### Views
@@ -152,7 +152,7 @@ That last responsibility is the Manager's reason for existing, and the governing
 
 Without that rule, every app independently decides it deserves the owner's attention, and the Inbox becomes something the owner stops reading.
 
-A Manager operates under Policy like anything else. It holds no privileged standing outside the model.
+A Manager operates under Policy like anything else. It holds no privileged standing outside the model. Being a role, it may be held by fixed logic where no judgement is needed — a liveness delivery should not depend on an agent being available.
 
 **The platform app's Manager is the front door.** Anything the owner raises that is not addressed to a particular app arrives there, to be answered, routed, or decomposed across several apps.
 
@@ -208,7 +208,7 @@ A Project's characteristic failure is not collapse but **silence**. One that has
 
 ### Session
 
-One bounded engagement with an agent — a single exchange or many, with the owner present or not. It is where work actually happens, and it carries the outcome and the cost. Its internal unit is a turn; turns are not a domain concept.
+One bounded engagement with an agent — a single exchange or many, with the owner present or not. It is where agent work happens, and it carries the outcome and the cost. Work that needs no judgement may be carried out without one. Its internal unit is a turn; turns are not a domain concept.
 
 Three modes:
 
@@ -256,7 +256,7 @@ Four, each with one owner and a stated lifetime.
 | Store | Holds | Character |
 |---|---|---|
 | **Knowledge** | What the system durably knows | Reviewed before it lands; carries its scope, its provenance, and how fresh it is |
-| **State** | What the system needs to carry between occurrences of work | Operational, system-owned, replaceable |
+| **State** | What apps and the system hold and carry between occurrences of work — operational working state, and each app's domain data | Owned by the app that holds it; operational state is replaceable, domain data is durable |
 | **History** | What has happened | Immutable, queried, never the home of anything that must be remembered |
 | **Evals** | The verification set | The substrate of learning; grows from every failure and every correction |
 
@@ -270,7 +270,7 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 
 1. **Only Managers place Notes in the Inbox.**
 2. **Changes to the platform never ratchet.** Autonomy for them remains at "always ask", permanently, because a platform fault can disable the means by which the owner would be told of it. A system that can promote its own autonomy has no autonomy model. The platform here means the governing parts: the Inbox, Policy, the Registry, the Ledger and these invariants. An app's own domain logic, knowledge and skills are not the platform, and they ratchet like any other work.
-3. **An app does not leave Trial without a verification set.** Otherwise there is nothing to distinguish learning from drift.
+3. **No class of work rises above the autonomy floor without a verification set.** Otherwise there is nothing to distinguish learning from drift.
 4. **Work that takes in material from outside the owner's control does not also act on the world.** Taking in and acting are separate Tasks with the owner between them, unless Policy has explicitly said otherwise for that class of work.
 5. **Apps interact only through offered capability**, never by reaching into one another.
 6. **One regular delivery is relied upon as the liveness signal**, so that its absence is informative.
@@ -292,4 +292,6 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 - **Order of adoption.** Which domains come first. Value concentrates where work is frequent and verification is cheap.
 - **Conflicting Policy across apps.** Where two apps own a piece of work and their Policies differ, something has to settle it. One idea: the stricter applies.
 - **Review of shared capability.** A regression in a platform-tier capability degrades several domains at once. One idea: a higher verification bar, and a stricter standard of review for change, than app-tier capabilities carry.
+- **"Propose then act".** It could mean the plan is approved and the work then proceeds without further asks, or that the system acts after a notice period unless the owner objects.
+- **The ratchet's signal for silent work.** A "run of sound outcomes" is observable where the owner reviews or is told; for work that acts silently there is no owner signal to count.
 - **Approval as a Task state.** A Task waiting on the owner's approval could be Blocked on the owner with a Decide note out, or could have a state of its own.

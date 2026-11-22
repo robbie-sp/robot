@@ -44,7 +44,7 @@ The platform holds no domain knowledge and no domain logic. It governs, and it p
 
 ### Inbox
 
-The single place where matters awaiting the owner sit. The owner's whole interface to everything the system is doing, and the only channel by which the system asks for anything.
+The single place where matters awaiting the owner sit, and where the owner raises anything of their own. The owner's whole interface to everything the system is doing, and the only channel by which the system asks for anything.
 
 A **Note** in the Inbox is of one kind:
 

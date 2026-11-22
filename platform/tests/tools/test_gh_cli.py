@@ -1,4 +1,9 @@
+import os
+import shutil
+import subprocess
+
 import pytest
+from fakes.github_state import AGENT_EMAIL, AGENT_NAME
 from github_support import git, open_pr
 
 from core.tools.github import GitHubError
@@ -47,6 +52,62 @@ def test_worktree_tracks_branch_that_exists_on_origin(tmp_path, fake_github, too
     assert (second / "a.txt").read_text() == "a"
     assert git(second, "rev-parse", "--abbrev-ref", "@{upstream}") == (
         "origin/dev/p/1-one"
+    )
+
+
+def test_worktree_keeps_unpushed_local_commits(tmp_path, fake_github, tool):
+    first = tmp_path / "first"
+    open_pr(fake_github, tool, REPO, first, "dev/p/1-one", {"a.txt": "a"})
+    (first / "local.txt").write_text("local\n")
+    git(first, "add", "-A")
+    git(first, "commit", "-m", "local only")
+    local_head = git(first, "rev-parse", "HEAD")
+    git(tool.ensure_clone(REPO), "worktree", "remove", "--force", str(first))
+
+    second = tmp_path / "second"
+    tool.ensure_worktree(REPO, second, "dev/p/1-one", "main")
+
+    assert git(second, "rev-parse", "HEAD") == local_head
+    assert (second / "local.txt").read_text() == "local\n"
+
+
+def test_worktree_removed_outside_git_is_recreated(tmp_path, tool):
+    path = tmp_path / "wt"
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    shutil.rmtree(path)
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    assert git(path, "branch", "--show-current") == "dev/p/1-one"
+
+
+def test_detached_worktree_removed_outside_git_is_recreated(tmp_path, tool):
+    path = tmp_path / "wt"
+    tool.ensure_worktree(REPO, path, None, "main")
+    shutil.rmtree(path)
+    tool.ensure_worktree(REPO, path, None, "main")
+    assert (path / "README.md").read_text() == "hello\n"
+
+
+def test_commit_in_worktree_uses_configured_identity(tmp_path, tool):
+    path = tmp_path / "wt"
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    empty_home = tmp_path / "empty-home"
+    empty_home.mkdir()
+    (path / "new.txt").write_text("new\n")
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(empty_home),
+        "XDG_CONFIG_HOME": str(empty_home),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    for args in (["add", "-A"], ["commit", "-m", "agent work"]):
+        subprocess.run(
+            ["git", "-C", str(path), *args],
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+    assert git(path, "log", "-1", "--format=%an <%ae>") == (
+        f"{AGENT_NAME} <{AGENT_EMAIL}>"
     )
 
 
@@ -135,3 +196,9 @@ def test_merge_of_merged_pr_raises(tmp_path, fake_github, tool):
 def test_git_failure_raises(tmp_path, tool):
     with pytest.raises(GitHubError):
         tool.ensure_clone("robbie-sp/missing")
+
+
+def test_fake_github_hosts_two_repos_under_one_owner(tmp_path, fake_github, tool):
+    fake_github.create_repo("robbie-sp/other", {"o.txt": "o\n"})
+    clone = tool.ensure_clone("robbie-sp/other")
+    assert (clone / "o.txt").read_text() == "o\n"

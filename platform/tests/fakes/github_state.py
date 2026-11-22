@@ -8,6 +8,8 @@ from typing import Any
 
 from core.tools.github import GhCli
 
+AGENT_NAME = "agent-fake"
+AGENT_EMAIL = "agent-fake@example.test"
 GIT_IDENTITY = ["-c", "user.name=fake", "-c", "user.email=fake@localhost"]
 COMMENT_KINDS = ("pr_comment", "review_comment", "review")
 
@@ -55,12 +57,14 @@ class FakeGitHub:
             runtime_dir,
             gh_bin=str(self.bin_dir / "gh"),
             remote_template=self.remote_template,
+            git_name=AGENT_NAME,
+            git_email=AGENT_EMAIL,
         )
 
     def create_repo(self, repo: str, files: dict[str, str]) -> None:
         """Create the bare repo with an initial commit of `files` on `main`."""
         bare = self.root / "remotes" / f"{repo}.git"
-        bare.parent.mkdir(parents=True)
+        bare.parent.mkdir(parents=True, exist_ok=True)
         _git("init", "--bare", "--initial-branch=main", str(bare))
         with tempfile.TemporaryDirectory() as seed:
             seed_dir = Path(seed)

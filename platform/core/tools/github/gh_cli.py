@@ -7,8 +7,6 @@ from core.tools.github.tool import GitHubError, PrState, RemoteComment
 if TYPE_CHECKING:
     from pathlib import Path
 
-GIT_IDENTITY = ["-c", "user.name=robot", "-c", "user.email=robot@localhost"]
-
 
 def _run(command: list[str]) -> str:
     result = subprocess.run(command, capture_output=True, text=True, check=False)
@@ -35,10 +33,19 @@ def _json_documents(output: str) -> list[Any]:
 class GhCli:
     """The GitHub Tool over the `gh` and `git` executables."""
 
-    def __init__(self, runtime_dir: Path, gh_bin: str, remote_template: str) -> None:
+    def __init__(
+        self,
+        runtime_dir: Path,
+        gh_bin: str,
+        remote_template: str,
+        git_name: str,
+        git_email: str,
+    ) -> None:
         self._repos_dir = runtime_dir / "repos"
         self._gh_bin = gh_bin
         self._remote_template = remote_template
+        self._git_name = git_name
+        self._git_email = git_email
 
     def ensure_clone(self, repo: str) -> Path:
         """Clone `repo` if it is not cloned yet; return the clone's path."""
@@ -48,12 +55,13 @@ class GhCli:
             _run(
                 [
                     "git",
-                    *GIT_IDENTITY,
                     "clone",
                     self._remote_template.format(repo=repo),
                     str(clone),
                 ]
             )
+            self._git(clone, "config", "user.name", self._git_name)
+            self._git(clone, "config", "user.email", self._git_email)
         return clone
 
     def fetch(self, repo: str) -> None:
@@ -66,6 +74,7 @@ class GhCli:
         """Make `path` a worktree of `repo` on `branch`, or detached at the base."""
         clone = self.ensure_clone(repo)
         self.fetch(repo)
+        self._git(clone, "worktree", "prune")
         if branch is None:
             if path.exists():
                 self._git(path, "checkout", "--force", "--detach", f"origin/{base}")
@@ -168,20 +177,24 @@ class GhCli:
     def _add_branch_worktree(
         self, path: Path, clone: Path, branch: str, base: str
     ) -> None:
-        """Add a worktree on `branch`: origin's copy if it has one, else a new one."""
-        if self._ref_exists(clone, f"refs/remotes/origin/{branch}"):
+        """Add a worktree on `branch`, keeping any local commits on it.
+
+        A missing local branch is created tracking origin's copy if it has one,
+        else from the base.
+        """
+        if self._ref_exists(clone, f"refs/heads/{branch}"):
+            self._git(clone, "worktree", "add", str(path), branch)
+        elif self._ref_exists(clone, f"refs/remotes/origin/{branch}"):
             self._git(
                 clone,
                 "worktree",
                 "add",
                 "--track",
-                "-B",
+                "-b",
                 branch,
                 str(path),
                 f"origin/{branch}",
             )
-        elif self._ref_exists(clone, f"refs/heads/{branch}"):
-            self._git(clone, "worktree", "add", str(path), branch)
         else:
             self._git(
                 clone,
@@ -202,7 +215,7 @@ class GhCli:
         return result.returncode == 0
 
     def _git(self, path: Path, *args: str) -> str:
-        return _run(["git", *GIT_IDENTITY, "-C", str(path), *args])
+        return _run(["git", "-C", str(path), *args])
 
     def _gh(self, *args: str) -> str:
         return _run([self._gh_bin, *args])

@@ -31,6 +31,8 @@ def test_implementation_defaults(tmp_path):
     assert c.pi_command == ["pi"]
     assert c.gh_bin == "gh"
     assert c.git_remote_template == "https://github.com/{repo}.git"
+    assert c.git_user_name == "robot"
+    assert c.git_user_email == "13321909+robbie-sp@users.noreply.github.com"
     assert c.apps_dir == Path(__file__).resolve().parents[2] / "apps"
     assert c.checkout_dir == Path("~/robot-core").expanduser()
 

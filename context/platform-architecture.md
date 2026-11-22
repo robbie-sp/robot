@@ -46,7 +46,7 @@ These govern the code as much as the architecture.
 1. **Fail loudly and simply.** Errors propagate; they are not wrapped, translated or retried by default. A failed Session fails its Task with the traceback in History, and Monitoring makes it visible. If Core crashes, systemd restarts it.
 2. **Do not over-guard.** No defensive handling of `None` or malformed data inside the system. Contracts are typed (Pydantic models, generated TypeScript types), everything lives in one repo, and tests catch a contract change. Bad data raises.
 3. **Few documents.** The specification and this document explain what code cannot. Everything else is code with plain docstrings.
-4. **Single responsibility, at every level.** Components, modules, classes and functions each do one thing. Components emit events; those that record or measure subscribe, rather than every component writing History, Ledger and metrics itself.
+4. **Single responsibility, at every level.** Components, modules, classes and functions each do one thing. Components emit facts; those that record, measure or react subscribe, rather than every component calling History, Ledger and metrics itself (§4.1).
 5. **Single owner; outages are acceptable.** Nothing is built for scale, high availability or zero-downtime deployment. A mechanism earns a place only by honouring a specification principle or invariant; anything else is deferred (§19).
 
 ---
@@ -65,6 +65,7 @@ These govern the code as much as the architecture.
 | Apps | Packages in the monorepo; Tools as MCP subprocesses; a Manager is a role |
 | Views | A2UI 1.0, bound to app-declared named queries |
 | Note bodies | Markdown plus typed accepted responses; optionally an A2UI surface |
+| Internal communication | Commands and queries by direct call; facts on a durable event log in `core.db`, which is History |
 | Operational stores | SQLite files, plain SQL, forward-only migrations |
 | Knowledge | Separate private git repo of markdown; Core the only committer |
 | Repos | Monorepo for platform and apps; separate Knowledge repo |
@@ -84,7 +85,7 @@ Each component has one responsibility.
 | **Policy** | A pure decision: given principal, task type, capability and taint, returns *allow*, *ask* or *deny*; holds autonomy levels and runs the ratchet on recorded outcomes |
 | **Registry** | Apps, their lifecycle state and versions, the capabilities each offers and consumes, health |
 | **Ledger** | Records cost from model-gateway and broker events |
-| **History** | Append-only record of events emitted by every component |
+| **History** | The event log: the append-only record of facts every component emits, and the bus that subscribers read (§4.1) |
 | **Scheduler** | Holds Triggers and fires them; applies each Trigger's missed-fire rule |
 | **Task engine** | Task and Project state, blocking reasons, dates and performer; stages Deliverables and is the **only** component that applies them |
 | **Session runner** | Starts, streams, steers and stops containers running pi; assembles each Session's context |
@@ -94,6 +95,25 @@ Each component has one responsibility.
 | **Notifier** | Delivers "a Note needs you" to devices: WebSocket to open clients, Web Push to the rest |
 
 The eval runner is not a component: running a verification set is a Task whose Sessions the Session runner starts against recorded fixtures.
+
+### 4.1 How components talk
+
+Two kinds of interaction, two mechanisms:
+
+- **Commands and queries** — the caller needs an answer or an outcome (the broker asking Policy for a decision, the Task engine applying a Deliverable, the Client API raising an owner Note). These are **direct calls** through a component's narrow interface, so control flow is visible and errors surface where they happen.
+- **Facts** — something happened and the emitter does not care who reacts (`TaskCompleted`, `NoteAnswered`, `SessionEnded`, `ToolCalled`, `ModelCallMade`, `DeliverableApplied`). These go on the **event log**.
+
+The event log is an append-only table in `core.db`, and it *is* History. A component appends a fact **in the same transaction** as the state change that caused it, so a change and its fact are never separated by a crash. Each subscriber — Ledger, Monitoring, Notifier, and the Scheduler for event Triggers — is an async task holding a cursor: the id of the last fact it processed. After each commit, subscribers are woken; on startup, each catches up from its cursor. A subscriber that writes to `core.db` advances its cursor in the same transaction as its own writes, so it processes each fact exactly once; the Notifier, whose effects are outside, may at worst send a duplicate push. A subscriber that raises stops at that fact — it does not skip or retry — and Monitoring reports it as stuck; a restart resumes from the cursor.
+
+Rules that keep the bus from becoming hidden control flow:
+
+- Commands and queries never go on the bus.
+- Facts are notifications, not workflow: multi-step work is Task state owned by the Task engine, never a chain of events.
+- Each fact is a typed model named in the past tense, in the monorepo with its subscribers; which component consumes which fact is declared in one place.
+- The bus is internal to Core. Sessions and Tool servers talk to Core only over MCP and pi's RPC. An app reacts to facts only by declaring a Trigger, and Policy decides which kinds of fact an app may subscribe to (Invariant 5).
+- Clients receive a projection of relevant facts over their WebSocket.
+
+No external message broker is used; one would earn its place only if Core ever spanned more than one process or machine.
 
 ---
 
@@ -119,7 +139,7 @@ The platform app's agent Manager is the front door: an owner-raised Note not add
 
 ## 7. Work
 
-**Triggers.** Schedule, event and on-request Triggers are held in the operational store and rebuilt at startup. Because rob-mini can be down, each Trigger declares a missed-fire rule; the default is to run once on recovery.
+**Triggers.** Schedule, event and on-request Triggers are held in the operational store and rebuilt at startup; event Triggers fire from the Scheduler's subscription to the event log (§4.1). Because rob-mini can be down, each Trigger declares a missed-fire rule; the default is to run once on recovery.
 
 **Tasks.** A Task is performed by the owner, by an **agent** (through one or more Sessions), or by **code** — a Python function in the app package, run in a container like a Session but without a model, for work that needs no judgement (sweeps, checks, syncs).
 
@@ -195,7 +215,7 @@ Policy defaults seed Policy only when an app is first installed.
 
 **One PWA.** The Inbox, the Session console and app Views are a TypeScript web app served by Core and installed from the browser on each device (Chrome or Edge on desktop; Chrome on Android, which installs it as a home-screen app). It updates whenever Core deploys. Any browser on the tailnet works as a fallback.
 
-**Protocol.** HTTPS for commands, one WebSocket for events. Pydantic models in Core are the single source of truth; TypeScript types are generated from them, and a mismatch fails the build. On reconnect the client re-fetches; while offline it shows its last Inbox read-only.
+**Protocol.** HTTPS for commands and queries, one WebSocket carrying a projection of the event log. Pydantic models in Core are the single source of truth; TypeScript types are generated from them, and a mismatch fails the build. On reconnect the client re-fetches; while offline it shows its last Inbox read-only.
 
 **Auth.** Core listens behind `tailscale serve`, which provides HTTPS and the caller's tailnet identity; only the owner's devices are on the tailnet. Answers to Authorise Notes additionally require WebAuthn user presence (fingerprint or device PIN). OAuth consent for Tools is carried by Authorise Notes, with the redirect returning to Core over the tailnet.
 
@@ -208,7 +228,7 @@ Policy defaults seed Policy only when an app is first installed.
 | Store | Medium |
 |---|---|
 | **Operational** — Inbox, Tasks, Projects, Triggers, Policy, Registry, Ledger, Session metadata | `core.db` (SQLite) |
-| **History** | `history.db` (SQLite), append-only; update and delete rejected by the database; readable by Sessions through a broker Tool that is labelled *ingests* |
+| **History** | The event log (§4.1): an append-only table in `core.db` — in the same file as the state it records, so both commit together; update and delete rejected by the database; readable by Sessions through a broker Tool that is labelled *ingests* |
 | **State** — each app's operational state and durable domain data | `state/<app>.db` (SQLite), one file per app, schema and migrations in the app package |
 | **Knowledge** | Separate private git repo of markdown |
 | **Evals** | Cases in the monorepo with their app; results in `core.db` |
@@ -227,7 +247,7 @@ Policy defaults seed Policy only when an app is first installed.
 
 Monitoring is a component with one responsibility: **measurement**. It subscribes to events and reads the Stores to compute:
 
-- **health** — Triggers firing, Tools usable, Tool authorisations nearing expiry, apps failing;
+- **health** — Triggers firing, Tools usable, Tool authorisations nearing expiry, apps failing, event-log subscribers stuck or lagging;
 - **activity** — Sessions run, Notes raised, answered and ignored, messages sent, warnings and failures;
 - **cost** — spend by app, class of work and model;
 - **learning loop** — verification-set size and pass rate per app, Knowledge proposals accepted and declined, Knowledge past its freshness;
@@ -313,7 +333,7 @@ Libraries (web framework, async runtime, SQLite access, Web Push, WebAuthn), the
 
 ## 21. Influences
 
-OpenClaw and Hermes Agent, two open-source personal-agent platforms, were studied. Taken from them: a single long-lived daemon with a typed client protocol; taint after reading outside material; one durable scheduler that coalesces missed runs; a `doctor` tool; A2UI for agent-authored UI; a learning loop that archives rather than deletes — here put behind review, with provenance; and the `SKILL.md` format. Not taken: in-process, unsandboxed plugins, chat channels as the owner's surface, and unreviewed memory writes.
+OpenClaw and Hermes Agent, two open-source personal-agent platforms, were studied. Taken from them: a single long-lived daemon with a typed client protocol; in-process events with durable state in SQLite and no external broker — but one mechanism for facts, where OpenClaw grew three overlapping hook systems; taint after reading outside material; one durable scheduler that coalesces missed runs; a `doctor` tool; A2UI for agent-authored UI; a learning loop that archives rather than deletes — here put behind review, with provenance; and the `SKILL.md` format. Not taken: in-process, unsandboxed plugins, chat channels as the owner's surface, and unreviewed memory writes.
 
 ---
 

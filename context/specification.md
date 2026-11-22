@@ -63,13 +63,13 @@ A Note is answered in place. It carries the responses it will accept: a quick on
 
 ### Policy
 
-What the system is permitted to do, expressed per app and per class of work. Three dimensions:
+What the system is permitted to do, expressed per app. Three dimensions:
 
-- **Autonomy** — one of: always ask · propose then act · act and report · act silently.
+- **Autonomy** — one of: always ask · propose then act · act and report · act silently. Autonomy is held per **action** (§9): the same app may send email only with approval while adding calendar entries on its own.
 - **Capability scope** — which capabilities may be used, and whether for reading or for changing things.
-- **Content trust** — how far each Source is trusted (§9), and how much trust work in each app needs before it may react to material without surfacing it first.
+- **Content trust** — how far each originator is trusted (§9), and how much trust work in each app needs before it may react to material without surfacing it first.
 
-Policy **ratchets**. A class of work earns promotion after a run of sound outcomes and is demoted on a bad one. This is the mechanism by which Principle 2 is delivered; without it, the owner either approves everything forever or grants blanket trust once and lives with the consequences.
+Policy **ratchets**. An action earns promotion after a run of sound outcomes and is demoted on a bad one. This is the mechanism by which Principle 2 is delivered; without it, the owner either approves everything forever or grants blanket trust once and lives with the consequences.
 
 ### Registry
 
@@ -77,7 +77,7 @@ What exists and whether it is well. Apps, their lifecycle state, the capabilitie
 
 ### Ledger
 
-What the system is spending, per app and per class of work, and at what cost tier. Cost is a governed resource, not a byproduct.
+What the system is spending, per app and per task type, and at what cost tier. Cost is a governed resource, not a byproduct.
 
 ### History
 
@@ -123,7 +123,7 @@ Every app declares the following. This list is the platform's only interface to 
 | **Capabilities offered** | What it exposes for other apps to use |
 | **Triggers** | The standing rules by which work in this domain arises |
 | **Task types** | For each: its deliverable, its cost of verification, and what should happen when it fails |
-| **Policy defaults** | Starting autonomy and content-trust posture per task type |
+| **Policy defaults** | Starting autonomy per action, and content-trust posture |
 | **Manager** | The judgement this app applies before spending the owner's attention |
 | **Evals** | The verification set, which must exist before any of the app's task types rises above the autonomy floor |
 | **Health** | What "this app is working" means, observably |
@@ -148,7 +148,7 @@ A Manager:
 
 That last responsibility is the Manager's reason for existing, and the governing rule of the whole design follows from it:
 
-> **Only Managers place Notes in the Inbox.** Triggers, Tasks and Sessions never do so directly.
+> **Only Managers place Notes in the Inbox** — besides the owner, who may always raise one. Triggers, Tasks and Sessions never do so directly.
 
 Without that rule, every app independently decides it deserves the owner's attention, and the Inbox becomes something the owner stops reading.
 
@@ -166,7 +166,7 @@ A Manager operates under Policy like anything else. It holds no privileged stand
 
 ### Trigger
 
-A standing rule, owned by an app, by which work arises: on a schedule, on an event, or at the owner's request. A Trigger is not work and never completes; it creates Tasks. Policy attaches here, or to a task type, rather than to each occurrence.
+A standing rule, owned by an app, by which work arises: on a schedule, on an event, or at the owner's request. A Trigger is not work and never completes; it creates Tasks.
 
 A Trigger is always standing, so a one-off future obligation is not one. Something due on a date — a payment, an item to bring on the day — is a Task carrying that date, and a standing Trigger sweeps for what is coming due. Held that way it shows up in a View and it lasts, which a one-off rule would not.
 
@@ -236,6 +236,8 @@ This is the human half of Principle 1. Failures teach the system through evals; 
 A **Capability** is something an app can use that it does not itself provide. Two kinds, kept distinct because they fail differently:
 
 - **Tool** — the ability to reach or act on something outside the app. Has an authorisation, a scope, and a health: it can become **unavailable**.
+
+The changes a Tool can make to the world are its **actions** — send an email, add a calendar entry, merge a change. Reading is not an action. A Task is broader: one piece of work may want to take several actions, and Policy governs each action separately.
 - **Skill** — a procedure the system knows how to carry out. Has a version and a verification set: it can be **wrong**, but never unavailable.
 
 Both exist at two tiers:
@@ -280,10 +282,10 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 
 ## 11. Invariants
 
-1. **Only Managers place Notes in the Inbox.**
+1. **Only Managers place Notes in the Inbox**, besides the owner.
 2. **Changes to the platform never ratchet.** Autonomy for them remains at "always ask", permanently, because a platform fault can disable the means by which the owner would be told of it. A system that can promote its own autonomy has no autonomy model. The platform here means the governing parts: the Inbox, Policy, the Registry, the Ledger and these invariants. An app's own domain logic, knowledge and skills are not the platform, and they ratchet like any other work.
-3. **No class of work rises above the autonomy floor without a verification set.** Otherwise there is nothing to distinguish learning from drift.
-4. **Work that takes in material from outside the owner's control does not also act on the world.** Taking in and acting are separate, with the owner between them, unless Policy has explicitly said otherwise for that class of work or the material comes from a Source trusted enough for it.
+3. **No action rises above the autonomy floor without a verification set covering it.** Otherwise there is nothing to distinguish learning from drift.
+4. **Work that takes in material from outside the owner's control does not also act on the world.** Taking in and acting are separate, with the owner between them, unless Policy has explicitly said otherwise for that action or the material comes from an originator trusted enough for it.
 5. **Apps change one another's data only through offered capability.** An app may read another's data; it never changes it directly.
 6. **One regular delivery is relied upon as the liveness signal**, so that its absence is informative.
 

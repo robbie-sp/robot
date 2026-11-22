@@ -153,6 +153,8 @@ A Manager operates under Policy like anything else. It holds no privileged stand
 
 **The platform app's Manager is the front door.** Anything the owner raises that is not addressed to a particular app arrives there, to be answered, routed, or decomposed across several apps.
 
+**Work that spans two apps is owned by both.** Each answers for its own part under its own Policy, and where their Policies differ the stricter applies. The app that started the work leads it and raises the Note, so the owner sees one matter and not two. The platform app's Manager arbitrates where the two cannot agree, and escalates where neither should decide alone.
+
 **Absorption is deferred.** A Manager is the right place for the judgement of what to absorb, but it has nothing yet to judge against. For now every Note a Manager raises reaches the Inbox, and what should have been absorbed is learnt by watching which Notes the owner ignores. Tuning follows observation rather than preceding it.
 
 ---

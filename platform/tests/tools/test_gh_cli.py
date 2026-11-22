@@ -1,0 +1,137 @@
+import pytest
+from github_support import git, open_pr
+
+from core.tools.github import GitHubError
+
+REPO = "robbie-sp/robot"
+
+
+def test_clone_is_created_once_under_runtime(tmp_path, tool):
+    clone = tool.ensure_clone(REPO)
+    assert clone == tmp_path / "runtime" / "repos" / "robbie-sp" / "robot"
+    assert (clone / "README.md").read_text() == "hello\n"
+    assert tool.ensure_clone(REPO) == clone
+
+
+def test_worktree_create_and_reuse(tmp_path, tool):
+    path = tmp_path / "wt"
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    assert git(path, "branch", "--show-current") == "dev/p/1-one"
+    (path / "scratch.txt").write_text("keep\n")
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    assert git(path, "branch", "--show-current") == "dev/p/1-one"
+    assert (path / "scratch.txt").read_text() == "keep\n"
+
+
+def test_worktree_detached_is_reset_to_base(tmp_path, tool):
+    path = tmp_path / "wt"
+    tool.ensure_worktree(REPO, path, None, "main")
+    assert git(path, "branch", "--show-current") == ""
+    (path / "README.md").write_text("dirty\n")
+    tool.ensure_worktree(REPO, path, None, "main")
+    assert (path / "README.md").read_text() == "hello\n"
+    assert git(path, "rev-parse", "HEAD") == git(path, "rev-parse", "origin/main")
+
+
+def test_worktree_tracks_branch_that_exists_on_origin(tmp_path, fake_github, tool):
+    open_pr(fake_github, tool, REPO, tmp_path / "first", "dev/p/1-one", {"a.txt": "a"})
+    git(
+        tool.ensure_clone(REPO),
+        "worktree",
+        "remove",
+        "--force",
+        str(tmp_path / "first"),
+    )
+    second = tmp_path / "second"
+    tool.ensure_worktree(REPO, second, "dev/p/1-one", "main")
+    assert (second / "a.txt").read_text() == "a"
+    assert git(second, "rev-parse", "--abbrev-ref", "@{upstream}") == (
+        "origin/dev/p/1-one"
+    )
+
+
+def test_pr_roundtrip(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x.txt": "x\n"}
+    )
+    state = tool.pr_view(REPO, number)
+    assert state.state == "open"
+    assert state.head_ref == "dev/p/1-one"
+    assert state.base_ref == "main"
+    assert state.merged_by is None
+    assert state.url == f"https://github.com/{REPO}/pull/{number}"
+    assert tool.pr_files(REPO, number) == ["x.txt"]
+
+    tool.pr_merge(REPO, number, "squash")
+
+    merged = tool.pr_view(REPO, number)
+    assert merged.state == "merged"
+    assert merged.merged_by == "robbie-sp"
+    assert tool.pr_files(REPO, number) == ["x.txt"]
+    tool.fetch(REPO)
+    clone = tool.ensure_clone(REPO)
+    assert git(clone, "show", "origin/main:x.txt") == "x"
+    branches = git(clone, "branch", "-r", "--list", "origin/dev/*")
+    assert branches == ""
+
+
+def test_pr_close(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
+    )
+    tool.pr_close(REPO, number)
+    assert tool.pr_view(REPO, number).state == "closed"
+
+
+def test_pr_state_follows_github_side_changes(tmp_path, fake_github, tool):
+    merged = open_pr(fake_github, tool, REPO, tmp_path / "a", "dev/p/1-a", {"a": "a"})
+    closed = open_pr(fake_github, tool, REPO, tmp_path / "b", "dev/p/2-b", {"b": "b"})
+    fake_github.merge_on_github(REPO, merged, "someone")
+    fake_github.close_on_github(REPO, closed)
+    assert tool.pr_view(REPO, merged).merged_by == "someone"
+    assert tool.pr_view(REPO, merged).state == "merged"
+    assert tool.pr_view(REPO, closed).state == "closed"
+    assert fake_github.pr(REPO, closed)["state"] == "closed"
+
+
+def test_comments_external_ids(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
+    )
+    fake_github.add_comment(REPO, number, "alice", "looks odd")
+    fake_github.add_comment(
+        REPO, number, "bob", "rename", kind="review_comment", path="x", line=3
+    )
+    fake_github.add_comment(REPO, number, "carol", "overall fine", kind="review")
+    fake_github.add_comment(REPO, number, "dave", "", kind="review")
+
+    comments = tool.pr_comments(REPO, number)
+
+    assert [(c.kind, c.author, c.body, c.path, c.line) for c in comments] == [
+        ("pr_comment", "alice", "looks odd", None, None),
+        ("review_comment", "bob", "rename", "x", 3),
+        ("review", "carol", "overall fine", None, None),
+    ]
+    prefixes = [c.external_id.split(":")[0] for c in comments]
+    assert prefixes == ["issue-comment", "review-comment", "review"]
+    assert len({c.external_id for c in comments}) == 3
+    assert all(c.url.startswith(f"https://github.com/{REPO}/pull/") for c in comments)
+
+
+def test_gh_failure_raises(tool):
+    with pytest.raises(GitHubError, match="no pull requests found"):
+        tool.pr_view(REPO, 99)
+
+
+def test_merge_of_merged_pr_raises(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
+    )
+    tool.pr_merge(REPO, number, "squash")
+    with pytest.raises(GitHubError, match="already merged"):
+        tool.pr_merge(REPO, number, "squash")
+
+
+def test_git_failure_raises(tmp_path, tool):
+    with pytest.raises(GitHubError):
+        tool.ensure_clone("robbie-sp/missing")

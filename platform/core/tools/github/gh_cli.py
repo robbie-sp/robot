@@ -1,0 +1,215 @@
+import json
+import subprocess
+from typing import TYPE_CHECKING, Any, Literal, cast
+
+from core.tools.github.tool import GitHubError, PrState, RemoteComment
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+GIT_IDENTITY = ["-c", "user.name=robot", "-c", "user.email=robot@localhost"]
+
+
+def _run(command: list[str]) -> str:
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        msg = f"{' '.join(command)} failed ({result.returncode}): {result.stderr}"
+        raise GitHubError(msg)
+    return result.stdout
+
+
+def _json_documents(output: str) -> list[Any]:
+    """Parse the back-to-back JSON documents `gh api --paginate` prints."""
+    decoder = json.JSONDecoder()
+    documents: list[Any] = []
+    index = 0
+    while index < len(output):
+        if output[index].isspace():
+            index += 1
+            continue
+        document, index = decoder.raw_decode(output, index)
+        documents.append(document)
+    return documents
+
+
+class GhCli:
+    """The GitHub Tool over the `gh` and `git` executables."""
+
+    def __init__(self, runtime_dir: Path, gh_bin: str, remote_template: str) -> None:
+        self._repos_dir = runtime_dir / "repos"
+        self._gh_bin = gh_bin
+        self._remote_template = remote_template
+
+    def ensure_clone(self, repo: str) -> Path:
+        """Clone `repo` if it is not cloned yet; return the clone's path."""
+        clone = self._repos_dir / repo
+        if not clone.exists():
+            clone.parent.mkdir(parents=True, exist_ok=True)
+            _run(
+                [
+                    "git",
+                    *GIT_IDENTITY,
+                    "clone",
+                    self._remote_template.format(repo=repo),
+                    str(clone),
+                ]
+            )
+        return clone
+
+    def fetch(self, repo: str) -> None:
+        """Fetch `repo`'s clone from origin, pruning deleted branches."""
+        self._git(self.ensure_clone(repo), "fetch", "--prune", "origin")
+
+    def ensure_worktree(
+        self, repo: str, path: Path, branch: str | None, base: str
+    ) -> None:
+        """Make `path` a worktree of `repo` on `branch`, or detached at the base."""
+        clone = self.ensure_clone(repo)
+        self.fetch(repo)
+        if branch is None:
+            if path.exists():
+                self._git(path, "checkout", "--force", "--detach", f"origin/{base}")
+            else:
+                self._git(
+                    clone, "worktree", "add", "--detach", str(path), f"origin/{base}"
+                )
+            return
+        if path.exists():
+            self._checkout_branch(path, clone, branch, base)
+        else:
+            self._add_branch_worktree(path, clone, branch, base)
+
+    def pr_view(self, repo: str, number: int) -> PrState:
+        """Return pull request `number` of `repo`."""
+        view = self._gh_json(
+            "pr",
+            "view",
+            str(number),
+            "-R",
+            repo,
+            "--json",
+            "number,url,state,headRefName,baseRefName,mergedBy",
+        )
+        merged_by = view["mergedBy"]
+        return PrState(
+            number=view["number"],
+            url=view["url"],
+            state=cast("Literal['open', 'merged', 'closed']", view["state"].lower()),
+            head_ref=view["headRefName"],
+            base_ref=view["baseRefName"],
+            merged_by=None if merged_by is None else merged_by["login"],
+        )
+
+    def pr_files(self, repo: str, number: int) -> list[str]:
+        """Return the paths pull request `number` changes."""
+        view = self._gh_json("pr", "view", str(number), "-R", repo, "--json", "files")
+        return [file["path"] for file in view["files"]]
+
+    def pr_merge(self, repo: str, number: int, method: str) -> None:
+        """Merge pull request `number` by `method` and delete its branch."""
+        self._gh(
+            "pr", "merge", str(number), "-R", repo, f"--{method}", "--delete-branch"
+        )
+
+    def pr_close(self, repo: str, number: int) -> None:
+        """Close pull request `number` of `repo`."""
+        self._gh("pr", "close", str(number), "-R", repo)
+
+    def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
+        """Return the comments, review comments and reviews of a pull request."""
+        comments = [
+            RemoteComment(
+                external_id=f"issue-comment:{raw['id']}",
+                kind="pr_comment",
+                author=raw["user"]["login"],
+                body=raw["body"],
+                url=raw["html_url"],
+                path=None,
+                line=None,
+            )
+            for raw in self._api_list(f"repos/{repo}/issues/{number}/comments")
+        ]
+        comments.extend(
+            RemoteComment(
+                external_id=f"review-comment:{raw['id']}",
+                kind="review_comment",
+                author=raw["user"]["login"],
+                body=raw["body"],
+                url=raw["html_url"],
+                path=raw["path"],
+                line=raw["line"],
+            )
+            for raw in self._api_list(f"repos/{repo}/pulls/{number}/comments")
+        )
+        comments.extend(
+            RemoteComment(
+                external_id=f"review:{raw['id']}",
+                kind="review",
+                author=raw["user"]["login"],
+                body=raw["body"],
+                url=raw["html_url"],
+                path=None,
+                line=None,
+            )
+            for raw in self._api_list(f"repos/{repo}/pulls/{number}/reviews")
+            if raw["body"]
+        )
+        return comments
+
+    def _checkout_branch(self, path: Path, clone: Path, branch: str, base: str) -> None:
+        """Check `branch` out in the existing worktree, keeping local commits."""
+        if self._ref_exists(clone, f"refs/heads/{branch}"):
+            self._git(path, "checkout", branch)
+        elif self._ref_exists(clone, f"refs/remotes/origin/{branch}"):
+            self._git(path, "checkout", "--track", "-b", branch, f"origin/{branch}")
+        else:
+            self._git(path, "checkout", "--no-track", "-b", branch, f"origin/{base}")
+
+    def _add_branch_worktree(
+        self, path: Path, clone: Path, branch: str, base: str
+    ) -> None:
+        """Add a worktree on `branch`: origin's copy if it has one, else a new one."""
+        if self._ref_exists(clone, f"refs/remotes/origin/{branch}"):
+            self._git(
+                clone,
+                "worktree",
+                "add",
+                "--track",
+                "-B",
+                branch,
+                str(path),
+                f"origin/{branch}",
+            )
+        elif self._ref_exists(clone, f"refs/heads/{branch}"):
+            self._git(clone, "worktree", "add", str(path), branch)
+        else:
+            self._git(
+                clone,
+                "worktree",
+                "add",
+                "--no-track",
+                "-b",
+                branch,
+                str(path),
+                f"origin/{base}",
+            )
+
+    def _ref_exists(self, clone: Path, ref: str) -> bool:
+        result = subprocess.run(
+            ["git", "-C", str(clone), "show-ref", "--verify", "--quiet", ref],
+            check=False,
+        )
+        return result.returncode == 0
+
+    def _git(self, path: Path, *args: str) -> str:
+        return _run(["git", *GIT_IDENTITY, "-C", str(path), *args])
+
+    def _gh(self, *args: str) -> str:
+        return _run([self._gh_bin, *args])
+
+    def _gh_json(self, *args: str) -> dict[str, Any]:
+        return json.loads(self._gh(*args))
+
+    def _api_list(self, endpoint: str) -> list[dict[str, Any]]:
+        pages = _json_documents(self._gh("api", "--paginate", endpoint))
+        return [item for page in pages for item in page]

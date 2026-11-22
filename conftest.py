@@ -1,6 +1,7 @@
 from typing import TYPE_CHECKING
 
 import pytest
+from fakes.github_state import FakeGitHub
 
 from core.db import make_engine, migrate
 from core.policy import Policy
@@ -25,3 +26,11 @@ def engine(tmp_path: Path) -> Generator[Engine]:
 @pytest.fixture
 def router() -> Router:
     return Router(Policy())
+
+
+@pytest.fixture
+def fake_github(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
+    fake = FakeGitHub(tmp_path / "github")
+    for name, value in fake.env().items():
+        monkeypatch.setenv(name, value)
+    return fake

@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""A fake `gh` over local bare repos; supports only the invocations Core makes.
+
+State is JSON in $FAKE_GH_ROOT/state.json under an flock; the bare repos are
+$FAKE_GH_ROOT/remotes/<owner>/<name>.git. Standalone: stdlib and git only.
+"""
+
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+ROOT = Path(os.environ["FAKE_GH_ROOT"])
+GIT_IDENTITY = ["-c", "user.name=fake-gh", "-c", "user.email=fake-gh@localhost"]
+MERGER = os.environ.get("FAKE_GH_USER", "robbie-sp")
+
+
+class GhError(Exception):
+    pass
+
+
+@contextmanager
+def locked_state():
+    with (ROOT / "state.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = ROOT / "state.json"
+        state = json.loads(path.read_text())
+        yield state
+        path.write_text(json.dumps(state))
+
+
+def git(*args, cwd=None):
+    result = subprocess.run(
+        ["git", *GIT_IDENTITY, *args], capture_output=True, text=True, cwd=cwd
+    )
+    if result.returncode != 0:
+        raise GhError(result.stderr.strip())
+    return result.stdout.strip()
+
+
+def bare_of(repo):
+    return str(ROOT / "remotes" / f"{repo}.git")
+
+
+def url_of(repo, number):
+    return f"https://github.com/{repo}/pull/{number}"
+
+
+def repo_from_origin():
+    origin = git("remote", "get-url", "origin")
+    match = re.search(r"remotes/(.+/[^/]+)\.git$", origin)
+    if match is None:
+        raise GhError(f"origin {origin} is not a fake GitHub remote")
+    return match.group(1)
+
+
+def get_pr(state, repo, number):
+    prs = state["repos"][repo]["prs"]
+    if str(number) not in prs:
+        raise GhError(f"no pull requests found for #{number}")
+    return prs[str(number)]
+
+
+def option(args, name, default=None):
+    if name in args:
+        return args[args.index(name) + 1]
+    return default
+
+
+def pr_files(pr, repo):
+    if "files" in pr:
+        return pr["files"]
+    out = git(
+        "--git-dir",
+        bare_of(repo),
+        "diff",
+        "--name-only",
+        f"{pr['base']}...{pr['head']}",
+    )
+    return out.splitlines()
+
+
+def cmd_pr_create(args):
+    repo = option(args, "-R") or repo_from_origin()
+    head = git("rev-parse", "--abbrev-ref", "HEAD")
+    git("--git-dir", bare_of(repo), "rev-parse", "--verify", f"refs/heads/{head}")
+    with locked_state() as state:
+        repo_state = state["repos"][repo]
+        number = repo_state["next_number"]
+        repo_state["next_number"] += 1
+        repo_state["prs"][str(number)] = {
+            "number": number,
+            "title": option(args, "--title"),
+            "body": option(args, "--body"),
+            "state": "open",
+            "head": head,
+            "base": option(args, "--base", "main"),
+            "merged_by": None,
+            "comments": [],
+        }
+    print(url_of(repo, number))
+
+
+def cmd_pr_view(args):
+    repo = option(args, "-R") or repo_from_origin()
+    fields = option(args, "--json").split(",")
+    with locked_state() as state:
+        pr = dict(get_pr(state, repo, int(args[0])))
+    values = {
+        "number": pr["number"],
+        "url": url_of(repo, pr["number"]),
+        "state": pr["state"].upper(),
+        "headRefName": pr["head"],
+        "baseRefName": pr["base"],
+        "mergedBy": None if pr["merged_by"] is None else {"login": pr["merged_by"]},
+    }
+    if "files" in fields:
+        values["files"] = [{"path": path} for path in pr_files(pr, repo)]
+    print(json.dumps({field: values[field] for field in fields}))
+
+
+def cmd_pr_merge(args):
+    repo = option(args, "-R")
+    number = int(args[0])
+    if "--squash" not in args:
+        raise GhError("fake gh supports only --squash")
+    with locked_state() as state:
+        pr = get_pr(state, repo, number)
+        if pr["state"] != "open":
+            raise GhError(f"Pull request #{number} is already {pr['state']}")
+        files = pr_files(pr, repo)
+        with tempfile.TemporaryDirectory() as tmp:
+            git("clone", "--branch", pr["base"], bare_of(repo), tmp)
+            git("fetch", "origin", pr["head"], cwd=tmp)
+            git("merge", "--squash", "FETCH_HEAD", cwd=tmp)
+            git("commit", "-m", f"{pr['title']} (#{number})", cwd=tmp)
+            git("push", "origin", pr["base"], cwd=tmp)
+        git("--git-dir", bare_of(repo), "branch", "-D", pr["head"])
+        pr["state"] = "merged"
+        pr["merged_by"] = MERGER
+        pr["files"] = files
+
+
+def cmd_pr_close(args):
+    repo = option(args, "-R")
+    number = int(args[0])
+    with locked_state() as state:
+        pr = get_pr(state, repo, number)
+        if pr["state"] == "merged":
+            raise GhError(f"Pull request #{number} is already merged")
+        pr["state"] = "closed"
+
+
+def cmd_api(args):
+    endpoint = next(arg for arg in args if arg.startswith("repos/"))
+    match = re.fullmatch(
+        r"repos/(.+/[^/]+)/(issues|pulls)/(\d+)/(comments|reviews)", endpoint
+    )
+    if match is None:
+        raise GhError(f"fake gh does not serve {endpoint}")
+    repo, section, number, leaf = match.groups()
+    kind = {
+        ("issues", "comments"): "pr_comment",
+        ("pulls", "comments"): "review_comment",
+        ("pulls", "reviews"): "review",
+    }[(section, leaf)]
+    with locked_state() as state:
+        pr = get_pr(state, repo, int(number))
+        comments = [c for c in pr["comments"] if c["kind"] == kind]
+    anchor = {
+        "pr_comment": "issuecomment",
+        "review_comment": "discussion_r",
+        "review": "pullrequestreview",
+    }[kind]
+    out = []
+    for comment in comments:
+        item = {
+            "id": comment["id"],
+            "user": {"login": comment["author"]},
+            "body": comment["body"],
+            "html_url": f"{url_of(repo, number)}#{anchor}-{comment['id']}",
+        }
+        if kind == "review_comment":
+            item["path"] = comment["path"]
+            item["line"] = comment["line"]
+        out.append(item)
+    print(json.dumps(out))
+
+
+def main(argv):
+    commands = {
+        ("pr", "create"): cmd_pr_create,
+        ("pr", "view"): cmd_pr_view,
+        ("pr", "merge"): cmd_pr_merge,
+        ("pr", "close"): cmd_pr_close,
+    }
+    if argv[0] == "api":
+        cmd_api(argv[1:])
+    elif tuple(argv[:2]) in commands:
+        commands[tuple(argv[:2])](argv[2:])
+    else:
+        raise GhError(f"fake gh does not support: {' '.join(argv)}")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except GhError as error:
+        print(error, file=sys.stderr)
+        sys.exit(1)

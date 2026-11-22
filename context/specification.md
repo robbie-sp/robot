@@ -165,7 +165,7 @@ A Manager operates under Policy like anything else. It holds no privileged stand
 
 A standing rule, owned by an app, by which work arises: on a schedule, on an event, or at the owner's request. A Trigger is not work and never completes; it creates Tasks. Policy attaches here, or to a task type, rather than to each occurrence.
 
-A Trigger is always standing, so a one-off future obligation is not one. Something due on a date — a payment, an item to bring on the day — is held in the app's Data, and a standing Trigger sweeps for what is coming. Held that way it shows up in a View and it lasts, which a one-off rule would not.
+A Trigger is always standing, so a one-off future obligation is not one. Something due on a date — a payment, an item to bring on the day — is a Task carrying that date, and a standing Trigger sweeps for what is coming due. Held that way it shows up in a View and it lasts, which a one-off rule would not.
 
 ### Task
 
@@ -182,6 +182,8 @@ The single unit of work. It completes, and it produces a **Deliverable**:
 A Task also carries its **cost of verification** — how expensive it is for the owner to confirm the work was done well. This is declared, because it determines what may be batched, what may be automated, and what should never be.
 
 A Task is the continuity container for its own work: it persists across however many Sessions are needed.
+
+A Task is work to be done, whoever does it, and it says which: the system or the owner. Some work only the owner can do — packing a lunch on the morning of a trip — but what the platform can reach grows over time, so the performer of a given kind of work may change while the work itself does not. It belongs in the same list either way. A Task also carries the date by which it must be done, where it has one.
 
 A Task is in one of five states:
 

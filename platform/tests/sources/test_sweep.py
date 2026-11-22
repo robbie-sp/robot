@@ -1,5 +1,6 @@
+from github_support import open_pr
 from sqlalchemy import select
-from work_support import MANAGER
+from work_support import MANAGER, add_tasks, append_fact, create_project, start_step
 
 from core import sources
 from core.db import transaction
@@ -13,6 +14,7 @@ from core.sources import (
     seed_owner,
     sweep,
 )
+from core.work import ProjectRow, TaskPrRecorded
 
 REPO = "robbie-sp/robot"
 SOURCES = FactContext(principal="core:sources")
@@ -107,8 +109,39 @@ def test_sweep_merged_state_item(engine, pr_task, tool, fake_github):
         assert (item.kind, item.trust_level, item.external_id) == (
             "pr_merged",
             "internal",
-            f"pr:{number}:merged",
+            f"{REPO}#{number}:merged",
         )
+
+
+def test_sweep_keeps_same_pr_number_in_two_repos(
+    engine, router, tool, fake_github, tmp_path
+):
+    other_repo = "robbie-sp/other"
+    fake_github.create_repo(other_repo, {"README.md": "hello\n"})
+    numbers = {}
+    with transaction(engine) as db:
+        for repo, slug in ((REPO, "first"), (other_repo, "second")):
+            project_id = create_project(db, router, slug)
+            db.get_one(ProjectRow, project_id).repo = repo
+            (task_id,) = add_tasks(db, router, project_id, "One")
+            start_step(db, router, project_id, task_id=task_id)
+            numbers[repo] = open_pr(
+                fake_github, tool, repo, tmp_path / slug, "dev/p/1-one", {"x": "x"}
+            )
+            append_fact(
+                db,
+                TaskPrRecorded(task_id=task_id, pr_number=numbers[repo], pr_url="u"),
+                project_id,
+                task_id,
+            )
+            fake_github.merge_on_github(repo, numbers[repo], "robbie-sp")
+    assert numbers[REPO] == numbers[other_repo]
+    with transaction(engine) as db:
+        assert sweep(db, tool) == 2
+
+        assert sorted(
+            item.external_id for item in db.scalars(select(ItemRow))
+        ) == sorted(f"{repo}#{numbers[repo]}:merged" for repo in numbers)
 
 
 def test_unverified_closed_item_is_unknown(engine, pr_task, tool, fake_github):

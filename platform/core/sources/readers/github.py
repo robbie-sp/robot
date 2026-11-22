@@ -47,7 +47,7 @@ def read_pr(tool: GitHubTool, repo: str, number: int) -> list[RawItem]:
             raise ValueError(msg)
         items.append(
             RawItem(
-                external_id=f"pr:{number}:merged",
+                external_id=f"{repo}#{number}:merged",
                 kind="pr_merged",
                 originator=state.merged_by,
                 verified=True,
@@ -60,7 +60,7 @@ def read_pr(tool: GitHubTool, repo: str, number: int) -> list[RawItem]:
     elif state.state == "closed":
         items.append(
             RawItem(
-                external_id=f"pr:{number}:closed",
+                external_id=f"{repo}#{number}:closed",
                 kind="pr_closed",
                 originator="unknown",
                 verified=False,

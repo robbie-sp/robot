@@ -30,7 +30,7 @@ def test_reader_merged_state_item(tmp_path, tool, fake_github):
 
     assert isinstance(item, RawItem)
     assert item.kind == "pr_merged"
-    assert item.external_id == f"pr:{number}:merged"
+    assert item.external_id == f"{REPO}#{number}:merged"
     assert item.originator == "carol"
     assert item.verified
 
@@ -42,7 +42,7 @@ def test_reader_closed_state_item(tmp_path, tool, fake_github):
     (item,) = read_pr(tool, REPO, number)
 
     assert item.kind == "pr_closed"
-    assert item.external_id == f"pr:{number}:closed"
+    assert item.external_id == f"{REPO}#{number}:closed"
     assert not item.verified
 
 

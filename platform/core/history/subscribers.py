@@ -43,10 +43,11 @@ class SubscriberRunner:
         handled = 0
         while self._handle_next(sub):
             handled += 1
+            self._bus.wake()
         return handled
 
     def _handle_next(self, sub: Subscriber) -> bool:
-        with transaction(self._engine, self._bus) as db:
+        with transaction(self._engine) as db:
             cursor = db.get(CursorRow, sub.name)
             after = 0 if cursor is None else cursor.fact_id
             facts = facts_after(db, after, limit=1)

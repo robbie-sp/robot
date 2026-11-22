@@ -108,3 +108,20 @@ async def test_run_catches_up_after_wake_and_records_failure(engine):
     with transaction(engine) as db:
         echoes = [f for f in facts_after(db, 0) if f.type == "SubEcho"]
     assert len(echoes) == 3  # 2 from echoer + 1 committed by failing
+
+
+def test_catch_up_on_empty_log_does_not_wake_bus(engine):
+    bus = Bus()
+    assert SubscriberRunner(engine, bus, []).catch_up(Echoer()) == 0
+    assert bus.generation == 0
+
+
+async def test_run_is_idle_when_there_are_no_facts(engine):
+    bus = Bus()
+    runner = SubscriberRunner(engine, bus, [Echoer(), FailsOnSecond()])
+    task = asyncio.create_task(runner.run())
+    try:
+        await asyncio.sleep(0.3)
+    finally:
+        task.cancel()
+    assert bus.generation == 0

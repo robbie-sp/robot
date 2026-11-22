@@ -253,7 +253,7 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 
 1. **Only Managers place Notes in the Inbox.**
 2. **Changes to Policy, and anything the system writes about itself, are never autonomous.** They are always a decision for the owner. A system that can promote its own autonomy has no autonomy model.
-3. **Changes to the platform never ratchet.** Autonomy for them remains at "always ask", permanently, because a platform fault can disable the means by which the owner would be told of it.
+3. **Changes to the platform never ratchet.** Autonomy for them remains at "always ask", permanently, because a platform fault can disable the means by which the owner would be told of it. The platform here means the governing parts: the Inbox, Policy, the Registry, the Ledger and these invariants. An app's own domain logic, knowledge and skills are not the platform, and they ratchet like any other work.
 4. **An app does not leave Trial without a verification set.** Otherwise there is nothing to distinguish learning from drift.
 5. **Work that takes in material from outside the owner's control does not also act on the world.** Taking in and acting are separate Tasks with the owner between them, unless Policy has explicitly said otherwise for that class of work.
 6. **Apps interact only through offered capability**, never by reaching into one another.

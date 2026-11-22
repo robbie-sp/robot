@@ -599,7 +599,7 @@ The Manager raises every Note except those the owner raises. Each Note stands al
 
   Plus: failure → retry → Decide, needs_input → Steer, merge failure, restart recovery, a PR closed on GitHub, and a PR touching `platform/` using `merge_platform_pr`.
 - **UI:** typecheck and build in `check`. Optionally, one Playwright smoke test.
-- **Real smoke run (manual, before v1 is called done):** a trivial Project against a scratch repo (`robbie-sp/dev-sandbox`), with real pi and gh. Then the finish-line Project.
+- **Real smoke run (manual, before v1 is called done):** a small, genuinely useful Project against `robbie-sp/robot` itself, outside `platform/` and `apps/` (its PRs target `main`, which doesn't yet have v1), with real pi and gh. Then the finish-line Project.
 
 ---
 

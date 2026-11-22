@@ -23,7 +23,7 @@ Every concept below is shaped by that: work carries a declared cost of verificat
 ## 3. Principles
 
 1. **The system heals and learns.** Not as an aspiration but as a mechanism: a failure becomes a test case, a correction becomes a change to durable knowledge, and both pass through review. Progress is observable as growth and pass rate of the verification set — never asserted.
-2. **The owner contributes only where required.** "Required" is defined by an evolving Policy and shrinks over time, through earned autonomy, a bounded attention budget, and low-friction resolution.
+2. **The owner contributes only where required.** "Required" is defined by an evolving Policy and shrinks over time, through earned autonomy and low-friction resolution.
 3. **Apps own their domain; the platform owns governance.** An app knows its subject completely. It does not decide when work happens, who approves it, or what counts as failure.
 4. **Nothing requires the owner to go and look.** Anything that matters arrives at the Inbox. Surfaces the owner must remember to visit are surfaces that will be forgotten, and in a system acting on the owner's behalf the worst failure is a silent one.
 5. **Single owner.** Not a constraint to be designed around later — a defining property.
@@ -32,7 +32,7 @@ Every concept below is shaped by that: work carries a declared cost of verificat
 
 Four layers and one role:
 
-- **Platform** — governance. Inbox, Policy, Registry, Ledger, History.
+- **Platform** — governance. Inbox, Policy, Registry, Ledger.
 - **Apps** — domains. Each owns its subject entirely.
 - **Work** — Triggers, Tasks, Projects, Sessions.
 - **Stores** — Knowledge, State, History, Evals.
@@ -46,7 +46,7 @@ The platform holds no domain knowledge and no domain logic. It governs, and it p
 
 ### Inbox
 
-The single place where matters awaiting the owner sit, and where the owner raises anything of their own. The owner's whole interface to everything the system is doing, and the only channel by which the system asks for anything.
+The single place where matters awaiting the owner sit, and where the owner raises anything of their own. The owner's interface to everything the system is doing, and the only channel by which the system asks for anything.
 
 A **Note** in the Inbox is of one kind:
 
@@ -192,7 +192,7 @@ A Task is in one of five states:
 
 - **Ready** — not started, with nothing stopping it.
 - **Active** — being worked.
-- **Blocked** — waiting on something it names: the owner, another app, or the world.
+- **Blocked** — waiting on the owner, another app, or the world.
 - **Done** — its deliverable produced.
 - **Abandoned** — closed without one.
 
@@ -218,7 +218,7 @@ Three modes:
 
 ### Open Sessions
 
-An **Open Session** is exploratory: settling a design, framing a goal, asking something, thinking aloud. It has no completion test and sits under no Task.
+An **Open Session** is exploratory: settling a design, framing a goal, asking something, thinking aloud.
 
 Open Sessions are where Projects, Knowledge and Policy are **born**, which makes the way out of them load-bearing. Each ends by deliberately capturing its outcome into one of four destinations:
 
@@ -244,8 +244,6 @@ Both exist at two tiers:
 - **App tier** — particular to one domain.
 
 The tier describes where a capability is defined and maintained, not who may use it: Policy governs use independently, and a shared tool is not unrestricted merely because it is shared.
-
-A shared capability is used by every app, so a regression in one degrades several domains at once, quietly.
 
 **Apps are themselves providers.** An app offers capability to other apps, retaining ownership of its own subject. Where one domain uncovers something belonging to another, it uses that app's offered capability; apps never reach into each other, and no app learns another's subject.
 
@@ -282,7 +280,6 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 ## 12. Boundaries
 
 - **Single owner.** Notes have one recipient and requests have one source. The moment work requires coordination between people — review by others, requests from others — it does not belong here.
-- **The platform holds no domain logic.** Anything particular to a subject belongs to an app.
 - **The platform does not define how work is carried out.** It governs work; it does not specify the manner of its execution.
 - **Diagnosing a failed platform is out of band** and not a platform concern.
 

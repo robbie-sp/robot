@@ -56,6 +56,8 @@ A **Note** in the Inbox is of one kind:
 
 Every Note carries: its originating app, a priority, a deadline where one exists, **what happens if the owner never answers**, and the provenance of anything it asserts.
 
+A Note is answered in place. It carries the responses it will accept: a quick one such as approve or decline, or an open thread where a quick answer will not do. The owner may also start a Note of their own, and that is how anything the owner raises reaches the system.
+
 ### Policy
 
 What the system is permitted to do, expressed per app and per class of work. Three dimensions:
@@ -125,7 +127,7 @@ Every app declares the following. This list is the platform's only interface to 
 
 ### Views
 
-Apps offer two kinds of relationship with the owner, and both are necessary: **Inbox Notes** come to the owner, and **Views** are places the owner goes to look. A domain whose value is in being browsed — a position, a trend, a board — needs a View; it is not well served by notes arriving.
+Apps offer two kinds of relationship with the owner, and both are necessary: **Inbox Notes** are where the owner and an app answer each other, and **Views** are places the owner goes to look. A domain whose value is in being browsed — a position, a trend, a board — needs a View; it is not well served by notes arriving.
 
 ---
 

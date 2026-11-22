@@ -1003,14 +1003,19 @@ The list is exactly design § Write-backs.
 
 ---
 
-### Task 17: Real smoke run (needs the owner)
+### Task 17: Real smoke run on `robbie-sp/robot` (needs the owner)
 
-- [ ] **Step 1: Ask the owner** before creating anything on GitHub. This is a confirmation, not a design question: "May I create the private repo `robbie-sp/dev-sandbox` and run a real smoke Project against it?"
-- [ ] **Step 2:** Once approved:
-  1. `gh repo create robbie-sp/dev-sandbox --private --add-readme`.
-  2. Run Core from the branch with a temp `runtime_dir` and `repos = ["robbie-sp/dev-sandbox"]`.
-  3. Raise "Project: add a hello.py that prints hello, with a test".
-  4. Walk every gate in the UI to Project complete.
+The run targets `robbie-sp/robot` itself (owner's decision).
+
+v1 isn't merged yet, so the smoke Project's PRs target `main`, which doesn't have `platform/`. The Project must be a **small, genuinely useful change outside `platform/` and `apps/`**, so its merges are real improvements and not throwaway. It will be proposed to the owner at run time.
+
+- [ ] **Step 1: Ask the owner before starting.** This is a confirmation, not a design question. It spends real model cost and opens and merges real PRs on `robot`. Propose the smoke Project (e.g. a stale-reference fix in `robot/` docs) and get a yes.
+- [ ] **Step 2: Run Core** from this branch with:
+  - a temp `runtime_dir` and port `8766` (so it can't collide with a later installed Core);
+  - `repos = ["robbie-sp/robot"]`;
+  - `core_repo = "robbie-sp/robot"`.
+
+  Raise the agreed Project and walk every gate in the UI to Project complete, including leaving one PR comment to exercise the comment loop.
 - [ ] **Step 3: Fix defects** (each with a regression test in the owning task's tests), then rerun `platform/check`. Commit `fix: smoke-run defects`.
 
 ---

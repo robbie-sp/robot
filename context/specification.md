@@ -290,7 +290,7 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 - **The Inbox's note kinds.** Decide, Review, Steer, Authorise, Do and Info have been tested against few real cases.
 - **The attention budget.** Deferred by decision, not unresolved: everything reaches the Inbox until there is evidence of what should not. The question it leaves open is what a Manager would eventually weigh one domain's claim against another's with.
 - **Order of adoption.** Which domains come first. Value concentrates where work is frequent and verification is cheap.
-- **Conflicting Policy across apps.** Where two apps own a piece of work and their Policies differ, something has to settle it. One idea: the stricter applies.
+- **Conflicting Policy across apps.** Where two apps own a piece of work and their Policies differ, something has to settle it. One idea: the stricter applies. Another, proposed by the architecture: each part of the work is applied under the Policy of the app that owns that part, and the leading app gathers every part into one Note.
 - **Review of shared capability.** A regression in a platform-tier capability degrades several domains at once. One idea: a higher verification bar, and a stricter standard of review for change, than app-tier capabilities carry.
 - **"Propose then act".** It could mean the plan is approved and the work then proceeds without further asks, or that the system acts after a notice period unless the owner objects.
 - **The ratchet's signal for silent work.** A "run of sound outcomes" is observable where the owner reviews or is told; for work that acts silently there is no owner signal to count.

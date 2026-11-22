@@ -9,10 +9,11 @@ from core.route.facts import (
     RequestAllowed,
     RequestApproved,
     RequestDeclined,
+    RequestDone,
     RequestHeld,
     RequestWithdrawn,
 )
-from core.route.models import RequestRow, mark_done
+from core.route.models import RequestRow
 from core.route.requests import Request, RequestWithdrawRequested
 
 ROUTE_PRINCIPAL = "core:route"
@@ -121,7 +122,11 @@ class Router:
 
     def _dispatch(self, db: Session, row: FactRow, request: Request) -> None:
         self._handler(request)(db, row, request)
-        mark_done(db, row.id)
+        append(
+            db,
+            RequestDone(request_id=row.id),
+            ctx_of(row, ROUTE_PRINCIPAL, request_id=row.id),
+        )
 
 
 def register_route(router: Router) -> None:

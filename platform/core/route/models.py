@@ -11,6 +11,7 @@ from core.route.facts import (
     RequestAllowed,
     RequestApproved,
     RequestDeclined,
+    RequestDone,
     RequestHeld,
     RequestWithdrawn,
 )
@@ -50,13 +51,12 @@ def _set_state(db: Session, request_id: int, state: str) -> None:
 
 
 def set_note(db: Session, request_id: int, note_id: int) -> None:
-    """Record which Note holds the Request."""
+    """Record which Note holds the Request.
+
+    Callable only from a projector (inbox's NoteRaised projector), never from
+    a handler or the Router: State tables are written only by projectors.
+    """
     db.get_one(RequestRow, request_id).note_id = note_id
-
-
-def mark_done(db: Session, request_id: int) -> None:
-    """Mark a Request done once its handler has returned."""
-    _set_state(db, request_id, "done")
 
 
 def _project_allowed(db: Session, _row: FactRow, payload: RequestAllowed) -> None:
@@ -75,6 +75,10 @@ def _project_declined(db: Session, _row: FactRow, payload: RequestDeclined) -> N
     _set_state(db, payload.request_id, "declined")
 
 
+def _project_done(db: Session, _row: FactRow, payload: RequestDone) -> None:
+    _set_state(db, payload.request_id, "done")
+
+
 def _project_withdrawn(db: Session, _row: FactRow, payload: RequestWithdrawn) -> None:
     _set_state(db, payload.request_id, "withdrawn")
 
@@ -84,3 +88,4 @@ register_projector(RequestHeld, _project_held)
 register_projector(RequestApproved, _project_approved)
 register_projector(RequestDeclined, _project_declined)
 register_projector(RequestWithdrawn, _project_withdrawn)
+register_projector(RequestDone, _project_done)

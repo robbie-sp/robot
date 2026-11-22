@@ -66,7 +66,14 @@ def test_out_of_scope_raises_and_logs_nothing(engine, router):
 def test_ungated_request_allowed_and_dispatched(engine, router):
     with transaction(engine) as db:
         assert router.submit(db, PlainRequested(), MANAGER) == "allowed"
-        assert fact_types(db) == ["PlainRequested", "RequestAllowed", "PlainDone"]
+        assert fact_types(db) == [
+            "PlainRequested",
+            "RequestAllowed",
+            "PlainDone",
+            "RequestDone",
+        ]
+        done = db.scalars(select(FactRow).where(FactRow.type == "RequestDone")).one()
+        assert (done.principal, done.request_id) == ("core:route", 1)
         row = db.get_one(RequestRow, 1)
         assert (row.state, row.type, row.principal, row.gate) == (
             "done",
@@ -106,6 +113,7 @@ def test_approve_dispatches_once(engine, router):
             "RequestHeld",
             "RequestApproved",
             "PlainDone",
+            "RequestDone",
         ]
         with pytest.raises(RequestNotHeld):
             router.approve(db, 1)
@@ -198,6 +206,14 @@ def test_withdraw_request_withdraws_held_request(engine, router):
         )
         assert state_of(db, 1) == "withdrawn"
         assert state_of(db, 3) == "done"
+        assert fact_types(db) == [
+            "GatedRequested",
+            "RequestHeld",
+            "RequestWithdrawRequested",
+            "RequestAllowed",
+            "RequestWithdrawn",
+            "RequestDone",
+        ]
 
 
 def test_set_note_records_note(engine, router):

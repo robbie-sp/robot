@@ -35,3 +35,9 @@ class RequestWithdrawn(FactPayload):
 
     request_id: int
     reason: str
+
+
+class RequestDone(FactPayload):
+    """A Request's handler returned successfully."""
+
+    request_id: int

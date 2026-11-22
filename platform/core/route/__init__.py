@@ -2,6 +2,7 @@ from core.route.facts import (
     RequestAllowed,
     RequestApproved,
     RequestDeclined,
+    RequestDone,
     RequestHeld,
     RequestWithdrawn,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "RequestAllowed",
     "RequestApproved",
     "RequestDeclined",
+    "RequestDone",
     "RequestHeld",
     "RequestNotHeld",
     "RequestRow",

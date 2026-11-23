@@ -18,7 +18,7 @@ KIND_SHAPES = {
    "project": {"title": "...", "goal": "..."},   // optional
    "ops": [
      {"op": "create", "title": "...", "description": "...", "after": null},
-     {"op": "edit", "task_id": 12, "title": "...", "description": "..."},
+     {"op": "edit", "task_id": 12, "title": "..." | null, "description": "..." | null},
      {"op": "move", "task_id": 14, "after": 11},
      {"op": "abandon", "task_id": 13, "reason": "..."}]}
 """,
@@ -55,7 +55,7 @@ def _section_of(design_doc: str, task: TaskRow) -> str | None:
 
 def _task_list(tasks: list[TaskRow], task: TaskRow | None) -> str:
     return "\n".join(
-        f"{t.position}. {t.title} ({t.state})"
+        f"{t.position}. {t.title} ({t.state}, id {t.id})"
         + (" ← this Task" if task is not None and t.id == task.id else "")
         for t in tasks
     )

@@ -133,11 +133,16 @@ def test_context_quotes_current_design_section(engine, router):
 
 def test_context_task_list_marks_this_task_and_base_branch(engine, router):
     with transaction(engine) as db:
-        _, _, step_id = setup(db, router)
+        project_id, second, step_id = setup(db, router)
+        first = db.scalars(
+            select(TaskRow.id).where(
+                TaskRow.project_id == project_id, TaskRow.position == 1
+            )
+        ).one()
         text = render(db, step_id, StepInput())
     tasks = section(text, "Tasks")
-    assert "1. Intake (ready)" in tasks
-    assert "2. Session console (active) ← this Task" in tasks
+    assert f"1. Intake (ready, id {first})" in tasks
+    assert f"2. Session console (active, id {second}) ← this Task" in tasks
     assert "Clean up design documents" in tasks
     this_task = section(text, "This Task")
     assert "base branch: main" in this_task
@@ -153,6 +158,16 @@ def test_context_project_step_has_no_task(engine, router):
     assert "this Task" not in text.replace("## This Task", "")
     assert "$DEV_OUTCOME_PATH" in section(text, "Outcome contract")
     assert "plan_change" in section(text, "Outcome contract")
+
+
+def test_outcome_contract_edit_op_carries_both_fields(engine, router):
+    with transaction(engine) as db:
+        project_id, *_ = setup(db, router)
+        step_id = start_step(db, router, project_id)
+        text = render(db, step_id, StepInput())
+    contract = section(text, "Outcome contract")
+    assert '"op": "edit", "task_id": 12, "title": "..." | null' in contract
+    assert '"description": "..." | null' in contract
 
 
 def test_outcome_contract_depends_on_kind(engine, router):
@@ -249,6 +264,9 @@ def test_kind_prompts_carry_their_rules():
             "breakdown",
             "owner_text",
             "empty",
+            '"plan_change": {"ops": []}',
+            "never omit",
+            "null if unchanged",
             "do not commit",
             "push",
         ],
@@ -267,8 +285,24 @@ def test_kind_prompts_carry_their_rules():
             "pr_number",
             "every item",
         ],
-        "validate.md": ["gh pr diff", "never push", "verdict", "findings"],
-        "cleanup.md": ["docs/projects/<slug>/", "delete", "PR"],
+        "validate.md": [
+            "gh pr diff",
+            "never push",
+            "verdict",
+            "findings",
+            "cleanup Task",
+            "type: cleanup",
+            "is deleted",
+            "build Tasks only",
+            'verdict: "fail"',
+        ],
+        "cleanup.md": [
+            "docs/projects/<slug>/",
+            "delete",
+            "PR",
+            "every item",
+            "merge_error",
+        ],
     }
     for name, phrases in expected.items():
         text = (PROMPTS / name).read_text().lower()

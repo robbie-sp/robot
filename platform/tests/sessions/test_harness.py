@@ -1,7 +1,10 @@
 import asyncio
 import json
+import os
+import signal
 import sys
 import time
+from pathlib import Path
 
 from session_support import FAKE_PI, write_scenario
 
@@ -221,3 +224,52 @@ async def test_shutdown_bounds_reader(tmp_path, monkeypatch):
 
     assert result.settled
     assert result.error is None
+
+
+def process_is_gone(pid):
+    try:
+        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except FileNotFoundError:
+        return True
+    return state == "Z"
+
+
+async def wait_until_gone(pid):
+    for _ in range(50):
+        if process_is_gone(pid):
+            return True
+        await asyncio.sleep(0.1)
+    return False
+
+
+async def test_shutdown_kills_grandchild_holding_stdout(tmp_path, monkeypatch):
+    pid_file = tmp_path / "grandchild.pid"
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {
+            "execute": [
+                {
+                    "outcome": {"status": "done", "summary": "ok"},
+                    "grandchild_pid_file": str(pid_file),
+                }
+            ]
+        },
+    )
+    monkeypatch.setattr(pi_harness, "SHUTDOWN_GRACE_S", 0.5)
+
+    try:
+        async with asyncio.timeout(10):
+            result = await run_pi(
+                make_spec(tmp_path), tmp_path / "a", 20, PI_COMMAND, []
+            )
+    finally:
+        grandchild = int(pid_file.read_text())
+        # Whatever the harness did, don't leave the sleep behind.
+        gone = await wait_until_gone(grandchild)
+        if not gone:
+            os.kill(grandchild, signal.SIGKILL)
+
+    assert result.settled
+    assert result.error is None
+    assert gone

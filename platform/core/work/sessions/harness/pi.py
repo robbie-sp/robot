@@ -1,8 +1,10 @@
 """The pi harness: the only module that knows pi's command line and RPC protocol."""
 
 import asyncio
+import contextlib
 import json
 import os
+import signal
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Any
 
@@ -132,18 +134,32 @@ async def _converse(pi: _Protocol, prompt: str, progress: _Progress) -> None:
                 pass
 
 
+def _signal_group(process: asyncio.subprocess.Process, sig: signal.Signals) -> None:
+    """Signal pi's process group (pi leads it), so its children get it too."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, sig)
+
+
+async def _wait_exit(process: asyncio.subprocess.Process) -> None:
+    """Wait for pi to exit, but never longer than the grace period.
+
+    `Process.wait()` also waits for the pipes to close, which a child of pi that
+    inherited its stdout can prevent; `process.returncode` is set regardless.
+    """
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(process.wait(), SHUTDOWN_GRACE_S)
+
+
 async def _shut_down(process: asyncio.subprocess.Process, pi: _Protocol) -> None:
     """Close stdin, then SIGTERM after the grace period, then SIGKILL after another."""
     pi.close_stdin()
-    try:
-        await asyncio.wait_for(process.wait(), SHUTDOWN_GRACE_S)
-    except TimeoutError:
-        process.terminate()
-        try:
-            await asyncio.wait_for(process.wait(), SHUTDOWN_GRACE_S)
-        except TimeoutError:
-            process.kill()
-            await process.wait()
+    await _wait_exit(process)
+    if process.returncode is None:
+        _signal_group(process, signal.SIGTERM)
+        await _wait_exit(process)
+    if process.returncode is None:
+        _signal_group(process, signal.SIGKILL)
+        await _wait_exit(process)
 
 
 def _error(
@@ -196,6 +212,7 @@ async def run_pi(
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=stderr,
+            start_new_session=True,
         )
         pi = _Protocol(process, events)
         reader = asyncio.create_task(pi.read())
@@ -214,11 +231,10 @@ async def run_pi(
             except TimeoutError:
                 reader.cancel()
         finally:
-            # On cancellation or an error, never leave pi running.
+            # Never leave pi, or anything it started, running.
             reader.cancel()
-            if process.returncode is None:
-                process.kill()
-                await process.wait()
+            _signal_group(process, signal.SIGKILL)
+            await _wait_exit(process)
     if progress.error is None and pi.protocol_error is not None:
         progress.error = pi.protocol_error
     return HarnessResult(

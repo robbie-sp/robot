@@ -10,8 +10,11 @@ entry of its kind; the counters, and the PR opened on each branch, live in
 An entry: `{"behaviour": "normal"|"crash"|"hang"|"no_outcome"|"bad_json"|
 "handled",
 "edits": {path: content}, "commit": bool, "push": bool, "open_pr": bool,
-"comment": str|null, "outcome": {...}, "emit": [raw lines]}`. In the outcome,
-the value `"$PR"` becomes the branch's PR number and `"$SHA"` the HEAD commit.
+"comment": str|null, "outcome": {...}, "emit": [raw lines],
+"grandchild_pid_file": path}`. `grandchild_pid_file` makes the fake leave a
+`sleep 300` behind that inherits its stdout, and write the sleep's pid there.
+In the outcome, the value `"$PR"` becomes the branch's PR number and `"$SHA"`
+the HEAD commit.
 An emitted dialog `extension_ui_request` must be answered by exactly
 `{"type": "extension_ui_response", "id": <its id>, "cancelled": true}`, or the
 fake exits with code 3 without settling. `handled` answers the prompt with
@@ -96,6 +99,9 @@ def open_pr(key):
 
 def act(entry, key):
     """Apply the entry's edits, commit, push, PR and comment, in that order."""
+    if "grandchild_pid_file" in entry:
+        grandchild = subprocess.Popen(["sleep", "300"])
+        Path(entry["grandchild_pid_file"]).write_text(str(grandchild.pid))
     for name, content in entry.get("edits", {}).items():
         path = Path(name)
         path.parent.mkdir(parents=True, exist_ok=True)

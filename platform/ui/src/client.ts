@@ -1,0 +1,110 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { components } from "./api";
+
+type Schemas = components["schemas"];
+export type NoteOut = Schemas["NoteOut"];
+export type ProjectOut = Schemas["ProjectOut"];
+export type ProjectDetailOut = Schemas["ProjectDetailOut"];
+export type TaskOut = Schemas["TaskOut"];
+export type TaskDetailOut = Schemas["TaskDetailOut"];
+export type StepOut = Schemas["StepOut"];
+export type SessionOut = Schemas["SessionOut"];
+export type SessionLogEntry = Schemas["SessionLogEntry"];
+export type ConfigOut = Schemas["ConfigOut"];
+
+const RECONNECT_MS = 2000;
+
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(status: number, detail: string) {
+    super(detail);
+    this.status = status;
+  }
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers: Record<string, string> =
+    init?.body === undefined ? {} : { "Content-Type": "application/json" };
+  const response = await fetch(path, { ...init, headers: { ...headers, ...init?.headers } });
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    const detail =
+      typeof body === "object" && body !== null && "detail" in body && typeof body.detail === "string"
+        ? body.detail
+        : response.statusText;
+    throw new ApiError(response.status, detail);
+  }
+  const text = await response.text();
+  return (text === "" ? undefined : JSON.parse(text)) as T;
+}
+
+export function post<T>(path: string, body?: unknown): Promise<T> {
+  return api<T>(path, {
+    method: "POST",
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+/** One WebSocket shared by every live query; it reconnects 2s after a close. */
+const listeners = new Set<() => void>();
+const connection: { socket: WebSocket | null; retry: number | null } = { socket: null, retry: null };
+
+function connect(): void {
+  const scheme = location.protocol === "https:" ? "wss" : "ws";
+  const socket = new WebSocket(`${scheme}://${location.host}/api/ws`);
+  connection.socket = socket;
+  socket.onmessage = () => listeners.forEach((refetch) => refetch());
+  socket.onclose = () => {
+    connection.socket = null;
+    if (listeners.size > 0) {
+      connection.retry = window.setTimeout(connect, RECONNECT_MS);
+    }
+  };
+}
+
+function subscribe(refetch: () => void): () => void {
+  listeners.add(refetch);
+  if (connection.socket === null && connection.retry === null) {
+    connect();
+  }
+  return () => {
+    listeners.delete(refetch);
+    if (listeners.size === 0) {
+      if (connection.retry !== null) {
+        window.clearTimeout(connection.retry);
+        connection.retry = null;
+      }
+      connection.socket?.close();
+    }
+  };
+}
+
+export interface LiveQuery<T> {
+  data: T | undefined;
+  error: string | undefined;
+}
+
+/** GET `path` and refetch on every WebSocket message, including Hello. */
+export function useLiveQuery<T>(path: string): LiveQuery<T> {
+  const [state, setState] = useState<LiveQuery<T>>({ data: undefined, error: undefined });
+  const latest = useRef(0);
+
+  const load = useCallback(() => {
+    const request = ++latest.current;
+    api<T>(path).then(
+      (data) => request === latest.current && setState({ data, error: undefined }),
+      (error: unknown) =>
+        request === latest.current &&
+        setState((previous) => ({ ...previous, error: String(error) })),
+    );
+  }, [path]);
+
+  useEffect(() => {
+    setState({ data: undefined, error: undefined });
+    load();
+    return subscribe(load);
+  }, [load]);
+
+  return state;
+}

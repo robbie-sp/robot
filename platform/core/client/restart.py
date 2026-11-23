@@ -87,5 +87,9 @@ def perform(
     thread = threading.Thread(
         target=run_update, args=(checkout_dir, on_failure), daemon=True
     )
-    thread.start()
+    try:
+        thread.start()
+    except BaseException:
+        _update_running.release()
+        raise
     return thread

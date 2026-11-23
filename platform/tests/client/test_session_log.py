@@ -121,3 +121,23 @@ def test_condense_still_fails_on_a_corrupt_middle_line(tmp_path):
     path.write_text("not json\n" + json.dumps(ASSISTANT_HI) + "\n")
     with pytest.raises(json.JSONDecodeError):
         condense(path)
+
+
+def test_condense_skips_a_multibyte_char_cut_at_the_end(tmp_path):
+    path = tmp_path / "events.jsonl"
+    partial = '{"type": "message_end", "text": "caf\u00e9"}'.replace("\\u00e9", "é")
+    path.write_bytes(json.dumps(ASSISTANT_HI).encode() + b"\n" + partial.encode()[:-3])
+    assert [e.text for e in condense(path)] == ["Hi"]
+
+
+def test_condense_reads_multibyte_text(tmp_path):
+    path = tmp_path / "events.jsonl"
+    event = {
+        "type": "message_end",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "text", "text": "café ✓"}],
+        },
+    }
+    path.write_bytes(json.dumps(event, ensure_ascii=False).encode())
+    assert [e.text for e in condense(path)] == ["café ✓"]

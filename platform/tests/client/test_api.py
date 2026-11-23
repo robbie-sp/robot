@@ -4,13 +4,16 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from starlette.websockets import WebSocketDisconnect
 
 from core.client import restart
-from core.client.app import create_app
+from core.client.app import HELLO, create_app
 from core.client.openapi import schema_json
 from core.history import FactContext, FactRow
 from core.inbox import NoteClearRequested, NoteRaiseRequested, NoteResponse, NoteRow
 
+BASE_URL = "http://127.0.0.1:8765"
+WS_URL = "ws://127.0.0.1:8765/api/ws"
 MANAGER = FactContext(principal="manager:development", app="development")
 
 
@@ -249,11 +252,11 @@ async def test_session_log_condensed(api, core):
 
 def test_ws_receives_fact(core):
     notifier = core.notifier
-    with TestClient(core.app) as client:
+    with TestClient(core.app, base_url=BASE_URL) as client:
         assert client.portal is not None
         running = client.portal.start_task_soon(notifier.run)
         try:
-            with client.websocket_connect("/api/ws") as ws:
+            with client.websocket_connect(WS_URL) as ws:
                 posted = client.post(
                     "/api/notes",
                     json={"text": "Project: x", "repo": "robbie-sp/robot"},
@@ -273,7 +276,7 @@ async def test_static_ui_served_when_dist_exists(core, tmp_path):
     (dist / "index.html").write_text("<html>desk</html>")
     app = create_app(core.services, core.notifier, ui_dist=dist)
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+    async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as c:
         assert (await c.get("/")).text == "<html>desk</html>"
         assert (await c.get("/api/config")).status_code == 200
 
@@ -281,7 +284,7 @@ async def test_static_ui_served_when_dist_exists(core, tmp_path):
 async def test_no_static_ui_without_dist(core, tmp_path):
     app = create_app(core.services, core.notifier, ui_dist=tmp_path / "missing")
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+    async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as c:
         assert (await c.get("/")).status_code == 404
 
 
@@ -293,7 +296,10 @@ def test_openapi_schema_is_deterministic():
 
 
 async def test_ws_first_message_is_hello(core):
-    with TestClient(core.app) as client, client.websocket_connect("/api/ws") as ws:
+    with (
+        TestClient(core.app, base_url=BASE_URL) as client,
+        client.websocket_connect(WS_URL) as ws,
+    ):
         assert ws.receive_json() == {"fact_type": "Hello"}
 
 
@@ -303,9 +309,8 @@ async def test_ws_first_message_is_hello(core):
         ("http://evil.example", 403),
         ("null", 403),
         ("http://localhost:9999", 403),
-        ("http://test", 200),
-        ("http://localhost:8765", 200),
         ("http://127.0.0.1:8765", 200),
+        ("http://localhost:8765", 200),
         (None, 200),
     ],
 )
@@ -338,3 +343,61 @@ async def test_session_log_skips_partial_last_line(api, core):
     r = await api.get("/api/sessions/8/log")
     assert r.status_code == 200
     assert r.json() == [{"kind": "text", "text": "Hi", "tool": None}]
+
+
+@pytest.mark.parametrize(
+    ("host", "status"),
+    [
+        ("127.0.0.1:8765", 200),
+        ("localhost:8765", 200),
+        ("evil.example:8765", 403),
+        ("evil.example", 403),
+        ("127.0.0.1:9999", 403),
+        ("127.0.0.1", 403),
+        ("localhost.evil.example:8765", 403),
+    ],
+)
+async def test_host_header_must_be_local(api, host, status):
+    r = await api.get("/api/config", headers={"Host": host})
+    assert r.status_code == status
+
+
+async def test_foreign_host_post_submits_nothing(api, core):
+    r = await api.post("/api/sources/github/sweep", headers={"Host": "evil.example"})
+    assert r.status_code == 403
+    assert "SweepRequested" not in fact_types(core)
+
+
+@pytest.mark.parametrize("host", ["evil.example:8765", "127.0.0.1:9999"])
+def test_ws_rejects_a_foreign_host(core, host):
+    with (
+        TestClient(core.app, base_url=BASE_URL) as client,
+        pytest.raises(WebSocketDisconnect) as refused,
+        client.websocket_connect(WS_URL, headers={"Host": host}),
+    ):
+        pass
+    assert refused.value.code == 1008
+
+
+@pytest.mark.parametrize(
+    ("origin", "accepted"),
+    [
+        ("http://evil.example", False),
+        ("null", False),
+        ("http://localhost:9999", False),
+        ("http://127.0.0.1:8765", True),
+        ("http://localhost:8765", True),
+    ],
+)
+def test_ws_origin_check(core, origin, accepted):
+    with TestClient(core.app, base_url=BASE_URL) as client:
+        if accepted:
+            with client.websocket_connect(WS_URL, headers={"Origin": origin}) as ws:
+                assert ws.receive_json() == HELLO
+        else:
+            with (
+                pytest.raises(WebSocketDisconnect) as refused,
+                client.websocket_connect(WS_URL, headers={"Origin": origin}),
+            ):
+                pass
+            assert refused.value.code == 1008

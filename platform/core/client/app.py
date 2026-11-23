@@ -63,6 +63,7 @@ ABANDONED_BY_OWNER = "Abandoned by the owner"
 HELLO = {"fact_type": "Hello"}
 READ_ONLY_METHODS = ("GET", "HEAD", "OPTIONS")
 LOCAL_HOSTS = ("localhost", "127.0.0.1")
+WS_POLICY_VIOLATION = 1008
 
 ERROR_STATUS: dict[type[Exception], int] = {
     InvalidNoteResponse: 400,
@@ -80,10 +81,18 @@ def _error_handler(status: int):  # noqa: ANN202
     return handle
 
 
-def _origin_is_allowed(origin: str, request: Request, port: int) -> bool:
-    """Whether a browser page at `origin` may send a command to this Core."""
+def _host_is_allowed(host: str | None, port: int) -> bool:
+    """Whether a request's Host header names this Core on loopback.
+
+    Core binds 127.0.0.1, so any other Host is a DNS-rebinding attempt.
+    """
+    return host is not None and host.lower() in {f"{h}:{port}" for h in LOCAL_HOSTS}
+
+
+def _origin_is_allowed(origin: str, host: str | None, port: int) -> bool:
+    """Whether a browser page at `origin` may talk to this Core."""
     parts = urlsplit(origin)
-    if parts.netloc == request.headers.get("host"):
+    if parts.netloc == host:
         return True
     return parts.hostname in LOCAL_HOSTS and parts.port == port
 
@@ -272,8 +281,17 @@ def _core_routes(app: FastAPI, services: Services, notifier: Notifier) -> None:
                 db, CoreRestartRequested(), FactContext(principal=OWNER)
             )
 
+    port = services.config.port
+
     @app.websocket("/api/ws")
     async def websocket_endpoint(websocket: WebSocket) -> None:
+        host = websocket.headers.get("host")
+        origin = websocket.headers.get("origin")
+        if not _host_is_allowed(host, port) or (
+            origin is not None and not _origin_is_allowed(origin, host, port)
+        ):
+            await websocket.close(code=WS_POLICY_VIOLATION)
+            return
         await websocket.accept()
         await websocket.send_json(HELLO)
         notifier.connect(websocket)
@@ -298,14 +316,18 @@ def create_app(
     app = FastAPI(title="Core")
 
     @app.middleware("http")
-    async def reject_foreign_origins(
+    async def reject_foreign_hosts_and_origins(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
+        port = services.config.port
+        host = request.headers.get("host")
+        if not _host_is_allowed(host, port):
+            return JSONResponse({"detail": "Foreign host"}, status_code=403)
         origin = request.headers.get("origin")
         if (
             origin is not None
             and request.method not in READ_ONLY_METHODS
-            and not _origin_is_allowed(origin, request, services.config.port)
+            and not _origin_is_allowed(origin, host, port)
         ):
             return JSONResponse({"detail": "Foreign origin"}, status_code=403)
         return await call_next(request)

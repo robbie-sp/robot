@@ -6,6 +6,11 @@ import pytest
 from core.client import restart
 
 
+@pytest.fixture(autouse=True)
+def fresh_update_lock(monkeypatch):
+    monkeypatch.setattr(restart, "_update_running", threading.Lock())
+
+
 def make_ui(tmp_path):
     ui = tmp_path / "platform" / "ui"
     (ui / "dist").mkdir(parents=True)
@@ -91,11 +96,26 @@ def test_failed_update_reports_and_does_not_exit(tmp_path, monkeypatch):
 
     monkeypatch.setattr(restart, "update", fail)
     monkeypatch.setattr(restart.os, "_exit", codes.append)
+    assert restart._update_running.acquire(blocking=False)
 
     restart.run_update(tmp_path, errors.append)
 
     assert codes == []
     assert errors == ["RuntimeError: pull failed"]
+    assert not restart._update_running.locked()
+
+
+def test_lock_is_released_when_the_thread_cannot_start(tmp_path, monkeypatch):
+    def refuse(_):
+        msg = "can't start new thread"
+        raise RuntimeError(msg)
+
+    monkeypatch.setattr(restart.threading.Thread, "start", refuse)
+
+    with pytest.raises(RuntimeError, match="can't start"):
+        restart.perform(tmp_path, lambda _: None)
+
+    assert not restart._update_running.locked()
 
 
 def test_a_second_restart_while_one_runs_is_a_no_op(tmp_path, monkeypatch):

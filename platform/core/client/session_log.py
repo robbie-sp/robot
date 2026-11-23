@@ -18,14 +18,15 @@ def condense(events_path: Path) -> list[SessionLogEntry]:
     """Condense pi's `events.jsonl` to the assistant's text and the tools it ran.
 
     pi appends to the file while a Session runs, so a final line that is not
-    yet complete JSON is skipped.
+    yet complete JSON (or ends mid-way through a multibyte character) is
+    skipped.
     """
     entries: list[SessionLogEntry] = []
-    lines = events_path.read_text().splitlines()
+    lines = events_path.read_bytes().splitlines()
     for number, line in enumerate(lines, start=1):
         try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
+            event = json.loads(line.decode())
+        except UnicodeDecodeError, json.JSONDecodeError:
             if number == len(lines):
                 break
             raise

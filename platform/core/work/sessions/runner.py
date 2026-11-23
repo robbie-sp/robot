@@ -3,7 +3,7 @@ import json
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from core.db import transaction
 from core.history import FactContext, append
@@ -48,7 +48,7 @@ class SessionRunner:
         """Pending Steps to start now, oldest first.
 
         At most one active Step per Project, at most `max_sessions` active in all,
-        and only in active Projects.
+        only in active Projects, and a Task's Steps only while the Task is active.
         """
         active_projects = list(
             db.scalars(select(StepRow.project_id).where(StepRow.state == "active"))
@@ -58,7 +58,12 @@ class SessionRunner:
         pending = db.scalars(
             select(StepRow)
             .join(ProjectRow, ProjectRow.id == StepRow.project_id)
-            .where(StepRow.state == "pending", ProjectRow.state == "active")
+            .outerjoin(TaskRow, TaskRow.id == StepRow.task_id)
+            .where(
+                StepRow.state == "pending",
+                ProjectRow.state == "active",
+                or_(StepRow.task_id.is_(None), TaskRow.state == "active"),
+            )
             .order_by(StepRow.id)
         )
         startable: list[StepRow] = []
@@ -84,13 +89,19 @@ class SessionRunner:
                 generation = await bus.wait(generation)
 
     async def _start(self, sessions: asyncio.TaskGroup, step: StepRow) -> None:
-        """Prepare the workdir, record the start, then run the Session in a task."""
+        """Prepare the workdir, record the start, then run the Session in a task.
+
+        The Step is checked again once the workdir is ready, and not started if
+        it, its Project or its Task changed state meanwhile.
+        """
         with transaction(self._services.engine) as db:
             project = db.get_one(ProjectRow, step.project_id)
             task = None if step.task_id is None else db.get_one(TaskRow, step.task_id)
         workdir = await asyncio.to_thread(self._prepare_workdir, project, task)
         with self._services.transaction() as db:
             step = db.get_one(StepRow, step.id)
+            if not self._still_startable(db, step):
+                return
             ctx = self._context(db, step)
             session_id = append(db, SessionStarted(step_id=step.id), ctx).id
             append(db, StepActivated(step_id=step.id), ctx)
@@ -117,6 +128,16 @@ class SessionRunner:
         sessions.create_task(
             self._session(step.id, session_id, spec, artifacts_dir, outcome_path)
         )
+
+    def _still_startable(self, db: Session, step: StepRow) -> bool:
+        """Whether `step` is pending in an active Project, and its Task is active."""
+        if step.state != "pending":
+            return False
+        if db.get_one(ProjectRow, step.project_id).state != "active":
+            return False
+        if step.task_id is None:
+            return True
+        return db.get_one(TaskRow, step.task_id).state == "active"
 
     def _prepare_workdir(self, project: ProjectRow, task: TaskRow | None) -> Path:
         """Make the Step's worktree: the Task's branch, or detached for a Project."""
@@ -225,7 +246,7 @@ class SessionRunner:
             return f"no outcome written to {outcome_path}"
         try:
             data = json.loads(outcome_path.read_text())
-        except json.JSONDecodeError as exc:
+        except ValueError as exc:  # JSONDecodeError or UnicodeDecodeError
             return f"outcome is not valid JSON: {exc}"
         app = db.get_one(ProjectRow, step.project_id).app
         try:

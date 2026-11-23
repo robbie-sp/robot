@@ -7,13 +7,15 @@ Step (empty `DEV_TASK_ID`), else `DEV_STEP_KIND`. Each prompt consumes the next
 entry of its kind; the counters, and the PR opened on each branch, live in
 `<scenario>.state` under the lock `<scenario>.lock`.
 
-An entry: `{"behaviour": "normal"|"crash"|"hang"|"no_outcome"|"bad_json",
+An entry: `{"behaviour": "normal"|"crash"|"hang"|"no_outcome"|"bad_json"|
+"handled",
 "edits": {path: content}, "commit": bool, "push": bool, "open_pr": bool,
 "comment": str|null, "outcome": {...}, "emit": [raw lines]}`. In the outcome,
 the value `"$PR"` becomes the branch's PR number and `"$SHA"` the HEAD commit.
 An emitted dialog `extension_ui_request` must be answered by exactly
 `{"type": "extension_ui_response", "id": <its id>, "cancelled": true}`, or the
-fake exits with code 3 without settling.
+fake exits with code 3 without settling. `handled` answers the prompt with
+disposition `handled` and starts no run.
 """
 
 import fcntl
@@ -142,18 +144,20 @@ def emit(lines):
 
 
 def prompt(command):
+    key = kind_key()
+    entry = take_entry(key)
+    behaviour = entry.get("behaviour", "normal")
     send(
         {
             "id": command.get("id"),
             "type": "response",
             "command": "prompt",
             "success": True,
-            "data": {"disposition": "started"},
+            "data": {"disposition": "handled" if behaviour == "handled" else "started"},
         }
     )
-    key = kind_key()
-    entry = take_entry(key)
-    behaviour = entry.get("behaviour", "normal")
+    if behaviour == "handled":
+        return
     send({"type": "agent_start"})
     emit(entry.get("emit", []))
     if behaviour == "crash":

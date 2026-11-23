@@ -119,6 +119,15 @@ async def _converse(pi: _Protocol, prompt: str, progress: _Progress) -> None:
             case {"type": "response", "id": "p1", "success": False, "error": error}:
                 progress.error = f"pi rejected the prompt: {error}"
                 return
+            case {
+                "type": "response",
+                "id": "p1",
+                "success": True,
+                "data": {"disposition": "handled"},
+            }:
+                # pi ran the prompt as a command: no run starts, so none settles.
+                progress.error = "pi handled the prompt without starting a run"
+                return
             case _:
                 pass
 
@@ -200,7 +209,10 @@ async def run_pi(
                 timed_out = True
                 await pi.send({"type": "abort"})
             await _shut_down(process, pi)
-            await reader
+            try:
+                await asyncio.wait_for(reader, SHUTDOWN_GRACE_S)
+            except TimeoutError:
+                reader.cancel()
         finally:
             # On cancellation or an error, never leave pi running.
             reader.cancel()

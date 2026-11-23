@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sys
 import time
@@ -5,6 +6,7 @@ import time
 from session_support import FAKE_PI, write_scenario
 
 from core.work.sessions.app import SessionSpec
+from core.work.sessions.harness import pi as pi_harness
 from core.work.sessions.harness import run_pi
 
 PI_COMMAND = [sys.executable, str(FAKE_PI)]
@@ -179,5 +181,43 @@ async def test_extension_ui_cancelled(tmp_path, monkeypatch):
 
     # The fake pi exits without settling unless the confirm, and only the
     # confirm, is answered with a cancellation.
+    assert result.settled
+    assert result.error is None
+
+
+async def test_handled_prompt_ends_session(tmp_path, monkeypatch):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"behaviour": "handled"}]},
+    )
+    started = time.monotonic()
+
+    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_COMMAND, [])
+
+    assert time.monotonic() - started < 10
+    assert not result.settled
+    assert not result.timed_out
+    assert result.error == "pi handled the prompt without starting a run"
+
+
+async def test_shutdown_bounds_reader(tmp_path, monkeypatch):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
+    )
+    monkeypatch.setattr(pi_harness, "SHUTDOWN_GRACE_S", 0.5)
+    read = pi_harness._Protocol.read
+
+    async def read_then_hang(self):
+        await read(self)
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(pi_harness._Protocol, "read", read_then_hang)
+
+    async with asyncio.timeout(10):
+        result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_COMMAND, [])
+
     assert result.settled
     assert result.error is None

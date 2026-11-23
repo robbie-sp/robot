@@ -1,3 +1,4 @@
+import asyncio
 import json
 from dataclasses import replace
 
@@ -20,6 +21,7 @@ from core.work import (
     StepFailed,
     StepInterrupted,
     StepRow,
+    TaskAbandonRequested,
     TaskPrRecorded,
     TaskRow,
 )
@@ -54,9 +56,11 @@ def settled(**changes):
 
 
 def finish(env, step_id, session_id, outcome, result=None):
-    """Write `outcome` (JSON-encoded unless a str) and run `finish` on it."""
+    """Write `outcome` (raw if str or bytes, else JSON) and run `finish` on it."""
     outcome_path = env.tmp_path / f"outcome-{session_id}.json"
-    if outcome is not None:
+    if isinstance(outcome, bytes):
+        outcome_path.write_bytes(outcome)
+    elif outcome is not None:
         text = outcome if isinstance(outcome, str) else json.dumps(outcome)
         outcome_path.write_text(text)
     with env.services.transaction() as db:
@@ -216,6 +220,7 @@ def test_invalid_outcome_fails_step(runner_env):
     [
         (None, {}, "no outcome written to {path}"),
         ("{not json", {}, "outcome is not valid JSON: "),
+        (b'{"status": "\xff"}', {}, "outcome is not valid JSON: "),
         (
             {"status": "done", "summary": "s"},
             {"settled": False, "exit_code": 1, "error": "pi exited"},
@@ -378,3 +383,45 @@ def test_recover_marks_interrupted(runner_env):
         assert db.get_one(SessionRow, running_session).state == "interrupted"
         assert db.get_one(StepRow, running_step).state == "interrupted"
         assert db.get_one(SessionRow, ended_session).state == "ended"
+
+
+def test_abandoned_task_step_not_startable(runner_env):
+    router = runner_env.services.router
+    with runner_env.services.transaction() as db:
+        project_id = create_project(db, router)
+        task_id = add_task(db, router, project_id)
+        step_id = start_step(db, router, project_id, task_id=task_id, kind="execute")
+        assert db.get_one(TaskRow, task_id).state == "active"
+        assert [step.id for step in runner_env.runner.startable(db)] == [step_id]
+
+        router.submit(db, TaskAbandonRequested(task_id=task_id, reason="x"), MANAGER)
+
+        assert db.get_one(TaskRow, task_id).state == "abandoned"
+        assert db.get_one(StepRow, step_id).state == "pending"
+        assert runner_env.runner.startable(db) == []
+
+
+async def test_project_abandoned_before_activation_gets_no_session(runner_env):
+    services = runner_env.services
+    runner = runner_env.runner
+    with services.transaction() as db:
+        project_id = create_project(db, services.router)
+        step_id = start_step(db, services.router, project_id)
+        (step,) = runner.startable(db)
+    prepare = runner._prepare_workdir
+
+    def abandon_then_prepare(project, task):
+        with services.transaction() as db:
+            services.router.submit(
+                db, ProjectAbandonRequested(project_id=project_id, reason="x"), MANAGER
+            )
+        return prepare(project, task)
+
+    runner_env.monkeypatch.setattr(runner, "_prepare_workdir", abandon_then_prepare)
+
+    async with asyncio.TaskGroup() as sessions:
+        await runner._start(sessions, step)
+
+    with services.transaction() as db:
+        assert facts_of(db, "SessionStarted", "StepActivated") == []
+        assert db.get_one(StepRow, step_id).state == "pending"

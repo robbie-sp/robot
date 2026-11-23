@@ -1,0 +1,159 @@
+from typing import TYPE_CHECKING, Literal, cast
+
+from sqlalchemy import or_, select
+
+from core.client.schemas import (
+    FactOut,
+    ItemOut,
+    NoteOut,
+    ProjectDetailOut,
+    ProjectOut,
+    RequestOut,
+    SessionOut,
+    StepOut,
+    TaskDetailOut,
+    TaskOut,
+)
+from core.history import FactRow
+from core.inbox import NoteRow
+from core.route import RequestRow
+from core.sources import ItemRow
+from core.work import ProjectRow, SessionRow, StepRow, TaskRow
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sqlalchemy.orm import Session
+
+    from core.work import StepKind
+
+
+def notes(db: Session, state: Literal["open", "all"]) -> list[NoteOut]:
+    """Return Notes, newest first; only the open ones for `state == "open"`."""
+    query = select(NoteRow).order_by(NoteRow.id.desc())
+    if state == "open":
+        query = query.where(NoteRow.state == "open")
+    return [NoteOut.model_validate(row) for row in db.scalars(query)]
+
+
+def _steps(db: Session, rows: Sequence[StepRow]) -> list[StepOut]:
+    sessions = db.scalars(
+        select(SessionRow)
+        .where(SessionRow.step_id.in_([row.id for row in rows]))
+        .order_by(SessionRow.id)
+    )
+    by_step: dict[int, list[SessionOut]] = {row.id: [] for row in rows}
+    for session in sessions:
+        by_step[session.step_id].append(SessionOut.model_validate(session))
+    return [
+        StepOut(
+            id=row.id,
+            project_id=row.project_id,
+            task_id=row.task_id,
+            kind=cast("StepKind", row.kind),
+            state=row.state,
+            input=row.input,
+            result=row.result,
+            sessions=by_step[row.id],
+        )
+        for row in rows
+    ]
+
+
+def _task(db: Session, row: TaskRow) -> TaskOut:
+    task = TaskOut.model_validate(row)
+    latest = db.scalars(
+        select(StepRow).where(StepRow.task_id == row.id).order_by(StepRow.id.desc())
+    ).first()
+    if latest is not None:
+        task.current_step_kind = cast("StepKind", latest.kind)
+        task.current_step_state = latest.state
+    return task
+
+
+def tasks(db: Session, state: str | None) -> list[TaskOut]:
+    """Tasks in id order; only those in `state` when it is given."""
+    query = select(TaskRow).order_by(TaskRow.id)
+    if state is not None:
+        query = query.where(TaskRow.state == state)
+    return [_task(db, row) for row in db.scalars(query)]
+
+
+def projects(db: Session) -> list[ProjectOut]:
+    """Projects, most recently active first."""
+    rows = db.scalars(select(ProjectRow).order_by(ProjectRow.last_activity_at.desc()))
+    return [ProjectOut.model_validate(row) for row in rows]
+
+
+def project_detail(db: Session, project_id: int) -> ProjectDetailOut | None:
+    """Return a Project with its Tasks in position order and its plan Steps."""
+    project = db.get(ProjectRow, project_id)
+    if project is None:
+        return None
+    task_rows = db.scalars(
+        select(TaskRow)
+        .where(TaskRow.project_id == project_id)
+        .order_by(TaskRow.position)
+    )
+    plan_steps = db.scalars(
+        select(StepRow)
+        .where(StepRow.project_id == project_id, StepRow.task_id.is_(None))
+        .order_by(StepRow.id)
+    ).all()
+    return ProjectDetailOut(
+        **ProjectOut.model_validate(project).model_dump(),
+        tasks=[_task(db, row) for row in task_rows],
+        plan_steps=_steps(db, plan_steps),
+    )
+
+
+def task_detail(db: Session, task_id: int) -> TaskDetailOut | None:
+    """Return a Task with its Steps, Requests, items, Notes and Facts."""
+    task = db.get(TaskRow, task_id)
+    if task is None:
+        return None
+    step_rows = db.scalars(
+        select(StepRow).where(StepRow.task_id == task_id).order_by(StepRow.id)
+    ).all()
+    # A Task's own id is the id of its TaskCreated Fact, which names no Task.
+    fact_rows = db.scalars(
+        select(FactRow)
+        .where(or_(FactRow.task_id == task_id, FactRow.id == task_id))
+        .order_by(FactRow.id)
+    ).all()
+    request_rows = db.execute(
+        select(RequestRow, FactRow)
+        .join(FactRow, FactRow.id == RequestRow.id)
+        .where(FactRow.task_id == task_id)
+        .order_by(RequestRow.id)
+    )
+    return TaskDetailOut(
+        **_task(db, task).model_dump(),
+        steps=_steps(db, step_rows),
+        requests=[
+            RequestOut(
+                id=request.id,
+                type=request.type,
+                principal=request.principal,
+                gate=request.gate,
+                state=request.state,
+                note_id=request.note_id,
+                at=fact.at,
+                payload=fact.payload,
+            )
+            for request, fact in request_rows
+        ],
+        items=[
+            ItemOut.model_validate(row)
+            for row in db.scalars(
+                select(ItemRow).where(ItemRow.task_id == task_id).order_by(ItemRow.id)
+            )
+        ],
+        notes=[
+            NoteOut.model_validate(row)
+            for row in db.scalars(
+                select(NoteRow).where(NoteRow.task_id == task_id).order_by(NoteRow.id)
+            )
+        ],
+        facts=[FactOut.model_validate(row) for row in fact_rows],
+    )

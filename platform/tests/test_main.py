@@ -1,0 +1,159 @@
+import asyncio
+
+import pytest
+import uvicorn
+from sqlalchemy import select
+
+import core.__main__ as entry
+from core.config import Config
+from core.history import FactContext, SubscriberRunner
+from core.inbox import NoteRaiseRequested
+from core.wiring import build_core, run_core
+from core.work import SessionRow
+
+MANAGER = FactContext(principal="manager:development", app="development")
+
+
+class Serve:
+    """Replaces uvicorn.Server; `serve` runs the test's behaviour then returns."""
+
+    def __init__(self, monkeypatch):
+        self.configs = []
+        self._monkeypatch = monkeypatch
+
+    def __call__(self, behaviour):
+        configs = self.configs
+
+        class FakeServer:
+            def __init__(self, config):
+                configs.append(config)
+
+            async def serve(self):
+                await behaviour()
+
+        self._monkeypatch.setattr(uvicorn, "Server", FakeServer)
+
+
+@pytest.fixture
+def serve(monkeypatch):
+    return Serve(monkeypatch)
+
+
+class Recorder:
+    name = "recorder"
+
+    def __init__(self):
+        self.seen = []
+
+    def handle(self, db, fact):
+        self.seen.append(fact.type)
+
+
+class FailsOnNote:
+    name = "fails"
+
+    def handle(self, db, fact):
+        if fact.type == "NoteRaiseRequested":
+            msg = "boom"
+            raise RuntimeError(msg)
+
+
+def raise_note(core):
+    with core.services.transaction() as db:
+        core.services.router.submit(
+            db, NoteRaiseRequested(kind="info", title="t", body_md="b"), MANAGER
+        )
+
+
+def test_build_core_wires_manager(core):
+    assert [s.name for s in core.subscribers.subscribers] == ["manager:development"]
+
+
+async def test_run_core_recovers_sessions_before_serving(core, dev_state, serve):
+    states = []
+
+    async def behaviour():
+        with core.services.transaction() as db:
+            states.extend(db.scalars(select(SessionRow.state)))
+
+    serve(behaviour)
+
+    await run_core(core)
+
+    assert states == ["interrupted"]
+    (config,) = serve.configs
+    assert (config.host, config.port) == ("127.0.0.1", 8765)
+
+
+async def test_run_core_catches_up_subscribers_before_serving(core, serve):
+    raise_note(core)
+    recorder = Recorder()
+    core.subscribers = SubscriberRunner(
+        core.services.engine, core.services.bus, [recorder]
+    )
+    seen_at_serve = []
+
+    async def behaviour():
+        seen_at_serve.extend(recorder.seen)
+
+    serve(behaviour)
+
+    await run_core(core)
+
+    assert seen_at_serve[:2] == ["NoteRaiseRequested", "RequestAllowed"]
+
+
+async def test_run_core_fails_when_a_subscriber_stops(core, serve):
+    core.subscribers = SubscriberRunner(
+        core.services.engine, core.services.bus, [FailsOnNote()]
+    )
+
+    async def behaviour():
+        await asyncio.to_thread(raise_note, core)
+        await asyncio.sleep(30)
+
+    serve(behaviour)
+
+    with pytest.raises(ExceptionGroup) as raised:
+        await asyncio.wait_for(run_core(core), 10)
+
+    assert raised.group_contains(RuntimeError, match="fails")
+    assert core.subscribers.stopped == {"fails": "boom"}
+
+
+async def test_run_core_fails_when_a_loop_raises(core, serve, monkeypatch):
+    async def boom():
+        msg = "sessions died"
+        raise RuntimeError(msg)
+
+    async def behaviour():
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(core.sessions, "run", boom)
+    serve(behaviour)
+
+    with pytest.raises(ExceptionGroup) as raised:
+        await asyncio.wait_for(run_core(core), 10)
+
+    assert raised.group_contains(RuntimeError, match="sessions died")
+
+
+def test_main_loads_config_builds_and_runs_core(monkeypatch, tmp_path):
+    config = Config(runtime_dir=tmp_path)
+    calls = []
+
+    async def fake_run_core(core):
+        calls.append(("run", core))
+
+    monkeypatch.setattr(entry, "load_config", lambda: config)
+    monkeypatch.setattr(entry, "build_core", lambda c: ("core", c))
+    monkeypatch.setattr(entry, "run_core", fake_run_core)
+
+    entry.main()
+
+    assert calls == [("run", ("core", config))]
+
+
+def test_build_core_default_github(tmp_path):
+    core = build_core(Config(runtime_dir=tmp_path / "runtime"))
+    core.services.engine.dispose()

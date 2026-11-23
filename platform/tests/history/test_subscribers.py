@@ -125,3 +125,22 @@ async def test_run_is_idle_when_there_are_no_facts(engine):
     finally:
         task.cancel()
     assert bus.generation == 0
+
+
+async def test_failed_event_is_set_when_a_subscriber_stops(engine):
+    bus = Bus()
+    runner = SubscriberRunner(engine, bus, [FailsOnSecond()])
+    add_things(engine, 3)
+    task = asyncio.create_task(runner.run())
+    try:
+        await asyncio.wait_for(runner.failed.wait(), 5)
+    finally:
+        task.cancel()
+    assert runner.stopped == {"fails": "boom"}
+
+
+def test_catch_up_all_catches_up_every_subscriber(engine):
+    runner = SubscriberRunner(engine, Bus(), [Echoer(), FailsOnSecond()])
+    add_things(engine, 1)
+    with pytest.raises(RuntimeError, match="boom"):
+        runner.catch_up_all()

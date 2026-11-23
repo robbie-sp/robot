@@ -1,0 +1,269 @@
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal, NoReturn
+
+from fastapi import (
+    FastAPI,
+    HTTPException,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+)
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
+
+from core.client import queries
+from core.client.requests import CoreRestartRequested
+from core.client.schemas import (
+    AbandonIn,
+    AnswerNoteIn,
+    ConfigOut,
+    NoteOut,
+    ProjectDetailOut,
+    ProjectOut,
+    RaiseNoteIn,
+    SessionLogEntry,
+    TaskDetailOut,
+    TaskOut,
+)
+from core.client.session_log import condense
+from core.history import FactContext
+from core.inbox import (
+    InvalidNoteResponse,
+    InvalidOwnerNote,
+    NoteAnswerRequested,
+    NoteNotOpen,
+    NoteRaiseRequested,
+    NoteRow,
+)
+from core.policy import ScopeDenied
+from core.sources import SweepRequested
+from core.work import (
+    ProjectAbandonRequested,
+    ProjectRow,
+    TaskAbandonRequested,
+    TaskNotOpen,
+    TaskRow,
+)
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from core.notifier import Notifier
+    from core.services import Services
+
+UI_DIST = Path(__file__).resolve().parents[2] / "ui" / "dist"
+OWNER = "owner"
+ABANDONED_BY_OWNER = "Abandoned by the owner"
+
+ERROR_STATUS: dict[type[Exception], int] = {
+    InvalidNoteResponse: 400,
+    InvalidOwnerNote: 400,
+    ScopeDenied: 403,
+    NoteNotOpen: 409,
+    TaskNotOpen: 409,
+}
+
+
+def _error_handler(status: int):  # noqa: ANN202
+    async def handle(_request: Request, exc: Exception) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=status)
+
+    return handle
+
+
+def _not_found(what: str, entity_id: int) -> NoReturn:
+    detail = f"{what} {entity_id} does not exist"
+    raise HTTPException(404, detail)
+
+
+def _project(db: Session, project_id: int) -> ProjectDetailOut:
+    project = queries.project_detail(db, project_id)
+    if project is None:
+        _not_found("Project", project_id)
+    return project
+
+
+def _task(db: Session, task_id: int) -> TaskDetailOut:
+    task = queries.task_detail(db, task_id)
+    if task is None:
+        _not_found("Task", task_id)
+    return task
+
+
+def _note_routes(app: FastAPI, services: Services) -> None:
+    router = services.router
+
+    @app.get("/api/notes")
+    def list_notes(state: Literal["open", "all"] = "open") -> list[NoteOut]:
+        with services.transaction() as db:
+            return queries.notes(db, state)
+
+    @app.get("/api/notes/{note_id}")
+    def get_note(note_id: int) -> NoteOut:
+        with services.transaction() as db:
+            note = db.get(NoteRow, note_id)
+            if note is None:
+                _not_found("Note", note_id)
+            return NoteOut.model_validate(note)
+
+    @app.post("/api/notes")
+    def raise_note(body: RaiseNoteIn) -> NoteOut:
+        with services.transaction() as db:
+            router.submit(
+                db,
+                NoteRaiseRequested(
+                    kind=None,
+                    title=body.text.strip().splitlines()[0],
+                    body_md=body.text,
+                    target_repo=body.repo,
+                    target_project_id=body.project_id,
+                ),
+                FactContext(principal=OWNER),
+            )
+            note_id = db.scalars(select(NoteRow.id).order_by(NoteRow.id.desc())).one()
+            return NoteOut.model_validate(db.get_one(NoteRow, note_id))
+
+    @app.post("/api/notes/{note_id}/answer")
+    def answer_note(note_id: int, body: AnswerNoteIn) -> NoteOut:
+        with services.transaction() as db:
+            if db.get(NoteRow, note_id) is None:
+                _not_found("Note", note_id)
+            ctx = FactContext(principal=OWNER)
+            router.submit(
+                db,
+                NoteAnswerRequested(
+                    note_id=note_id, response=body.response, text=body.text
+                ),
+                ctx,
+            )
+            if body.response == "restart_now":
+                router.submit(db, CoreRestartRequested(), ctx)
+            return NoteOut.model_validate(db.get_one(NoteRow, note_id))
+
+
+def _project_routes(app: FastAPI, services: Services) -> None:
+    router = services.router
+
+    @app.get("/api/projects")
+    def list_projects() -> list[ProjectOut]:
+        with services.transaction() as db:
+            return queries.projects(db)
+
+    @app.get("/api/projects/{project_id}")
+    def get_project(project_id: int) -> ProjectDetailOut:
+        with services.transaction() as db:
+            return _project(db, project_id)
+
+    @app.post("/api/projects/{project_id}/abandon")
+    def abandon_project(project_id: int, body: AbandonIn) -> ProjectDetailOut:
+        with services.transaction() as db:
+            project = db.get(ProjectRow, project_id)
+            if project is None:
+                _not_found("Project", project_id)
+            router.submit(
+                db,
+                ProjectAbandonRequested(
+                    project_id=project_id, reason=body.reason or ABANDONED_BY_OWNER
+                ),
+                FactContext(principal=OWNER, app=project.app, project_id=project_id),
+            )
+            return _project(db, project_id)
+
+
+def _task_routes(app: FastAPI, services: Services) -> None:
+    router = services.router
+
+    @app.get("/api/tasks")
+    def list_tasks(state: str | None = None) -> list[TaskOut]:
+        with services.transaction() as db:
+            return queries.tasks(db, state)
+
+    @app.get("/api/tasks/{task_id}")
+    def get_task(task_id: int) -> TaskDetailOut:
+        with services.transaction() as db:
+            return _task(db, task_id)
+
+    @app.post("/api/tasks/{task_id}/abandon")
+    def abandon_task(task_id: int, body: AbandonIn) -> TaskDetailOut:
+        with services.transaction() as db:
+            task = db.get(TaskRow, task_id)
+            if task is None:
+                _not_found("Task", task_id)
+            router.submit(
+                db,
+                TaskAbandonRequested(
+                    task_id=task_id, reason=body.reason or ABANDONED_BY_OWNER
+                ),
+                FactContext(
+                    principal=OWNER,
+                    app=task.app,
+                    project_id=task.project_id,
+                    task_id=task_id,
+                ),
+            )
+            return _task(db, task_id)
+
+    @app.get("/api/sessions/{session_id}/log")
+    def get_session_log(session_id: int) -> list[SessionLogEntry]:
+        events = (
+            services.config.runtime_dir
+            / "artifacts"
+            / "sessions"
+            / str(session_id)
+            / "events.jsonl"
+        )
+        if not events.exists():
+            _not_found("Session log", session_id)
+        return condense(events)
+
+
+def _core_routes(app: FastAPI, services: Services, notifier: Notifier) -> None:
+    @app.get("/api/config")
+    def get_config() -> ConfigOut:
+        return ConfigOut(repos=services.config.repos)
+
+    @app.post("/api/sources/github/sweep")
+    def sweep() -> None:
+        with services.transaction() as db:
+            services.router.submit(db, SweepRequested(), FactContext(principal=OWNER))
+
+    @app.post("/api/core/restart")
+    def restart() -> None:
+        with services.transaction() as db:
+            services.router.submit(
+                db, CoreRestartRequested(), FactContext(principal=OWNER)
+            )
+
+    @app.websocket("/api/ws")
+    async def websocket_endpoint(websocket: WebSocket) -> None:
+        await websocket.accept()
+        notifier.connect(websocket)
+        try:
+            while True:
+                await websocket.receive_text()
+        except WebSocketDisconnect:
+            pass
+        finally:
+            notifier.disconnect(websocket)
+
+
+def create_app(
+    services: Services, notifier: Notifier, ui_dist: Path = UI_DIST
+) -> FastAPI:
+    """Build the HTTP API, the WebSocket and, if built, the UI.
+
+    Handlers are plain functions, which FastAPI runs on its thread pool, so
+    SQLite never blocks the event loop. Each command submits a Request from
+    the owner in one transaction.
+    """
+    app = FastAPI(title="Core")
+    for error, status in ERROR_STATUS.items():
+        app.add_exception_handler(error, _error_handler(status))
+    _core_routes(app, services, notifier)
+    _note_routes(app, services)
+    _project_routes(app, services)
+    _task_routes(app, services)
+    if ui_dist.is_dir():
+        app.mount("/", StaticFiles(directory=ui_dist, html=True), name="ui")
+    return app

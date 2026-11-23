@@ -1,0 +1,276 @@
+import json
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from core.client import restart
+from core.client.app import create_app
+from core.client.openapi import schema_json
+from core.history import FactContext, FactRow
+from core.inbox import NoteClearRequested, NoteRaiseRequested, NoteResponse, NoteRow
+
+MANAGER = FactContext(principal="manager:development", app="development")
+
+
+def manager_note(core, *response_ids):
+    with core.services.transaction() as db:
+        core.services.router.submit(
+            db,
+            NoteRaiseRequested(
+                kind="decide",
+                title="Restart?",
+                body_md="Core changed.",
+                responses=[NoteResponse(id=r, label=r) for r in response_ids],
+            ),
+            MANAGER,
+        )
+        return db.scalars(select(NoteRow.id).order_by(NoteRow.id.desc())).first()
+
+
+def fact_types(core):
+    with core.services.transaction() as db:
+        return list(db.scalars(select(FactRow.type).order_by(FactRow.id)))
+
+
+async def test_config_lists_repos(api):
+    r = await api.get("/api/config")
+    assert r.json() == {"repos": ["robbie-sp/robot"]}
+
+
+async def test_raise_note_new_project(api):
+    r = await api.post(
+        "/api/notes", json={"text": "Project: x\nmore", "repo": "robbie-sp/robot"}
+    )
+    assert r.status_code == 200
+    note = r.json()
+    assert note["title"] == "Project: x"
+    assert note["body_md"] == "Project: x\nmore"
+    assert note["kind"] is None
+    assert note["state"] == "open"
+    assert note["target_repo"] == "robbie-sp/robot"
+
+
+async def test_raise_note_bad_repo_400(api):
+    r = await api.post("/api/notes", json={"text": "x", "repo": "other/repo"})
+    assert r.status_code == 400
+
+
+async def test_raise_note_without_target_400(api):
+    r = await api.post("/api/notes", json={"text": "x"})
+    assert r.status_code == 400
+
+
+async def test_raise_note_about_project(api, dev_state):
+    r = await api.post(
+        "/api/notes", json={"text": "Change", "project_id": dev_state["project_id"]}
+    )
+    assert r.status_code == 200
+    assert r.json()["target_project_id"] == dev_state["project_id"]
+
+
+async def test_notes_filter_by_state(api, core):
+    open_id = manager_note(core, "ack")
+    cleared_id = manager_note(core, "ack")
+    with core.services.transaction() as db:
+        core.services.router.submit(
+            db, NoteClearRequested(note_id=cleared_id, reason="done"), MANAGER
+        )
+    open_notes = (await api.get("/api/notes")).json()
+    all_notes = (await api.get("/api/notes", params={"state": "all"})).json()
+    assert [n["id"] for n in open_notes] == [open_id]
+    assert {n["id"] for n in all_notes} == {open_id, cleared_id}
+
+
+async def test_get_note_and_404(api, core):
+    note_id = manager_note(core, "ack")
+    assert (await api.get(f"/api/notes/{note_id}")).json()["id"] == note_id
+    assert (await api.get("/api/notes/9999")).status_code == 404
+
+
+async def test_answer_note(api, core):
+    note_id = manager_note(core, "ack")
+    r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "ack"})
+    assert r.status_code == 200
+    assert r.json()["state"] == "answered"
+    assert r.json()["answer"] == {"response": "ack", "text": None}
+
+
+async def test_answer_cleared_note_409(api, core, dev_state):
+    note_id = manager_note(core, "ack")
+    with core.services.transaction() as db:
+        core.services.router.submit(
+            db, NoteClearRequested(note_id=note_id, reason="done"), MANAGER
+        )
+    r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "ack"})
+    assert r.status_code == 409
+
+
+async def test_answer_unknown_response_400(api, core):
+    note_id = manager_note(core, "ack")
+    r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "nope"})
+    assert r.status_code == 400
+
+
+async def test_answer_unknown_note_404(api):
+    r = await api.post("/api/notes/9999/answer", json={"response": "ack"})
+    assert r.status_code == 404
+
+
+async def test_answer_restart_now_submits_restart(api, core, monkeypatch):
+    calls = []
+    monkeypatch.setattr(restart, "perform", calls.append)
+    note_id = manager_note(core, "restart_now", "later")
+    r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "restart_now"})
+    assert r.status_code == 200
+    assert calls == [core.services.config.checkout_dir]
+    assert "CoreRestartRequested" in fact_types(core)
+
+
+async def test_answer_later_does_not_restart(api, core, monkeypatch):
+    monkeypatch.setattr(restart, "perform", lambda _: pytest.fail("restarted"))
+    note_id = manager_note(core, "restart_now", "later")
+    r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "later"})
+    assert r.status_code == 200
+
+
+async def test_core_restart_endpoint(api, core, monkeypatch):
+    calls = []
+    monkeypatch.setattr(restart, "perform", calls.append)
+    r = await api.post("/api/core/restart")
+    assert r.status_code == 200
+    assert len(calls) == 1
+    assert "CoreRestartRequested" in fact_types(core)
+
+
+async def test_sweep_endpoint_submits_request(api, core):
+    r = await api.post("/api/sources/github/sweep")
+    assert r.status_code == 200
+    assert "SweepRequested" in fact_types(core)
+
+
+async def test_projects_list_and_detail(api, dev_state):
+    (listed,) = (await api.get("/api/projects")).json()
+    assert listed["id"] == dev_state["project_id"]
+    detail = (await api.get(f"/api/projects/{dev_state['project_id']}")).json()
+    assert [t["title"] for t in detail["tasks"]] == ["One", "Clean up design documents"]
+    assert detail["tasks"][0]["current_step_kind"] == "plan"
+    (plan_step,) = detail["plan_steps"]
+    assert (plan_step["kind"], plan_step["task_id"]) == ("plan", None)
+    assert (await api.get("/api/projects/9999")).status_code == 404
+
+
+async def test_tasks_list_filters_by_state(api, dev_state):
+    all_tasks = (await api.get("/api/tasks")).json()
+    active = (await api.get("/api/tasks", params={"state": "active"})).json()
+    assert len(all_tasks) == 2
+    assert [t["id"] for t in active] == [dev_state["task_id"]]
+
+
+async def test_task_detail_includes_steps_and_facts(api, dev_state):
+    r = await api.get(f"/api/tasks/{dev_state['task_id']}")
+    assert r.status_code == 200
+    detail = r.json()
+    (step,) = detail["steps"]
+    assert step["id"] == dev_state["step_id"]
+    assert step["kind"] == "plan"
+    (session,) = step["sessions"]
+    assert session["state"] == "running"
+    assert detail["facts"][0]["type"] == "TaskCreated"
+    assert "StepCreated" in [f["type"] for f in detail["facts"]]
+    assert [r["type"] for r in detail["requests"]] == ["StepStartRequested"]
+    assert detail["items"] == []
+    assert detail["notes"] == []
+
+
+async def test_task_detail_404(api):
+    assert (await api.get("/api/tasks/9999")).status_code == 404
+
+
+async def test_abandon_task(api, dev_state):
+    task_id = dev_state["task_id"]
+    r = await api.post(f"/api/tasks/{task_id}/abandon", json={"reason": "no"})
+    assert r.status_code == 200
+    assert (await api.get(f"/api/tasks/{task_id}")).json()["state"] == "abandoned"
+    again = await api.post(f"/api/tasks/{task_id}/abandon", json={})
+    assert again.status_code == 409
+
+
+async def test_abandon_unknown_task_404(api):
+    assert (await api.post("/api/tasks/9999/abandon", json={})).status_code == 404
+
+
+async def test_abandon_project(api, dev_state):
+    project_id = dev_state["project_id"]
+    r = await api.post(f"/api/projects/{project_id}/abandon", json={"reason": "no"})
+    assert r.status_code == 200
+    assert r.json()["state"] == "abandoned"
+
+
+async def test_session_log_404_without_session(api):
+    assert (await api.get("/api/sessions/9999/log")).status_code == 404
+
+
+async def test_session_log_condensed(api, core):
+    session_dir = core.services.config.runtime_dir / "artifacts" / "sessions" / "7"
+    session_dir.mkdir(parents=True)
+    events = [
+        {
+            "type": "message_end",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Hi"}],
+            },
+        }
+    ]
+    (session_dir / "events.jsonl").write_text(
+        "\n".join(json.dumps(e) for e in events) + "\n"
+    )
+    r = await api.get("/api/sessions/7/log")
+    assert r.json() == [{"kind": "text", "text": "Hi", "tool": None}]
+
+
+def test_ws_receives_fact(core):
+    notifier = core.notifier
+    with TestClient(core.app) as client:
+        assert client.portal is not None
+        running = client.portal.start_task_soon(notifier.run)
+        try:
+            with client.websocket_connect("/api/ws") as ws:
+                posted = client.post(
+                    "/api/notes",
+                    json={"text": "Project: x", "repo": "robbie-sp/robot"},
+                )
+                note_id = posted.json()["id"]
+                messages = [ws.receive_json() for _ in range(4)]
+        finally:
+            running.cancel()
+    raised = next(m for m in messages if m["fact_type"] == "NoteRaised")
+    assert raised["note_id"] == note_id
+    assert set(raised) == {"fact_type", "fact_id", "project_id", "task_id", "note_id"}
+
+
+async def test_static_ui_served_when_dist_exists(core, tmp_path):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<html>desk</html>")
+    app = create_app(core.services, core.notifier, ui_dist=dist)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        assert (await c.get("/")).text == "<html>desk</html>"
+        assert (await c.get("/api/config")).status_code == 200
+
+
+async def test_no_static_ui_without_dist(core, tmp_path):
+    app = create_app(core.services, core.notifier, ui_dist=tmp_path / "missing")
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        assert (await c.get("/")).status_code == 404
+
+
+def test_openapi_schema_is_deterministic():
+    first = schema_json()
+    assert first == schema_json()
+    assert json.loads(first)["paths"]["/api/notes"]
+    assert first == json.dumps(json.loads(first), indent=2, sort_keys=True)

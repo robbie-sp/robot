@@ -35,8 +35,9 @@ class SubscriberRunner:
     ) -> None:
         self._engine = engine
         self._bus = bus
-        self._subscribers = subscribers
+        self.subscribers = subscribers
         self.stopped: dict[str, str] = {}
+        self.failed = asyncio.Event()
 
     def catch_up(self, sub: Subscriber) -> int:
         """Handle every Fact after `sub`'s cursor; return how many were handled."""
@@ -45,6 +46,11 @@ class SubscriberRunner:
             handled += 1
             self._bus.wake()
         return handled
+
+    def catch_up_all(self) -> None:
+        """Bring every subscriber up to date once; a failure propagates."""
+        for sub in self.subscribers:
+            self.catch_up(sub)
 
     def _handle_next(self, sub: Subscriber) -> bool:
         with transaction(self._engine) as db:
@@ -64,7 +70,7 @@ class SubscriberRunner:
     async def run(self) -> None:
         """Run every subscriber until cancelled."""
         async with asyncio.TaskGroup() as group:
-            for sub in self._subscribers:
+            for sub in self.subscribers:
                 group.create_task(self._run_one(sub))
 
     async def _run_one(self, sub: Subscriber) -> None:
@@ -75,5 +81,6 @@ class SubscriberRunner:
             except Exception as exc:
                 logger.exception("subscriber %s stopped", sub.name)
                 self.stopped[sub.name] = str(exc)
+                self.failed.set()
                 return
             generation = await self._bus.wait(generation)

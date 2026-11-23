@@ -1,6 +1,6 @@
-import pytest
 from sqlalchemy import select
 
+from core.client import restart
 from core.client.requests import CoreRestartRequested
 from core.config import Config
 from core.history import FactContext
@@ -57,8 +57,11 @@ def test_default_github_is_gh_cli(tmp_path):
     s.engine.dispose()
 
 
-def test_core_restart_stub_raises(tmp_path, fake_github):
+def test_core_restart_handler_performs_restart(tmp_path, fake_github, monkeypatch):
+    calls = []
+    monkeypatch.setattr(restart, "perform", calls.append)
     s = make_services(tmp_path, fake_github)
-    with pytest.raises(NotImplementedError, match="Task 12"), s.transaction() as db:
+    with s.transaction() as db:
         s.router.submit(db, CoreRestartRequested(), FactContext(principal="owner"))
+    assert calls == [s.config.checkout_dir]
     s.engine.dispose()

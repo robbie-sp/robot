@@ -4,13 +4,21 @@ from typing import TYPE_CHECKING, cast
 
 import uvicorn
 from fastapi import FastAPI  # noqa: TC002 (the dataclass field type)
+from sqlalchemy import event
 
 from core import inbox, sources, work
 from core.client import restart
 from core.client.app import create_app
+from core.client.facts import CoreRestartFailed
 from core.client.requests import CoreRestartRequested
 from core.db import make_engine, migrate
-from core.history import Bus, Subscriber, SubscriberRunner
+from core.history import (
+    Bus,
+    FactContext,
+    Subscriber,
+    SubscriberRunner,
+    append,
+)
 from core.notifier import Notifier
 from core.policy import Policy
 from core.registry import import_object, install, load_manifests
@@ -30,13 +38,38 @@ if TYPE_CHECKING:
     from core.config import Config
     from core.history import FactRow
     from core.registry import Manifest
-    from core.route import Request
+    from core.route import Handler, Request
 
+CLIENT_PRINCIPAL = "core:client"
 RUNTIME_SUBDIRECTORIES = ("artifacts/sessions", "repos", "worktrees")
 
 
 class SubscriberStopped(RuntimeError):  # noqa: N818
     """A subscriber failed and stopped; Core cannot go on without it."""
+
+
+def _restart_core_handler(services: Services) -> Handler:
+    """Handle `CoreRestartRequested` by updating Core after the Request commits.
+
+    A rollback drops the pending restart. A failed update is recorded as a
+    `CoreRestartFailed` Fact in a transaction of its own.
+    """
+
+    def record_failure(error: str) -> None:
+        with services.transaction() as db:
+            append(
+                db,
+                CoreRestartFailed(error=error),
+                FactContext(principal=CLIENT_PRINCIPAL),
+            )
+
+    def start_update(_db: Session) -> None:
+        restart.perform(services.config.checkout_dir, record_failure)
+
+    def restart_core(db: Session, _row: FactRow, _request: Request) -> None:
+        event.listen(db, "after_commit", start_update, once=True)
+
+    return restart_core
 
 
 def build_services(config: Config, github: GitHubTool | None = None) -> Services:
@@ -60,11 +93,8 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
     sources.register(router, github)
     register_route(router)
 
-    def restart_core(_db: Session, _row: FactRow, _request: Request) -> None:
-        restart.perform(config.checkout_dir)
-
-    router.register(CoreRestartRequested, restart_core)
     services = Services(config, make_engine(db_path), Bus(), router, github)
+    router.register(CoreRestartRequested, _restart_core_handler(services))
     with services.transaction() as db:
         for manifest in load_manifests(config.apps_dir):
             install(db, manifest)

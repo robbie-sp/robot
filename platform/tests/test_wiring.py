@@ -1,9 +1,10 @@
+import pytest
 from sqlalchemy import select
 
 from core.client import restart
 from core.client.requests import CoreRestartRequested
 from core.config import Config
-from core.history import FactContext
+from core.history import FactContext, FactRow
 from core.registry import AppRow
 from core.sources import OriginatorRow
 from core.tools.github import GhCli
@@ -57,11 +58,68 @@ def test_default_github_is_gh_cli(tmp_path):
     s.engine.dispose()
 
 
-def test_core_restart_handler_performs_restart(tmp_path, fake_github, monkeypatch):
+def count_facts(services, fact_type):
+    with services.transaction() as db:
+        return len(db.scalars(select(FactRow).where(FactRow.type == fact_type)).all())
+
+
+def test_core_restart_handler_performs_restart_after_commit(
+    tmp_path, fake_github, monkeypatch
+):
     calls = []
-    monkeypatch.setattr(restart, "perform", calls.append)
+    s = make_services(tmp_path, fake_github)
+
+    def perform(checkout_dir, on_failure):
+        calls.append((checkout_dir, count_facts(s, "CoreRestartRequested"), on_failure))
+
+    monkeypatch.setattr(restart, "perform", perform)
+    with s.transaction() as db:
+        s.router.submit(db, CoreRestartRequested(), FactContext(principal="owner"))
+    ((checkout_dir, committed_facts, _),) = calls
+    assert checkout_dir == s.config.checkout_dir
+    assert committed_facts == 1
+    s.engine.dispose()
+
+
+def submit_restart_then_fail(services):
+    with services.transaction() as db:
+        services.router.submit(
+            db, CoreRestartRequested(), FactContext(principal="owner")
+        )
+        msg = "later error"
+        raise RuntimeError(msg)
+
+
+def test_core_restart_is_not_performed_when_the_transaction_rolls_back(
+    tmp_path, fake_github, monkeypatch
+):
+    monkeypatch.setattr(restart, "perform", lambda *_: pytest.fail("restarted"))
+    s = make_services(tmp_path, fake_github)
+    with pytest.raises(RuntimeError, match="later error"):
+        submit_restart_then_fail(s)
+    assert count_facts(s, "CoreRestartRequested") == 0
+    s.engine.dispose()
+
+
+def test_restart_failure_is_recorded_as_a_fact_in_its_own_transaction(
+    tmp_path, fake_github, monkeypatch
+):
+    calls = []
+    monkeypatch.setattr(
+        restart, "perform", lambda _dir, on_failure: calls.append(on_failure)
+    )
     s = make_services(tmp_path, fake_github)
     with s.transaction() as db:
         s.router.submit(db, CoreRestartRequested(), FactContext(principal="owner"))
-    assert calls == [s.config.checkout_dir]
+    generation = s.bus.generation
+
+    calls[0]("RuntimeError: npm failed")
+
+    with s.transaction() as db:
+        failed = db.scalars(
+            select(FactRow).where(FactRow.type == "CoreRestartFailed")
+        ).one()
+    assert failed.principal == "core:client"
+    assert failed.payload == {"error": "RuntimeError: npm failed"}
+    assert s.bus.generation > generation
     s.engine.dispose()

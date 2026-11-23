@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from core.client.schemas import SessionLogEntry
 from core.client.session_log import condense
 
@@ -94,3 +96,28 @@ def test_condense_truncates_calls_and_results(tmp_path):
 
     assert len(call.text) == 500
     assert len(result.text) == 2000
+
+
+ASSISTANT_HI = {
+    "type": "message_end",
+    "message": {"role": "assistant", "content": [{"type": "text", "text": "Hi"}]},
+}
+
+
+def test_condense_skips_a_partial_final_line(tmp_path):
+    path = tmp_path / "events.jsonl"
+    path.write_text(json.dumps(ASSISTANT_HI) + '\n{"type": "message_e')
+    assert [e.text for e in condense(path)] == ["Hi"]
+
+
+def test_condense_keeps_a_complete_final_line_without_newline(tmp_path):
+    path = tmp_path / "events.jsonl"
+    path.write_text(json.dumps(ASSISTANT_HI))
+    assert [e.text for e in condense(path)] == ["Hi"]
+
+
+def test_condense_still_fails_on_a_corrupt_middle_line(tmp_path):
+    path = tmp_path / "events.jsonl"
+    path.write_text("not json\n" + json.dumps(ASSISTANT_HI) + "\n")
+    with pytest.raises(json.JSONDecodeError):
+        condense(path)

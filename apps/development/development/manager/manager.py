@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 from sqlalchemy import select
 
+from core.client.facts import CoreRestartFailed
 from core.history import FactContext, FactPayload, FactRow, payload_of
 from core.inbox import NoteAnswered, NoteClearRequested, NoteRaised, NoteRow
 from core.route import (
@@ -88,6 +89,8 @@ class Manager:
         match payload:
             case NoteRaised():
                 return payload.raised_by == OWNER and payload.app == self.manifest.name
+            case CoreRestartFailed():
+                return True
             case NoteAnswered():
                 note = db.get_one(NoteRow, payload.note_id)
                 return note.app == self.manifest.name and note.raised_by == self.name
@@ -301,4 +304,5 @@ REACTIONS: dict[type[FactPayload], Reaction] = {
     ProjectAbandoned: projects.project_abandoned,
     ProjectCompleted: projects.project_completed,
     ItemArrived: github.item_arrived,
+    CoreRestartFailed: failures.core_restart_failed,
 }

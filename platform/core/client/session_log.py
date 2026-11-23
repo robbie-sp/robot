@@ -15,10 +15,20 @@ def _text_of(content: list[dict[str, Any]]) -> str:
 
 
 def condense(events_path: Path) -> list[SessionLogEntry]:
-    """Condense pi's `events.jsonl` to the assistant's text and the tools it ran."""
+    """Condense pi's `events.jsonl` to the assistant's text and the tools it ran.
+
+    pi appends to the file while a Session runs, so a final line that is not
+    yet complete JSON is skipped.
+    """
     entries: list[SessionLogEntry] = []
-    for line in events_path.read_text().splitlines():
-        event = json.loads(line)
+    lines = events_path.read_text().splitlines()
+    for number, line in enumerate(lines, start=1):
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            if number == len(lines):
+                break
+            raise
         match event["type"]:
             case "message_end" if event["message"]["role"] == "assistant":
                 text = _text_of(event["message"]["content"])

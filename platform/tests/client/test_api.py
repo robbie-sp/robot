@@ -52,6 +52,22 @@ async def test_raise_note_new_project(api):
     assert note["target_repo"] == "robbie-sp/robot"
 
 
+async def test_raise_two_notes(api):
+    ids = []
+    for text in ("Project: one", "Project: two"):
+        r = await api.post("/api/notes", json={"text": text, "repo": "robbie-sp/robot"})
+        assert r.status_code == 200
+        assert r.json()["title"] == text
+        ids.append(r.json()["id"])
+    assert ids[0] != ids[1]
+
+
+@pytest.mark.parametrize("text", ["", "   \n  "])
+async def test_raise_note_blank_text_400(api, text):
+    r = await api.post("/api/notes", json={"text": text, "repo": "robbie-sp/robot"})
+    assert r.status_code == 400
+
+
 async def test_raise_note_bad_repo_400(api):
     r = await api.post("/api/notes", json={"text": "x", "repo": "other/repo"})
     assert r.status_code == 400
@@ -120,7 +136,7 @@ async def test_answer_unknown_note_404(api):
 
 async def test_answer_restart_now_submits_restart(api, core, monkeypatch):
     calls = []
-    monkeypatch.setattr(restart, "perform", calls.append)
+    monkeypatch.setattr(restart, "perform", lambda *args: calls.append(args[0]))
     note_id = manager_note(core, "restart_now", "later")
     r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "restart_now"})
     assert r.status_code == 200
@@ -129,7 +145,7 @@ async def test_answer_restart_now_submits_restart(api, core, monkeypatch):
 
 
 async def test_answer_later_does_not_restart(api, core, monkeypatch):
-    monkeypatch.setattr(restart, "perform", lambda _: pytest.fail("restarted"))
+    monkeypatch.setattr(restart, "perform", lambda *_: pytest.fail("restarted"))
     note_id = manager_note(core, "restart_now", "later")
     r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "later"})
     assert r.status_code == 200
@@ -137,7 +153,7 @@ async def test_answer_later_does_not_restart(api, core, monkeypatch):
 
 async def test_core_restart_endpoint(api, core, monkeypatch):
     calls = []
-    monkeypatch.setattr(restart, "perform", calls.append)
+    monkeypatch.setattr(restart, "perform", lambda *args: calls.append(args[0]))
     r = await api.post("/api/core/restart")
     assert r.status_code == 200
     assert len(calls) == 1
@@ -243,7 +259,7 @@ def test_ws_receives_fact(core):
                     json={"text": "Project: x", "repo": "robbie-sp/robot"},
                 )
                 note_id = posted.json()["id"]
-                messages = [ws.receive_json() for _ in range(4)]
+                messages = [ws.receive_json() for _ in range(5)]
         finally:
             running.cancel()
     raised = next(m for m in messages if m["fact_type"] == "NoteRaised")
@@ -274,3 +290,51 @@ def test_openapi_schema_is_deterministic():
     assert first == schema_json()
     assert json.loads(first)["paths"]["/api/notes"]
     assert first == json.dumps(json.loads(first), indent=2, sort_keys=True)
+
+
+async def test_ws_first_message_is_hello(core):
+    with TestClient(core.app) as client, client.websocket_connect("/api/ws") as ws:
+        assert ws.receive_json() == {"fact_type": "Hello"}
+
+
+@pytest.mark.parametrize(
+    ("origin", "status"),
+    [
+        ("http://evil.example", 403),
+        ("null", 403),
+        ("http://localhost:9999", 403),
+        ("http://test", 200),
+        ("http://localhost:8765", 200),
+        ("http://127.0.0.1:8765", 200),
+        (None, 200),
+    ],
+)
+async def test_post_origin_check(api, origin, status):
+    headers = {} if origin is None else {"Origin": origin}
+    r = await api.post("/api/sources/github/sweep", headers=headers)
+    assert r.status_code == status
+
+
+async def test_get_ignores_origin(api):
+    r = await api.get("/api/config", headers={"Origin": "http://evil.example"})
+    assert r.status_code == 200
+
+
+async def test_forbidden_origin_submits_nothing(api, core):
+    await api.post(
+        "/api/sources/github/sweep", headers={"Origin": "http://evil.example"}
+    )
+    assert "SweepRequested" not in fact_types(core)
+
+
+async def test_session_log_skips_partial_last_line(api, core):
+    session_dir = core.services.config.runtime_dir / "artifacts" / "sessions" / "8"
+    session_dir.mkdir(parents=True)
+    done = {
+        "type": "message_end",
+        "message": {"role": "assistant", "content": [{"type": "text", "text": "Hi"}]},
+    }
+    (session_dir / "events.jsonl").write_text(json.dumps(done) + '\n{"type": "mess')
+    r = await api.get("/api/sessions/8/log")
+    assert r.status_code == 200
+    assert r.json() == [{"kind": "text", "text": "Hi", "tool": None}]

@@ -180,7 +180,11 @@ def restart_note(task: TaskRow) -> NoteRaiseRequested:
 
 
 def info_note(
-    title: str, body_md: str, *, project_id: int, task_id: int | None = None
+    title: str,
+    body_md: str,
+    *,
+    project_id: int | None = None,
+    task_id: int | None = None,
 ) -> NoteRaiseRequested:
     """Tell the owner something: merged, abandoned, complete, no plan change."""
     return NoteRaiseRequested(

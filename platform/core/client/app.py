@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, NoReturn
+from urllib.parse import urlsplit
 
 from fastapi import (
     FastAPI,
@@ -8,7 +9,7 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
@@ -27,12 +28,13 @@ from core.client.schemas import (
     TaskOut,
 )
 from core.client.session_log import condense
-from core.history import FactContext
+from core.history import FactContext, FactRow, payload_of
 from core.inbox import (
     InvalidNoteResponse,
     InvalidOwnerNote,
     NoteAnswerRequested,
     NoteNotOpen,
+    NoteRaised,
     NoteRaiseRequested,
     NoteRow,
 )
@@ -47,6 +49,8 @@ from core.work import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from sqlalchemy.orm import Session
 
     from core.notifier import Notifier
@@ -55,6 +59,10 @@ if TYPE_CHECKING:
 UI_DIST = Path(__file__).resolve().parents[2] / "ui" / "dist"
 OWNER = "owner"
 ABANDONED_BY_OWNER = "Abandoned by the owner"
+
+HELLO = {"fact_type": "Hello"}
+READ_ONLY_METHODS = ("GET", "HEAD", "OPTIONS")
+LOCAL_HOSTS = ("localhost", "127.0.0.1")
 
 ERROR_STATUS: dict[type[Exception], int] = {
     InvalidNoteResponse: 400,
@@ -70,6 +78,14 @@ def _error_handler(status: int):  # noqa: ANN202
         return JSONResponse({"detail": str(exc)}, status_code=status)
 
     return handle
+
+
+def _origin_is_allowed(origin: str, request: Request, port: int) -> bool:
+    """Whether a browser page at `origin` may send a command to this Core."""
+    parts = urlsplit(origin)
+    if parts.netloc == request.headers.get("host"):
+        return True
+    return parts.hostname in LOCAL_HOSTS and parts.port == port
 
 
 def _not_found(what: str, entity_id: int) -> NoReturn:
@@ -91,6 +107,25 @@ def _task(db: Session, task_id: int) -> TaskDetailOut:
     return task
 
 
+def _raised_note_id(db: Session) -> int:
+    """Return the id of the Note this transaction just raised.
+
+    The transaction holds SQLite's write lock once it has written, so the
+    newest NoteRaised Fact is the one its own submit appended.
+    """
+    fact = db.scalars(
+        select(FactRow).where(FactRow.type == "NoteRaised").order_by(FactRow.id.desc())
+    ).first()
+    if fact is None:
+        msg = "submitting a Note raised no NoteRaised Fact"
+        raise RuntimeError(msg)
+    payload = payload_of(fact)
+    if not isinstance(payload, NoteRaised):
+        msg = f"Fact {fact.id} is a {fact.type}, not a NoteRaised"
+        raise TypeError(msg)
+    return payload.note_id
+
+
 def _note_routes(app: FastAPI, services: Services) -> None:
     router = services.router
 
@@ -109,20 +144,22 @@ def _note_routes(app: FastAPI, services: Services) -> None:
 
     @app.post("/api/notes")
     def raise_note(body: RaiseNoteIn) -> NoteOut:
+        text = body.text.strip()
+        if not text:
+            raise HTTPException(400, "A Note needs some text")
         with services.transaction() as db:
             router.submit(
                 db,
                 NoteRaiseRequested(
                     kind=None,
-                    title=body.text.strip().splitlines()[0],
+                    title=text.splitlines()[0],
                     body_md=body.text,
                     target_repo=body.repo,
                     target_project_id=body.project_id,
                 ),
                 FactContext(principal=OWNER),
             )
-            note_id = db.scalars(select(NoteRow.id).order_by(NoteRow.id.desc())).one()
-            return NoteOut.model_validate(db.get_one(NoteRow, note_id))
+            return NoteOut.model_validate(db.get_one(NoteRow, _raised_note_id(db)))
 
     @app.post("/api/notes/{note_id}/answer")
     def answer_note(note_id: int, body: AnswerNoteIn) -> NoteOut:
@@ -238,6 +275,7 @@ def _core_routes(app: FastAPI, services: Services, notifier: Notifier) -> None:
     @app.websocket("/api/ws")
     async def websocket_endpoint(websocket: WebSocket) -> None:
         await websocket.accept()
+        await websocket.send_json(HELLO)
         notifier.connect(websocket)
         try:
             while True:
@@ -258,6 +296,20 @@ def create_app(
     the owner in one transaction.
     """
     app = FastAPI(title="Core")
+
+    @app.middleware("http")
+    async def reject_foreign_origins(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        origin = request.headers.get("origin")
+        if (
+            origin is not None
+            and request.method not in READ_ONLY_METHODS
+            and not _origin_is_allowed(origin, request, services.config.port)
+        ):
+            return JSONResponse({"detail": "Foreign origin"}, status_code=403)
+        return await call_next(request)
+
     for error, status in ERROR_STATUS.items():
         app.add_exception_handler(error, _error_handler(status))
     _core_routes(app, services, notifier)

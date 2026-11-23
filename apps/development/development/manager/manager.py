@@ -1,0 +1,282 @@
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, Literal, cast
+
+from sqlalchemy import select
+
+from core.history import FactContext, FactPayload, FactRow, payload_of
+from core.inbox import NoteAnswered, NoteClearRequested, NoteRaised, NoteRow
+from core.route import (
+    RequestAllowed,
+    RequestApproved,
+    RequestDeclined,
+    RequestHeld,
+    RequestRow,
+    RequestWithdrawRequested,
+)
+from core.sources import ItemArrived
+from core.tools.github import PrMergeFailed
+from core.work import (
+    ProjectAbandoned,
+    ProjectRow,
+    StepDone,
+    StepFailed,
+    StepInterrupted,
+    StepRow,
+    StepStartRequested,
+    TaskAbandoned,
+    TaskBlockRequested,
+    TaskCompleted,
+    TaskPlanAccepted,
+    TaskRow,
+    TaskUnblockRequested,
+)
+from core.work.sessions.app import BaseOutcome
+from development.manager import failures, gates, github, projects, schedule, tasks
+from development.steps import StepInput
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from core.inbox import NoteRaiseRequested
+    from core.registry import Manifest
+    from core.route import Request
+    from core.services import Services
+    from core.work import StepKind
+
+OWNER = "owner"
+
+
+class Manager:
+    """The Development app's Manager: decides and delegates, never does the work.
+
+    A subscriber: it reacts to each Fact of its app by submitting Requests under
+    principal `manager:development`, then starts the Project's next Task if the
+    scheduling rule allows (`pump`).
+    """
+
+    name = "manager:development"
+
+    def __init__(self, services: Services, manifest: Manifest) -> None:
+        self.services = services
+        self.manifest = manifest
+
+    def handle(self, db: Session, fact: FactRow) -> None:
+        """React to `fact` if it belongs to this app, then pump its Project.
+
+        The pump waits for the last Fact of the Project's log: Facts after this
+        one (such as the results of Requests just submitted) may need their own
+        reactions before the next Task starts.
+        """
+        payload = payload_of(fact)
+        if not self._is_mine(db, fact, payload):
+            return
+        reaction = REACTIONS.get(type(payload))
+        if reaction is not None:
+            reaction(self, db, fact, payload)
+        if fact.project_id is not None and not _later_project_facts(db, fact):
+            self.pump(db, fact.project_id)
+
+    def _is_mine(self, db: Session, fact: FactRow, payload: FactPayload) -> bool:
+        match payload:
+            case NoteRaised():
+                return payload.raised_by == OWNER and payload.app == self.manifest.name
+            case NoteAnswered():
+                note = db.get_one(NoteRow, payload.note_id)
+                return note.app == self.manifest.name and note.raised_by == self.name
+            case _:
+                return (
+                    fact.project_id is not None
+                    and db.get_one(ProjectRow, fact.project_id).app
+                    == self.manifest.name
+                )
+
+    def submit(
+        self,
+        db: Session,
+        request: Request,
+        *,
+        project_id: int | None = None,
+        task_id: int | None = None,
+        step_id: int | None = None,
+    ) -> Literal["allowed", "held"]:
+        """Submit `request` as this Manager, naming what it is about."""
+        return self.services.router.submit(
+            db,
+            request,
+            FactContext(
+                principal=self.name,
+                app=self.manifest.name,
+                project_id=project_id,
+                task_id=task_id,
+                step_id=step_id,
+            ),
+        )
+
+    def start_step(
+        self,
+        db: Session,
+        kind: StepKind,
+        project_id: int,
+        task_id: int | None,
+        inp: StepInput,
+    ) -> None:
+        """Start a Step, unless its Project is not active or its Task is closed."""
+        if db.get_one(ProjectRow, project_id).state != "active":
+            return
+        if (
+            task_id is not None
+            and db.get_one(TaskRow, task_id).state in schedule.CLOSED_TASK_STATES
+        ):
+            return
+        self.submit(
+            db,
+            StepStartRequested(
+                kind=kind, project_id=project_id, task_id=task_id, input=inp.to_json()
+            ),
+            project_id=project_id,
+            task_id=task_id,
+        )
+
+    def rerun_step(self, db: Session, step: StepRow, inp: StepInput) -> None:
+        """Start another Step of `step`'s kind, for the same Task or Project."""
+        self.start_step(
+            db, cast("StepKind", step.kind), step.project_id, step.task_id, inp
+        )
+
+    def note(self, db: Session, req: NoteRaiseRequested) -> None:
+        """Raise a Note."""
+        self.submit(db, req, project_id=req.project_id, task_id=req.task_id)
+
+    def block(self, db: Session, task: TaskRow, reason: str) -> None:
+        """Block a Task on the owner."""
+        self.submit(
+            db,
+            TaskBlockRequested(task_id=task.id, blocked_on="owner", reason=reason),
+            project_id=task.project_id,
+            task_id=task.id,
+        )
+
+    def unblock_if_blocked(self, db: Session, task_id: int) -> None:
+        """Unblock the Task if it is blocked."""
+        task = db.get_one(TaskRow, task_id)
+        if task.state == "blocked":
+            self.submit(
+                db,
+                TaskUnblockRequested(task_id=task.id),
+                project_id=task.project_id,
+                task_id=task.id,
+            )
+
+    def withdraw_held(
+        self,
+        db: Session,
+        reason: str,
+        *,
+        project_id: int | None = None,
+        task_id: int | None = None,
+        request_type: str | None = None,
+    ) -> list[RequestRow]:
+        """Withdraw this app's held Requests of a Project or Task; return them."""
+        query = (
+            select(RequestRow, FactRow)
+            .join(FactRow, FactRow.id == RequestRow.id)
+            .where(RequestRow.state == "held", RequestRow.app == self.manifest.name)
+            .order_by(RequestRow.id)
+        )
+        if project_id is not None:
+            query = query.where(FactRow.project_id == project_id)
+        if task_id is not None:
+            query = query.where(FactRow.task_id == task_id)
+        if request_type is not None:
+            query = query.where(RequestRow.type == request_type)
+        held = [(request, row) for request, row in db.execute(query)]
+        for request, row in held:
+            self.submit(
+                db,
+                RequestWithdrawRequested(request_id=request.id, reason=reason),
+                project_id=row.project_id,
+                task_id=row.task_id,
+            )
+        return [request for request, _ in held]
+
+    def clear_note(
+        self, db: Session, note_id: int, reason: str, link: str | None = None
+    ) -> None:
+        """Clear a Note."""
+        note = db.get_one(NoteRow, note_id)
+        self.submit(
+            db,
+            NoteClearRequested(note_id=note.id, reason=reason, link=link),
+            project_id=note.project_id,
+            task_id=note.task_id,
+        )
+
+    def clear_open_notes(
+        self, db: Session, reason: str, *, project_id: int, task_id: int | None = None
+    ) -> None:
+        """Clear this Manager's open Notes on a Project, or on one of its Tasks."""
+        query = select(NoteRow.id).where(
+            NoteRow.state == "open",
+            NoteRow.raised_by == self.name,
+            NoteRow.project_id == project_id,
+        )
+        if task_id is not None:
+            query = query.where(NoteRow.task_id == task_id)
+        for note_id in db.scalars(query.order_by(NoteRow.id)).all():
+            self.clear_note(db, note_id, reason)
+
+    def pump(self, db: Session, project_id: int) -> None:
+        """Start the Project's next Task if the Project is active and not busy."""
+        if db.get_one(ProjectRow, project_id).state != "active":
+            return
+        if schedule.project_busy(db, project_id):
+            return
+        task = schedule.next_task(db, project_id)
+        if task is None:
+            return
+        kind = self.manifest.task_types[task.task_type].steps[0]
+        self.start_step(db, kind, project_id, task.id, StepInput())
+
+
+def _later_project_facts(db: Session, fact: FactRow) -> bool:
+    """Whether the log holds a Fact of `fact`'s Project after `fact`."""
+    later = db.scalars(
+        select(FactRow.id)
+        .where(FactRow.project_id == fact.project_id, FactRow.id > fact.id)
+        .limit(1)
+    ).first()
+    return later is not None
+
+
+def _step_done(manager: Manager, db: Session, _fact: FactRow, done: StepDone) -> None:
+    step = db.get_one(StepRow, done.step_id)
+    if not schedule.step_is_live(db, step):
+        return
+    outcome = BaseOutcome.model_validate(done.result)
+    if outcome.status == "needs_input":
+        failures.needs_input(manager, db, step, outcome)
+    elif step.task_id is None:
+        projects.project_plan_done(manager, db, step, done.result)
+    else:
+        tasks.task_step_done(manager, db, step, done.result)
+
+
+type Reaction = Callable[[Manager, Session, FactRow, Any], None]
+
+REACTIONS: dict[type[FactPayload], Reaction] = {
+    NoteRaised: projects.owner_note,
+    NoteAnswered: failures.note_answered,
+    StepDone: _step_done,
+    StepFailed: failures.step_failed,
+    StepInterrupted: failures.step_interrupted,
+    RequestHeld: gates.request_held,
+    RequestAllowed: gates.request_allowed,
+    RequestApproved: gates.request_approved,
+    RequestDeclined: gates.request_declined,
+    TaskPlanAccepted: tasks.task_plan_accepted,
+    TaskCompleted: tasks.task_completed,
+    PrMergeFailed: tasks.merge_failed,
+    TaskAbandoned: tasks.task_abandoned,
+    ProjectAbandoned: projects.project_abandoned,
+    ItemArrived: github.item_arrived,
+}

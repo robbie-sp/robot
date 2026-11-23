@@ -1,0 +1,344 @@
+from dataclasses import dataclass
+
+from github_support import open_pr
+from sqlalchemy import select
+
+from core.history import FactContext, FactRow, SubscriberRunner, append, payload_of
+from core.inbox import NoteAnswerRequested, NoteRaiseRequested, NoteRow
+from core.policy import AutonomyRow
+from core.route import RequestRow
+from core.sources import ItemRow, SweepRequested
+from core.work import (
+    PlanChange,
+    ProjectRow,
+    StepActivated,
+    StepDone,
+    StepFailed,
+    StepInterrupted,
+    StepRow,
+    TaskPrRecorded,
+    TaskRow,
+)
+from development.manager import Manager
+from development.outcomes import (
+    ExecuteOutcome,
+    ProjectPlanOutcome,
+    TaskPlanOutcome,
+    ValidateOutcome,
+)
+
+REPO = "robbie-sp/robot"
+OWNER = FactContext(principal="owner")
+DEFAULT_TEXT = "Add widgets\nWidgets everywhere, please."
+
+
+def create_ops(*titles):
+    return PlanChange.model_validate(
+        {
+            "ops": [
+                {"op": "create", "title": t, "description": f"{t}.", "after": None}
+                for t in titles
+            ]
+        }
+    )
+
+
+def plan_done(change=None, summary="Plan summary"):
+    return ProjectPlanOutcome(
+        status="done", summary=summary, plan_change=change or PlanChange()
+    )
+
+
+def task_plan_done(sha="abc123", section="## One\n\n### Plan\nDo it."):
+    return TaskPlanOutcome(
+        status="done", summary="Task plan summary", commit_sha=sha, section_md=section
+    )
+
+
+def execute_done(pr_number):
+    return ExecuteOutcome(status="done", summary="Executed", pr_number=pr_number)
+
+
+def validate_done(verdict, findings=()):
+    return ValidateOutcome(
+        status="done",
+        summary=f"Validated: {verdict}",
+        verdict=verdict,
+        findings=list(findings),
+    )
+
+
+def needs_input(question, model=TaskPlanOutcome):
+    return model(status="needs_input", summary="Stuck", question=question)
+
+
+@dataclass(frozen=True)
+class TaskRef:
+    id: int
+    project_id: int
+    repo: str
+    pr_number: int
+
+
+class Dev:
+    """Drives the Manager over a real Core with a fake GitHub."""
+
+    def __init__(self, services, manifest, github, tmp_path):
+        self.services = services
+        self.github = github
+        self.tmp_path = tmp_path
+        self.manager = Manager(services, manifest)
+        self.runner = SubscriberRunner(services.engine, services.bus, [self.manager])
+
+    # Driving
+
+    def drive(self):
+        while self.runner.catch_up(self.manager):
+            pass
+
+    def tx(self):
+        return self.services.transaction()
+
+    def owner(self, request):
+        with self.tx() as db:
+            self.services.router.submit(db, request, OWNER)
+
+    def raise_note(self, text=DEFAULT_TEXT, *, repo=None, project_id=None):
+        self.owner(
+            NoteRaiseRequested(
+                kind=None,
+                title=text.splitlines()[0],
+                body_md=text,
+                target_repo=repo,
+                target_project_id=project_id,
+            )
+        )
+        with self.tx() as db:
+            return db.scalars(select(NoteRow.id).order_by(NoteRow.id.desc())).first()
+
+    def answer(self, note_id, response, text=None):
+        self.owner(NoteAnswerRequested(note_id=note_id, response=response, text=text))
+
+    def sweep(self):
+        self.owner(SweepRequested())
+
+    def set_level(self, gate, level):
+        with self.tx() as db:
+            db.scalars(
+                select(AutonomyRow).where(
+                    AutonomyRow.app == "development", AutonomyRow.gate == gate
+                )
+            ).one().level = level
+
+    # Session results, as the Session runner records them
+
+    def _worker(self, db, step_id):
+        step = db.get_one(StepRow, step_id)
+        return FactContext(
+            principal="core:work",
+            app="development",
+            project_id=step.project_id,
+            task_id=step.task_id,
+            step_id=step.id,
+        )
+
+    def activate_step(self, step_id):
+        with self.tx() as db:
+            append(db, StepActivated(step_id=step_id), self._worker(db, step_id))
+
+    def finish_step(self, step_id, outcome):
+        with self.tx() as db:
+            append(
+                db,
+                StepDone(step_id=step_id, result=outcome.model_dump(mode="json")),
+                self._worker(db, step_id),
+            )
+
+    def fail_step(self, step_id, error="pi exited early"):
+        with self.tx() as db:
+            append(
+                db, StepFailed(step_id=step_id, error=error), self._worker(db, step_id)
+            )
+
+    def interrupt_step(self, step_id):
+        with self.tx() as db:
+            append(db, StepInterrupted(step_id=step_id), self._worker(db, step_id))
+
+    def open_pr(self, task_id, files):
+        task = self.task(task_id)
+        number = open_pr(
+            self.github,
+            self.services.github,
+            REPO,
+            self.tmp_path / f"wt-{task_id}",
+            task.branch,
+            files,
+        )
+        with self.tx() as db:
+            append(
+                db,
+                TaskPrRecorded(
+                    task_id=task_id,
+                    pr_number=number,
+                    pr_url=f"https://github.com/{REPO}/pull/{number}",
+                ),
+                FactContext(
+                    principal="core:work",
+                    app="development",
+                    project_id=task.project_id,
+                    task_id=task_id,
+                ),
+            )
+        return number
+
+    # Reads
+
+    def get(self, row_type, row_id):
+        with self.tx() as db:
+            return db.get_one(row_type, row_id)
+
+    def note(self, note_id):
+        return self.get(NoteRow, note_id)
+
+    def request(self, request_id):
+        return self.get(RequestRow, request_id)
+
+    def task(self, task_id):
+        return self.get(TaskRow, task_id)
+
+    def project(self, project_id):
+        return self.get(ProjectRow, project_id)
+
+    def step(self, step_id):
+        return self.get(StepRow, step_id)
+
+    def item(self, item_id):
+        return self.get(ItemRow, item_id)
+
+    def steps(self, *, project_id=None, task_id=None):
+        query = select(StepRow).order_by(StepRow.id)
+        if project_id is not None:
+            query = query.where(StepRow.project_id == project_id)
+        if task_id is not None:
+            query = query.where(StepRow.task_id == task_id)
+        with self.tx() as db:
+            return list(db.scalars(query))
+
+    def project_steps(self, project_id):
+        return [s for s in self.steps(project_id=project_id) if s.task_id is None]
+
+    def latest_step(self, task_id):
+        return self.steps(task_id=task_id)[-1]
+
+    def latest_project_step(self, project_id):
+        return self.project_steps(project_id)[-1]
+
+    def tasks(self, project_id):
+        with self.tx() as db:
+            return list(
+                db.scalars(
+                    select(TaskRow)
+                    .where(TaskRow.project_id == project_id)
+                    .order_by(TaskRow.position)
+                )
+            )
+
+    def build_tasks(self, project_id):
+        return [t for t in self.tasks(project_id) if t.task_type == "build"]
+
+    def cleanup_task(self, project_id):
+        (cleanup,) = [t for t in self.tasks(project_id) if t.task_type == "cleanup"]
+        return cleanup
+
+    def notes(self, *, state=None, kind=None, project_id=None, task_id=None):
+        query = select(NoteRow).where(NoteRow.raised_by == "manager:development")
+        if state is not None:
+            query = query.where(NoteRow.state == state)
+        if kind is not None:
+            query = query.where(NoteRow.kind == kind)
+        if project_id is not None:
+            query = query.where(NoteRow.project_id == project_id)
+        if task_id is not None:
+            query = query.where(NoteRow.task_id == task_id)
+        with self.tx() as db:
+            return list(db.scalars(query.order_by(NoteRow.id)))
+
+    def open_note(self, *, kind=None, project_id=None, task_id=None):
+        notes = self.notes(
+            state="open", kind=kind, project_id=project_id, task_id=task_id
+        )
+        assert notes, "no open Note matches"
+        return notes[-1]
+
+    def facts(self, *types):
+        with self.tx() as db:
+            rows = db.scalars(
+                select(FactRow).where(FactRow.type.in_(types)).order_by(FactRow.id)
+            )
+            return [(row, payload_of(row)) for row in rows]
+
+    def payloads(self, *types):
+        return [payload for _, payload in self.facts(*types)]
+
+    def last_request(self, request_type):
+        rows = self.facts(request_type)
+        assert rows, f"no {request_type}"
+        row, payload = rows[-1]
+        return row, payload, self.request(row.id)
+
+    def last_fact_id(self):
+        with self.tx() as db:
+            return db.scalars(select(FactRow.id).order_by(FactRow.id.desc())).first()
+
+    # Walks
+
+    def new_project(self, text=DEFAULT_TEXT):
+        """Raise an owner Note for a new Project; return the Project id."""
+        self.raise_note(text, repo=REPO)
+        self.drive()
+        with self.tx() as db:
+            return db.scalars(
+                select(ProjectRow.id).order_by(ProjectRow.id.desc())
+            ).first()
+
+    def project_with_tasks(self, *titles):
+        """A Project whose breakdown creating `titles` was approved."""
+        project_id = self.new_project()
+        self.finish_step(
+            self.latest_project_step(project_id).id, plan_done(create_ops(*titles))
+        )
+        self.drive()
+        self.answer(self.open_note(kind="review", project_id=project_id).id, "approve")
+        self.drive()
+        return project_id
+
+    def task_at_task_plan_gate(self, *titles):
+        """The first Task of a new Project, held at `accept_task_plan`."""
+        project_id = self.project_with_tasks(*(titles or ("One",)))
+        task = self.build_tasks(project_id)[0]
+        self.finish_step(self.latest_step(task.id).id, task_plan_done())
+        self.drive()
+        return task.id
+
+    def task_executing(self):
+        """The first Task of a new Project, with its execute Step pending."""
+        task_id = self.task_at_task_plan_gate()
+        self.answer(self.open_note(kind="review", task_id=task_id).id, "approve")
+        self.drive()
+        return task_id
+
+    def task_validating(self, files=None):
+        """The first Task, its PR open and its validate Step pending."""
+        task_id = self.task_executing()
+        number = self.open_pr(task_id, files or {"docs/one.md": "one\n"})
+        self.finish_step(self.latest_step(task_id).id, execute_done(number))
+        self.drive()
+        return task_id, number
+
+    def task_at_merge_gate(self, files=None):
+        """The first Task, held at its merge gate after a passing validate."""
+        task_id, number = self.task_validating(files)
+        self.finish_step(self.latest_step(task_id).id, validate_done("pass"))
+        self.drive()
+        task = self.task(task_id)
+        return TaskRef(task.id, task.project_id, REPO, number)

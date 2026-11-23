@@ -1,0 +1,133 @@
+"""Reactions at the Project level: owner Notes, Project plan Steps, abandonment."""
+
+from typing import TYPE_CHECKING
+
+from pydantic import JsonValue  # noqa: TC002 (annotation of a runtime signature)
+from sqlalchemy import select
+
+from core.inbox import NoteClearRequested, NoteRaised
+from core.work import (
+    ProjectAbandoned,
+    ProjectCreateRequested,
+    ProjectPlanChangeRequested,
+    ProjectRow,
+    StepRow,
+    slugify,
+)
+from development.manager.notes import info_note
+from development.outcomes import ProjectPlanOutcome
+from development.steps import StepInput
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from core.history import FactRow
+    from development.manager.manager import Manager
+
+TITLE_MAX = 80
+BASE_BRANCH = "main"
+
+
+def _unique_slug(db: Session, title: str) -> str:
+    base = slugify(title)
+    taken = set(db.scalars(select(ProjectRow.slug)))
+    slug, suffix = base, 2
+    while slug in taken:
+        slug, suffix = f"{base}-{suffix}", suffix + 1
+    return slug
+
+
+def _create_project(
+    manager: Manager, db: Session, note_id: int, repo: str, text: str
+) -> int:
+    """Create a Project from an owner Note's text; return its id."""
+    title = text.strip().splitlines()[0][:TITLE_MAX].strip()
+    slug = _unique_slug(db, title)
+    manager.submit(
+        db,
+        ProjectCreateRequested(
+            repo=repo,
+            base_branch=BASE_BRANCH,
+            title=title,
+            goal=text,
+            slug=slug,
+            owner_note_id=note_id,
+        ),
+    )
+    return db.scalars(select(ProjectRow.id).where(ProjectRow.slug == slug)).one()
+
+
+def owner_note(
+    manager: Manager, db: Session, _fact: FactRow, raised: NoteRaised
+) -> None:
+    """Start a plan Step for an owner's Note, creating its Project if new."""
+    text = raised.body_md
+    if raised.target_repo is not None:
+        project_id = _create_project(
+            manager, db, raised.note_id, raised.target_repo, text
+        )
+        inp = StepInput(owner_text=text, breakdown=True)
+        reason = "Project created"
+    elif raised.target_project_id is not None:
+        project_id = raised.target_project_id
+        inp = StepInput(owner_text=text, owner_asked=True)
+        reason = "Project plan Step started"
+    else:
+        msg = f"owner Note {raised.note_id} names no target"
+        raise ValueError(msg)
+    manager.start_step(db, "plan", project_id, None, inp)
+    manager.submit(
+        db,
+        NoteClearRequested(
+            note_id=raised.note_id, reason=reason, link=f"#/projects/{project_id}"
+        ),
+        project_id=project_id,
+    )
+
+
+def start_project_plan(manager: Manager, db: Session, project_id: int) -> None:
+    """Start a Project plan Step to revisit the plan."""
+    manager.start_step(db, "plan", project_id, None, StepInput())
+
+
+def project_plan_done(
+    manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
+) -> None:
+    """Submit a Project plan Step's proposed change at its gate."""
+    outcome = ProjectPlanOutcome.model_validate(result)
+    if outcome.plan_change is None:
+        msg = f"done Project plan Step {step.id} has no plan_change"
+        raise ValueError(msg)
+    inp = StepInput.from_json(step.input)
+    if outcome.plan_change.is_empty:
+        if inp.owner_asked:
+            project = db.get_one(ProjectRow, step.project_id)
+            manager.note(
+                db,
+                info_note(
+                    f"No plan change: {project.title}",
+                    outcome.summary,
+                    project_id=project.id,
+                ),
+            )
+        return
+    manager.submit(
+        db,
+        ProjectPlanChangeRequested(
+            project_id=step.project_id,
+            step_id=step.id,
+            change=outcome.plan_change,
+            summary=outcome.summary,
+            breakdown=inp.breakdown,
+        ),
+        project_id=step.project_id,
+        step_id=step.id,
+    )
+
+
+def project_abandoned(
+    manager: Manager, db: Session, _fact: FactRow, abandoned: ProjectAbandoned
+) -> None:
+    """Clear the Project's open Notes and withdraw its held Requests."""
+    manager.withdraw_held(db, "Project abandoned", project_id=abandoned.project_id)
+    manager.clear_open_notes(db, "Project abandoned", project_id=abandoned.project_id)

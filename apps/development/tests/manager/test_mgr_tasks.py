@@ -1,0 +1,331 @@
+from manager_support import (
+    REPO,
+    execute_done,
+    plan_done,
+    task_plan_done,
+    validate_done,
+)
+
+from core.tools.github import PrMergeRequested
+from core.work import PlanChange, TaskAbandonRequested, TaskPlanAcceptRequested
+from development.steps import CommentRef, StepInput
+
+
+def test_task_plan_requests_accept(dev):
+    project_id = dev.project_with_tasks("One")
+    task = dev.build_tasks(project_id)[0]
+    step = dev.latest_step(task.id)
+
+    dev.finish_step(step.id, task_plan_done(sha="f00d", section="## One\nPlan."))
+    dev.drive()
+
+    row, request, request_row = dev.last_request("TaskPlanAcceptRequested")
+    assert request == TaskPlanAcceptRequested(
+        task_id=task.id,
+        step_id=step.id,
+        commit_sha="f00d",
+        section_md="## One\nPlan.",
+        summary="Task plan summary",
+    )
+    assert (row.principal, row.task_id, row.step_id) == (
+        "manager:development",
+        task.id,
+        step.id,
+    )
+    assert request_row.state == "held"
+
+
+def test_held_gate_raises_review_and_blocks_task(dev):
+    task_id = dev.task_at_task_plan_gate()
+
+    task = dev.task(task_id)
+    assert (task.state, task.blocked_on, task.blocked_reason) == (
+        "blocked",
+        "owner",
+        "awaiting approval: accept_task_plan",
+    )
+    note = dev.open_note(kind="review", task_id=task_id)
+    assert note.title == "Task plan: One"
+    assert [r["id"] for r in note.responses] == [
+        "approve",
+        "request_changes",
+        "abandon_task",
+    ]
+    assert "Do it." in note.body_md
+    assert note.provenance["commit"] == "abc123"
+    assert dev.step(dev.latest_step(task_id).id).state == "held"
+
+
+def test_act_and_report_info_note(dev):
+    dev.set_level("accept_task_plan", "act_and_report")
+    project_id = dev.project_with_tasks("One")
+    task = dev.build_tasks(project_id)[0]
+
+    dev.finish_step(dev.latest_step(task.id).id, task_plan_done())
+    dev.drive()
+
+    (info,) = dev.notes(kind="info", task_id=task.id)
+    assert "One" in info.title
+    assert dev.notes(kind="review", task_id=task.id) == []
+    assert dev.task(task.id).state == "active"
+    assert dev.latest_step(task.id).kind == "execute"
+
+
+def test_approve_unblocks(dev):
+    task_id = dev.task_at_task_plan_gate()
+
+    dev.answer(dev.open_note(kind="review", task_id=task_id).id, "approve")
+    dev.drive()
+
+    assert dev.task(task_id).state == "active"
+    assert len(dev.payloads("TaskUnblockRequested")) == 1
+
+
+def test_accepted_plan_starts_execute(dev):
+    task_id = dev.task_executing()
+
+    step = dev.latest_step(task_id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    assert StepInput.from_json(step.input) == StepInput()
+
+
+def test_execute_then_validate(dev):
+    task_id, _ = dev.task_validating()
+
+    step = dev.latest_step(task_id)
+    assert (step.kind, step.state) == ("validate", "pending")
+    assert StepInput.from_json(step.input) == StepInput()
+
+
+def test_validate_fail_reruns_execute(dev):
+    task_id, _ = dev.task_validating()
+
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["No tests"]))
+    dev.drive()
+
+    step = dev.latest_step(task_id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    assert StepInput.from_json(step.input) == StepInput(findings=["No tests"])
+
+
+def test_validate_pass_requests_merge(dev):
+    t = dev.task_at_merge_gate({"docs/one.md": "one\n"})
+
+    row, request, request_row = dev.last_request("PrMergeRequested")
+    assert request == PrMergeRequested(
+        task_id=t.id,
+        repo=REPO,
+        pr_number=t.pr_number,
+        touches_platform=False,
+        touches_core=False,
+        summary="Validated: pass",
+        findings=[],
+    )
+    assert (request_row.state, request_row.gate) == ("held", "merge_pr")
+    assert row.step_id == dev.latest_step(t.id).id
+    note = dev.open_note(kind="review", task_id=t.id)
+    assert note.title == "PR ready: One"
+    assert note.responses[0] == {
+        "id": "approve",
+        "label": "Approve & merge",
+        "takes_text": False,
+    }
+    assert [r["id"] for r in note.responses] == [
+        "approve",
+        "request_changes",
+        "abandon_task",
+    ]
+    assert note.provenance["pr"] == str(t.pr_number)
+    assert dev.task(t.id).state == "blocked"
+
+
+def test_rounds_exhausted_requests_merge_with_findings(dev):
+    task_id, number = dev.task_validating()
+    for round_ in (1, 2):
+        dev.finish_step(
+            dev.latest_step(task_id).id, validate_done("fail", [f"F{round_}"])
+        )
+        dev.drive()
+        assert dev.latest_step(task_id).kind == "execute"
+        dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
+        dev.drive()
+
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["Still F"]))
+    dev.drive()
+
+    assert dev.latest_step(task_id).kind == "validate"
+    _, request, request_row = dev.last_request("PrMergeRequested")
+    assert isinstance(request, PrMergeRequested)
+    assert request.findings == ["Still F"]
+    assert request_row.state == "held"
+    assert "Still F" in dev.open_note(kind="review", task_id=task_id).body_md
+
+
+def test_unhandled_comments_before_merge(dev):
+    task_id, number = dev.task_validating()
+    dev.activate_step(dev.latest_step(task_id).id)
+    dev.github.add_comment(REPO, number, "robbie-sp", "rename foo")
+    dev.sweep()
+    dev.drive()
+    ((item_row, _),) = dev.facts("ItemArrived")
+
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("pass"))
+    dev.drive()
+
+    assert dev.payloads("PrMergeRequested") == []
+    step = dev.latest_step(task_id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    (comment,) = StepInput.from_json(step.input).comments
+    assert comment == CommentRef(
+        item_id=str(item_row.id),
+        author="robbie-sp",
+        body="rename foo",
+        url=comment.url,
+    )
+    assert dev.item(item_row.id).handled
+
+
+def test_platform_pr_uses_platform_gate(dev):
+    t = dev.task_at_merge_gate({"platform/core/x.py": "x = 1\n"})
+
+    _, request, request_row = dev.last_request("PrMergeRequested")
+    assert isinstance(request, PrMergeRequested)
+    assert (request.touches_platform, request.touches_core) == (True, True)
+    assert (request_row.state, request_row.gate) == ("held", "merge_platform_pr")
+    assert dev.open_note(kind="review", task_id=t.id).title == "PR ready: One"
+
+
+def test_request_changes_on_pr_reruns_execute(dev):
+    t = dev.task_at_merge_gate()
+
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "request_changes", "Fix")
+    dev.drive()
+
+    assert dev.task(t.id).state == "active"
+    step = dev.latest_step(t.id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    assert StepInput.from_json(step.input) == StepInput(feedback="Fix")
+
+
+def test_approved_merge_does_not_unblock_done_task(dev):
+    t = dev.task_at_merge_gate()
+    unblocks_before = len(dev.payloads("TaskUnblockRequested"))
+
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
+    dev.drive()
+
+    assert dev.task(t.id).state == "done"
+    assert dev.github.pr(REPO, t.pr_number)["state"] == "merged"
+    assert len(dev.payloads("TaskUnblockRequested")) == unblocks_before
+
+
+def test_completed_info_restart_and_replan(dev):
+    t = dev.task_at_merge_gate({"apps/development/x.py": "x = 1\n"})
+
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
+    dev.drive()
+
+    (completed,) = dev.payloads("TaskCompleted")
+    assert completed.touched_core
+    merged = [n for n in dev.notes(kind="info") if n.title == "Merged: One"]
+    assert len(merged) == 1
+    restart = dev.open_note(kind="decide")
+    assert [r["id"] for r in restart.responses] == ["restart_now", "later"]
+    step = dev.latest_project_step(t.project_id)
+    assert (step.kind, step.state) == ("plan", "pending")
+    assert dev.cleanup_task(t.project_id).state == "ready"
+
+
+def test_completed_without_core_change_has_no_restart_note(dev):
+    t = dev.task_at_merge_gate({"docs/one.md": "one\n"})
+
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
+    dev.drive()
+
+    assert dev.notes(kind="decide") == []
+
+
+def test_cleanup_completes_project(dev):
+    project_id = dev.new_project()
+    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
+    dev.drive()
+    cleanup = dev.cleanup_task(project_id)
+    assert dev.latest_step(cleanup.id).kind == "execute"
+    number = dev.open_pr(cleanup.id, {"README.md": "bye\n"})
+    dev.finish_step(dev.latest_step(cleanup.id).id, execute_done(number))
+    dev.drive()
+    dev.finish_step(dev.latest_step(cleanup.id).id, validate_done("pass"))
+    dev.drive()
+
+    dev.answer(dev.open_note(kind="review", task_id=cleanup.id).id, "approve")
+    dev.drive()
+
+    assert dev.project(project_id).state == "done"
+    assert len(dev.payloads("ProjectCompleteRequested")) == 1
+    titles = [n.title for n in dev.notes(kind="info")]
+    assert "Project complete: Add widgets" in titles
+    assert len(dev.project_steps(project_id)) == 1
+
+
+def test_merge_failure_reruns_execute(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.close_on_github(REPO, t.pr_number)
+
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
+    dev.drive()
+
+    (failed,) = dev.payloads("PrMergeFailed")
+    assert dev.task(t.id).state == "active"
+    step = dev.latest_step(t.id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    assert StepInput.from_json(step.input) == StepInput(merge_error=failed.error)
+    assert len(dev.payloads("TaskUnblockRequested")) == 2
+
+
+def test_abandon_task_response(dev):
+    task_id = dev.task_at_task_plan_gate()
+
+    dev.answer(dev.open_note(kind="review", task_id=task_id).id, "abandon_task")
+    dev.drive()
+
+    assert dev.task(task_id).state == "abandoned"
+    (request,) = dev.payloads("TaskAbandonRequested")
+    assert isinstance(request, TaskAbandonRequested)
+    assert request.task_id == task_id
+
+
+def test_abandoned_task_replans(dev):
+    t = dev.task_at_merge_gate()
+    review = dev.open_note(kind="review", task_id=t.id)
+
+    dev.owner(TaskAbandonRequested(task_id=t.id, reason="Changed my mind"))
+    dev.drive()
+
+    assert dev.note(review.id).state == "cleared"
+    assert dev.request(review.request_id).state == "withdrawn"
+    assert dev.notes(state="open", task_id=t.id) == []
+    assert dev.notes(kind="info") == []
+    step = dev.latest_project_step(t.project_id)
+    assert (step.kind, step.state) == ("plan", "pending")
+
+
+def test_plan_change_abandon_op_does_not_replan(dev):
+    project_id = dev.project_with_tasks("One", "Two")
+    one, two = dev.build_tasks(project_id)
+    dev.raise_note("Drop Two", project_id=project_id)
+    dev.drive()
+    change = {"ops": [{"op": "abandon", "task_id": two.id, "reason": "Not needed"}]}
+    dev.finish_step(
+        dev.latest_project_step(project_id).id,
+        plan_done(PlanChange.model_validate(change)),
+    )
+    dev.drive()
+    plan_steps = len(dev.project_steps(project_id))
+
+    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
+    dev.drive()
+
+    assert dev.task(two.id).state == "abandoned"
+    assert len(dev.project_steps(project_id)) == plan_steps
+    assert dev.notes(kind="info") == []
+    assert dev.task(one.id).state == "active"

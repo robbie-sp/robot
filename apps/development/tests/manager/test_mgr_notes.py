@@ -1,0 +1,165 @@
+from core.tools.github import PrMergeRequested
+from core.work import (
+    PlanChange,
+    ProjectPlanChangeRequested,
+    ProjectRow,
+    TaskPlanAcceptRequested,
+    TaskRow,
+)
+from development.manager import notes
+from development.manager.plan_render import render_plan_change
+
+
+def task(task_id, title, position, state="ready", task_type="build"):
+    return TaskRow(
+        id=task_id,
+        project_id=1,
+        title=title,
+        position=position,
+        state=state,
+        task_type=task_type,
+        pr_url=f"https://github.com/o/r/pull/{task_id}",
+    )
+
+
+TASKS = [
+    task(1, "A", 1, state="done"),
+    task(2, "B", 2),
+    task(3, "C", 3),
+    task(5, "Old", 4, state="abandoned"),
+    task(6, "D", 5),
+    task(4, "Clean up", 6, task_type="cleanup"),
+]
+PROJECT = ProjectRow(id=1, title="Widgets", goal="All the widgets")
+
+
+def ids(note):
+    return [r.id for r in note.responses]
+
+
+def test_render_plan_change_marks_resulting_order():
+    change = PlanChange.model_validate(
+        {
+            "project": {"title": "T2", "goal": "G2"},
+            "ops": [
+                {"op": "create", "title": "N", "description": "n", "after": 1},
+                {"op": "create", "title": "M", "description": "m", "after": "new:0"},
+                {"op": "create", "title": "Z", "description": "z", "after": None},
+                {"op": "edit", "task_id": 2, "title": "B2", "description": None},
+                {"op": "move", "task_id": 3, "after": None},
+                {"op": "abandon", "task_id": 6, "reason": "obsolete"},
+            ],
+        }
+    )
+
+    assert render_plan_change(TASKS, change) == (
+        "**Title:** T2\n\n**Goal:** G2\n\n"
+        "- ↕ C\n- A\n- + N\n- + M\n- ~ B2\n- ~~D~~ — obsolete\n- + Z\n- Clean up"
+    )
+
+
+def test_render_plan_change_edit_without_title_and_move_after():
+    change = PlanChange.model_validate(
+        {
+            "ops": [
+                {"op": "edit", "task_id": 2, "title": None, "description": "b"},
+                {"op": "move", "task_id": 2, "after": 6},
+            ]
+        }
+    )
+
+    assert render_plan_change(TASKS, change) == ("- A\n- C\n- D\n- ~↕ B\n- Clean up")
+
+
+def test_project_plan_note_breakdown_and_change():
+    def request(*, breakdown):
+        return ProjectPlanChangeRequested(
+            project_id=1,
+            step_id=7,
+            change=PlanChange.model_validate(
+                {
+                    "ops": [
+                        {
+                            "op": "create",
+                            "title": "N",
+                            "description": "n",
+                            "after": None,
+                        }
+                    ]
+                }
+            ),
+            summary="Adds N",
+            breakdown=breakdown,
+        )
+
+    first = notes.project_plan_note(PROJECT, TASKS, 9, request(breakdown=True))
+    later = notes.project_plan_note(PROJECT, TASKS, 9, request(breakdown=False))
+
+    assert (first.kind, first.request_id, first.project_id) == ("review", 9, 1)
+    assert ids(first) == ["approve", "request_changes", "abandon_project"]
+    assert ids(later) == ["approve", "request_changes", "decline"]
+    assert first.title == "Plan for Widgets"
+    assert "Adds N" in first.body_md
+    assert "- + N" in first.body_md
+    assert first.provenance == {"project_id": "1", "step_id": "7", "request_id": "9"}
+
+
+def test_task_plan_and_pr_notes():
+    one = TASKS[1]
+    plan = notes.task_plan_note(
+        one,
+        11,
+        TaskPlanAcceptRequested(
+            task_id=2, step_id=8, commit_sha="abc", section_md="## B", summary="S"
+        ),
+    )
+    pr = notes.pr_note(
+        one,
+        12,
+        PrMergeRequested(
+            task_id=2,
+            repo="o/r",
+            pr_number=2,
+            touches_platform=True,
+            touches_core=True,
+            summary="Looks good",
+            findings=["Missing test"],
+        ),
+    )
+
+    assert (plan.kind, plan.title, plan.task_id) == ("review", "Task plan: B", 2)
+    assert ids(plan) == ["approve", "request_changes", "abandon_task"]
+    assert plan.provenance["commit"] == "abc"
+    assert "## B" in plan.body_md
+    assert (pr.kind, pr.title) == ("review", "PR ready: B")
+    assert ids(pr) == ["approve", "request_changes", "abandon_task"]
+    assert pr.responses[0].label == "Approve & merge"
+    assert "Missing test" in pr.body_md
+    assert "https://github.com/o/r/pull/2/files" in pr.body_md
+    assert "platform/" in pr.body_md
+    assert pr.provenance["pr"] == "2"
+
+
+def test_steer_failure_restart_info_notes():
+    steer = notes.steer_note(PROJECT, TASKS[1], 7, "Which?")
+    task_failure = notes.failure_note(PROJECT, TASKS[1], 7, "boom")
+    project_failure = notes.failure_note(PROJECT, None, 7, "boom")
+    restart = notes.restart_note(TASKS[1])
+    info = notes.info_note("Merged: B", "Done.", project_id=1, task_id=2)
+
+    assert (steer.kind, ids(steer), steer.provenance["step_id"]) == (
+        "steer",
+        ["answer"],
+        "7",
+    )
+    assert steer.responses[0].takes_text
+    assert task_failure.kind == "decide"
+    assert ids(task_failure) == ["retry", "abandon_task", "guidance"]
+    assert ids(project_failure) == ["retry", "abandon_project", "guidance"]
+    assert project_failure.task_id is None
+    assert (restart.kind, ids(restart), restart.task_id) == (
+        "decide",
+        ["restart_now", "later"],
+        2,
+    )
+    assert (info.kind, ids(info), info.title) == ("info", ["acknowledge"], "Merged: B")

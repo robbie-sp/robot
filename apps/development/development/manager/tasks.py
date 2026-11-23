@@ -1,0 +1,183 @@
+"""Reactions along a Task's flow: plan, execute, validate, merge, done."""
+
+from typing import TYPE_CHECKING
+
+from pydantic import JsonValue  # noqa: TC002 (annotation of a runtime signature)
+
+from core.history import FactRow
+from core.work import (
+    ProjectCompleteRequested,
+    ProjectRow,
+    StepRow,
+    TaskAbandoned,
+    TaskAbandonRequested,
+    TaskCompleted,
+    TaskPlanAccepted,
+    TaskPlanAcceptRequested,
+    TaskRow,
+)
+from development.manager import github, schedule
+from development.manager.notes import info_note, restart_note
+from development.manager.projects import start_project_plan
+from development.outcomes import TaskPlanOutcome, ValidateOutcome
+from development.steps import StepInput
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from core.tools.github import PrMergeFailed
+    from development.manager.manager import Manager
+
+OWNER = "owner"
+
+
+def _task_plan_done(
+    manager: Manager,
+    db: Session,
+    step: StepRow,
+    task: TaskRow,
+    result: dict[str, JsonValue],
+) -> None:
+    outcome = TaskPlanOutcome.model_validate(result)
+    if outcome.commit_sha is None or outcome.section_md is None:
+        msg = f"done Task plan Step {step.id} lacks commit_sha or section_md"
+        raise ValueError(msg)
+    manager.submit(
+        db,
+        TaskPlanAcceptRequested(
+            task_id=task.id,
+            step_id=step.id,
+            commit_sha=outcome.commit_sha,
+            section_md=outcome.section_md,
+            summary=outcome.summary,
+        ),
+        project_id=task.project_id,
+        task_id=task.id,
+        step_id=step.id,
+    )
+
+
+def _validate_done(
+    manager: Manager,
+    db: Session,
+    step: StepRow,
+    task: TaskRow,
+    result: dict[str, JsonValue],
+) -> None:
+    """Rerun execute on a failed verdict; else address comments, else merge.
+
+    `validate_failures` already counts this Step's verdict, so execute reruns
+    at most `validate_max_rounds` times in a row.
+    """
+    outcome = ValidateOutcome.model_validate(result)
+    rounds = manager.services.config.validate_max_rounds
+    if outcome.verdict == "fail" and task.validate_failures <= rounds:
+        manager.start_step(
+            db,
+            "execute",
+            task.project_id,
+            task.id,
+            StepInput(findings=outcome.findings),
+        )
+        return
+    if github.execute_with_comments(manager, db, task):
+        return
+    github.request_merge(manager, db, task, step.id, outcome.summary, outcome.findings)
+
+
+def task_step_done(
+    manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
+) -> None:
+    """Take a Task's next move after one of its Steps finished."""
+    task = db.get_one(TaskRow, step.task_id)
+    match step.kind:
+        case "plan":
+            _task_plan_done(manager, db, step, task, result)
+        case "execute":
+            manager.start_step(db, "validate", task.project_id, task.id, StepInput())
+        case "validate":
+            _validate_done(manager, db, step, task, result)
+        case kind:
+            msg = f"unknown Step kind {kind!r}"
+            raise ValueError(msg)
+
+
+def task_plan_accepted(
+    manager: Manager, db: Session, _fact: FactRow, accepted: TaskPlanAccepted
+) -> None:
+    """Execute a Task whose plan was accepted."""
+    task = db.get_one(TaskRow, accepted.task_id)
+    manager.start_step(db, "execute", task.project_id, task.id, StepInput())
+
+
+def task_completed(
+    manager: Manager, db: Session, _fact: FactRow, completed: TaskCompleted
+) -> None:
+    """Report the merge; offer a restart; complete the Project or revisit its plan."""
+    task = db.get_one(TaskRow, completed.task_id)
+    project = db.get_one(ProjectRow, task.project_id)
+    manager.note(
+        db,
+        info_note(
+            f"Merged: {task.title}",
+            f"PR #{completed.pr_number} was merged.",
+            project_id=project.id,
+            task_id=task.id,
+        ),
+    )
+    if completed.touched_core:
+        manager.note(db, restart_note(task))
+    if task.task_type == "cleanup":
+        manager.submit(
+            db, ProjectCompleteRequested(project_id=project.id), project_id=project.id
+        )
+        manager.note(
+            db,
+            info_note(
+                f"Project complete: {project.title}",
+                f"Every Task of {project.title!r} is done or abandoned.",
+                project_id=project.id,
+            ),
+        )
+    elif schedule.ready_tasks_remain(db, project.id):
+        start_project_plan(manager, db, project.id)
+
+
+def merge_failed(
+    manager: Manager, db: Session, _fact: FactRow, failed: PrMergeFailed
+) -> None:
+    """Execute again, with the error, after a failed merge."""
+    task = db.get_one(TaskRow, failed.task_id)
+    manager.unblock_if_blocked(db, task.id)
+    manager.start_step(
+        db, "execute", task.project_id, task.id, StepInput(merge_error=failed.error)
+    )
+
+
+def task_abandoned(
+    manager: Manager, db: Session, fact: FactRow, abandoned: TaskAbandoned
+) -> None:
+    """Tidy up after an abandoned Task and revisit the Project plan.
+
+    Only a `TaskAbandonRequested` counts: Tasks abandoned by a plan change or
+    with their Project are covered by those Facts' own reactions.
+    """
+    if db.get_one(FactRow, fact.request_id).type != TaskAbandonRequested.__name__:
+        return
+    task = db.get_one(TaskRow, abandoned.task_id)
+    manager.withdraw_held(db, "Task abandoned", task_id=task.id)
+    manager.clear_open_notes(
+        db, "Task abandoned", project_id=task.project_id, task_id=task.id
+    )
+    if abandoned.by != OWNER:
+        manager.note(
+            db,
+            info_note(
+                f"Task abandoned: {task.title}",
+                abandoned.reason,
+                project_id=task.project_id,
+                task_id=task.id,
+            ),
+        )
+    if schedule.ready_tasks_remain(db, task.project_id):
+        start_project_plan(manager, db, task.project_id)

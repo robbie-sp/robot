@@ -1,0 +1,155 @@
+import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from core.work import ProjectRow, StepRow, TaskRow
+    from development.steps import StepInput
+
+BASE_SHAPE = """\
+{"status": "done" | "needs_input" | "failed",
+ "summary": "one paragraph for the owner",
+ "question": "...",   // needs_input only
+ "error": "..."       // failed only
+"""
+
+KIND_SHAPES = {
+    "project-plan": """\
+ "plan_change": {                          // required when done
+   "project": {"title": "...", "goal": "..."},   // optional
+   "ops": [
+     {"op": "create", "title": "...", "description": "...", "after": null},
+     {"op": "edit", "task_id": 12, "title": "...", "description": "..."},
+     {"op": "move", "task_id": 14, "after": 11},
+     {"op": "abandon", "task_id": 13, "reason": "..."}]}
+""",
+    "plan": """\
+ "commit_sha": "...", "section_md": "..."   // both required when done
+""",
+    "execute": """\
+ "pr_number": 123   // required when done
+""",
+    "validate": """\
+ "verdict": "pass" | "fail", "findings": ["..."]   // verdict required when done
+""",
+}
+
+
+def design_doc_path(project: ProjectRow) -> str:
+    """Return the repo-relative path of the Project's working design document."""
+    return f"docs/projects/{project.slug}/design.md"
+
+
+def section_heading(task: TaskRow) -> str:
+    """Return the heading of a Task's section in the design document."""
+    return f"## Task {task.position}: {task.title}"
+
+
+def _section_of(design_doc: str, task: TaskRow) -> str | None:
+    match = re.search(
+        rf"^{re.escape(section_heading(task))}\n.*?(?=^## |\Z)",
+        design_doc,
+        flags=re.DOTALL | re.MULTILINE,
+    )
+    return None if match is None else match[0].rstrip()
+
+
+def _task_list(tasks: list[TaskRow], task: TaskRow | None) -> str:
+    return "\n".join(
+        f"{t.position}. {t.title} ({t.state})"
+        + (" ← this Task" if task is not None and t.id == task.id else "")
+        for t in tasks
+    )
+
+
+def _this_task(project: ProjectRow, task: TaskRow) -> str:
+    return "\n".join(
+        [
+            f"- title: {task.title}",
+            f"- description: {task.description}",
+            f"- type: {task.task_type}",
+            f"- base branch: {project.base_branch}",
+            f"- branch: {task.branch or 'not started'}",
+            f"- PR: {'none yet' if task.pr_number is None else f'#{task.pr_number}'}",
+        ]
+    )
+
+
+def _design_doc(project: ProjectRow, task: TaskRow | None, design_doc: str) -> str:
+    lines = [f"- path: {design_doc_path(project)}"]
+    if task is not None:
+        lines.append(f"- this Task's section heading: {section_heading(task)}")
+        section = _section_of(design_doc, task)
+        lines.append(
+            f"\nThe section as it stands:\n\n```markdown\n{section}\n```"
+            if section
+            else "\nThe section has not been written yet."
+        )
+    return "\n".join(lines)
+
+
+def _input(inp: StepInput) -> str:
+    lines: list[str] = []
+    if inp.feedback:
+        lines.append(f"- feedback: {inp.feedback}")
+    if inp.comments:
+        lines.append("- comments:")
+        lines.extend(
+            f"  - [{c.item_id}] {c.author}"
+            + (f" on {c.path}" + (f":{c.line}" if c.line else "") if c.path else "")
+            + f" ({c.url}): {c.body}"
+            for c in inp.comments
+        )
+    if inp.findings:
+        lines.append("- findings:")
+        lines.extend(f"  - {finding}" for finding in inp.findings)
+    if inp.owner_text:
+        lines.append(f"- owner_text: {inp.owner_text}")
+    if inp.qa:
+        lines.append("- qa:")
+        lines.extend(f"  - Q: {qa.question}\n    A: {qa.answer}" for qa in inp.qa)
+    if inp.merge_error:
+        lines.append(f"- merge_error: {inp.merge_error}")
+    if inp.guidance:
+        lines.append(f"- guidance: {inp.guidance}")
+    if inp.owner_asked:
+        lines.append("- owner_asked: true")
+    if inp.breakdown:
+        lines.append("- breakdown: true")
+    return "\n".join(lines)
+
+
+def _contract(step: StepRow) -> str:
+    kind = "project-plan" if step.task_id is None else step.kind
+    return (
+        "When you finish, write one JSON object to the file named by "
+        "`$DEV_OUTCOME_PATH` as your last act, shaped:\n\n```\n"
+        + BASE_SHAPE
+        + KIND_SHAPES[kind]
+        + "}\n```"
+    )
+
+
+def render_context(  # noqa: PLR0913, PLR0917
+    project: ProjectRow,
+    tasks: list[TaskRow],
+    task: TaskRow | None,
+    step: StepRow,
+    inp: StepInput,
+    design_doc: str,
+) -> str:
+    """Render the app's part of a Session's context as headed markdown sections.
+
+    `design_doc` is the document's current text, empty if it does not exist yet.
+    """
+    sections = [
+        ("Project goal", project.goal),
+        ("Tasks", _task_list(tasks, task)),
+    ]
+    if task is not None:
+        sections.append(("This Task", _this_task(project, task)))
+    sections.append(("Step", f"- kind: {step.kind}\n- id: {step.id}"))
+    sections.append(("Design doc", _design_doc(project, task, design_doc)))
+    if rendered := _input(inp):
+        sections.append(("Input", rendered))
+    sections.append(("Outcome contract", _contract(step)))
+    return "\n\n".join(f"## {title}\n{body}" for title, body in sections)

@@ -1,0 +1,276 @@
+import re
+from pathlib import Path
+
+from sqlalchemy import select
+from work_support import add_tasks, cleanup_id, create_project, start_step
+
+from core.db import transaction
+from core.work import ProjectRow, StepKind, StepRow, TaskRow
+from development.context import render_context
+from development.steps import CommentRef, DevelopmentSessions, StepInput
+
+OUTCOME_PATH = Path("/tmp/outcome.json")  # noqa: S108
+WORKDIR = Path("/tmp/worktree")  # noqa: S108
+
+
+def section(text, heading):
+    """The text under `## <heading>`, up to the next context heading."""
+    return re.split(r"\n## (?!Task )", text.split(f"## {heading}\n", 1)[1])[0]
+
+
+def setup(db, router, step_kind: StepKind = "execute", **step_input):
+    project_id = create_project(db, router, slug="attended")
+    _, second = add_tasks(db, router, project_id, "Intake", "Session console")
+    step_id = start_step(db, router, project_id, second, kind=step_kind, **step_input)
+    return project_id, second, step_id
+
+
+def render(db, step_id, inp, design_doc=""):
+    step = db.get_one(StepRow, step_id)
+    project = db.get_one(ProjectRow, step.project_id)
+    tasks = list(
+        db.scalars(
+            select(TaskRow)
+            .where(TaskRow.project_id == project.id)
+            .order_by(TaskRow.position)
+        )
+    )
+    task = None if step.task_id is None else db.get_one(TaskRow, step.task_id)
+    return render_context(project, tasks, task, step, inp, design_doc)
+
+
+def test_context_sections_in_order(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        text = render(db, step_id, StepInput(feedback="x"))
+    headings = [line for line in text.splitlines() if line.startswith("## ")]
+    assert [h.split(":")[0] for h in headings if not h.startswith("## Task ")] == [
+        "## Project goal",
+        "## Tasks",
+        "## This Task",
+        "## Step",
+        "## Design doc",
+        "## Input",
+        "## Outcome contract",
+    ]
+
+
+def test_context_includes_only_nonempty_input(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        text = render(db, step_id, StepInput(feedback="Please add tests"))
+    inp = section(text, "Input")
+    assert "Please add tests" in inp
+    assert "merge_error" not in text
+    assert "findings" not in inp
+
+
+def test_context_renders_every_input_field(engine, router):
+    inp = StepInput(
+        feedback="fb",
+        comments=[
+            CommentRef(
+                item_id="c1",
+                author="robbie-sp",
+                body="rename this",
+                url="https://example/c1",
+                path="a.py",
+                line=3,
+            )
+        ],
+        findings=["missing test"],
+        owner_text="steer me",
+        qa=[{"question": "which db?", "answer": "sqlite"}],
+        merge_error="conflict",
+        guidance="try again",
+        owner_asked=True,
+        breakdown=True,
+    )
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        text = render(db, step_id, inp)
+    rendered = section(text, "Input")
+    for expected in (
+        "fb",
+        "rename this",
+        "a.py:3",
+        "missing test",
+        "steer me",
+        "which db?",
+        "sqlite",
+        "merge_error",
+        "conflict",
+        "try again",
+        "owner_asked",
+        "breakdown",
+    ):
+        assert expected in rendered
+
+
+def test_context_names_design_section(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        text = render(db, step_id, StepInput())
+    design = section(text, "Design doc")
+    assert "## Task 2: Session console" in design
+    assert "docs/projects/attended/design.md" in design
+
+
+def test_context_quotes_current_design_section(engine, router):
+    doc = (
+        "# D\n\n## Task 1: Intake\nold\n\n"
+        "## Task 2: Session console\n### Plan\nbuild it\n\n"
+        "## Task 3: Other\nx\n"
+    )
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        text = render(db, step_id, StepInput(), doc)
+    design = section(text, "Design doc")
+    assert "build it" in design
+    assert "old" not in design
+    assert "## Task 3" not in design
+
+
+def test_context_task_list_marks_this_task_and_base_branch(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        text = render(db, step_id, StepInput())
+    tasks = section(text, "Tasks")
+    assert "1. Intake (ready)" in tasks
+    assert "2. Session console (active) ← this Task" in tasks
+    assert "Clean up design documents" in tasks
+    this_task = section(text, "This Task")
+    assert "base branch: main" in this_task
+    assert "Session console" in this_task
+
+
+def test_context_project_step_has_no_task(engine, router):
+    with transaction(engine) as db:
+        project_id, *_ = setup(db, router)
+        step_id = start_step(db, router, project_id, breakdown=True)
+        text = render(db, step_id, StepInput(breakdown=True))
+    assert "Attend plan Steps" in section(text, "Project goal")
+    assert "this Task" not in text.replace("## This Task", "")
+    assert "$DEV_OUTCOME_PATH" in section(text, "Outcome contract")
+    assert "plan_change" in section(text, "Outcome contract")
+
+
+def test_outcome_contract_depends_on_kind(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router, "validate")
+        text = render(db, step_id, StepInput())
+    contract = section(text, "Outcome contract")
+    assert "verdict" in contract
+    assert "plan_change" not in contract
+
+
+def prompt_names(db, step_id):
+    step = db.get_one(StepRow, step_id)
+    spec = DevelopmentSessions().spec(db, step, WORKDIR, OUTCOME_PATH)
+    return [path.name for path in spec.system_prompt_files], spec
+
+
+def test_prompt_file_choice(engine, router):
+    with transaction(engine) as db:
+        project_id, second, _ = setup(db, router)
+        cleanup = cleanup_id(db, project_id)
+        project_plan = start_step(db, router, project_id)
+        task_plan = start_step(db, router, project_id, second, kind="plan")
+        execute = start_step(db, router, project_id, second, kind="execute")
+        validate = start_step(db, router, project_id, second, kind="validate")
+        cleanup_execute = start_step(db, router, project_id, cleanup, kind="execute")
+        names = {
+            label: prompt_names(db, step_id)[0]
+            for label, step_id in {
+                "project_plan": project_plan,
+                "task_plan": task_plan,
+                "execute": execute,
+                "validate": validate,
+                "cleanup": cleanup_execute,
+            }.items()
+        }
+    assert names == {
+        "project_plan": ["common.md", "project-plan.md"],
+        "task_plan": ["common.md", "plan.md"],
+        "execute": ["common.md", "execute.md"],
+        "validate": ["common.md", "validate.md"],
+        "cleanup": ["common.md", "cleanup.md"],
+    }
+
+
+def test_spec_name_cwd_and_prompt_files_exist(engine, router):
+    with transaction(engine) as db:
+        project_id, _, step_id = setup(db, router)
+        project_step = start_step(db, router, project_id)
+        _, spec = prompt_names(db, step_id)
+        _, project_spec = prompt_names(db, project_step)
+    assert spec.name == f"attended/2/execute-{step_id}"
+    assert project_spec.name == f"attended/project/plan-{project_step}"
+    assert spec.cwd == WORKDIR
+    assert spec.env == {}
+    assert "$DEV_OUTCOME_PATH" in spec.prompt
+    assert all(path.is_file() for path in spec.system_prompt_files)
+
+
+def test_spec_reads_design_doc_from_workdir(engine, router, tmp_path):
+    doc_dir = tmp_path / "docs" / "projects" / "attended"
+    doc_dir.mkdir(parents=True)
+    (doc_dir / "design.md").write_text("## Task 2: Session console\nfrom disk\n")
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        step = db.get_one(StepRow, step_id)
+        spec = DevelopmentSessions().spec(db, step, tmp_path, OUTCOME_PATH)
+    assert "from disk" in spec.prompt
+
+
+PROMPTS = Path(__file__).resolve().parents[1] / "development" / "prompts"
+
+
+def test_common_prompt_has_the_rules():
+    text = (PROMPTS / "common.md").read_text()
+    for expected in (
+        "$DEV_OUTCOME_PATH",
+        "last act",
+        "<!-- robot-agent -->",
+        "unattended",
+        "needs_input",
+        "never merge",
+        "worktree",
+    ):
+        assert expected.lower() in text.lower()
+
+
+def test_kind_prompts_carry_their_rules():
+    expected = {
+        "project-plan.md": [
+            "cleanup",
+            "one PR",
+            "Ready",
+            "breakdown",
+            "owner_text",
+            "empty",
+            "do not commit",
+            "push",
+        ],
+        "plan.md": [
+            "## Task <position>: <title>",
+            "### Plan",
+            "### Design",
+            "docs/projects/<slug>/design.md",
+            "commit_sha",
+            "section_md",
+            "No code",
+        ],
+        "execute.md": [
+            "platform/check",
+            "gh pr create --base",
+            "pr_number",
+            "every item",
+        ],
+        "validate.md": ["gh pr diff", "never push", "verdict", "findings"],
+        "cleanup.md": ["docs/projects/<slug>/", "delete", "PR"],
+    }
+    for name, phrases in expected.items():
+        text = (PROMPTS / name).read_text().lower()
+        for phrase in phrases:
+            assert phrase.lower() in text, (name, phrase)

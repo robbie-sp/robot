@@ -1,0 +1,135 @@
+from pathlib import Path
+from typing import TYPE_CHECKING, Self
+
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from sqlalchemy import select
+
+from core.work import (
+    ProjectRow,
+    StepRow,
+    TaskRow,
+    plan_change_errors,
+)
+from core.work.sessions.app import BaseOutcome, OutcomeInvalid, SessionSpec
+from development.context import design_doc_path, render_context
+from development.outcomes import ProjectPlanOutcome, outcome_model
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+
+
+class CommentRef(BaseModel):
+    """A PR comment item handed to an execute Step."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_id: str
+    author: str
+    body: str
+    url: str
+    path: str | None = None
+    line: int | None = None
+
+
+class QA(BaseModel):
+    """A question a Session asked the owner and the owner's answer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str
+    answer: str
+
+
+class StepInput(BaseModel):
+    """What sent a Step off: stored as the Step's `input`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    feedback: str | None = None
+    comments: list[CommentRef] = []
+    findings: list[str] = []
+    owner_text: str | None = None
+    qa: list[QA] = []
+    merge_error: str | None = None
+    guidance: str | None = None
+    owner_asked: bool = False
+    breakdown: bool = False
+
+    def to_json(self) -> dict[str, JsonValue]:
+        """Return the input as a JSON object, for `StepStartRequested.input`."""
+        return self.model_dump(mode="json")
+
+    @classmethod
+    def from_json(cls, data: dict[str, JsonValue]) -> Self:
+        """Return the input stored on a Step."""
+        return cls.model_validate(data)
+
+
+def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
+    """Return the prompt file's stem for `step`."""
+    if task is None:
+        return "project-plan"
+    if step.kind == "plan":
+        return "plan"
+    if step.kind == "execute" and task.task_type == "cleanup":
+        return "cleanup"
+    return step.kind
+
+
+class DevelopmentSessions:
+    """The Development app's Sessions: prompts, context and outcome models."""
+
+    def spec(
+        self,
+        db: Session,
+        step: StepRow,
+        workdir: Path,
+        outcome_path: Path,  # noqa: ARG002 (the agent gets it as $DEV_OUTCOME_PATH)
+    ) -> SessionSpec:
+        """Build the Session for `step`, working in `workdir`."""
+        project = db.get_one(ProjectRow, step.project_id)
+        task = None if step.task_id is None else db.get_one(TaskRow, step.task_id)
+        tasks = list(
+            db.scalars(
+                select(TaskRow)
+                .where(TaskRow.project_id == project.id)
+                .order_by(TaskRow.position)
+            )
+        )
+        doc_path = workdir / design_doc_path(project)
+        design_doc = doc_path.read_text() if doc_path.is_file() else ""
+        prompt = render_context(
+            project, tasks, task, step, StepInput.from_json(step.input), design_doc
+        )
+        return SessionSpec(
+            prompt=prompt,
+            system_prompt_files=[
+                PROMPTS_DIR / "common.md",
+                PROMPTS_DIR / f"{_prompt_kind(step, task)}.md",
+            ],
+            cwd=workdir,
+            env={},
+            name=(
+                f"{project.slug}/{'project' if task is None else task.position}"
+                f"/{step.kind}-{step.id}"
+            ),
+        )
+
+    def parse_outcome(self, db: Session, step: StepRow, data: object) -> BaseOutcome:
+        """Validate the outcome JSON `data`; raise `OutcomeInvalid` if it is not."""
+        task_type = (
+            None
+            if step.task_id is None
+            else db.get_one(TaskRow, step.task_id).task_type
+        )
+        try:
+            outcome = outcome_model(step, task_type).model_validate(data)
+        except ValidationError as exc:
+            raise OutcomeInvalid(str(exc)) from exc
+        if isinstance(outcome, ProjectPlanOutcome) and outcome.plan_change:
+            errors = plan_change_errors(db, step.project_id, outcome.plan_change)
+            if errors:
+                raise OutcomeInvalid("; ".join(errors))
+        return outcome

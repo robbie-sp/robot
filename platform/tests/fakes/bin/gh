@@ -3,6 +3,7 @@
 
 State is JSON in $FAKE_GH_ROOT/state.json under an flock; the bare repos are
 $FAKE_GH_ROOT/remotes/<owner>/<name>.git. Standalone: stdlib and git only.
+A `refuse_next_merge` error in the state fails the next `pr merge`, once.
 """
 
 import fcntl
@@ -129,6 +130,10 @@ def cmd_pr_merge(args):
     number = int(args[0])
     if "--squash" not in args:
         raise GhError("fake gh supports only --squash")
+    with locked_state() as state:
+        refusal = state.pop("refuse_next_merge", None)
+    if refusal is not None:
+        raise GhError(refusal)
     with locked_state() as state:
         pr = get_pr(state, repo, number)
         if pr["state"] != "open":

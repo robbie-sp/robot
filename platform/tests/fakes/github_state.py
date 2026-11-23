@@ -120,6 +120,11 @@ class FakeGitHub:
         with self._locked() as state:
             state["repos"][repo]["prs"][str(number)]["state"] = "closed"
 
+    def refuse_next_merge(self, error: str) -> None:
+        """Make the next `gh pr merge` fail with `error`, leaving the PR open."""
+        with self._locked() as state:
+            state["refuse_next_merge"] = error
+
     def pr(self, repo: str, number: int) -> dict[str, Any]:
         """Return a pull request's stored state."""
         with self._locked() as state:

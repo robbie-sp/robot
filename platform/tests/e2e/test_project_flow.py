@@ -1,0 +1,136 @@
+"""The full Project flow of design § Testing, end to end, through the HTTP API."""
+
+from e2e.harness import (
+    REPO,
+    breakdown,
+    execute,
+    file_on_main,
+    no_change,
+    note,
+    project,
+    project_steps,
+    revision,
+    task,
+    task_plan,
+    task_steps,
+    validate,
+)
+
+DOC = "docs/projects/project-demo/design.md"
+CLEANUP = "Clean up design documents"
+
+SCENARIO = {
+    "project-plan": [
+        breakdown("Task one", "Task two"),
+        no_change(),  # after Task one merges
+        no_change(),  # after Task two merges
+        revision("Demo, revised", "Demo, with a revised goal."),  # the owner's Note
+    ],
+    "plan": [
+        task_plan(DOC, "## Task one\n\n### Plan\n\nAdd src/one.py.\n"),
+        task_plan(
+            DOC,
+            "## Task one\n\nAdd src/one.py.\n\n## Task two\n\n### Plan\n\n"
+            "Add src/two.py.\n",
+        ),
+    ],
+    "execute": [
+        execute("src/one.py", "ONE = 1\n", open_pr=True),
+        execute("src/one.py", "ONE = 1  # covered by test_one\n"),
+        execute("src/two.py", "TWO = 2\n", open_pr=True),
+        execute("src/two.py", "SECOND = 2\n"),
+        execute("NOTES.md", "The design now lives in the code.\n", open_pr=True),
+    ],
+    "validate": [
+        validate("fail", ["src/one.py has no test"]),
+        validate("pass", ["nit: ONE could be named more clearly"]),
+        validate("pass"),
+        validate("pass"),
+        validate("pass"),
+    ],
+}
+
+
+def done_project_steps(db):
+    return [step for step in project_steps(db) if step.state == "done"]
+
+
+async def test_full_project(start_core):
+    async with start_core(SCENARIO) as cut:
+        # 1. Raise a Note, then approve the breakdown.
+        raised = await cut.api.post(
+            "/api/notes", json={"text": "Project: demo", "repo": REPO}
+        )
+        raised.raise_for_status()
+        breakdown_note = await cut.open_note(kind="review", title_contains="Plan for")
+        assert "Task one" in breakdown_note.body_md
+        assert "Task two" in breakdown_note.body_md
+        await cut.answer(breakdown_note.id, "approve")
+
+        # 2. Task one: plan, approve, execute, validate fail, execute, validate
+        # pass, approve the merge.
+        await cut.answer(
+            (await cut.open_note(title_contains="Task plan: Task one")).id, "approve"
+        )
+        pr_note = await cut.open_note(title_contains="PR ready: Task one")
+        assert "nit: ONE could be named more clearly" in pr_note.body_md
+        assert [s.kind for s in await cut.read(task_steps, "Task one")] == [
+            "plan",
+            "execute",
+            "validate",
+            "execute",
+            "validate",
+        ]
+        await cut.answer(pr_note.id, "approve")
+        await cut.wait_for(lambda db: task(db, "Task one").state == "done")
+        one_pr = await cut.read(lambda db: task(db, "Task one").pr_number)
+        assert cut.github.pr(REPO, one_pr)["state"] == "merged"
+        assert (
+            file_on_main(cut.github, "src/one.py") == "ONE = 1  # covered by test_one\n"
+        )
+
+        # 3. A Project plan Step with no change: no Note, Task two starts.
+        await cut.wait_for(lambda db: len(done_project_steps(db)) == 2)
+        await cut.answer(
+            (await cut.open_note(title_contains="Task plan: Task two")).id, "approve"
+        )
+
+        # 4. Task two: a comment while it waits at merge_pr clears the Note;
+        # execute and validate run again, then a new Review Note, then merge.
+        held = await cut.open_note(title_contains="PR ready: Task two")
+        two_pr = await cut.read(lambda db: task(db, "Task two").pr_number)
+        cut.github.add_comment(REPO, two_pr, "robbie-sp", "please rename TWO")
+        await cut.sweep()
+        await cut.wait_for(lambda db: note(db, held.id).state == "cleared")
+        again = await cut.open_note(title_contains="PR ready: Task two")
+        assert again.id != held.id
+        comment_execute = (await cut.read(task_steps, "Task two"))[-2]
+        assert comment_execute.kind == "execute"
+        assert [c["body"] for c in comment_execute.input["comments"]] == [
+            "please rename TWO"
+        ]
+        await cut.answer(again.id, "approve")
+        await cut.wait_for(lambda db: task(db, "Task two").state == "done")
+        assert file_on_main(cut.github, "src/two.py") == "SECOND = 2\n"
+
+        # 5. A Note about the Project, a plan change, approved.
+        await cut.wait_for(lambda db: len(done_project_steps(db)) == 3)
+        project_id = await cut.read(lambda db: project(db).id)
+        about = await cut.api.post(
+            "/api/notes", json={"text": "Rename the project", "project_id": project_id}
+        )
+        about.raise_for_status()
+        change_note = await cut.open_note(kind="review", title_contains="Plan for")
+        assert "Demo, revised" in change_note.body_md
+        await cut.answer(change_note.id, "approve")
+        await cut.wait_for(lambda db: project(db).title == "Demo, revised")
+
+        # 6. Cleanup, then the Project is complete.
+        await cut.answer(
+            (await cut.open_note(title_contains=f"PR ready: {CLEANUP}")).id, "approve"
+        )
+        await cut.wait_for(lambda db: project(db).state == "done")
+        await cut.open_note(kind="info", title_contains="Project complete")
+        assert file_on_main(cut.github, "NOTES.md") is not None
+        every_note = (await cut.api.get("/api/notes", params={"state": "all"})).json()
+        assert not [n for n in every_note if n["title"].startswith("No plan change")]

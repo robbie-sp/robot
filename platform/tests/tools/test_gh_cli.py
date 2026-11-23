@@ -202,3 +202,15 @@ def test_fake_github_hosts_two_repos_under_one_owner(tmp_path, fake_github, tool
     fake_github.create_repo("robbie-sp/other", {"o.txt": "o\n"})
     clone = tool.ensure_clone("robbie-sp/other")
     assert (clone / "o.txt").read_text() == "o\n"
+
+
+def test_fake_refuses_the_next_merge_once(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
+    )
+    fake_github.refuse_next_merge("merge conflict in x")
+    with pytest.raises(GitHubError, match="merge conflict in x"):
+        tool.pr_merge(REPO, number, "squash")
+    assert tool.pr_view(REPO, number).state == "open"
+    tool.pr_merge(REPO, number, "squash")
+    assert tool.pr_view(REPO, number).state == "merged"

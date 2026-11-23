@@ -65,6 +65,17 @@ def ready_tasks_remain(db: Session, project_id: int) -> bool:
     return next_task(db, project_id) is not None
 
 
+def no_open_tasks(db: Session, project_id: int) -> bool:
+    """Whether every Task of the Project is done or abandoned."""
+    open_task = db.scalars(
+        select(TaskRow.id).where(
+            TaskRow.project_id == project_id,
+            TaskRow.state.not_in(CLOSED_TASK_STATES),
+        )
+    ).first()
+    return open_task is None
+
+
 def step_is_live(db: Session, step: StepRow) -> bool:
     """Whether a Step's result still matters: its Project active, its Task open.
 

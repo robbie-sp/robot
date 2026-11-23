@@ -217,7 +217,7 @@ class Manager:
             task_id=note.task_id,
         )
 
-    def clear_open_notes(
+    def clear_open_notes(  # noqa: PLR0913
         self,
         db: Session,
         reason: str,
@@ -225,10 +225,12 @@ class Manager:
         project_id: int,
         task_id: int | None = None,
         raised_before: int | None = None,
+        kinds: tuple[str, ...] | None = None,
     ) -> None:
         """Clear this Manager's open Notes on a Project, or on one of its Tasks.
 
         With `raised_before` (a Fact id), Notes raised after that Fact stay open.
+        With `kinds`, only Notes of those kinds are cleared.
         """
         query = select(NoteRow.id).where(
             NoteRow.state == "open",
@@ -239,6 +241,8 @@ class Manager:
             query = query.where(NoteRow.task_id == task_id)
         if raised_before is not None:
             query = query.where(NoteRow.id < raised_before)
+        if kinds is not None:
+            query = query.where(NoteRow.kind.in_(kinds))
         for note_id in db.scalars(query.order_by(NoteRow.id)).all():
             self.clear_note(db, note_id, reason)
 

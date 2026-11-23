@@ -434,3 +434,74 @@ def test_abandoned_cleanup_completes_project(dev):
     (complete,) = dev.notes(state="open", kind="info")
     assert complete.title == "Project complete: Add widgets"
     assert len(dev.project_steps(project_id)) == 1
+
+
+def test_abandoned_cleanup_waits_for_task_held_at_merge_gate(dev):
+    t = dev.task_at_merge_gate()
+    cleanup = dev.cleanup_task(t.project_id)
+
+    dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
+    dev.drive()
+
+    assert dev.project(t.project_id).state == "active"
+    assert dev.payloads("ProjectCompleteRequested") == []
+
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
+    dev.drive()
+
+    assert dev.task(t.id).state == "done"
+    assert dev.project(t.project_id).state == "done"
+    assert len(dev.payloads("ProjectCompleteRequested")) == 1
+    titles = [n.title for n in dev.notes(state="open", kind="info")]
+    assert "Project complete: Add widgets" in titles
+
+
+def test_abandoned_cleanup_then_last_task_merges_completes_project(dev):
+    project_id = dev.new_project()
+    dev.finish_step(
+        dev.latest_project_step(project_id).id, plan_done(create_ops("One"))
+    )
+    dev.drive()
+    dev.raise_note("Hold on", project_id=project_id)
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
+    dev.drive()
+    (one,) = dev.build_tasks(project_id)
+    assert dev.task(one.id).state == "ready"
+    cleanup = dev.cleanup_task(project_id)
+
+    dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
+    dev.drive()
+
+    assert dev.project(project_id).state == "active"
+    for step in dev.project_steps(project_id):
+        if step.state == "pending":
+            dev.finish_step(step.id, plan_done())
+    dev.drive()
+    dev.finish_step(dev.latest_step(one.id).id, task_plan_done())
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", task_id=one.id).id, "approve")
+    dev.drive()
+    number = dev.open_pr(one.id, {"docs/one.md": "one\n"})
+    dev.finish_step(dev.latest_step(one.id).id, execute_done(number))
+    dev.drive()
+    dev.finish_step(dev.latest_step(one.id).id, validate_done("pass"))
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", task_id=one.id).id, "approve")
+    dev.drive()
+
+    assert dev.task(one.id).state == "done"
+    assert dev.project(project_id).state == "done"
+    assert len(dev.payloads("ProjectCompleteRequested")) == 1
+
+
+def test_completed_task_keeps_act_and_report_merge_note(dev):
+    dev.set_level("merge_pr", "act_and_report")
+    task_id, _ = dev.task_validating()
+
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("pass"))
+    dev.drive()
+
+    assert dev.task(task_id).state == "done"
+    titles = sorted(n.title for n in dev.notes(state="open", task_id=task_id))
+    assert titles == ["Merged: One", "Merging: One"]

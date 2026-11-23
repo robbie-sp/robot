@@ -19,6 +19,7 @@ from core.work import (
 from development.manager import github, schedule
 from development.manager.notes import info_note, restart_note
 from development.manager.projects import start_project_plan
+from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.outcomes import TaskPlanOutcome, ValidateOutcome
 from development.steps import StepInput
 
@@ -127,14 +128,30 @@ def _complete_project(manager: Manager, db: Session, project_id: int) -> None:
     )
 
 
+def _complete_or_replan(manager: Manager, db: Session, project_id: int) -> None:
+    """Complete the Project once no Task is open; else replan if any is Ready."""
+    if schedule.no_open_tasks(db, project_id):
+        _complete_project(manager, db, project_id)
+    elif schedule.ready_tasks_remain(db, project_id):
+        start_project_plan(manager, db, project_id)
+
+
 def task_completed(
     manager: Manager, db: Session, _fact: FactRow, completed: TaskCompleted
 ) -> None:
-    """Tidy up; report the merge; offer a restart; complete or revisit the Project."""
+    """Tidy up; report the merge; offer a restart; complete or revisit the Project.
+
+    Only the Task's review, steer and decide Notes are cleared: Info Notes, such
+    as the act_and_report "Merging" Note, stay open.
+    """
     task = db.get_one(TaskRow, completed.task_id)
     manager.withdraw_held(db, TASK_COMPLETED, task_id=task.id)
     manager.clear_open_notes(
-        db, TASK_COMPLETED, project_id=task.project_id, task_id=task.id
+        db,
+        TASK_COMPLETED,
+        project_id=task.project_id,
+        task_id=task.id,
+        kinds=("review", *AWAITING_ANSWER_KINDS),
     )
     manager.note(
         db,
@@ -147,10 +164,7 @@ def task_completed(
     )
     if completed.touched_core:
         manager.note(db, restart_note(task))
-    if task.task_type == "cleanup":
-        _complete_project(manager, db, task.project_id)
-    elif schedule.ready_tasks_remain(db, task.project_id):
-        start_project_plan(manager, db, task.project_id)
+    _complete_or_replan(manager, db, task.project_id)
 
 
 def merge_failed(
@@ -184,7 +198,4 @@ def task_abandoned(
         task_id=task.id,
         raised_before=fact.id,
     )
-    if schedule.ready_tasks_remain(db, task.project_id):
-        start_project_plan(manager, db, task.project_id)
-    elif task.task_type == "cleanup":
-        _complete_project(manager, db, task.project_id)
+    _complete_or_replan(manager, db, task.project_id)

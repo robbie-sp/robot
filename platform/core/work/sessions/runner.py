@@ -97,7 +97,11 @@ class SessionRunner:
         with transaction(self._services.engine) as db:
             project = db.get_one(ProjectRow, step.project_id)
             task = None if step.task_id is None else db.get_one(TaskRow, step.task_id)
-        workdir = await asyncio.to_thread(self._prepare_workdir, project, task)
+        try:
+            workdir = await asyncio.to_thread(self._prepare_workdir, project, task)
+        except GitHubError as exc:
+            self._fail_unstarted(step.id, f"workdir preparation failed: {exc}")
+            return
         with self._services.transaction() as db:
             step = db.get_one(StepRow, step.id)
             if not self._still_startable(db, step):
@@ -128,6 +132,20 @@ class SessionRunner:
         sessions.create_task(
             self._session(step.id, session_id, spec, artifacts_dir, outcome_path)
         )
+
+    def _fail_unstarted(self, step_id: int, error: str) -> None:
+        """Fail a Step whose Session could not start, as a Session failure would.
+
+        No Session is recorded: none ran. The Manager retries or raises a Decide
+        Note from the `StepFailed` like any other failure.
+        """
+        with self._services.transaction() as db:
+            step = db.get_one(StepRow, step_id)
+            if not self._still_startable(db, step):
+                return
+            ctx = self._context(db, step)
+            append(db, StepActivated(step_id=step.id), ctx)
+            append(db, StepFailed(step_id=step.id, error=error), ctx)
 
     def _still_startable(self, db: Session, step: StepRow) -> bool:
         """Whether `step` is pending in an active Project, and its Task is active."""

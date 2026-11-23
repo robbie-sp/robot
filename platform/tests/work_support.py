@@ -19,11 +19,11 @@ OWNER = FactContext(principal="owner", app="development")
 WORKER = FactContext(principal="core:work", app="development")
 
 
-def create_project(db, router, slug="attended"):
+def create_project(db, router, slug="attended", repo="robbie-sp/robot"):
     router.submit(
         db,
         ProjectCreateRequested(
-            repo="robbie-sp/robot",
+            repo=repo,
             base_branch="main",
             title="Attended Sessions",
             goal="Attend plan Steps",

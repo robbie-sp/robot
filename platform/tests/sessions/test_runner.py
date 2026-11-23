@@ -425,3 +425,33 @@ async def test_project_abandoned_before_activation_gets_no_session(runner_env):
     with services.transaction() as db:
         assert facts_of(db, "SessionStarted", "StepActivated") == []
         assert db.get_one(StepRow, step_id).state == "pending"
+
+
+async def test_workdir_failure_fails_step_not_runner(runner_env):
+    services = runner_env.services
+    with services.transaction() as db:
+        broken = create_project(db, services.router, slug="broken", repo="nobody/gone")
+        broken_step = start_step(db, services.router, broken)
+        healthy = create_project(db, services.router, slug="healthy")
+        healthy_step = start_step(db, services.router, healthy)
+    runner_env.scenario({"project-plan": [{"behaviour": "crash"}]})
+
+    await runner_env.run_until(
+        lambda db: (
+            db.get_one(StepRow, healthy_step).state == "failed"
+            and db.get_one(StepRow, broken_step).state == "failed"
+        )
+    )
+
+    with services.transaction() as db:
+        failures = [
+            fact
+            for fact in facts_of(db, "StepFailed")
+            if isinstance(fact, StepFailed) and fact.step_id == broken_step
+        ]
+        assert len(failures) == 1
+        assert failures[0].error.startswith("workdir preparation failed: ")
+        assert "nobody/gone" in failures[0].error
+        assert facts_of(db, "StepActivated")[0] == StepActivated(step_id=broken_step)
+        sessions = db.scalars(select(SessionRow)).all()
+        assert [session.step_id for session in sessions] == [healthy_step]

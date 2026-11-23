@@ -22,6 +22,7 @@ from core.work import (
     TaskPlanAcceptRequested,
     TaskRow,
 )
+from development.manager import schedule
 from development.manager.notes import (
     info_note,
     pr_note,
@@ -77,8 +78,14 @@ def _review_note(db: Session, request_id: int, request: Request) -> NoteRaiseReq
 def request_held(
     manager: Manager, db: Session, _fact: FactRow, held: RequestHeld
 ) -> None:
-    """Raise the gate's Review Note; a Task gate also blocks the Task on the owner."""
-    _, request = _request(db, held.request_id)
+    """Raise the gate's Review Note; a Task gate also blocks the Task on the owner.
+
+    Ignored once the gated Step's Task is closed or its Project inactive: the
+    Manager can read this Fact after the owner abandoned them.
+    """
+    row, request = _request(db, held.request_id)
+    if not schedule.step_is_live(db, db.get_one(StepRow, row.step_id)):
+        return
     manager.note(db, _review_note(db, held.request_id, request))
     if isinstance(request, ProjectPlanChangeRequested):
         return

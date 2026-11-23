@@ -28,7 +28,8 @@ if TYPE_CHECKING:
     from core.tools.github import PrMergeFailed
     from development.manager.manager import Manager
 
-OWNER = "owner"
+TASK_COMPLETED = "Task completed"
+TASK_ABANDONED = "Task abandoned"
 
 
 def _task_plan_done(
@@ -110,37 +111,46 @@ def task_plan_accepted(
     manager.start_step(db, "execute", task.project_id, task.id, StepInput())
 
 
+def _complete_project(manager: Manager, db: Session, project_id: int) -> None:
+    """Complete the Project and tell the owner."""
+    project = db.get_one(ProjectRow, project_id)
+    manager.submit(
+        db, ProjectCompleteRequested(project_id=project.id), project_id=project.id
+    )
+    manager.note(
+        db,
+        info_note(
+            f"Project complete: {project.title}",
+            f"Every Task of {project.title!r} is done or abandoned.",
+            project_id=project.id,
+        ),
+    )
+
+
 def task_completed(
     manager: Manager, db: Session, _fact: FactRow, completed: TaskCompleted
 ) -> None:
-    """Report the merge; offer a restart; complete the Project or revisit its plan."""
+    """Tidy up; report the merge; offer a restart; complete or revisit the Project."""
     task = db.get_one(TaskRow, completed.task_id)
-    project = db.get_one(ProjectRow, task.project_id)
+    manager.withdraw_held(db, TASK_COMPLETED, task_id=task.id)
+    manager.clear_open_notes(
+        db, TASK_COMPLETED, project_id=task.project_id, task_id=task.id
+    )
     manager.note(
         db,
         info_note(
             f"Merged: {task.title}",
             f"PR #{completed.pr_number} was merged.",
-            project_id=project.id,
+            project_id=task.project_id,
             task_id=task.id,
         ),
     )
     if completed.touched_core:
         manager.note(db, restart_note(task))
     if task.task_type == "cleanup":
-        manager.submit(
-            db, ProjectCompleteRequested(project_id=project.id), project_id=project.id
-        )
-        manager.note(
-            db,
-            info_note(
-                f"Project complete: {project.title}",
-                f"Every Task of {project.title!r} is done or abandoned.",
-                project_id=project.id,
-            ),
-        )
-    elif schedule.ready_tasks_remain(db, project.id):
-        start_project_plan(manager, db, project.id)
+        _complete_project(manager, db, task.project_id)
+    elif schedule.ready_tasks_remain(db, task.project_id):
+        start_project_plan(manager, db, task.project_id)
 
 
 def merge_failed(
@@ -157,27 +167,24 @@ def merge_failed(
 def task_abandoned(
     manager: Manager, db: Session, fact: FactRow, abandoned: TaskAbandoned
 ) -> None:
-    """Tidy up after an abandoned Task and revisit the Project plan.
+    """Tidy up after an abandoned Task; revisit the plan or complete the Project.
 
     Only a `TaskAbandonRequested` counts: Tasks abandoned by a plan change or
-    with their Project are covered by those Facts' own reactions.
+    with their Project are covered by those Facts' own reactions. Notes raised
+    after the abandonment (such as "PR closed on GitHub") stay open.
     """
     if db.get_one(FactRow, fact.request_id).type != TaskAbandonRequested.__name__:
         return
     task = db.get_one(TaskRow, abandoned.task_id)
-    manager.withdraw_held(db, "Task abandoned", task_id=task.id)
+    manager.withdraw_held(db, TASK_ABANDONED, task_id=task.id)
     manager.clear_open_notes(
-        db, "Task abandoned", project_id=task.project_id, task_id=task.id
+        db,
+        TASK_ABANDONED,
+        project_id=task.project_id,
+        task_id=task.id,
+        raised_before=fact.id,
     )
-    if abandoned.by != OWNER:
-        manager.note(
-            db,
-            info_note(
-                f"Task abandoned: {task.title}",
-                abandoned.reason,
-                project_id=task.project_id,
-                task_id=task.id,
-            ),
-        )
     if schedule.ready_tasks_remain(db, task.project_id):
         start_project_plan(manager, db, task.project_id)
+    elif task.task_type == "cleanup":
+        _complete_project(manager, db, task.project_id)

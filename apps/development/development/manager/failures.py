@@ -95,8 +95,9 @@ def note_answered(
 ) -> None:
     """Act on an answer to a Note that holds no Request.
 
-    Answers to Review Notes decide their held Request, and are handled from the
-    Request's own decision Facts.
+    Acknowledging an Info Note and answering the restart Decide Note need no
+    reaction from the Manager. Answers to Review Notes decide their held
+    Request, and are handled from the Request's own decision Facts.
     """
     note = db.get_one(NoteRow, answered.note_id)
     if note.request_id is not None:
@@ -134,5 +135,8 @@ def note_answered(
                 ),
                 project_id=project.id,
             )
-        case _:
+        case "acknowledge" | "later" | "restart_now":
             return
+        case response:
+            msg = f"unknown response {response!r} to Note {note.id}"
+            raise ValueError(msg)

@@ -5,9 +5,10 @@ from typing import TYPE_CHECKING
 from pydantic import JsonValue  # noqa: TC002 (annotation of a runtime signature)
 from sqlalchemy import select
 
-from core.inbox import NoteClearRequested, NoteRaised
+from core.inbox import NoteClearRequested, NoteRaised, NoteRow
 from core.work import (
     ProjectAbandoned,
+    ProjectCompleted,
     ProjectCreateRequested,
     ProjectPlanChangeRequested,
     ProjectRow,
@@ -15,6 +16,7 @@ from core.work import (
     slugify,
 )
 from development.manager.notes import info_note
+from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.outcomes import ProjectPlanOutcome
 from development.steps import StepInput
 
@@ -26,6 +28,7 @@ if TYPE_CHECKING:
 
 TITLE_MAX = 80
 BASE_BRANCH = "main"
+PROJECT_COMPLETED = "Project complete"
 
 
 def _unique_slug(db: Session, title: str) -> str:
@@ -131,3 +134,30 @@ def project_abandoned(
     """Clear the Project's open Notes and withdraw its held Requests."""
     manager.withdraw_held(db, "Project abandoned", project_id=abandoned.project_id)
     manager.clear_open_notes(db, "Project abandoned", project_id=abandoned.project_id)
+
+
+def project_completed(
+    manager: Manager, db: Session, _fact: FactRow, completed: ProjectCompleted
+) -> None:
+    """Withdraw the Project's held Requests; clear Notes whose answer is moot.
+
+    Those are the withdrawn Requests' Review Notes and the steer and decide
+    Notes about a Step. Info Notes and the restart Decide Note stay open: they
+    still matter after the Project ends.
+    """
+    project_id = completed.project_id
+    manager.withdraw_held(db, PROJECT_COMPLETED, project_id=project_id)
+    open_notes = db.scalars(
+        select(NoteRow)
+        .where(
+            NoteRow.state == "open",
+            NoteRow.raised_by == manager.name,
+            NoteRow.project_id == project_id,
+        )
+        .order_by(NoteRow.id)
+    )
+    for note in list(open_notes):
+        if note.kind == "review" or (
+            note.kind in AWAITING_ANSWER_KINDS and "step_id" in note.provenance
+        ):
+            manager.clear_note(db, note.id, PROJECT_COMPLETED)

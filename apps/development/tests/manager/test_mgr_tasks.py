@@ -1,6 +1,8 @@
 from manager_support import (
     REPO,
+    create_ops,
     execute_done,
+    needs_input,
     plan_done,
     task_plan_done,
     validate_done,
@@ -8,6 +10,7 @@ from manager_support import (
 
 from core.tools.github import PrMergeRequested
 from core.work import PlanChange, TaskAbandonRequested, TaskPlanAcceptRequested
+from development.outcomes import ProjectPlanOutcome, ValidateOutcome
 from development.steps import CommentRef, StepInput
 
 
@@ -292,6 +295,7 @@ def test_abandon_task_response(dev):
     (request,) = dev.payloads("TaskAbandonRequested")
     assert isinstance(request, TaskAbandonRequested)
     assert request.task_id == task_id
+    assert dev.notes(kind="info") == []
 
 
 def test_abandoned_task_replans(dev):
@@ -329,3 +333,104 @@ def test_plan_change_abandon_op_does_not_replan(dev):
     assert len(dev.project_steps(project_id)) == plan_steps
     assert dev.notes(kind="info") == []
     assert dev.task(one.id).state == "active"
+
+
+def test_late_request_held_after_abandon_ignored(dev):
+    project_id = dev.project_with_tasks("One", "Two")
+    one = dev.build_tasks(project_id)[0]
+    step = dev.latest_step(one.id)
+    with dev.tx() as db:
+        dev.manager.submit(
+            db,
+            TaskPlanAcceptRequested(
+                task_id=one.id,
+                step_id=step.id,
+                commit_sha="abc123",
+                section_md="## One",
+                summary="Task plan summary",
+            ),
+            project_id=project_id,
+            task_id=one.id,
+            step_id=step.id,
+        )
+    _, _, request = dev.last_request("TaskPlanAcceptRequested")
+    dev.owner(TaskAbandonRequested(task_id=one.id, reason="Not now"))
+    dev.drive()
+
+    assert dev.task(one.id).state == "abandoned"
+    assert dev.request(request.id).state == "withdrawn"
+    assert dev.payloads("TaskBlockRequested") == []
+    assert dev.notes(task_id=one.id) == []
+    replan = dev.latest_project_step(project_id)
+    assert (replan.kind, replan.state) == ("plan", "pending")
+
+
+def test_completed_task_clears_its_notes(dev):
+    task_id, number = dev.task_validating()
+    dev.finish_step(
+        dev.latest_step(task_id).id, needs_input("Which suite?", ValidateOutcome)
+    )
+    dev.drive()
+    steer = dev.open_note(kind="steer", task_id=task_id)
+    assert dev.task(task_id).state == "blocked"
+
+    dev.github.merge_on_github(REPO, number, "robbie-sp")
+    dev.sweep()
+    dev.drive()
+
+    assert dev.task(task_id).state == "done"
+    assert dev.note(steer.id).state == "cleared"
+    (merged,) = dev.notes(state="open", task_id=task_id)
+    assert merged.title == "Merged: One"
+
+
+def test_project_completed_withdraws_held_and_clears_awaiting_notes(dev):
+    project_id = dev.new_project()
+    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
+    dev.drive()
+    cleanup = dev.cleanup_task(project_id)
+    number = dev.open_pr(cleanup.id, {"apps/development/x.py": "x = 1\n"})
+    dev.finish_step(dev.latest_step(cleanup.id).id, execute_done(number))
+    dev.drive()
+    dev.finish_step(dev.latest_step(cleanup.id).id, validate_done("pass"))
+    dev.drive()
+    dev.raise_note("Which docs?", project_id=project_id)
+    dev.raise_note("One more Task", project_id=project_id)
+    dev.drive()
+    asking, changing = dev.project_steps(project_id)[-2:]
+    dev.finish_step(asking.id, needs_input("Which docs?", ProjectPlanOutcome))
+    dev.finish_step(changing.id, plan_done(create_ops("Late")))
+    dev.drive()
+    steer = dev.open_note(kind="steer", project_id=project_id)
+    plan_review = dev.open_note(kind="review", project_id=project_id)
+    assert plan_review.task_id is None
+
+    dev.answer(dev.open_note(kind="review", task_id=cleanup.id).id, "approve")
+    dev.drive()
+
+    assert dev.project(project_id).state == "done"
+    assert dev.request(plan_review.request_id).state == "withdrawn"
+    assert dev.note(plan_review.id).state == "cleared"
+    assert dev.note(steer.id).state == "cleared"
+    still_open = dev.notes(state="open", project_id=project_id)
+    assert sorted(n.title for n in still_open) == [
+        "Core changed — restart now or later?",
+        f"Merged: {cleanup.title}",
+        "Project complete: Add widgets",
+    ]
+
+
+def test_abandoned_cleanup_completes_project(dev):
+    project_id = dev.new_project()
+    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
+    dev.drive()
+    cleanup = dev.cleanup_task(project_id)
+
+    dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
+    dev.drive()
+
+    assert dev.project(project_id).state == "done"
+    assert len(dev.payloads("ProjectCompleteRequested")) == 1
+    (complete,) = dev.notes(state="open", kind="info")
+    assert complete.title == "Project complete: Add widgets"
+    assert len(dev.project_steps(project_id)) == 1

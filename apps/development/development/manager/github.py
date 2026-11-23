@@ -13,6 +13,7 @@ from core.work import (
     TaskCompleteRequested,
     TaskRow,
 )
+from development.manager.notes import info_note
 from development.steps import CommentRef, StepInput
 
 if TYPE_CHECKING:
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 COMMENT_KINDS = ("pr_comment", "review_comment", "review")
 STARTED_TASK_STATES = ("active", "blocked")
 COMMENTS_ARRIVED = "PR comments arrived"
+PR_CLOSED = "PR closed on GitHub"
 
 
 def _pr_number(task: TaskRow) -> int:
@@ -127,14 +129,16 @@ def _withdraw_held_merge(
 def _comment_arrived(manager: Manager, db: Session, task: TaskRow) -> None:
     """Take the PR back from its merge gate and execute the comments when free.
 
-    Comments wait while a Step of the Project is pending or active, or while the
+    Comments wait while a Step of the Task is pending or active, or while the
     Task is blocked for another reason; they are picked up before the next merge.
+    An execute started while another Step of the Project runs waits its turn in
+    the Session runner.
     """
     if _withdraw_held_merge(manager, db, task, COMMENTS_ARRIVED):
         manager.unblock_if_blocked(db, task.id)
     running = db.scalars(
         select(StepRow.id).where(
-            StepRow.project_id == task.project_id,
+            StepRow.task_id == task.id,
             StepRow.state.in_(("pending", "active")),
         )
     ).first()
@@ -158,6 +162,28 @@ def _pr_merged(manager: Manager, db: Session, task: TaskRow) -> None:
     )
 
 
+def _pr_closed(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Abandon a Task whose PR was closed on GitHub, and tell the owner.
+
+    The owner didn't choose this in the inbox, so an Info Note says so.
+    """
+    manager.submit(
+        db,
+        TaskAbandonRequested(task_id=task.id, reason=PR_CLOSED),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
+    manager.note(
+        db,
+        info_note(
+            f"Task abandoned: {task.title}",
+            PR_CLOSED,
+            project_id=task.project_id,
+            task_id=task.id,
+        ),
+    )
+
+
 def item_arrived(
     manager: Manager, db: Session, _fact: FactRow, item: ItemArrived
 ) -> None:
@@ -169,11 +195,6 @@ def item_arrived(
         case "pr_merged":
             _pr_merged(manager, db, task)
         case "pr_closed":
-            manager.submit(
-                db,
-                TaskAbandonRequested(task_id=task.id, reason="PR closed on GitHub"),
-                project_id=task.project_id,
-                task_id=task.id,
-            )
+            _pr_closed(manager, db, task)
         case _:
             _comment_arrived(manager, db, task)

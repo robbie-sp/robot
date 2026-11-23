@@ -1,6 +1,10 @@
-from manager_support import DEFAULT_TEXT, needs_input, task_plan_done
+import pytest
+from manager_support import DEFAULT_TEXT, needs_input, plan_done, task_plan_done
 
+from core.history import FactRow
+from core.inbox import NoteAnswered
 from core.work import TaskAbandonRequested
+from development.manager import failures
 from development.steps import QA, StepInput
 
 
@@ -107,6 +111,7 @@ def test_decide_abandon_task(dev):
     dev.drive()
 
     assert dev.task(task.id).state == "abandoned"
+    assert dev.notes(kind="info") == []
 
 
 def test_interrupted_restarts(dev):
@@ -140,3 +145,23 @@ def test_step_result_of_abandoned_task_ignored(dev):
     assert dev.payloads("TaskPlanAcceptRequested") == []
     assert dev.payloads("TaskBlockRequested") == []
     assert dev.last_fact_id() == before + 1
+
+
+def test_note_answer_without_reaction_does_nothing_and_unknown_raises(dev):
+    project_id = dev.project_with_tasks("One")
+    dev.raise_note("Anything else?", project_id=project_id)
+    dev.drive()
+    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
+    dev.drive()
+    info = dev.open_note(kind="info", project_id=project_id)
+
+    dev.answer(info.id, "acknowledge")
+    before = dev.last_fact_id()
+    dev.drive()
+    assert dev.last_fact_id() == before
+
+    with dev.tx() as db:
+        row = db.get_one(FactRow, before)
+        unknown = NoteAnswered(note_id=info.id, response="snooze", text=None)
+        with pytest.raises(ValueError, match="unknown response 'snooze'"):
+            failures.note_answered(dev.manager, db, row, unknown)

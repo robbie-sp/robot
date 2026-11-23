@@ -241,7 +241,9 @@ def test_validate_failures_counter(engine, router):
             )
             append_fact(
                 db,
-                StepDone(step_id=step_id, result={"verdict": verdict}),
+                StepDone(
+                    step_id=step_id, result={"status": "done", "verdict": verdict}
+                ),
                 project_id,
                 task_id,
             )
@@ -257,6 +259,31 @@ def test_validate_failures_counter(engine, router):
             validate("maybe")
 
 
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"status": "needs_input", "summary": "Stuck", "question": "Which?"},
+        {"status": "failed", "summary": "Stopped", "error": "tests hung"},
+    ],
+)
+def test_validate_without_verdict_leaves_validate_failures(engine, router, result):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        task = db.get_one(TaskRow, task_id)
+        failed = start_step(db, router, project_id, task_id=task_id, kind="validate")
+        append_fact(
+            db,
+            StepDone(step_id=failed, result={"status": "done", "verdict": "fail"}),
+            project_id,
+            task_id,
+        )
+        step_id = start_step(db, router, project_id, task_id=task_id, kind="validate")
+        append_fact(db, StepDone(step_id=step_id, result=result), project_id, task_id)
+        assert db.get_one(StepRow, step_id).state == "done"
+        assert task.validate_failures == 1
+
+
 def test_non_validate_done_leaves_validate_failures(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)
@@ -267,7 +294,9 @@ def test_non_validate_done_leaves_validate_failures(engine, router):
         )
         append_fact(
             db,
-            StepDone(step_id=validate_step, result={"verdict": "fail"}),
+            StepDone(
+                step_id=validate_step, result={"status": "done", "verdict": "fail"}
+            ),
             project_id,
             task_id,
         )

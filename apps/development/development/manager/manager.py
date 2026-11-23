@@ -17,6 +17,7 @@ from core.sources import ItemArrived
 from core.tools.github import PrMergeFailed
 from core.work import (
     ProjectAbandoned,
+    ProjectCompleted,
     ProjectRow,
     StepDone,
     StepFailed,
@@ -63,18 +64,25 @@ class Manager:
     def handle(self, db: Session, fact: FactRow) -> None:
         """React to `fact` if it belongs to this app, then pump its Project.
 
-        The pump waits for the last Fact of the Project's log: Facts after this
+        The pump runs for any Fact of one of this app's Projects, reacted to or
+        not, but waits for the last Fact of the Project's log: Facts after this
         one (such as the results of Requests just submitted) may need their own
         reactions before the next Task starts.
         """
         payload = payload_of(fact)
-        if not self._is_mine(db, fact, payload):
-            return
-        reaction = REACTIONS.get(type(payload))
-        if reaction is not None:
-            reaction(self, db, fact, payload)
-        if fact.project_id is not None and not _later_project_facts(db, fact):
+        if self._is_mine(db, fact, payload):
+            reaction = REACTIONS.get(type(payload))
+            if reaction is not None:
+                reaction(self, db, fact, payload)
+        if (
+            fact.project_id is not None
+            and self._owns_project(db, fact.project_id)
+            and not _later_project_facts(db, fact)
+        ):
             self.pump(db, fact.project_id)
+
+    def _owns_project(self, db: Session, project_id: int) -> bool:
+        return db.get_one(ProjectRow, project_id).app == self.manifest.name
 
     def _is_mine(self, db: Session, fact: FactRow, payload: FactPayload) -> bool:
         match payload:
@@ -84,10 +92,8 @@ class Manager:
                 note = db.get_one(NoteRow, payload.note_id)
                 return note.app == self.manifest.name and note.raised_by == self.name
             case _:
-                return (
-                    fact.project_id is not None
-                    and db.get_one(ProjectRow, fact.project_id).app
-                    == self.manifest.name
+                return fact.project_id is not None and self._owns_project(
+                    db, fact.project_id
                 )
 
     def submit(
@@ -212,9 +218,18 @@ class Manager:
         )
 
     def clear_open_notes(
-        self, db: Session, reason: str, *, project_id: int, task_id: int | None = None
+        self,
+        db: Session,
+        reason: str,
+        *,
+        project_id: int,
+        task_id: int | None = None,
+        raised_before: int | None = None,
     ) -> None:
-        """Clear this Manager's open Notes on a Project, or on one of its Tasks."""
+        """Clear this Manager's open Notes on a Project, or on one of its Tasks.
+
+        With `raised_before` (a Fact id), Notes raised after that Fact stay open.
+        """
         query = select(NoteRow.id).where(
             NoteRow.state == "open",
             NoteRow.raised_by == self.name,
@@ -222,6 +237,8 @@ class Manager:
         )
         if task_id is not None:
             query = query.where(NoteRow.task_id == task_id)
+        if raised_before is not None:
+            query = query.where(NoteRow.id < raised_before)
         for note_id in db.scalars(query.order_by(NoteRow.id)).all():
             self.clear_note(db, note_id, reason)
 
@@ -278,5 +295,6 @@ REACTIONS: dict[type[FactPayload], Reaction] = {
     PrMergeFailed: tasks.merge_failed,
     TaskAbandoned: tasks.task_abandoned,
     ProjectAbandoned: projects.project_abandoned,
+    ProjectCompleted: projects.project_completed,
     ItemArrived: github.item_arrived,
 }

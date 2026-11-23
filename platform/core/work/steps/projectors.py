@@ -56,7 +56,8 @@ def _step_done(db: Session, row: FactRow, payload: StepDone) -> None:
         return
     task = db.get_one(TaskRow, step.task_id)
     task.consecutive_failures = 0
-    if step.kind == "validate":
+    # Only a done validate has a verdict; needs_input and failed outcomes have none.
+    if step.kind == "validate" and payload.result["status"] == "done":
         match payload.result["verdict"]:
             case "fail":
                 task.validate_failures += 1

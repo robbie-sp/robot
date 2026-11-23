@@ -1,5 +1,8 @@
 from manager_support import create_ops, needs_input, plan_done, task_plan_done
 
+from core.history import FactContext, FactRow, append
+from core.inbox import NoteRaised
+from core.work import TaskAbandonRequested
 from core.work.sessions.runner import SessionRunner
 from development.manager import schedule
 from development.outcomes import ProjectPlanOutcome
@@ -114,3 +117,100 @@ def test_restart_note_does_not_hold_scheduling(dev):
 
     cleanup = dev.cleanup_task(t.project_id)
     assert dev.latest_step(cleanup.id).kind == "execute"
+
+
+def test_pump_after_owner_asked_empty_plan_change(dev):
+    t = dev.task_at_merge_gate()
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
+    dev.drive()
+    replan = dev.latest_project_step(t.project_id)
+    dev.raise_note("Anything else?", project_id=t.project_id)
+    dev.drive()
+    asked = dev.latest_project_step(t.project_id)
+    assert asked.id != replan.id
+
+    dev.finish_step(replan.id, plan_done())
+    dev.drive()
+    dev.finish_step(asked.id, plan_done())
+    dev.drive()
+
+    assert dev.notes(kind="info")[-1].title == "No plan change: Add widgets"
+    cleanup = dev.cleanup_task(t.project_id)
+    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["execute"]
+
+
+def test_pump_after_fact_without_reaction(dev):
+    project_id = dev.new_project()
+    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
+    with dev.tx() as db:
+        append(
+            db,
+            NoteRaised(
+                note_id=dev.last_fact_id(),
+                raised_by="manager:development",
+                app="development",
+                kind="info",
+                title="FYI",
+                body_md="FYI",
+                responses=[],
+                priority="low",
+                provenance={},
+                project_id=project_id,
+                task_id=None,
+                request_id=None,
+                target_repo=None,
+                target_project_id=None,
+            ),
+            FactContext(
+                principal="core:inbox", app="development", project_id=project_id
+            ),
+        )
+    with dev.tx() as db:
+        assert db.get_one(FactRow, dev.last_fact_id()).type == "NoteRaised"
+
+    dev.drive()
+
+    cleanup = dev.cleanup_task(project_id)
+    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["execute"]
+
+
+def test_pending_step_of_abandoned_task_does_not_hold_project(dev):
+    t = dev.task_at_merge_gate()
+    dev.raise_note("What next?", project_id=t.project_id)
+    dev.drive()
+    asked = dev.latest_project_step(t.project_id)
+    dev.activate_step(asked.id)
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "request_changes", "Fix")
+    dev.drive()
+    assert dev.latest_step(t.id).state == "pending"
+
+    dev.owner(TaskAbandonRequested(task_id=t.id, reason="Changed my mind"))
+    dev.drive()
+    dev.finish_step(asked.id, plan_done())
+    dev.drive()
+    dev.finish_step(dev.latest_project_step(t.project_id).id, plan_done())
+    dev.drive()
+
+    cleanup = dev.cleanup_task(t.project_id)
+    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["execute"]
+
+
+def test_pending_step_of_merged_task_does_not_hold_project(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
+    dev.sweep()
+    dev.drive()
+    assert (dev.latest_step(t.id).kind, dev.latest_step(t.id).state) == (
+        "execute",
+        "pending",
+    )
+
+    dev.github.merge_on_github(t.repo, t.pr_number, "robbie-sp")
+    dev.sweep()
+    dev.drive()
+    assert dev.task(t.id).state == "done"
+    dev.finish_step(dev.latest_project_step(t.project_id).id, plan_done())
+    dev.drive()
+
+    cleanup = dev.cleanup_task(t.project_id)
+    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["execute"]

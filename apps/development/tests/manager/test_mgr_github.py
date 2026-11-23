@@ -1,4 +1,4 @@
-from manager_support import REPO
+from manager_support import REPO, plan_done
 
 from core.history import FactContext, append
 from core.sources import ItemArrived
@@ -125,7 +125,27 @@ def test_closed_on_github_abandons(dev):
     assert dev.note(note.id).state == "cleared"
     assert dev.request(note.request_id).state == "withdrawn"
     (info,) = dev.notes(kind="info")
-    assert info.title == "Task abandoned: One"
+    assert (info.title, info.state) == ("Task abandoned: One", "open")
     assert "PR closed on GitHub" in info.body_md
     step = dev.latest_project_step(t.project_id)
     assert (step.kind, step.state) == ("plan", "pending")
+
+
+def test_comment_during_project_plan_step_reruns_execute(dev):
+    t = dev.task_at_merge_gate()
+    dev.raise_note("What next?", project_id=t.project_id)
+    dev.drive()
+    plan = dev.latest_project_step(t.project_id)
+    dev.activate_step(plan.id)
+
+    dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
+    dev.sweep()
+    dev.drive()
+    dev.finish_step(plan.id, plan_done())
+    dev.drive()
+
+    assert dev.task(t.id).state == "active"
+    step = dev.latest_step(t.id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    (comment,) = StepInput.from_json(step.input).comments
+    assert comment.body == "rename foo"

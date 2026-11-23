@@ -83,7 +83,7 @@ def test_plan_accepted_and_pr_recorded_and_completed(engine, router):
         step_id = start_step(db, router, project_id, task_id=task_id, kind="validate")
         append_fact(
             db,
-            StepDone(step_id=step_id, result={"verdict": "fail"}),
+            StepDone(step_id=step_id, result={"status": "done", "verdict": "fail"}),
             project_id,
             task_id,
         )

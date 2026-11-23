@@ -19,11 +19,15 @@ def project_busy(db: Session, project_id: int) -> bool:
 
     True while any Step of the Project is pending or active, a Project Step is
     held, a Task is active or blocked, or a Project Step awaits the owner's
-    answer (an open steer or decide Note with no Task).
+    answer (an open steer or decide Note with no Task). Steps of done or
+    abandoned Tasks don't count: the runner never starts them.
     """
     step = db.scalars(
-        select(StepRow.id).where(
+        select(StepRow.id)
+        .outerjoin(TaskRow, TaskRow.id == StepRow.task_id)
+        .where(
             StepRow.project_id == project_id,
+            or_(TaskRow.id.is_(None), TaskRow.state.not_in(CLOSED_TASK_STATES)),
             or_(
                 StepRow.state.in_(("pending", "active")),
                 and_(StepRow.task_id.is_(None), StepRow.state == "held"),

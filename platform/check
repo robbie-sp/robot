@@ -8,15 +8,7 @@ uv run ruff format --check .
 uv run pyrefly check
 uv run pytest -q
 
-if compgen -G "platform/migrations/versions/*.py" > /dev/null; then
-    check_db_dir=$(mktemp -d)
-    trap 'rm -rf "$check_db_dir"' EXIT
-    check_db_url="sqlite:///$check_db_dir/core.db"
-    uv run alembic -c platform/alembic.ini -x "url=$check_db_url" upgrade head
-    uv run alembic -c platform/alembic.ini -x "url=$check_db_url" check
-else
-    echo "alembic check: skipped (no revisions yet)"
-fi
+uv run python -m core migrations-check
 
 if [ -d platform/ui ]; then
     (cd platform/ui && npm ci --silent && npm run check)

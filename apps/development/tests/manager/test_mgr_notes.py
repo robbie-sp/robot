@@ -8,6 +8,7 @@ from core.work import (
 )
 from development.manager import notes
 from development.manager.plan_render import render_plan_change
+from development.models import DevTaskRow
 
 
 def task(task_id, title, position, state="ready", task_type="build"):
@@ -18,7 +19,6 @@ def task(task_id, title, position, state="ready", task_type="build"):
         position=position,
         state=state,
         task_type=task_type,
-        pr_url=f"https://github.com/o/r/pull/{task_id}",
     )
 
 
@@ -115,6 +115,7 @@ def test_task_plan_and_pr_notes():
     )
     pr = notes.pr_note(
         one,
+        DevTaskRow(task_id=2, pr_url="https://github.com/o/r/pull/2"),
         12,
         PrMergeRequested(
             task_id=2,

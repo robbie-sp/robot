@@ -6,6 +6,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, JsonValue
 
 DEFAULT_CONFIG_PATH = Path("~/.config/robot/config.toml")
 REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_APPS_DIR = REPO_ROOT / "apps"
 
 
 def _expand_path(value: str | Path) -> Path:
@@ -37,7 +38,7 @@ class Config(BaseModel):
     git_remote_template: str = "https://github.com/{repo}.git"
     git_user_name: str = "robot"
     git_user_email: str = "13321909+robbie-sp@users.noreply.github.com"
-    apps_dir: ExpandedPath = REPO_ROOT / "apps"
+    apps_dir: ExpandedPath = DEFAULT_APPS_DIR
     checkout_dir: ExpandedPath = Path("~/robot-core").expanduser()
     apps: dict[str, dict[str, JsonValue]] = {}
 

@@ -1,4 +1,6 @@
 import asyncio
+import subprocess
+import sys
 
 import pytest
 import uvicorn
@@ -156,7 +158,8 @@ async def test_run_core_fails_when_a_loop_raises(core, serve, monkeypatch):
     assert raised.group_contains(RuntimeError, match="sessions died")
 
 
-def test_main_loads_config_builds_and_runs_core(monkeypatch, tmp_path):
+@pytest.mark.parametrize("argv", [[], ["serve"]])
+def test_main_loads_config_builds_and_runs_core(monkeypatch, tmp_path, argv):
     config = Config(runtime_dir=tmp_path)
     calls = []
 
@@ -167,7 +170,7 @@ def test_main_loads_config_builds_and_runs_core(monkeypatch, tmp_path):
     monkeypatch.setattr(entry, "build_core", lambda c: ("core", c))
     monkeypatch.setattr(entry, "run_core", fake_run_core)
 
-    entry.main()
+    entry.main(argv)
 
     assert calls == [("run", ("core", config))]
 
@@ -175,3 +178,13 @@ def test_main_loads_config_builds_and_runs_core(monkeypatch, tmp_path):
 def test_build_core_default_github(tmp_path):
     core = build_core(Config(runtime_dir=tmp_path / "runtime"))
     core.services.engine.dispose()
+
+
+def test_migrations_check_passes():
+    result = subprocess.run(
+        [sys.executable, "-m", "core", "migrations-check"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr

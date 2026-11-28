@@ -7,6 +7,7 @@ from work_support import add_tasks, cleanup_id, create_project, start_step
 from core.db import transaction
 from core.work import ProjectRow, StepKind, StepRow, TaskRow
 from development.context import render_context
+from development.models import DevProjectRow, DevTaskRow
 from development.steps import CommentRef, DevelopmentSessions, StepInput
 
 OUTCOME_PATH = Path("/tmp/outcome.json")  # noqa: S108
@@ -35,8 +36,20 @@ def render(db, step_id, inp, design_doc=""):
             .order_by(TaskRow.position)
         )
     )
-    task = None if step.task_id is None else db.get_one(TaskRow, step.task_id)
-    return render_context(project, tasks, task, step, inp, design_doc)
+    this_task = (
+        None
+        if step.task_id is None
+        else (db.get_one(TaskRow, step.task_id), db.get_one(DevTaskRow, step.task_id))
+    )
+    return render_context(
+        project,
+        db.get_one(DevProjectRow, project.id),
+        tasks,
+        this_task,
+        step,
+        inp,
+        design_doc,
+    )
 
 
 def test_context_sections_in_order(engine, router):

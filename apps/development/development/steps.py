@@ -12,6 +12,7 @@ from core.work import (
 )
 from core.work.sessions.app import BaseOutcome, OutcomeInvalid, SessionSpec
 from development.context import design_doc_path, render_context
+from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import ProjectPlanOutcome, outcome_model
 
 if TYPE_CHECKING:
@@ -90,7 +91,16 @@ class DevelopmentSessions:
     ) -> SessionSpec:
         """Build the Session for `step`, working in `workdir`."""
         project = db.get_one(ProjectRow, step.project_id)
-        task = None if step.task_id is None else db.get_one(TaskRow, step.task_id)
+        dev_project = db.get_one(DevProjectRow, step.project_id)
+        this_task = (
+            None
+            if step.task_id is None
+            else (
+                db.get_one(TaskRow, step.task_id),
+                db.get_one(DevTaskRow, step.task_id),
+            )
+        )
+        task = None if this_task is None else this_task[0]
         tasks = list(
             db.scalars(
                 select(TaskRow)
@@ -98,10 +108,16 @@ class DevelopmentSessions:
                 .order_by(TaskRow.position)
             )
         )
-        doc_path = workdir / design_doc_path(project)
+        doc_path = workdir / design_doc_path(dev_project)
         design_doc = doc_path.read_text() if doc_path.is_file() else ""
         prompt = render_context(
-            project, tasks, task, step, StepInput.from_json(step.input), design_doc
+            project,
+            dev_project,
+            tasks,
+            this_task,
+            step,
+            StepInput.from_json(step.input),
+            design_doc,
         )
         return SessionSpec(
             prompt=prompt,
@@ -112,7 +128,7 @@ class DevelopmentSessions:
             cwd=workdir,
             env={},
             name=(
-                f"{project.slug}/{'project' if task is None else task.position}"
+                f"{dev_project.slug}/{'project' if task is None else task.position}"
                 f"/{step.kind}-{step.id}"
             ),
         )

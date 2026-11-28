@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fakes.github_state import FakeGitHub
 
+from core.config import DEFAULT_APPS_DIR
 from core.db import make_engine, migrate
 from core.policy import Policy
 from core.route import Router
@@ -17,7 +18,7 @@ if TYPE_CHECKING:
 @pytest.fixture
 def engine(tmp_path: Path) -> Generator[Engine]:
     db_path = tmp_path / "core.db"
-    migrate(db_path)
+    migrate(db_path, DEFAULT_APPS_DIR)
     engine = make_engine(db_path)
     yield engine
     engine.dispose()

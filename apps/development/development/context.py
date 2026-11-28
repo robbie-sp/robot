@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from core.work import ProjectRow, StepRow, TaskRow
+    from development.models import DevProjectRow, DevTaskRow
     from development.steps import StepInput
 
 BASE_SHAPE = """\
@@ -34,9 +35,9 @@ KIND_SHAPES = {
 }
 
 
-def design_doc_path(project: ProjectRow) -> str:
+def design_doc_path(dev_project: DevProjectRow) -> str:
     """Return the repo-relative path of the Project's working design document."""
-    return f"docs/projects/{project.slug}/design.md"
+    return f"docs/projects/{dev_project.slug}/design.md"
 
 
 def section_heading(task: TaskRow) -> str:
@@ -61,21 +62,24 @@ def _task_list(tasks: list[TaskRow], task: TaskRow | None) -> str:
     )
 
 
-def _this_task(project: ProjectRow, task: TaskRow) -> str:
+def _this_task(dev_project: DevProjectRow, task: TaskRow, dev_task: DevTaskRow) -> str:
+    pr = "none yet" if dev_task.pr_number is None else f"#{dev_task.pr_number}"
     return "\n".join(
         [
             f"- title: {task.title}",
             f"- description: {task.description}",
             f"- type: {task.task_type}",
-            f"- base branch: {project.base_branch}",
-            f"- branch: {task.branch or 'not started'}",
-            f"- PR: {'none yet' if task.pr_number is None else f'#{task.pr_number}'}",
+            f"- base branch: {dev_project.base_branch}",
+            f"- branch: {dev_task.branch or 'not started'}",
+            f"- PR: {pr}",
         ]
     )
 
 
-def _design_doc(project: ProjectRow, task: TaskRow | None, design_doc: str) -> str:
-    lines = [f"- path: {design_doc_path(project)}"]
+def _design_doc(
+    dev_project: DevProjectRow, task: TaskRow | None, design_doc: str
+) -> str:
+    lines = [f"- path: {design_doc_path(dev_project)}"]
     if task is not None:
         lines.append(f"- this Task's section heading: {section_heading(task)}")
         section = _section_of(design_doc, task)
@@ -131,24 +135,28 @@ def _contract(step: StepRow) -> str:
 
 def render_context(  # noqa: PLR0913, PLR0917
     project: ProjectRow,
+    dev_project: DevProjectRow,
     tasks: list[TaskRow],
-    task: TaskRow | None,
+    this_task: tuple[TaskRow, DevTaskRow] | None,
     step: StepRow,
     inp: StepInput,
     design_doc: str,
 ) -> str:
     """Render the app's part of a Session's context as headed markdown sections.
 
-    `design_doc` is the document's current text, empty if it does not exist yet.
+    `this_task` is the Step's Task and its Development row; None for a Project
+    Step. `design_doc` is the document's current text, empty if it does not
+    exist yet.
     """
+    task = None if this_task is None else this_task[0]
     sections = [
         ("Project goal", project.goal),
         ("Tasks", _task_list(tasks, task)),
     ]
-    if task is not None:
-        sections.append(("This Task", _this_task(project, task)))
+    if this_task is not None:
+        sections.append(("This Task", _this_task(dev_project, *this_task)))
     sections.append(("Step", f"- kind: {step.kind}\n- id: {step.id}"))
-    sections.append(("Design doc", _design_doc(project, task, design_doc)))
+    sections.append(("Design doc", _design_doc(dev_project, task, design_doc)))
     if rendered := _input(inp):
         sections.append(("Input", rendered))
     sections.append(("Outcome contract", _contract(step)))

@@ -68,7 +68,7 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
     for subdirectory in RUNTIME_SUBDIRECTORIES:
         (config.runtime_dir / subdirectory).mkdir(parents=True, exist_ok=True)
     db_path = config.runtime_dir / "core.db"
-    migrate(db_path)
+    migrate(db_path, config.apps_dir)
     if github is None:
         github = GhCli(
             config.runtime_dir,

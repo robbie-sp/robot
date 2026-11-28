@@ -8,12 +8,12 @@ from sqlalchemy import select
 from core.sources import ItemArrived, ItemRow, ItemsMarkHandledRequested
 from core.tools.github import GitHubError, PrMergeRequested, touches
 from core.work import (
-    ProjectRow,
     StepRow,
     TaskCompleteRequested,
     TaskRow,
 )
 from development.manager.notes import github_failure_note, info_note
+from development.models import DevProjectRow, DevTaskRow
 from development.steps import CommentRef, StepInput
 
 if TYPE_CHECKING:
@@ -30,11 +30,16 @@ COMMENTS_ARRIVED = "PR comments arrived"
 PR_CLOSED = "PR closed on GitHub"
 
 
-def _pr_number(task: TaskRow) -> int:
-    if task.pr_number is None:
+def _repo(db: Session, task: TaskRow) -> str:
+    return db.get_one(DevProjectRow, task.project_id).repo
+
+
+def _pr_number(db: Session, task: TaskRow) -> int:
+    number = db.get_one(DevTaskRow, task.id).pr_number
+    if number is None:
         msg = f"task {task.id} has no PR"
         raise ValueError(msg)
-    return task.pr_number
+    return number
 
 
 def _touches(manager: Manager, repo: str, number: int) -> tuple[bool, bool]:
@@ -57,8 +62,8 @@ def request_merge(  # noqa: PLR0913, PLR0917
     which runs before anything is logged), the Task blocks on a Decide Note
     whose Retry reruns Step `step_id`.
     """
-    repo = db.get_one(ProjectRow, task.project_id).repo
-    number = _pr_number(task)
+    repo = _repo(db, task)
+    number = _pr_number(db, task)
     try:
         touches_platform, touches_core = _touches(manager, repo, number)
         manager.submit(
@@ -164,8 +169,8 @@ def _pr_merged(manager: Manager, db: Session, task: TaskRow) -> None:
     have touched Core, so the owner is offered a restart.
     """
     _withdraw_held_merge(manager, db, task, "PR merged on GitHub")
-    repo = db.get_one(ProjectRow, task.project_id).repo
-    number = _pr_number(task)
+    repo = _repo(db, task)
+    number = _pr_number(db, task)
     try:
         _, touched_core = _touches(manager, repo, number)
     except GitHubError:

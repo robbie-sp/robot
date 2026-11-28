@@ -1,10 +1,9 @@
-import shutil
-from pathlib import Path
+import sqlite3
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import inspect, text
 
-import core.db as db_module
+from core.config import DEFAULT_APPS_DIR
 from core.db import make_engine, migrate, transaction
 
 
@@ -55,7 +54,7 @@ def test_engine_pragmas(tmp_path):
 
 
 def test_migrate_on_fresh_file_creates_db(tmp_path):
-    migrate(tmp_path / "core.db")
+    migrate(tmp_path / "core.db", DEFAULT_APPS_DIR)
     assert (tmp_path / "core.db").exists()
 
 
@@ -64,41 +63,39 @@ def test_engine_fixture_is_migrated(engine):
         assert conn.execute(text("select 1")).scalar_one() == 1
 
 
-def test_migrate_copies_db_behind_head_before_upgrading(tmp_path, monkeypatch):
-    scripts = tmp_path / "scripts"
-    shutil.copytree(
-        Path(db_module.ALEMBIC_INI).parent / "migrations",
-        scripts,
-        ignore=shutil.ignore_patterns("versions", "__pycache__"),
-    )
-    (scripts / "versions").mkdir()
-    ini = tmp_path / "alembic.ini"
-    ini.write_text(f"[alembic]\nscript_location = {scripts}\n")
-    monkeypatch.setattr(db_module, "ALEMBIC_INI", ini)
-
+def test_migrate_upgrades_core_and_app_heads(tmp_path):
     db_path = tmp_path / "core.db"
-    migrate(db_path)
+    migrate(db_path, DEFAULT_APPS_DIR)
+    engine = make_engine(db_path)
+    tables = set(inspect(engine).get_table_names())
+    engine.dispose()
+    assert {"projects", "tasks", "dev_projects", "dev_tasks"} <= tables
+
+
+def test_migrate_copies_with_sqlite_backup_before_upgrading(tmp_path):
+    no_apps = tmp_path / "no-apps"
+    no_apps.mkdir()
+    db_path = tmp_path / "core.db"
+    migrate(db_path, no_apps)
     assert not list(tmp_path.glob("core.db.pre-*"))
 
-    (scripts / "versions" / "r1_first.py").write_text(
-        'revision = "r1"\ndown_revision = None\n'
-        "from alembic import op\n"
-        'def upgrade():\n    op.execute("create table t (a int)")\n'
-        "def downgrade():\n    pass\n",
+    # An open connection keeps its committed row in the WAL, not the main file:
+    # only an online backup copies it.
+    keep = sqlite3.connect(db_path)
+    keep.execute(
+        "insert into apps (name, lifecycle, manifest_hash) values ('x', 'live', 'h')"
     )
-    migrate(db_path)
-    assert (tmp_path / "core.db.pre-base").exists()
-    with make_engine(db_path).connect() as conn:
-        assert conn.execute(text("select count(*) from t")).scalar_one() == 0
+    keep.commit()
+    migrate(db_path, DEFAULT_APPS_DIR)
+    keep.close()
 
-    (scripts / "versions" / "r2_second.py").write_text(
-        'revision = "r2"\ndown_revision = "r1"\n'
-        "from alembic import op\n"
-        'def upgrade():\n    op.execute("create table u (a int)")\n'
-        "def downgrade():\n    pass\n",
-    )
-    migrate(db_path)
-    assert (tmp_path / "core.db.pre-r1").exists()
+    (copy,) = tmp_path.glob("core.db.pre-*")
+    assert copy.name == "core.db.pre-0001_core"
+    backup = sqlite3.connect(copy)
+    assert backup.execute("select name from apps").fetchall() == [("x",)]
+    tables = {name for (name,) in backup.execute("select name from sqlite_master")}
+    backup.close()
+    assert "dev_tasks" not in tables
 
 
 def test_engine_waits_a_minute_for_the_write_lock(tmp_path):

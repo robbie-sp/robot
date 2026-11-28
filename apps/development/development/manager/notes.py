@@ -13,6 +13,7 @@ if TYPE_CHECKING:
         TaskPlanAcceptRequested,
         TaskRow,
     )
+    from development.models import DevTaskRow
 
 APPROVE = NoteResponse(id="approve", label="Approve")
 APPROVE_MERGE = NoteResponse(id="approve", label="Approve & merge")
@@ -85,10 +86,10 @@ def task_plan_note(
 
 
 def pr_note(
-    task: TaskRow, request_id: int, request: PrMergeRequested
+    task: TaskRow, dev_task: DevTaskRow, request_id: int, request: PrMergeRequested
 ) -> NoteRaiseRequested:
     """Review a PR awaiting approval, with validation findings and a diff link."""
-    if task.pr_url is None:
+    if dev_task.pr_url is None:
         msg = f"task {task.id} has no PR url"
         raise ValueError(msg)
     findings = (
@@ -106,7 +107,7 @@ def pr_note(
         title=f"PR ready: {task.title}",
         body_md=(
             f"{request.summary}\n\n**Validation findings**\n\n{findings}\n\n"
-            f"Diff: {task.pr_url}/files{platform}"
+            f"Diff: {dev_task.pr_url}/files{platform}"
         ),
         responses=[APPROVE_MERGE, REQUEST_CHANGES, ABANDON_TASK],
         provenance=_provenance(

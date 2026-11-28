@@ -1,9 +1,14 @@
-"""The Development app's runtime: what Core calls of it."""
+"""The Development app's runtime: what Core calls of it.
+
+Importing it imports Development's tables and registers their projectors.
+"""
 
 from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
+import development.models
+import development.projectors  # noqa: F401
 from core.inbox import InvalidOwnerNote
 from core.registry import Detail, NoteField
 from development.manager import Manager

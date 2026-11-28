@@ -1,13 +1,43 @@
+import argparse
 import asyncio
+import tempfile
+from pathlib import Path
 
-from core.config import load_config
+from alembic import command
+
+from core.config import DEFAULT_APPS_DIR, load_config
+from core.db import alembic_config
 from core.wiring import build_core, run_core
 
 
-def main() -> None:
+def serve() -> None:
     """Load the configuration, build Core and run it."""
     core = build_core(load_config())
     asyncio.run(run_core(core))
+
+
+def migrations_check() -> None:
+    """Upgrade a temporary database to every head, then check models match it.
+
+    Covers Core's revisions and those of every app in the repo's `apps/`.
+    Raises if a model differs from what the revisions build.
+    """
+    with tempfile.TemporaryDirectory() as directory:
+        config = alembic_config(
+            f"sqlite:///{Path(directory) / 'core.db'}", DEFAULT_APPS_DIR
+        )
+        command.upgrade(config, "heads")
+        command.check(config)
+
+
+COMMANDS = {"serve": serve, "migrations-check": migrations_check}
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Run the command named in `argv` (default: the process's arguments)."""
+    parser = argparse.ArgumentParser(prog="python -m core")
+    parser.add_argument("command", nargs="?", choices=COMMANDS, default="serve")
+    COMMANDS[parser.parse_args(argv).command]()
 
 
 if __name__ == "__main__":

@@ -20,6 +20,7 @@ from development.manager import github, schedule
 from development.manager.notes import info_note, restart_note
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
+from development.models import DevTaskRow
 from development.outcomes import TaskPlanOutcome, ValidateOutcome
 from development.steps import StepInput
 
@@ -73,7 +74,8 @@ def _validate_done(
     """
     outcome = ValidateOutcome.model_validate(result)
     rounds = manager.config.validate_max_rounds
-    if outcome.verdict == "fail" and task.validate_failures <= rounds:
+    failures = db.get_one(DevTaskRow, task.id).validate_failures
+    if outcome.verdict == "fail" and failures <= rounds:
         manager.start_step(
             db,
             "execute",

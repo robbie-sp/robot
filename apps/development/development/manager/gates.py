@@ -27,6 +27,7 @@ from development.manager.notes import (
     project_plan_note,
     task_plan_note,
 )
+from development.models import DevTaskRow
 from development.steps import StepInput
 
 if TYPE_CHECKING:
@@ -67,7 +68,7 @@ def _review_note(db: Session, request_id: int, request: Request) -> NoteRaiseReq
             return task_plan_note(task, request_id, request)
         case PrMergeRequested():
             task = db.get_one(TaskRow, request.task_id)
-            return pr_note(task, request_id, request)
+            return pr_note(task, db.get_one(DevTaskRow, task.id), request_id, request)
         case _:
             msg = f"no Review Note for {type(request).__name__}"
             raise TypeError(msg)

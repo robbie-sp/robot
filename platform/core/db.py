@@ -1,5 +1,5 @@
-import shutil
-from contextlib import contextmanager
+import sqlite3
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from sqlalchemy.pool import ConnectionPoolEntry
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+CORE_VERSIONS = ALEMBIC_INI.parent / "migrations" / "versions"
 BUSY_TIMEOUT_S = 60
 
 
@@ -69,18 +70,52 @@ def transaction(engine: Engine, waker: Waker | None = None) -> Generator[Session
         waker.wake()
 
 
-def migrate(db_path: Path) -> None:
-    """Upgrade `db_path` to head, first copying a behind-head file to `.pre-<rev>`."""
-    alembic_config = AlembicConfig(str(ALEMBIC_INI))
-    alembic_config.set_main_option("sqlalchemy.url", f"sqlite:///{db_path}")
-    head = ScriptDirectory.from_config(alembic_config).get_current_head()
+def alembic_config(db_url: str, apps_dir: Path) -> AlembicConfig:
+    """Return the Alembic config for Core's revisions and every app's in `apps_dir`.
+
+    An app's revisions live in `<apps_dir>/<app>/migrations/versions`; `env.py`
+    imports each app's runtime from `apps_dir` so app tables are in the metadata.
+    """
+    config = AlembicConfig(str(ALEMBIC_INI))
+    config.set_main_option("sqlalchemy.url", db_url)
+    config.set_main_option("apps_dir", str(apps_dir))
+    locations = [
+        CORE_VERSIONS,
+        *sorted(p for p in apps_dir.glob("*/migrations/versions") if p.is_dir()),
+    ]
+    config.set_main_option("path_separator", "newline")
+    config.set_main_option(
+        "version_locations", "\n".join(str(location) for location in locations)
+    )
+    return config
+
+
+def _backup(source: Path, destination: Path) -> None:
+    """Copy the SQLite database `source` to `destination` with an online backup."""
+    with (
+        closing(sqlite3.connect(source)) as src,
+        closing(sqlite3.connect(destination)) as dst,
+    ):
+        src.backup(dst)
+
+
+def migrate(db_path: Path, apps_dir: Path) -> None:
+    """Upgrade `db_path` to every head, Core's and each app's in `apps_dir`.
+
+    A file behind the heads is first backed up to `.pre-<its heads>`, its
+    recorded revisions sorted and joined by `+` (`base` if it has none).
+    """
+    config = alembic_config(f"sqlite:///{db_path}", apps_dir)
+    script = ScriptDirectory.from_config(config)
     if db_path.exists():
         engine = make_engine(db_path)
         with engine.connect() as connection:
-            current = MigrationContext.configure(connection).get_current_revision()
+            current = MigrationContext.configure(connection).get_current_heads()
         engine.dispose()
-        if current != head:
-            shutil.copy2(
-                db_path, db_path.with_name(f"{db_path.name}.pre-{current or 'base'}")
-            )
-    command.upgrade(alembic_config, "head")
+        # The file records only heads no other recorded head depends on, so
+        # its applied revisions are those and everything they build on.
+        applied = {r.revision for r in script.iterate_revisions(current, "base")}
+        if not set(script.get_heads()) <= applied:
+            suffix = "+".join(sorted(current)) or "base"
+            _backup(db_path, db_path.with_name(f"{db_path.name}.pre-{suffix}"))
+    command.upgrade(config, "heads")

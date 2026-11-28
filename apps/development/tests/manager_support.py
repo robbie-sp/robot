@@ -21,6 +21,7 @@ from core.work import (
     TaskRow,
 )
 from development.app import Development
+from development.models import DevTaskRow
 from development.outcomes import (
     ExecuteOutcome,
     ProjectPlanOutcome,
@@ -174,7 +175,7 @@ class Dev:
             self.services.github,
             REPO,
             self.tmp_path / f"wt-{task_id}",
-            task.branch,
+            self.get(DevTaskRow, task_id).branch,
             files,
         )
         with self.tx() as db:

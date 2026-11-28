@@ -17,6 +17,7 @@ from core.work import (
 )
 from development.manager.notes import empty_breakdown_note, info_note
 from development.manager.schedule import AWAITING_ANSWER_KINDS
+from development.models import DevProjectRow
 from development.outcomes import ProjectPlanOutcome
 from development.steps import StepInput
 
@@ -32,7 +33,7 @@ PROJECT_COMPLETED = "Project complete"
 
 def _unique_slug(db: Session, title: str, note_id: int) -> str:
     base = slugify(title, f"project-{note_id}")
-    taken = set(db.scalars(select(ProjectRow.slug)))
+    taken = set(db.scalars(select(DevProjectRow.slug)))
     slug, suffix = base, 2
     while slug in taken:
         slug, suffix = f"{base}-{suffix}", suffix + 1
@@ -56,7 +57,9 @@ def _create_project(
             owner_note_id=note_id,
         ),
     )
-    return db.scalars(select(ProjectRow.id).where(ProjectRow.slug == slug)).one()
+    return db.scalars(
+        select(DevProjectRow.project_id).where(DevProjectRow.slug == slug)
+    ).one()
 
 
 def owner_note(

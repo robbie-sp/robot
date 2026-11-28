@@ -1,10 +1,28 @@
+from pathlib import Path
+
 from alembic import context
 from sqlalchemy import create_engine
 
 import core.schema  # noqa: F401  (registers every model on Base.metadata)
+from core.config import DEFAULT_APPS_DIR
 from core.db import Base
+from core.registry import import_object, load_manifests
 
 config = context.config
+
+
+def _import_app_runtimes() -> None:
+    """Import each app's runtime, which registers the app's models.
+
+    The apps are those in the `apps_dir` main option, set by `alembic_config`;
+    run through the Alembic CLI, the repo's `apps/`.
+    """
+    apps_dir = config.get_main_option("apps_dir")
+    for manifest in load_manifests(Path(apps_dir) if apps_dir else DEFAULT_APPS_DIR):
+        import_object(manifest.runtime)
+
+
+_import_app_runtimes()
 target_metadata = Base.metadata
 
 

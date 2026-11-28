@@ -124,6 +124,41 @@ def test_raise_links_held_request_to_note(engine, router):
         assert db.get_one(NoteRow, note_id).request_id == request_id
 
 
+def test_manager_cannot_attach_a_note_to_another_apps_held_request(engine, router):
+    with transaction(engine) as db:
+        seed(db, "development", {"merge_pr": "always_ask"})
+        assert router.submit(db, InboxGatedRequested(), MANAGER) == "held"
+        with pytest.raises(ValueError, match="development"):
+            router.submit(db, review_note(request_id=1), NOTICEBOARD)
+        assert db.get_one(RequestRow, 1).note_id is None
+        assert "NoteRaised" not in fact_types(db)
+
+
+def test_note_cannot_attach_to_a_request_that_is_not_held(engine, router):
+    with transaction(engine) as db:
+        seed(db, "development", {"merge_pr": "always_ask"})
+        assert router.submit(db, InboxGatedRequested(), MANAGER) == "held"
+        router.submit(
+            db, RequestWithdrawRequested(request_id=1, reason="stale"), MANAGER
+        )
+        with pytest.raises(ValueError, match="withdrawn, not held"):
+            router.submit(db, review_note(request_id=1), MANAGER)
+        assert "NoteRaised" not in fact_types(db)
+
+
+def test_owner_note_cannot_hold_a_request(engine, router):
+    with transaction(engine) as db:
+        seed(db, "development", {"merge_pr": "always_ask"})
+        assert router.submit(db, InboxGatedRequested(), MANAGER) == "held"
+        with pytest.raises(InvalidOwnerNote, match="request_id"):
+            router.submit(
+                db,
+                owner_note(subject={"repo": "robbie-sp/robot"}, request_id=1),
+                OWNER,
+            )
+        assert db.get_one(RequestRow, 1).note_id is None
+
+
 def test_answer_approve_approves_held_request(engine, router, calls):
     with transaction(engine) as db:
         request_id, note_id = hold_request_with_note(db, router)

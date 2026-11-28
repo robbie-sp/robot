@@ -5,7 +5,7 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
-from session_support import facts_of
+from session_support import EchoApp, facts_of
 from sqlalchemy import event, select
 from work_support import (
     MANAGER,
@@ -34,6 +34,7 @@ from core.work import (
     TaskRow,
 )
 from core.work.sessions.harness import HarnessResult
+from core.work.sessions.runner import SessionRunner
 
 
 def begin(db, step_id):
@@ -512,3 +513,71 @@ def test_one_active_step_per_projectless_task(echo_runner_env):
 
         append_fact(db, StepDone(step_id=a1, result={}), None, first, a1)
         assert [step.id for step in env.runner.startable(db)] == [a2, b1]
+
+
+class RaisingEchoApp(EchoApp):
+    """An echo app whose `raising_in` method raises a RuntimeError."""
+
+    def __init__(self, raising_in):
+        super().__init__()
+        self.raising_in = raising_in
+
+    def _maybe_raise(self, method):
+        if method == self.raising_in:
+            msg = f"{method} broke"
+            raise RuntimeError(msg)
+
+    def prepare_workdir(self, services, step_id):
+        self._maybe_raise("prepare_workdir")
+        return super().prepare_workdir(services, step_id)
+
+    def spec(self, db, step, workdir, outcome_path):
+        self._maybe_raise("spec")
+        return super().spec(db, step, workdir, outcome_path)
+
+    def parse_outcome(self, db, step, data):
+        self._maybe_raise("parse_outcome")
+        return super().parse_outcome(db, step, data)
+
+
+@pytest.mark.parametrize("raising_in", ["prepare_workdir", "spec", "parse_outcome"])
+async def test_an_app_method_raising_fails_the_step_and_the_runner_runs_on(
+    echo_runner_env, raising_in, caplog
+):
+    env = echo_runner_env
+    runner = SessionRunner(env.services, {"echo": RaisingEchoApp(raising_in)})
+    with env.services.transaction() as db:
+        task_id = create_projectless_task(db, env.services.router)
+        first = start_step(db, env.services.router, None, task_id, kind="work")
+    env.scenario({"work": [{"behaviour": "normal"}] * 2})
+    task = asyncio.create_task(runner.run())
+    try:
+        async with asyncio.timeout(20):
+            while not await asyncio.to_thread(step_state, env, first, "failed"):
+                assert not task.done()
+                await asyncio.sleep(0.05)
+            with env.services.transaction() as db:
+                second = start_step(db, env.services.router, None, task_id, kind="work")
+            while not await asyncio.to_thread(step_state, env, second, "failed"):
+                assert not task.done()
+                await asyncio.sleep(0.05)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    with env.services.transaction() as db:
+        failed = [
+            fact
+            for fact in facts_of(db, "StepFailed")
+            if isinstance(fact, StepFailed) and fact.step_id == first
+        ]
+    (step_failed,) = failed
+    assert f"RuntimeError: {raising_in} broke" in step_failed.error
+    assert f"{raising_in} broke" in caplog.text
+    assert "Traceback" in caplog.text
+
+
+def step_state(env, step_id, state):
+    with env.services.transaction() as db:
+        return db.get_one(StepRow, step_id).state == state

@@ -379,6 +379,7 @@ def test_late_request_held_after_abandon_ignored(dev):
     project_id = dev.project_with_tasks("One", "Two")
     one = dev.build_tasks(project_id)[0]
     step = dev.latest_step(one.id)
+    dev.finish_step(step.id, task_plan_done())
     with dev.tx() as db:
         dev.manager.submit(
             db,

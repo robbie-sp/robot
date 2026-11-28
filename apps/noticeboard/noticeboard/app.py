@@ -59,7 +59,18 @@ class Noticeboard:
         self.readers: list[Reader] = []
 
     def manager(self, services: Services, manifest: Manifest) -> Manager:
-        """Build the noticeboard Manager."""
+        """Build the noticeboard Manager.
+
+        Raises ValueError unless `route_to` names another installed app, so a
+        bad config stops Core from starting, and fails pre-flight.
+        """
+        route_to = self.config.route_to
+        if route_to == manifest.name or route_to not in services.apps:
+            msg = (
+                f"[apps.{manifest.name}] route_to = {route_to!r} must name another "
+                f"installed app: one of {sorted(set(services.apps) - {manifest.name})}"
+            )
+            raise ValueError(msg)
         return Manager(services, manifest, self.config)
 
     def owner_note_fields(self, apps: Mapping[str, InstalledApp]) -> list[NoteField]:

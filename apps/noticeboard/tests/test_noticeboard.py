@@ -13,8 +13,9 @@ from core.inbox import (
     NoteRaiseRequested,
     NoteRow,
 )
+from core.preflight import preflight
 from core.registry import NoteField
-from core.wiring import build_services
+from core.wiring import build_core, build_services
 from noticeboard.app import NoticeboardConfig
 
 REPO = "robbie-sp/robot"
@@ -155,3 +156,17 @@ def test_config_routes_to_development_by_default():
 def test_config_rejects_unknown_key():
     with pytest.raises(ValidationError):
         NoticeboardConfig.model_validate({"route": "development"})
+
+
+@pytest.mark.parametrize("route_to", ["nowhere", "noticeboard"])
+def test_core_refuses_to_build_with_a_bad_route_to(tmp_path, fake_github, route_to):
+    runtime = tmp_path / "runtime"
+    config = Config(
+        runtime_dir=runtime,
+        apps={"development": {"repos": [REPO]}, "noticeboard": {"route_to": route_to}},
+    )
+
+    with pytest.raises(ValueError, match="route_to"):
+        build_core(config, github=fake_github.tool(runtime))
+    with pytest.raises(ValueError, match="route_to"):
+        preflight(config)

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 from uuid import uuid4
@@ -33,6 +34,9 @@ if TYPE_CHECKING:
     from core.work.sessions.harness import HarnessResult
 
 
+logger = logging.getLogger(__name__)
+
+
 def _serial_key(step: StepRow) -> tuple[str, int]:
     """Return what allows one active Step at a time: its Project, else its Task."""
     if step.project_id is not None:
@@ -45,6 +49,9 @@ class SessionRunner:
     """Runs a Session for each startable Step and records how each one ended.
 
     `apps` holds each app's `SessionApp`, keyed by the app's name (`StepRow.app`).
+    An app's `prepare_workdir`, `spec` or `parse_outcome` that raises fails the
+    Step: `WorkdirFailed` and `OutcomeInvalid` are the documented ways to, and
+    any other exception is logged with its traceback, never stopping Core.
     """
 
     def __init__(self, services: Services, apps: dict[str, SessionApp]) -> None:
@@ -131,6 +138,16 @@ class SessionRunner:
                 self._fail_unstarted, step.id, f"workdir preparation failed: {exc}"
             )
             return
+        except Exception as exc:
+            logger.exception(
+                "%s's prepare_workdir raised on Step %s", step.app, step.id
+            )
+            await asyncio.to_thread(
+                self._fail_unstarted,
+                step.id,
+                f"workdir preparation raised {type(exc).__name__}: {exc}",
+            )
+            return
         started = await asyncio.to_thread(self._record_start, step.id, workdir)
         if started is None:
             return
@@ -145,7 +162,8 @@ class SessionRunner:
         """Record the Session's start if the Step is still startable.
 
         Return the Session id, its spec, artifacts directory and outcome path,
-        or None when the Step is no longer startable.
+        or None when the Step is no longer startable, or the app's `spec`
+        raised, which fails the Step.
         """
         with self._services.transaction() as db:
             step = db.get_one(StepRow, step_id)
@@ -153,16 +171,23 @@ class SessionRunner:
                 return None
             ctx = self._context(step)
             run_id = uuid4().hex
-            session_id = append(
-                db, SessionStarted(step_id=step.id, run_id=run_id), ctx
-            ).id
-            append(db, StepActivated(step_id=step.id), ctx)
             artifacts_dir = (
                 self._services.config.runtime_dir / "artifacts" / "sessions" / run_id
             )
             artifacts_dir.mkdir(parents=True)
             outcome_path = artifacts_dir / "outcome.json"
-            spec = self._apps[step.app].spec(db, step, workdir, outcome_path)
+            try:
+                spec = self._apps[step.app].spec(db, step, workdir, outcome_path)
+            except Exception as exc:
+                logger.exception("%s's spec raised on Step %s", step.app, step.id)
+                self._append_unstarted_failure(
+                    db, step, f"session spec raised {type(exc).__name__}: {exc}"
+                )
+                return None
+            session_id = append(
+                db, SessionStarted(step_id=step.id, run_id=run_id), ctx
+            ).id
+            append(db, StepActivated(step_id=step.id), ctx)
         spec = replace(
             spec,
             env=spec.env
@@ -186,9 +211,12 @@ class SessionRunner:
             step = db.get_one(StepRow, step_id)
             if not self._still_startable(db, step):
                 return
-            ctx = self._context(step)
-            append(db, StepActivated(step_id=step.id), ctx)
-            append(db, StepFailed(step_id=step.id, error=error), ctx)
+            self._append_unstarted_failure(db, step, error)
+
+    def _append_unstarted_failure(self, db: Session, step: StepRow, error: str) -> None:
+        ctx = self._context(step)
+        append(db, StepActivated(step_id=step.id), ctx)
+        append(db, StepFailed(step_id=step.id, error=error), ctx)
 
     def _still_startable(self, db: Session, step: StepRow) -> bool:
         """Whether `step` is pending in an active Project, and its Task is active."""
@@ -293,6 +321,9 @@ class SessionRunner:
             return self._apps[step.app].parse_outcome(db, step, data)
         except OutcomeInvalid as exc:
             return f"invalid outcome: {exc}"
+        except Exception as exc:
+            logger.exception("%s's parse_outcome raised on Step %s", step.app, step.id)
+            return f"parse_outcome raised {type(exc).__name__}: {exc}"
 
     def recover(self, db: Session) -> None:
         """At startup, mark every still-running Session and its Step interrupted."""

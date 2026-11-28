@@ -17,7 +17,7 @@ from core.inbox.notes import (
     NoteResponse,
 )
 from core.policy import NOTE_CARRIED_REQUESTS
-from core.route import Request, Router
+from core.route import Request, RequestRow, Router
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -81,6 +81,27 @@ def _carried_request(note_request: NoteRequest) -> Request:
     return request
 
 
+def _manager_note_app(db: Session, row: FactRow, request: NoteRaiseRequested) -> str:
+    """Return the app of a Manager's Note: the Manager's own.
+
+    A Note holding a Request (`request_id`) may hold only a held Request of
+    that app; anything else raises ValueError.
+    """
+    if row.app is None:
+        msg = "a Manager's Note needs an app"
+        raise ValueError(msg)
+    if request.request_id is None:
+        return row.app
+    held = db.get_one(RequestRow, request.request_id)
+    if held.state != "held":
+        msg = f"Request {held.id} is {held.state}, not held: no Note can hold it"
+        raise ValueError(msg)
+    if held.app != row.app:
+        msg = f"Request {held.id} is {held.app}'s: a Note of {row.app} cannot hold it"
+        raise ValueError(msg)
+    return row.app
+
+
 def make_raise_handler(
     apps: Mapping[str, InstalledApp],
     front_door: str,
@@ -93,6 +114,9 @@ def make_raise_handler(
     """
 
     def owner_note_app(db: Session, request: NoteRaiseRequested) -> str:
+        if request.request_id is not None:
+            msg = "an owner Note takes no request_id: it holds no Request"
+            raise InvalidOwnerNote(msg)
         if request.target_project_id is None:
             apps[front_door].runtime.check_owner_note(db, request.subject, apps)
             return front_door
@@ -112,11 +136,8 @@ def make_raise_handler(
                 _carried_request(response.request)
         if row.principal == OWNER:
             app = owner_note_app(db, raise_request)
-        elif row.app is None:
-            msg = "a Manager's Note needs an app"
-            raise ValueError(msg)
         else:
-            app = row.app
+            app = _manager_note_app(db, row, raise_request)
         append(
             db,
             NoteRaised(

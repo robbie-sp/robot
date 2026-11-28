@@ -32,6 +32,7 @@ from core.work import (
     StepFailed,
     StepInterrupted,
     StepKindInvalid,
+    StepNotDone,
     StepRow,
     StepStartRequested,
     TaskActivated,
@@ -257,6 +258,22 @@ def test_held_gate_marks_step_held_and_approve_done(engine, router):
         assert db.get_one(StepRow, step_id).state == "done"
 
 
+def test_step_accept_requires_a_done_step(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        seed(db, "development", {"accept_task_plan": "act_silently"})
+        step_id = start_step(db, router, project_id, task_id=task_id)
+        with pytest.raises(StepNotDone, match="pending"):
+            router.submit(
+                db,
+                StepAcceptRequested(step_id=step_id, summary="s"),
+                MANAGER.model_copy(update={"step_id": step_id}),
+            )
+        assert db.get_one(StepRow, step_id).state == "pending"
+        assert "StepAccepted" not in db.scalars(select(FactRow.type)).all()
+
+
 @pytest.mark.parametrize("decision", ["decline", "withdraw"])
 def test_declined_or_withdrawn_gate_marks_step_done(engine, router, decision):
     with transaction(engine) as db:
@@ -264,6 +281,13 @@ def test_declined_or_withdrawn_gate_marks_step_done(engine, router, decision):
         (task_id,) = add_tasks(db, router, project_id, "One")
         seed(db, "development", {"accept_task_plan": "always_ask"})
         step_id = start_step(db, router, project_id, task_id=task_id)
+        append_fact(
+            db,
+            StepDone(step_id=step_id, result=PLAN_RESULT),
+            project_id,
+            task_id=task_id,
+            step_id=step_id,
+        )
         router.submit(
             db,
             StepAcceptRequested(step_id=step_id, summary="s"),

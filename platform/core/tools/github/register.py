@@ -22,9 +22,10 @@ GITHUB_PRINCIPAL = "core:tools"
 def touches(repo: str, core_repo: str, files: list[str]) -> tuple[bool, bool]:
     """Return whether the files touch `platform/`, and whether they touch Core.
 
-    Only `core_repo` holds Core, so any other repo touches neither.
+    Only `core_repo` holds Core, so any other repo touches neither. GitHub repo
+    names are case-insensitive, and so is the comparison.
     """
-    if repo != core_repo:
+    if repo.lower() != core_repo.lower():
         return (False, False)
     platform = any(file.startswith("platform/") for file in files)
     return (platform, platform or any(file.startswith("apps/") for file in files))

@@ -54,6 +54,8 @@ def test_touches():
     assert touches(core, core, ["docs/a.md"]) == (False, False)
     assert touches(core, core, ["docs/a.md", "platform/core/a.py"]) == (True, True)
     assert touches(core, core, ["apps/development/a.py"]) == (False, True)
+    assert touches("Robbie-SP/Robot", core, ["platform/a.py"]) == (True, True)
+    assert touches(core, "Robbie-SP/Robot", ["apps/a.py"]) == (False, True)
     assert touches(core, core, []) == (False, False)
     assert touches(core, core, ["platformx/a.py"]) == (False, False)
 

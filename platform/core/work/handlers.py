@@ -67,6 +67,10 @@ class StepKindInvalid(ValueError):  # noqa: N818
     """The app's manifest declares no such Step kind, or no gate to accept it at."""
 
 
+class StepNotDone(ValueError):  # noqa: N818
+    """Only a done Step's result can be accepted."""
+
+
 class TaskTypeInvalid(ValueError):  # noqa: N818
     """The app's manifest declares no such Task type."""
 
@@ -287,12 +291,18 @@ def make_step_accept_check(apps: Mapping[str, InstalledApp]) -> Validator:
     """Set a Step acceptance's gate from the manifest: its Task type's `gates`.
 
     The gate is Core's to derive, so whatever the requester sent is overwritten.
-    A Project Step, or a kind its Task type names no gate for, is rejected.
+    A Step that is not done, a Project Step, or a kind its Task type names no
+    gate for, is rejected.
     """
 
     def check(db: Session, request: Request) -> Request:
         accept = _expect(request, StepAcceptRequested)
         step = db.get_one(StepRow, accept.step_id)
+        if step.state != "done":
+            msg = (
+                f"step {step.id} is {step.state}, not done: it has no result to accept"
+            )
+            raise StepNotDone(msg)
         if step.task_id is None:
             msg = f"step {step.id} is a Project Step: no gate accepts it"
             raise StepKindInvalid(msg)

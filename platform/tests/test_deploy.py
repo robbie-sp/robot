@@ -26,9 +26,8 @@ def test_unit_restarts_always_and_runs_core() -> None:
     assert service["Restart"] == "always"
     assert service["RestartSec"] == "2"
     assert "python -m core" in service["ExecStart"]
-    assert service["ExecStart"] == (
-        "%h/.local/bin/uv run --project platform python -m core"
-    )
+    assert service["ExecStart"] == "%h/.local/bin/uv run python -m core"
+    assert "--project" not in service["ExecStart"]
     assert service["WorkingDirectory"] == "%h/robot-core"
     assert service["Environment"] == (
         "PATH=%h/.local/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"
@@ -71,6 +70,14 @@ def test_install_script_writes_loadable_default_config() -> None:
         "pi_args": [],
     }
     Config.model_validate(parsed)
+
+
+def test_install_script_syncs_exactly_as_restart_does() -> None:
+    restart_source = (REPO_ROOT / "platform/core/client/restart.py").read_text()
+    assert 'subprocess.run(["uv", "sync"], cwd=checkout_dir, check=True)' in (
+        restart_source
+    )
+    assert "\nuv sync\n" in INSTALL_SCRIPT.read_text()
 
 
 def test_install_script_covers_every_install_step() -> None:

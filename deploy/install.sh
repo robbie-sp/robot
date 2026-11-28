@@ -17,7 +17,7 @@ if [ ! -d "$CHECKOUT/.git" ]; then
 fi
 
 cd "$CHECKOUT"
-uv sync --all-packages
+uv sync
 (cd platform/ui && npm ci && npm run build)
 
 if [ ! -f "$CONFIG_FILE" ]; then

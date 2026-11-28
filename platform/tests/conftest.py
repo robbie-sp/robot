@@ -14,7 +14,9 @@ REPO = "robbie-sp/robot"
 def core(tmp_path, fake_github):
     runtime = tmp_path / "runtime"
     config = Config(
-        runtime_dir=runtime, repos=[REPO], checkout_dir=tmp_path / "checkout"
+        runtime_dir=runtime,
+        apps={"development": {"repos": [REPO]}},
+        checkout_dir=tmp_path / "checkout",
     )
     core = build_core(config, github=fake_github.tool(runtime))
     yield core

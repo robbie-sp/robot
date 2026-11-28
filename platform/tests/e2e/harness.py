@@ -44,7 +44,7 @@ def e2e_config(tmp_path: Path, github: FakeGitHub) -> Config:
     """Core's configuration for the end-to-end tests: one repo, which is Core's."""
     return Config(
         runtime_dir=tmp_path / "runtime",
-        repos=[REPO],
+        apps={"development": {"repos": [REPO]}},
         core_repo=REPO,
         pi_command=[sys.executable, str(FAKE_PI)],
         gh_bin=str(github.bin_dir / "gh"),

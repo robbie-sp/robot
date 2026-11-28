@@ -1,3 +1,8 @@
+import subprocess
+import sys
+from pathlib import Path
+
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -8,14 +13,15 @@ from core.history import FactContext, FactRow
 from core.registry import AppRow
 from core.sources import OriginatorRow
 from core.tools.github import GhCli
-from core.wiring import build_services
+from core.wiring import build_core, build_services
 
 REPO = "robbie-sp/robot"
+FIXTURE_APPS = Path(__file__).resolve().parent / "fixture_apps"
 
 
 def make_services(tmp_path, fake_github):
     runtime = tmp_path / "runtime"
-    config = Config(runtime_dir=runtime, repos=[REPO])
+    config = Config(runtime_dir=runtime, apps={"development": {"repos": [REPO]}})
     return build_services(config, github=fake_github.tool(runtime))
 
 
@@ -123,3 +129,26 @@ def test_restart_failure_is_recorded_as_a_fact_in_its_own_transaction(
     assert failed.payload == {"error": "RuntimeError: npm failed"}
     assert s.bus.generation > generation
     s.engine.dispose()
+
+
+async def test_core_runs_with_only_the_echo_app(tmp_path, fake_github):
+    runtime = tmp_path / "runtime"
+    config = Config(runtime_dir=runtime, apps_dir=FIXTURE_APPS)
+    core = build_core(config, github=fake_github.tool(runtime))
+    assert core.services.front_door == "echo"
+    assert list(core.services.apps) == ["echo"]
+    transport = httpx.ASGITransport(app=core.app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://127.0.0.1:8765"
+    ) as client:
+        response = await client.get("/api/health")
+    assert response.status_code == 200
+    core.services.engine.dispose()
+
+
+def test_core_does_not_import_development():
+    code = "import sys, core.wiring; assert 'development' not in sys.modules"
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=False
+    )
+    assert result.returncode == 0, result.stderr

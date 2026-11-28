@@ -27,7 +27,6 @@ if TYPE_CHECKING:
     from development.manager.manager import Manager
 
 TITLE_MAX = 80
-BASE_BRANCH = "main"
 PROJECT_COMPLETED = "Project complete"
 
 
@@ -50,7 +49,7 @@ def _create_project(
         db,
         ProjectCreateRequested(
             repo=repo,
-            base_branch=BASE_BRANCH,
+            base_branch=manager.config.base_branch,
             title=title,
             goal=text,
             slug=slug,

@@ -1,6 +1,6 @@
 import asyncio
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import uvicorn
 from fastapi import FastAPI  # noqa: TC002 (the dataclass field type)
@@ -12,32 +12,22 @@ from core.client.app import create_app
 from core.client.facts import CoreRestartFailed
 from core.client.requests import CoreRestartRequested
 from core.db import make_engine, migrate
-from core.history import (
-    Bus,
-    FactContext,
-    Subscriber,
-    SubscriberRunner,
-    append,
-)
+from core.history import Bus, FactContext, SubscriberRunner, append
 from core.notifier import Notifier
 from core.policy import Policy
-from core.registry import import_object, install, load_manifests
+from core.registry import front_door_of, install, load_apps
 from core.route import Router, register_route
 from core.services import Services
 from core.sources import SweepSchedule
 from core.tools import github as github_tool
 from core.tools.github import GhCli, GitHubTool
 from core.work.sessions.runner import SessionRunner
-from development.steps import DevelopmentSessions
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from sqlalchemy.orm import Session
 
     from core.config import Config
     from core.history import FactRow
-    from core.registry import Manifest
     from core.route import Handler, Request
 
 CLIENT_PRINCIPAL = "core:client"
@@ -69,7 +59,12 @@ def _restart_core_handler(services: Services) -> Handler:
 
 
 def build_services(config: Config, github: GitHubTool | None = None) -> Services:
-    """Prepare the runtime directory and database, then register every component."""
+    """Load the apps, prepare the runtime directory and database, then register.
+
+    Every component's handlers are registered and every app installed.
+    """
+    apps = load_apps(config)
+    front_door = front_door_of(apps)
     for subdirectory in RUNTIME_SUBDIRECTORIES:
         (config.runtime_dir / subdirectory).mkdir(parents=True, exist_ok=True)
     db_path = config.runtime_dir / "core.db"
@@ -83,17 +78,19 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
             config.git_user_email,
         )
     router = Router(Policy())
-    inbox.register(router, config.repos, work.project_is_active)
+    inbox.register(router, apps, front_door, work.project_is_active)
     work.register(router, github)
     github_tool.register(router, github, config.merge_method, config.core_repo)
     sources.register(router, github)
     register_route(router)
 
-    services = Services(config, make_engine(db_path), Bus(), router, github)
+    services = Services(
+        config, make_engine(db_path), Bus(), router, github, apps, front_door
+    )
     router.register(CoreRestartRequested, _restart_core_handler(services))
     with services.transaction() as db:
-        for manifest in load_manifests(config.apps_dir):
-            install(db, manifest)
+        for installed in apps.values():
+            install(db, installed.manifest)
         sources.seed_owner(db, config.owner_github_login)
     return services
 
@@ -114,17 +111,21 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
     """Build the services, then each app's Manager, the loops and the HTTP app."""
     services = build_services(config, github)
     managers = [
-        cast("Callable[[Services, Manifest], Subscriber]", import_object(m.manager))(
-            services, m
-        )
-        for m in load_manifests(config.apps_dir)
+        installed.runtime.manager(services, installed.manifest)
+        for installed in services.apps.values()
     ]
     notifier = Notifier(services.engine, services.bus)
     subscribers = SubscriberRunner(services.engine, services.bus, managers)
     return Core(
         services=services,
         subscribers=subscribers,
-        sessions=SessionRunner(services, {"development": DevelopmentSessions()}),
+        sessions=SessionRunner(
+            services,
+            {
+                name: installed.runtime.sessions
+                for name, installed in services.apps.items()
+            },
+        ),
         sweeps=SweepSchedule(
             services.engine,
             services.bus,

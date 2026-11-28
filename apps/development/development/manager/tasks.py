@@ -72,7 +72,7 @@ def _validate_done(
     at most `validate_max_rounds` times in a row.
     """
     outcome = ValidateOutcome.model_validate(result)
-    rounds = manager.services.config.validate_max_rounds
+    rounds = manager.config.validate_max_rounds
     if outcome.verdict == "fail" and task.validate_failures <= rounds:
         manager.start_step(
             db,

@@ -16,7 +16,7 @@ def runner_env(tmp_path, fake_github, monkeypatch):
     runtime = tmp_path / "runtime"
     config = Config(
         runtime_dir=runtime,
-        repos=[REPO],
+        apps={"development": {"repos": [REPO]}},
         pi_command=[sys.executable, str(FAKE_PI)],
     )
     services = build_services(config, github=fake_github.tool(runtime))

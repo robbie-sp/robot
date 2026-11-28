@@ -14,11 +14,12 @@ from core.inbox.notes import (
 from core.route import Request, Router
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from sqlalchemy.orm import Session
 
-FRONT_DOOR_APP = "development"
+    from core.registry import InstalledApp
+
 OWNER = "owner"
 INBOX_PRINCIPAL = "core:inbox"
 
@@ -51,17 +52,23 @@ def _expect[R: Request](request: Request, request_type: type[R]) -> R:
 
 
 def make_raise_handler(
-    repos: list[str], project_is_active: Callable[[Session, int], bool]
+    apps: Mapping[str, InstalledApp],
+    front_door: str,
+    project_is_active: Callable[[Session, int], bool],
 ) -> Callable[[Session, FactRow, Request], None]:
-    """Build the NoteRaiseRequested handler for the given repos and Project check."""
+    """Build the NoteRaiseRequested handler; owner Notes go to the `front_door` app.
+
+    The front-door app's runtime checks an owner Note's `target_repo`.
+    """
 
     def check_owner_target(db: Session, request: NoteRaiseRequested) -> None:
         if (request.target_repo is None) == (request.target_project_id is None):
             msg = "an owner Note needs exactly one of target_repo and target_project_id"
             raise InvalidOwnerNote(msg)
-        if request.target_repo is not None and request.target_repo not in repos:
-            msg = f"{request.target_repo} is not a configured repo"
-            raise InvalidOwnerNote(msg)
+        if request.target_repo is not None:
+            apps[front_door].runtime.check_owner_note(
+                db, {"repo": request.target_repo}, apps
+            )
         if request.target_project_id is not None and not project_is_active(
             db, request.target_project_id
         ):
@@ -72,7 +79,7 @@ def make_raise_handler(
         raise_request = _expect(request, NoteRaiseRequested)
         if row.principal == OWNER:
             check_owner_target(db, raise_request)
-            app = FRONT_DOOR_APP
+            app = front_door
         elif row.app is None:
             msg = "a Manager's Note needs an app"
             raise ValueError(msg)

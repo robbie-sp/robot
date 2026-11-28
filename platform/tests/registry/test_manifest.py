@@ -23,7 +23,8 @@ def manifest_data() -> dict:
 def test_development_manifest_valid():
     m = development()
     assert m.name == "development"
-    assert m.manager == "development.manager:Manager"
+    assert m.runtime == "development.app:Development"
+    assert m.front_door is True
     assert m.project_steps == ["plan"]
     assert m.gates == [
         "change_project_plan",
@@ -53,20 +54,6 @@ def test_policy_defaults_must_match_gates():
     data = manifest_data()
     del data["policy_defaults"]["merge_pr"]
     with pytest.raises(ValidationError, match="policy_defaults"):
-        Manifest.model_validate(data)
-
-
-def test_build_and_cleanup_task_types_required():
-    data = manifest_data()
-    del data["task_types"]["cleanup"]
-    with pytest.raises(ValidationError, match="cleanup"):
-        Manifest.model_validate(data)
-
-
-def test_unknown_step_kind_rejected():
-    data = manifest_data()
-    data["task_types"]["build"]["steps"] = ["plan", "deploy"]
-    with pytest.raises(ValidationError):
         Manifest.model_validate(data)
 
 

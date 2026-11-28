@@ -1,5 +1,4 @@
 from core.inbox.handlers import (
-    FRONT_DOOR_APP,
     InvalidNoteResponse,
     InvalidOwnerNote,
     NoteNotOpen,
@@ -18,7 +17,6 @@ from core.inbox.notes import (
 from core.inbox.register import register
 
 __all__ = [
-    "FRONT_DOOR_APP",
     "InvalidNoteResponse",
     "InvalidOwnerNote",
     "Kind",

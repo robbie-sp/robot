@@ -11,19 +11,25 @@ if TYPE_CHECKING:
 
     from core.config import Config
     from core.history import Bus
+    from core.registry import InstalledApp
     from core.route import Router
     from core.tools.github import GitHubTool
 
 
 @dataclass
 class Services:
-    """What Core's components share: config, engine, Bus, Router and GitHub Tool."""
+    """What Core's components share: config, engine, Bus, Router, GitHub Tool, apps.
+
+    `front_door` names the app that receives owner Notes not about a Project.
+    """
 
     config: Config
     engine: Engine
     bus: Bus
     router: Router
     github: GitHubTool
+    apps: dict[str, InstalledApp]
+    front_door: str
 
     def transaction(self) -> AbstractContextManager[Session]:
         """Open a transaction that wakes the Bus on commit."""

@@ -20,7 +20,7 @@ from core.work import (
     TaskPrRecorded,
     TaskRow,
 )
-from development.manager import Manager
+from development.app import Development
 from development.outcomes import (
     ExecuteOutcome,
     ProjectPlanOutcome,
@@ -84,11 +84,13 @@ class TaskRef:
 class Dev:
     """Drives the Manager over a real Core with a fake GitHub."""
 
-    def __init__(self, services, manifest, github, tmp_path):
+    def __init__(self, services, github, tmp_path):
         self.services = services
         self.github = github
         self.tmp_path = tmp_path
-        self.manager = Manager(services, manifest)
+        installed = services.apps["development"]
+        assert isinstance(installed.runtime, Development)
+        self.manager = installed.runtime.manager(services, installed.manifest)
         self.runner = SubscriberRunner(services.engine, services.bus, [self.manager])
 
     # Driving

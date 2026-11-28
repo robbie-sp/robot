@@ -1,0 +1,17 @@
+name: echo
+subject: >
+  A fixture app for Core's tests: one chore Task type with a single work Step.
+runtime: fixture_echo:EchoApp
+project_steps: []
+task_types:
+  chore:
+    steps: [work]
+    deliverable: an echo
+    verification_cost: low
+    on_failure: retry_once_then_block
+gates: []
+policy_defaults: {}
+capabilities:
+  consumed:
+    tools: []
+    channels: []

@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from core.route import Request
     from core.services import Services
     from core.work import StepKind
+    from development.app import DevelopmentConfig
 
 logger = logging.getLogger(__name__)
 
@@ -64,9 +65,12 @@ class Manager:
 
     name = "manager:development"
 
-    def __init__(self, services: Services, manifest: Manifest) -> None:
+    def __init__(
+        self, services: Services, manifest: Manifest, config: DevelopmentConfig
+    ) -> None:
         self.services = services
         self.manifest = manifest
+        self.config = config
 
     def handle(self, db: Session, fact: FactRow) -> None:
         """React to `fact` if it belongs to this app, then pump its Project.
@@ -325,7 +329,7 @@ class Manager:
         task = schedule.next_task(db, project_id)
         if task is None:
             return
-        kind = self.manifest.task_types[task.task_type].steps[0]
+        kind = cast("StepKind", self.manifest.task_types[task.task_type].steps[0])
         self.start_step(db, kind, project_id, task.id, StepInput())
 
 

@@ -8,19 +8,23 @@ from core.inbox.notes import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from sqlalchemy.orm import Session
 
+    from core.registry import InstalledApp
     from core.route import Router
 
 
 def register(
     router: Router,
-    repos: list[str],
+    apps: Mapping[str, InstalledApp],
+    front_door: str,
     project_is_active: Callable[[Session, int], bool],
 ) -> None:
     """Register the inbox's handlers: raise, answer and clear a Note."""
-    router.register(NoteRaiseRequested, make_raise_handler(repos, project_is_active))
+    router.register(
+        NoteRaiseRequested, make_raise_handler(apps, front_door, project_is_active)
+    )
     router.register(NoteAnswerRequested, make_answer_handler(router))
     router.register(NoteClearRequested, clear)

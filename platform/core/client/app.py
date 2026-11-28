@@ -279,7 +279,11 @@ def _core_routes(
 ) -> None:
     @app.get("/api/config")
     def get_config() -> ConfigOut:
-        return ConfigOut(repos=services.config.repos)
+        fields = services.apps[services.front_door].runtime.owner_note_fields(
+            services.apps
+        )
+        repos = next((f.choices or [] for f in fields if f.name == "repo"), [])
+        return ConfigOut(repos=repos)
 
     @app.get("/api/health")
     def get_health() -> HealthOut:

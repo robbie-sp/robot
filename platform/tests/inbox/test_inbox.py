@@ -1,10 +1,10 @@
 import pytest
 from sqlalchemy import select
 
+from core.config import Config
 from core.db import transaction
 from core.history import FactContext, FactRow
 from core.inbox import (
-    FRONT_DOOR_APP,
     InvalidNoteResponse,
     InvalidOwnerNote,
     NoteAnswerRequested,
@@ -16,6 +16,7 @@ from core.inbox import (
     register,
 )
 from core.policy import SCOPE, ScopeDenied, seed
+from core.registry import load_apps
 from core.route import (
     Request,
     RequestRow,
@@ -27,6 +28,7 @@ MANAGER = FactContext(principal="manager:development", app="development")
 OWNER = FactContext(principal="owner")
 
 REPOS = ["robbie-sp/robot"]
+FRONT_DOOR = "development"
 REVIEW_RESPONSES = [
     NoteResponse(id="approve", label="Approve"),
     NoteResponse(id="request_changes", label="Request changes", takes_text=True),
@@ -50,7 +52,8 @@ def calls(monkeypatch, router):
         InboxGatedRequested, lambda _db, _row, request: handled.append(request)
     )
     register_route(router)
-    register(router, REPOS, active_only({7}))
+    apps = load_apps(Config(apps={FRONT_DOOR: {"repos": REPOS}}))
+    register(router, apps, FRONT_DOOR, active_only({7}))
     return handled
 
 
@@ -226,7 +229,7 @@ def test_owner_note_routed_to_front_door(engine, router):
         router.submit(db, owner_note(target_repo="robbie-sp/robot"), OWNER)
         note = db.get_one(NoteRow, 1)
         assert (note.app, note.kind, note.state, note.raised_by) == (
-            FRONT_DOOR_APP,
+            FRONT_DOOR,
             None,
             "open",
             "owner",

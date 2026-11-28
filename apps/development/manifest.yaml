@@ -2,7 +2,8 @@ name: development
 subject: >
   Changes to the owner's GitHub repositories: planning, implementation, validation and merge.
   Not deployment; nothing outside a repository.
-manager: development.manager:Manager        # the Manager role: fixed code in v1
+runtime: development.app:Development       # its Manager is fixed code in v1
+front_door: true                            # receives owner Notes not about a Project
 project_steps: [plan]
 task_types:
   build:

@@ -16,6 +16,7 @@ from core.work import (
     StepFailed,
     StepInterrupted,
     StepRow,
+    TaskAbandonRequested,
     TaskPrRecorded,
     TaskRow,
 )
@@ -309,6 +310,19 @@ class Dev:
         )
         self.drive()
         self.answer(self.open_note(kind="review", project_id=project_id).id, "approve")
+        self.drive()
+        return project_id
+
+    def project_at_cleanup(self):
+        """A Project whose only build Task was abandoned: its cleanup Task runs.
+
+        Returns the Project id, with the cleanup Task's execute Step pending.
+        """
+        project_id = self.project_with_tasks("One")
+        (one,) = self.build_tasks(project_id)
+        self.owner(TaskAbandonRequested(task_id=one.id, reason="Not needed"))
+        self.drive()
+        self.finish_step(self.latest_project_step(project_id).id, plan_done())
         self.drive()
         return project_id
 

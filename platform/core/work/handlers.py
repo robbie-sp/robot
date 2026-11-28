@@ -149,7 +149,10 @@ def start_step(db: Session, row: FactRow, request: Request) -> None:
             db,
             TaskActivated(
                 task_id=task.id,
-                branch=f"dev/{slug}/{task.position}-{slugify(task.title)}",
+                branch=(
+                    f"dev/{slug}/{task.position}-"
+                    f"{slugify(task.title, f'task-{task.id}')}"
+                ),
             ),
             _ctx(row, project_id=start.project_id, task_id=task.id, step_id=row.id),
         )

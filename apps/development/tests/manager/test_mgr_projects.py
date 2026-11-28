@@ -51,6 +51,14 @@ def test_owner_note_title_truncated_and_slug_made_unique(dev):
     assert [p.slug for p in projects] == [base, f"{base}-2", f"{base}-3"]
 
 
+def test_owner_note_without_latin_title_gets_a_fallback_slug(dev):
+    note_id = dev.raise_note("ウィジェットを追加\nDetails.", repo=REPO)
+    dev.drive()
+
+    (project,) = dev.payloads("ProjectCreated")
+    assert project.slug == f"project-{note_id}"
+
+
 def test_owner_note_about_project_starts_plan_step(dev):
     project_id = dev.project_with_tasks("One")
 
@@ -115,6 +123,39 @@ def test_empty_plan_change_info_only_if_asked(dev):
     assert info.title.startswith("No plan change")
     assert [r["id"] for r in info.responses] == ["acknowledge"]
     assert dev.payloads("ProjectPlanChangeRequested") == []
+
+
+def test_empty_breakdown_asks_the_owner_and_cleanup_waits(dev):
+    project_id = dev.new_project()
+    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
+    dev.drive()
+
+    note = dev.open_note(kind="decide", project_id=project_id)
+    assert note.task_id is None
+    assert note.title.startswith("Empty plan")
+    assert [r["id"] for r in note.responses] == ["retry", "abandon_project"]
+    assert dev.steps(task_id=dev.cleanup_task(project_id).id) == []
+
+    dev.answer(note.id, "retry")
+    dev.drive()
+
+    step = dev.latest_project_step(project_id)
+    assert (step.kind, step.state) == ("plan", "pending")
+    assert StepInput.from_json(step.input).breakdown
+    assert dev.steps(task_id=dev.cleanup_task(project_id).id) == []
+
+
+def test_empty_breakdown_abandon_project(dev):
+    project_id = dev.new_project()
+    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
+    dev.drive()
+
+    dev.answer(
+        dev.open_note(kind="decide", project_id=project_id).id, "abandon_project"
+    )
+    dev.drive()
+
+    assert dev.project(project_id).state == "abandoned"
 
 
 def test_plan_change_requested_and_held(dev):

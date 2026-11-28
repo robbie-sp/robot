@@ -15,7 +15,7 @@ from core.work import (
     StepRow,
     slugify,
 )
-from development.manager.notes import info_note
+from development.manager.notes import empty_breakdown_note, info_note
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.outcomes import ProjectPlanOutcome
 from development.steps import StepInput
@@ -31,8 +31,8 @@ BASE_BRANCH = "main"
 PROJECT_COMPLETED = "Project complete"
 
 
-def _unique_slug(db: Session, title: str) -> str:
-    base = slugify(title)
+def _unique_slug(db: Session, title: str, note_id: int) -> str:
+    base = slugify(title, f"project-{note_id}")
     taken = set(db.scalars(select(ProjectRow.slug)))
     slug, suffix = base, 2
     while slug in taken:
@@ -45,7 +45,7 @@ def _create_project(
 ) -> int:
     """Create a Project from an owner Note's text; return its id."""
     title = text.strip().splitlines()[0][:TITLE_MAX].strip()
-    slug = _unique_slug(db, title)
+    slug = _unique_slug(db, title, note_id)
     manager.submit(
         db,
         ProjectCreateRequested(
@@ -96,15 +96,21 @@ def start_project_plan(manager: Manager, db: Session, project_id: int) -> None:
 def project_plan_done(
     manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
 ) -> None:
-    """Submit a Project plan Step's proposed change at its gate."""
+    """Submit a Project plan Step's proposed change at its gate.
+
+    An empty change submits nothing: a new Project's breakdown asks the owner
+    to retry or abandon, and a plan Step the owner asked for says so.
+    """
     outcome = ProjectPlanOutcome.model_validate(result)
     if outcome.plan_change is None:
         msg = f"done Project plan Step {step.id} has no plan_change"
         raise ValueError(msg)
     inp = StepInput.from_json(step.input)
     if outcome.plan_change.is_empty:
-        if inp.owner_asked:
-            project = db.get_one(ProjectRow, step.project_id)
+        project = db.get_one(ProjectRow, step.project_id)
+        if inp.breakdown:
+            manager.note(db, empty_breakdown_note(project, step.id, outcome.summary))
+        elif inp.owner_asked:
             manager.note(
                 db,
                 info_note(

@@ -163,6 +163,27 @@ def failure_note(
     )
 
 
+def empty_breakdown_note(
+    project: ProjectRow, step_id: int, summary: str
+) -> NoteRaiseRequested:
+    """Decide what to do when a new Project's breakdown proposes no Tasks.
+
+    Until it is answered the Project waits: its cleanup Task does not start.
+    """
+    return NoteRaiseRequested(
+        kind="decide",
+        title=f"Empty plan: {project.title}",
+        body_md=(
+            f"The breakdown proposed no Tasks. Retry it, or abandon the Project."
+            f"\n\n{summary}"
+        ),
+        responses=[RETRY, ABANDON_PROJECT],
+        priority="high",
+        provenance=_provenance(project_id=project.id, step_id=step_id),
+        project_id=project.id,
+    )
+
+
 def github_failure_note(task: TaskRow, step_id: int, error: str) -> NoteRaiseRequested:
     """Decide what to do when GitHub failed while requesting a Task's merge.
 

@@ -249,9 +249,8 @@ def test_completed_without_core_change_has_no_restart_note(dev):
 
 
 def test_cleanup_completes_project(dev):
-    project_id = dev.new_project()
-    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
-    dev.drive()
+    project_id = dev.project_at_cleanup()
+    project_steps = len(dev.project_steps(project_id))
     cleanup = dev.cleanup_task(project_id)
     assert dev.latest_step(cleanup.id).kind == "execute"
     number = dev.open_pr(cleanup.id, {"README.md": "bye\n"})
@@ -267,7 +266,7 @@ def test_cleanup_completes_project(dev):
     assert len(dev.payloads("ProjectCompleteRequested")) == 1
     titles = [n.title for n in dev.notes(kind="info")]
     assert "Project complete: Add widgets" in titles
-    assert len(dev.project_steps(project_id)) == 1
+    assert len(dev.project_steps(project_id)) == project_steps
 
 
 def test_merge_failure_reruns_execute(dev):
@@ -385,9 +384,7 @@ def test_completed_task_clears_its_notes(dev):
 
 
 def test_project_completed_withdraws_held_and_clears_awaiting_notes(dev):
-    project_id = dev.new_project()
-    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
-    dev.drive()
+    project_id = dev.project_at_cleanup()
     cleanup = dev.cleanup_task(project_id)
     number = dev.open_pr(cleanup.id, {"apps/development/x.py": "x = 1\n"})
     dev.finish_step(dev.latest_step(cleanup.id).id, execute_done(number))

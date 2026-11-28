@@ -87,10 +87,15 @@ def test_next_task_waits_for_project_plan_answer(dev):
 
     dev.answer(dev.open_note(kind="steer").id, "answer", "here")
     dev.drive()
-    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
+    dev.finish_step(
+        dev.latest_project_step(project_id).id, plan_done(create_ops("One"))
+    )
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
     dev.drive()
 
-    assert dev.latest_step(cleanup.id).kind == "execute"
+    (one,) = dev.build_tasks(project_id)
+    assert dev.latest_step(one.id).kind == "plan"
 
 
 def test_next_task_waits_for_project_plan_decide(dev):
@@ -140,7 +145,10 @@ def test_pump_after_owner_asked_empty_plan_change(dev):
 
 
 def test_pump_after_fact_without_reaction(dev):
-    project_id = dev.new_project()
+    project_id = dev.project_with_tasks("One")
+    (one,) = dev.build_tasks(project_id)
+    dev.owner(TaskAbandonRequested(task_id=one.id, reason="Not needed"))
+    dev.drive()
     dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
     with dev.tx() as db:
         append(

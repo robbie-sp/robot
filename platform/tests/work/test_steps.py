@@ -28,6 +28,14 @@ from core.work import (
 )
 
 
+def test_step_start_names_branch_of_untitled_slug_after_task(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router, slug="attended")
+        (task_id,) = add_tasks(db, router, project_id, "コンソール")
+        start_step(db, router, project_id, task_id=task_id, kind="plan")
+        assert db.get_one(TaskRow, task_id).branch == f"dev/attended/1-task-{task_id}"
+
+
 def test_step_start_activates_ready_task_with_branch(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router, slug="attended")

@@ -1,0 +1,14 @@
+[Unit]
+Description=Robot Core
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/robot-core
+ExecStart=%h/.local/bin/uv run --project platform python -m core
+Restart=always
+RestartSec=2
+Environment=PATH=%h/.local/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=default.target

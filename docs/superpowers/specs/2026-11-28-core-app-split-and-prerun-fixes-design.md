@@ -51,7 +51,7 @@ Then the five fixes the deep review rated must-do before the first real self-hos
 
 ### Core work model (domain-free)
 
-Migrations are **rewritten from scratch** (no data exists): Core's chain is squashed into new revisions; Development's tables get their own Alembic branch in `apps/development/migrations/`, depending on Core's head. `migrate` upgrades `heads` and `alembic check` covers both.
+Migrations are **rewritten from scratch** and regenerated freely by any task (nothing is in production, so no compatibility is kept): Core's chain is squashed into new revisions; Development's tables get their own Alembic branch in `apps/development/migrations/`, depending on Core's head. `migrate` upgrades `heads` and `alembic check` covers both.
 
 | Concept | Core keeps | Removed from Core |
 |---|---|---|
@@ -67,7 +67,7 @@ Migrations are **rewritten from scratch** (no data exists): Core's chain is squa
 
 ### The app contract in code
 
-Manifest: `manager:` becomes **`runtime: development.app:Development`**; task types gain optional `gates: {<step kind>: <gate>}`; Core's `REQUIRED_TASK_TYPES` goes. Core validates that every gate named in `task_types.*.gates` is in `gates`.
+Manifest: `manager:` becomes **`runtime: development.app:Development`**; a new `front_door: bool` marks the one app that receives owner Notes not about a Project (if none is marked and only one app is installed, that app); task types gain optional `gates: {<step kind>: <gate>}`; Core's `REQUIRED_TASK_TYPES` goes. Core validates that every gate named in `task_types.*.gates` is in `gates`.
 
 The runtime object (a Protocol in `core.registry`) is everything Core calls of an app:
 
@@ -77,7 +77,7 @@ The runtime object (a Protocol in `core.registry`) is everything Core calls of a
 | `sessions: SessionApp` — `prepare_workdir(services, step_id) -> Path` (runs outside a transaction), `spec(...)`, `parse_outcome(...)` | Session runner (it no longer calls the GitHub Tool or records PRs) |
 | `readers: list[Reader]` | Sources sweep |
 | `config_model: type[BaseModel]` | Core validates `[apps.<name>]` from `config.toml` with it (`extra="forbid"`) |
-| `owner_note_fields(config) -> list[NoteField]` and `check_owner_note(db, subject)` | Client (raise form) and Inbox (rejects an invalid subject at submission) |
+| `owner_note_fields(apps) -> list[NoteField]` and `check_owner_note(db, subject, apps)` | Client (raise form) and Inbox (rejects an invalid subject at submission); `apps` lets a front-door app delegate to the app it forwards to |
 | `describe_project(db, id)` / `describe_task(db, id) -> list[Detail(label, value, url?)]` | Client: `ProjectOut.details`, `TaskOut.details` |
 
 Importing the runtime module imports the app's models and projectors. Alembic's `env.py` loads the runtimes from `apps_dir` so autogenerate and `check` see app tables.
@@ -93,6 +93,16 @@ Importing the runtime module imports the app's models and projectors. Alembic's 
 - **GitHub reader** (Sources): lists open PRs from `dev_tasks`, reads them through Core's GitHub Tool, returns raw items with `project_id/task_id`. Core assigns trust and records `ItemArrived` (`kind: str` now).
 - **Config:** `[apps.development]` holds `repos`, `validate_max_rounds`. Core keeps Tool and runtime settings (`core_repo`, `merge_method`, git identity, `gh_bin`…).
 
+### The noticeboard app (the front door)
+
+Owner's decision: the front door is an app of its own, `apps/noticeboard`, not Development and not a Core setting.
+
+- Manifest: `name: noticeboard`, `front_door: true`, runtime `noticeboard.app:Noticeboard`, no task types, gates or Projects. Config `[apps.noticeboard] route_to: str = "development"`.
+- Its Manager (fixed code in v1; an agent Session later) reacts to each owner Note raised to it by submitting **`NoteForwardRequested(note_id, to_app)`**, a Core Inbox Request (scope: Managers; only the Note's current app may forward it, only an open owner Note). The handler appends `NoteForwarded(note_id, from_app, to_app)`, and the Note's app becomes `to_app`. Development starts a Project on `NoteForwarded` to it, as it did on `NoteRaised`.
+- `owner_note_fields` and `check_owner_note` delegate to the `route_to` app, so the raise form and its validation are Development's.
+- It owns the "Core restart failed" Info Note (reacting to `CoreRestartFailed`), which is platform business, not Development's.
+- Architecture §7/§24: the front door is the fixed-code noticeboard app until the platform app's agent Manager exists.
+
 ### GitHub as a platform-tier Tool (stays in Core)
 
 - `PrMergeRequested(repo, pr_number, summary, findings)`: a validator reads the PR's files (paginated, **including `previous_filename`**) and sets `touches_platform`/`touches_core` itself (no mismatch rejection, so no race: B7). Gate: `merge_platform_pr` (pinned) if platform, else `merge_pr`; the requesting app must declare both. Handler appends `PrMerged(repo, pr_number, touched_core)` or `PrMergeFailed`. Task context comes from the Request's `FactContext`.
@@ -100,7 +110,7 @@ Importing the runtime module imports the app's models and projectors. Alembic's 
 
 ### Inbox, client and UI
 
-- Owner Note: `NoteRaiseRequested` loses `target_repo`; gains `subject: dict[str, JsonValue]` (validated by the target app's `check_owner_note`). Owner Notes go to `config.front_door_app` (default `development`); only that app's Manager claims `CoreRestartFailed`.
+- Owner Note: `NoteRaiseRequested` loses `target_repo`; gains `subject: dict[str, JsonValue]` (validated by the front-door app's `check_owner_note`). An owner Note about a Project goes to that Project's app; any other goes to the front-door app.
 - **Note responses may carry the owner Request they submit:** `NoteResponse.request: {type, payload} | None`; answering submits it as the owner inside the answer transaction (scope still checked as owner). The client's `restart_now` special case goes.
 - API: `GET /api/apps` → each app with its `note_fields` (label, name, choices) — replaces `ConfigOut.repos`; `ProjectOut/TaskOut` lose repo/branch/PR fields and gain `details`. The UI renders details generically (PR link included) and builds the raise form from `note_fields`. `api.ts` regenerated.
 

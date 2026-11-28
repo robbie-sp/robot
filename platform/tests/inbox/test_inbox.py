@@ -17,6 +17,7 @@ from core.inbox import (
     NoteRow,
     register,
 )
+from core.inbox import handlers as inbox_handlers
 from core.policy import SCOPE, ScopeDenied, seed
 from core.registry import load_apps
 from core.route import (
@@ -282,7 +283,7 @@ def restart_note():
             NoteResponse(
                 id="restart_now",
                 label="Restart now",
-                request=NoteRequest(type="CoreRestartRequested", payload={}),
+                request=NoteRequest.of(CoreRestartRequested()),
             ),
             NoteResponse(id="later", label="Later"),
         ],
@@ -308,23 +309,59 @@ def test_response_request_submitted_as_owner(engine, router):
     assert restarts == ["owner"]
 
 
-def test_response_request_scope_checked(engine, router):
-    note = NoteRaiseRequested(
-        kind="decide",
-        title="Merge?",
-        body_md="Merge it.",
+def test_note_request_of_names_the_request():
+    assert NoteRequest.of(CoreRestartRequested()) == NoteRequest(
+        type="CoreRestartRequested", payload={}
+    )
+
+
+def note_carrying(request):
+    return NoteRaiseRequested(
+        kind="info",
+        title="Merged",
+        body_md="Done.",
         responses=[
-            NoteResponse(
-                id="merge",
-                label="Merge",
-                request=NoteRequest(type="InboxGatedRequested", payload={}),
-            )
+            NoteResponse(id="acknowledge", label="Acknowledge", request=request)
         ],
     )
+
+
+def test_note_carrying_unlisted_request_rejected_at_raise(engine, router):
     with transaction(engine) as db:
-        router.submit(db, note, MANAGER)
-        with pytest.raises(ScopeDenied):
-            router.submit(db, NoteAnswerRequested(note_id=1, response="merge"), OWNER)
+        request_id, note_id = hold_request_with_note(db, router)
+        facts_before = fact_types(db)
+    approve = NoteAnswerRequested(note_id=note_id, response="approve")
+    with pytest.raises(InvalidNoteResponse), transaction(engine) as db:
+        router.submit(db, note_carrying(NoteRequest.of(approve)), MANAGER)
+    with transaction(engine) as db:
+        assert db.get_one(RequestRow, request_id).state == "held"
+        assert fact_types(db) == facts_before
+
+
+def test_response_request_scope_checked(engine, router):
+    with pytest.raises(InvalidNoteResponse), transaction(engine) as db:
+        router.submit(
+            db,
+            note_carrying(NoteRequest(type="InboxGatedRequested", payload={})),
+            MANAGER,
+        )
+    with transaction(engine) as db:
+        assert fact_types(db) == []
+
+
+class InboxCountedRequested(Request):
+    count: int
+
+
+def test_note_carrying_invalid_payload_rejected_at_raise(engine, router, monkeypatch):
+    monkeypatch.setattr(
+        inbox_handlers, "NOTE_CARRIED_REQUESTS", frozenset({"InboxCountedRequested"})
+    )
+    bad = NoteRequest(type="InboxCountedRequested", payload={"count": "many"})
+    with pytest.raises(InvalidNoteResponse), transaction(engine) as db:
+        router.submit(db, note_carrying(bad), MANAGER)
+    with transaction(engine) as db:
+        assert fact_types(db) == []
 
 
 def test_register_completes_inbox_scope(router):

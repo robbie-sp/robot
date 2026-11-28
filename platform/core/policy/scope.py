@@ -21,6 +21,9 @@ SCOPE: dict[str, frozenset[str]] = {
     "CoreRestartRequested": frozenset({"owner"}),
 }
 
+# The Request types a Note response may carry; answering submits them as the owner.
+NOTE_CARRIED_REQUESTS: frozenset[str] = frozenset({"CoreRestartRequested"})
+
 MANAGER_WILDCARD = "manager:*"
 
 

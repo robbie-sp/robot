@@ -9,9 +9,10 @@ from core.policy.autonomy import (
 )
 from core.policy.decide import Decision, Policy
 from core.policy.models import AutonomyRow
-from core.policy.scope import SCOPE, ScopeDenied, in_scope
+from core.policy.scope import NOTE_CARRIED_REQUESTS, SCOPE, ScopeDenied, in_scope
 
 __all__ = [
+    "NOTE_CARRIED_REQUESTS",
     "PINNED_GATES",
     "SCOPE",
     "AutonomyRow",

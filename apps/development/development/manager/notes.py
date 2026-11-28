@@ -32,7 +32,7 @@ GUIDANCE = NoteResponse(id="guidance", label="Reply with guidance", takes_text=T
 RESTART_NOW = NoteResponse(
     id="restart_now",
     label="Restart now",
-    request=NoteRequest(type=CoreRestartRequested.__name__, payload={}),
+    request=NoteRequest.of(CoreRestartRequested()),
 )
 LATER = NoteResponse(id="later", label="Later")
 ACKNOWLEDGE = NoteResponse(id="acknowledge", label="Acknowledge")

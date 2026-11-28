@@ -14,6 +14,11 @@ class NoteRequest(BaseModel):
     type: str
     payload: dict[str, JsonValue]
 
+    @classmethod
+    def of(cls, request: Request) -> NoteRequest:
+        """Name `request` by its type and carry its payload."""
+        return cls(type=type(request).__name__, payload=request.model_dump(mode="json"))
+
 
 class NoteResponse(BaseModel):
     """One response a Note accepts; `takes_text` means the answer needs text.

@@ -1,6 +1,6 @@
 import pytest
 
-from core.policy import SCOPE, in_scope
+from core.policy import NOTE_CARRIED_REQUESTS, SCOPE, in_scope
 
 
 def test_scope_has_every_request_type():
@@ -33,3 +33,7 @@ def test_manager_prefix_needs_the_colon():
 def test_unknown_type_raises_key_error():
     with pytest.raises(KeyError):
         in_scope("owner", "NopeRequested")
+
+
+def test_note_carried_requests_are_owner_scoped():
+    assert all(in_scope("owner", t) for t in NOTE_CARRIED_REQUESTS)

@@ -1,5 +1,7 @@
 from typing import TYPE_CHECKING
 
+from pydantic import ValidationError
+
 from core.history import FACT_TYPES, FactRow, append, ctx_of
 from core.inbox.models import NoteRow
 from core.inbox.notes import (
@@ -12,6 +14,7 @@ from core.inbox.notes import (
     NoteRequest,
     NoteResponse,
 )
+from core.policy import NOTE_CARRIED_REQUESTS
 from core.route import Request, Router
 
 if TYPE_CHECKING:
@@ -30,7 +33,7 @@ class NoteNotOpen(Exception):  # noqa: N818
 
 
 class InvalidNoteResponse(ValueError):  # noqa: N818
-    """The response is not one of the Note's own, or its text is missing."""
+    """A response is not the Note's own, has wrong text, or carries a bad Request."""
 
 
 class InvalidOwnerNote(ValueError):  # noqa: N818
@@ -53,11 +56,22 @@ def _expect[R: Request](request: Request, request_type: type[R]) -> R:
 
 
 def _carried_request(note_request: NoteRequest) -> Request:
-    """Build the Request a Note response carries from its type name and payload."""
-    request = FACT_TYPES[note_request.type].model_validate(note_request.payload)
+    """Build the Request a Note response carries from its type name and payload.
+
+    Only a type in `NOTE_CARRIED_REQUESTS` may be carried, since answering
+    submits it as the owner.
+    """
+    if note_request.type not in NOTE_CARRIED_REQUESTS:
+        msg = f"a Note response may not carry {note_request.type}"
+        raise InvalidNoteResponse(msg)
+    try:
+        request = FACT_TYPES[note_request.type].model_validate(note_request.payload)
+    except ValidationError as error:
+        msg = f"invalid {note_request.type} payload: {error}"
+        raise InvalidNoteResponse(msg) from error
     if not isinstance(request, Request):
         msg = f"{note_request.type} is not a Request"
-        raise TypeError(msg)
+        raise InvalidNoteResponse(msg)
     return request
 
 
@@ -87,6 +101,9 @@ def make_raise_handler(
 
     def raise_note(db: Session, row: FactRow, request: Request) -> None:
         raise_request = _expect(request, NoteRaiseRequested)
+        for response in raise_request.responses:
+            if response.request is not None:
+                _carried_request(response.request)
         if row.principal == OWNER:
             app = owner_note_app(db, raise_request)
         elif row.app is None:

@@ -6,8 +6,16 @@ from dataclasses import replace
 import pytest
 from session_support import facts_of
 from sqlalchemy import event, select
-from work_support import MANAGER, add_tasks, append_fact, create_project, start_step
+from work_support import (
+    MANAGER,
+    add_tasks,
+    append_fact,
+    create_project,
+    create_projectless_task,
+    start_step,
+)
 
+from core.history import FactRow
 from core.route import RequestRow
 from core.work import (
     ProjectAbandonRequested,
@@ -396,7 +404,7 @@ def test_env_names_are_robot(runner_env):
         step_id = start_step(db, runner_env.services.router, project_id)
     workdir = runner_env.app.prepare_workdir(runner_env.services, step_id)
 
-    started = runner_env.runner._record_start(step_id, "development", workdir)
+    started = runner_env.runner._record_start(step_id, workdir)
 
     assert started is not None
     session_id, spec, artifacts_dir, _ = started
@@ -441,3 +449,47 @@ async def test_runner_keeps_database_work_off_the_event_loop(runner_env):
 
     assert checkouts
     assert loop_thread not in checkouts
+
+
+async def test_projectless_task_runs_a_step(echo_runner_env):
+    env = echo_runner_env
+    with env.services.transaction() as db:
+        task_id = create_projectless_task(db, env.services.router)
+        step_id = start_step(db, env.services.router, None, task_id, kind="work")
+    env.scenario({"work": [{"behaviour": "normal"}]})
+
+    await env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
+
+    with env.services.transaction() as db:
+        (started,) = db.scalars(
+            select(FactRow).where(FactRow.type == "SessionStarted")
+        ).all()
+        assert (started.app, started.project_id, started.task_id) == (
+            "echo",
+            None,
+            task_id,
+        )
+        (ended,) = facts_of(db, "SessionEnded")
+        assert isinstance(ended, SessionEnded)
+        assert ended.outcome["status"] == "done"
+        assert db.get_one(SessionRow, started.id).state == "ended"
+        assert db.get_one(StepRow, step_id).app == "echo"
+        assert db.get_one(TaskRow, task_id).state == "active"
+
+
+def test_one_active_step_per_projectless_task(echo_runner_env):
+    env = echo_runner_env
+    router = env.services.router
+    with env.services.transaction() as db:
+        first = create_projectless_task(db, router, "First")
+        second = create_projectless_task(db, router, "Second")
+        a1 = start_step(db, router, None, first, kind="work")
+        a2 = start_step(db, router, None, first, kind="work")
+        b1 = start_step(db, router, None, second, kind="work")
+        assert [step.id for step in env.runner.startable(db)] == [a1, b1]
+
+        begin(db, a1)
+        assert [step.id for step in env.runner.startable(db)] == [b1]
+
+        append_fact(db, StepDone(step_id=a1, result={}), None, first, a1)
+        assert [step.id for step in env.runner.startable(db)] == [a2, b1]

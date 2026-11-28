@@ -27,6 +27,8 @@ def project_is_active(db: Session, project_id: int) -> bool:
     return project is not None and project.state == "active"
 
 
-def touch_activity(db: Session, project_id: int, at: datetime) -> None:
-    """Record activity on a Project; callable only from a projector."""
+def touch_activity(db: Session, project_id: int | None, at: datetime) -> None:
+    """Record activity on a Project, if there is one; callable only from a projector."""
+    if project_id is None:
+        return
     db.get_one(ProjectRow, project_id).last_activity_at = at

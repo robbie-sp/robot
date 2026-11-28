@@ -72,9 +72,11 @@ export function Task({ id }: { id: number }) {
     <div className="page">
       <div className="meta">
         <Pill value={task.state} />
-        <a className="ext" href={`#/projects/${task.project_id}`}>
-          Project {task.project_id}
-        </a>
+        {task.project_id !== null && (
+          <a className="ext" href={`#/projects/${task.project_id}`}>
+            Project {task.project_id}
+          </a>
+        )}
         <Details details={task.details} />
       </div>
       <h1>{task.title}</h1>

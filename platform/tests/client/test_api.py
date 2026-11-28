@@ -5,15 +5,17 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
-from work_support import append_fact, start_step
+from work_support import FIXTURE_APPS, append_fact, create_projectless_task, start_step
 
 from core.client import restart
 from core.client.app import HELLO, create_app
 from core.client.openapi import schema_json
+from core.config import Config
 from core.history import FactContext, FactRow
 from core.inbox import NoteClearRequested, NoteRaiseRequested, NoteResponse, NoteRow
 from core.route import RequestNotHeld
 from core.tools.github import GitHubError
+from core.wiring import build_core
 from core.work import PlanChangeInvalid, StepDone
 
 BASE_URL = "http://127.0.0.1:8765"
@@ -473,3 +475,21 @@ def test_ws_origin_check(core, origin, accepted):
             ):
                 pass
             assert refused.value.code == 1008
+
+
+async def test_projectless_task_is_listed_and_shown(tmp_path):
+    runtime = tmp_path / "runtime"
+    core = build_core(Config(runtime_dir=runtime, apps_dir=FIXTURE_APPS))
+    with core.services.transaction() as db:
+        task_id = create_projectless_task(db, core.services.router)
+        step_id = start_step(db, core.services.router, None, task_id, kind="work")
+    transport = httpx.ASGITransport(app=core.app)
+    async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client:
+        listed = (await client.get("/api/tasks")).json()
+        detail = (await client.get(f"/api/tasks/{task_id}")).json()
+    assert [(t["id"], t["project_id"], t["position"]) for t in listed] == [
+        (task_id, None, None)
+    ]
+    assert detail["project_id"] is None
+    assert [(s["id"], s["project_id"]) for s in detail["steps"]] == [(step_id, None)]
+    core.services.engine.dispose()

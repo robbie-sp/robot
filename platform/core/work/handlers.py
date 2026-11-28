@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import func, select
 
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from core.registry import InstalledApp
-    from core.route import Validator
+    from core.route import Handler, Validator
 
 WORK_PRINCIPAL = "core:work"
 OPEN_TASK_STATES = ("ready", "active", "blocked")
@@ -75,6 +75,10 @@ class ClosingTaskExists(ValueError):  # noqa: N818
     """The Project already has its one closing Task."""
 
 
+class ClosingTaskWithoutProject(ValueError):  # noqa: N818
+    """A Task with no Project cannot be a closing Task."""
+
+
 class TaskNotBlocked(Exception):  # noqa: N818
     """The Task is not blocked, so it cannot be unblocked."""
 
@@ -93,7 +97,7 @@ def _expect[R: Request](request: Request, request_type: type[R]) -> R:
 def _ctx(
     row: FactRow,
     *,
-    project_id: int,
+    project_id: int | None,
     task_id: int | None = None,
     step_id: int | None = None,
 ) -> FactContext:
@@ -127,6 +131,14 @@ def _check_task_type(
         raise TaskTypeInvalid(msg)
 
 
+def _context_app(row: FactRow) -> str:
+    """Return the app the Request's context names; a Task with no Project needs it."""
+    if row.app is None:
+        msg = f"{row.type} {row.id} names no app, and has no Project to take one from"
+        raise ValueError(msg)
+    return row.app
+
+
 def _closing_task(db: Session, project_id: int) -> TaskRow | None:
     return db.scalars(
         select(TaskRow).where(TaskRow.project_id == project_id, TaskRow.closing)
@@ -144,17 +156,27 @@ def _last_position(db: Session, project_id: int) -> int:
 def _position_before_closing(db: Session, project_id: int) -> int:
     """Return the position just before the closing Task, or last if none."""
     closing = _closing_task(db, project_id)
-    return _last_position(db, project_id) if closing is None else closing.position
+    if closing is None:
+        return _last_position(db, project_id)
+    # A Task in a Project has a position.
+    return cast("int", closing.position)
 
 
 def make_task_create_check(apps: Mapping[str, InstalledApp]) -> Validator:
     """Reject a Task of a type its Project's app does not declare.
 
-    Also reject a second closing Task in the same Project.
+    Also reject a second closing Task in the same Project, and a closing Task with
+    no Project. A Task with no Project has no Project to take the app from, so
+    `make_create_task` checks its type against the app of the Request's context.
     """
 
     def check(db: Session, request: Request) -> Request:
         create = _expect(request, TaskCreateRequested)
+        if create.project_id is None:
+            if create.closing:
+                msg = "a Task with no Project cannot be a closing Task"
+                raise ClosingTaskWithoutProject(msg)
+            return create
         project = db.get_one(ProjectRow, create.project_id)
         _check_task_type(apps, project.app, create.task_type)
         if create.closing and (closing := _closing_task(db, project.id)) is not None:
@@ -165,25 +187,52 @@ def make_task_create_check(apps: Mapping[str, InstalledApp]) -> Validator:
     return check
 
 
-def create_task(db: Session, row: FactRow, request: Request) -> None:
-    """Create a Task: a closing Task last, any other just before the closing one."""
-    create = _expect(request, TaskCreateRequested)
-    append(
-        db,
-        TaskCreated(
-            project_id=create.project_id,
-            task_type=create.task_type,
-            title=create.title,
-            description=create.description,
-            position=(
-                _last_position(db, create.project_id)
-                if create.closing
-                else _position_before_closing(db, create.project_id)
+def make_create_task(apps: Mapping[str, InstalledApp]) -> Handler:
+    """Create a Task: a closing Task last, any other just before the closing one.
+
+    A Task with no Project has no position, and its type is checked here against
+    the app that made the Request.
+    """
+
+    def create_task(db: Session, row: FactRow, request: Request) -> None:
+        create = _expect(request, TaskCreateRequested)
+        if create.project_id is None:
+            _check_task_type(apps, _context_app(row), create.task_type)
+            position = None
+        elif create.closing:
+            position = _last_position(db, create.project_id)
+        else:
+            position = _position_before_closing(db, create.project_id)
+        append(
+            db,
+            TaskCreated(
+                project_id=create.project_id,
+                task_type=create.task_type,
+                title=create.title,
+                description=create.description,
+                position=position,
+                closing=create.closing,
             ),
-            closing=create.closing,
-        ),
-        _ctx(row, project_id=create.project_id),
-    )
+            _ctx(row, project_id=create.project_id),
+        )
+
+    return create_task
+
+
+def _step_scope(db: Session, start: StepStartRequested) -> tuple[str, TaskRow | None]:
+    """Return the app a Step is of, and its Task if it has one.
+
+    A Task's Step is of the Task's app and Project (none, for a Task with no
+    Project); a Project Step is of the Project's app.
+    """
+    if start.task_id is None:
+        # `StepStartRequested` requires a project_id when there is no task_id.
+        return db.get_one(ProjectRow, cast("int", start.project_id)).app, None
+    task = db.get_one(TaskRow, start.task_id)
+    if task.project_id != start.project_id:
+        msg = f"task {task.id} is not a task of project {start.project_id}"
+        raise ValueError(msg)
+    return task.app, task
 
 
 def make_step_start_check(apps: Mapping[str, InstalledApp]) -> Validator:
@@ -195,14 +244,13 @@ def make_step_start_check(apps: Mapping[str, InstalledApp]) -> Validator:
 
     def check(db: Session, request: Request) -> Request:
         start = _expect(request, StepStartRequested)
-        if start.task_id is None:
-            app = db.get_one(ProjectRow, start.project_id).app
+        app, task = _step_scope(db, start)
+        if task is None:
             declared = apps[app].manifest.project_steps
             where = f"{app}'s project_steps"
         else:
-            task = db.get_one(TaskRow, start.task_id)
-            declared = apps[task.app].manifest.task_types[task.task_type].steps
-            where = f"the steps of {task.app}'s task type {task.task_type}"
+            declared = apps[app].manifest.task_types[task.task_type].steps
+            where = f"the steps of {app}'s task type {task.task_type}"
         if start.kind not in declared:
             msg = f"Step kind {start.kind!r} is not one of {where}: {declared}"
             raise StepKindInvalid(msg)
@@ -214,10 +262,12 @@ def make_step_start_check(apps: Mapping[str, InstalledApp]) -> Validator:
 def start_step(db: Session, row: FactRow, request: Request) -> None:
     """Create a pending Step, id = this Fact's id, and activate a Ready Task."""
     start = _expect(request, StepStartRequested)
+    app, task = _step_scope(db, start)
     append(
         db,
         StepCreated(
             step_id=row.id,
+            app=app,
             kind=start.kind,
             project_id=start.project_id,
             task_id=start.task_id,
@@ -225,13 +275,7 @@ def start_step(db: Session, row: FactRow, request: Request) -> None:
         ),
         _ctx(row, project_id=start.project_id, task_id=start.task_id, step_id=row.id),
     )
-    if start.task_id is None:
-        return
-    task = db.get_one(TaskRow, start.task_id)
-    if task.project_id != start.project_id:
-        msg = f"task {task.id} is not a task of project {start.project_id}"
-        raise ValueError(msg)
-    if task.state == "ready":
+    if task is not None and task.state == "ready":
         append(
             db,
             TaskActivated(task_id=task.id),
@@ -282,7 +326,8 @@ def _position_after(db: Session, project_id: int, after: int | str | None) -> in
     if isinstance(after, str):
         msg = f"unresolved reference {after}"
         raise TypeError(msg)
-    return db.get_one(TaskRow, after).position + 1
+    # `after` is a Task of the Project, so it has a position.
+    return cast("int", db.get_one(TaskRow, after).position) + 1
 
 
 def make_plan_change_check(apps: Mapping[str, InstalledApp]) -> Validator:

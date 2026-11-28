@@ -1,15 +1,18 @@
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 from work_support import (
+    ECHO,
     MANAGER,
     add_tasks,
     append_fact,
     create_project,
+    create_projectless_task,
     start_step,
 )
 
 from core.db import transaction
-from core.history import FactContext, FactRow, payload_of
+from core.history import FactRow, payload_of
 from core.policy import seed
 from core.work import (
     ProjectCreateRequested,
@@ -22,6 +25,7 @@ from core.work import (
     StepAccepted,
     StepAcceptRequested,
     StepActivated,
+    StepCreated,
     StepDone,
     StepFailed,
     StepInterrupted,
@@ -35,7 +39,6 @@ from core.work import (
 
 # A done Task plan Step's result, as the Development app accepts it.
 PLAN_RESULT = {"status": "done", "summary": "s", "commit_sha": "abc123"}
-ECHO = FactContext(principal="manager:echo", app="echo")
 
 
 def echo_chore(db, router):
@@ -116,6 +119,79 @@ def test_project_step_has_no_task(engine, router):
         assert not db.scalars(
             select(FactRow).where(FactRow.type == "TaskActivated")
         ).all()
+
+
+def test_step_takes_its_app_from_its_project_or_task(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        project_step = db.get_one(StepRow, start_step(db, router, project_id))
+        task_id = create_projectless_task(db, router)
+        task_step = db.get_one(
+            StepRow, start_step(db, router, None, task_id=task_id, kind="work")
+        )
+        assert (project_step.app, project_step.project_id) == (
+            "development",
+            project_id,
+        )
+        assert (task_step.app, task_step.project_id) == ("echo", None)
+
+
+def test_step_start_requires_a_project_or_a_task():
+    with pytest.raises(ValidationError, match="project_id or a task_id"):
+        StepStartRequested(kind="work", project_id=None, task_id=None, input={})
+
+
+def test_projectless_task_step(engine, router):
+    with transaction(engine) as db:
+        task_id = create_projectless_task(db, router)
+        step_id = start_step(db, router, None, task_id=task_id, kind="work", n=1)
+        step = db.get_one(StepRow, step_id)
+        task = db.get_one(TaskRow, task_id)
+        assert (step.project_id, step.task_id, step.kind, step.state) == (
+            None,
+            task_id,
+            "work",
+            "pending",
+        )
+        assert task.state == "active"
+        created = db.scalars(select(FactRow).where(FactRow.type == "StepCreated")).one()
+        assert (created.project_id, created.task_id) == (None, task_id)
+        assert payload_of(created) == StepCreated(
+            step_id=step_id,
+            app="echo",
+            kind="work",
+            project_id=None,
+            task_id=task_id,
+            input={"n": 1},
+        )
+        append_fact(db, StepActivated(step_id=step_id), None, task_id, step_id)
+        append_fact(db, StepFailed(step_id=step_id, error="x"), None, task_id, step_id)
+        assert (step.state, task.consecutive_failures) == ("failed", 1)
+        retry_id = start_step(db, router, None, task_id=task_id, kind="work")
+        append_fact(db, StepActivated(step_id=retry_id), None, task_id, retry_id)
+        append_fact(
+            db,
+            StepDone(step_id=retry_id, result={"status": "done", "summary": "s"}),
+            None,
+            task_id,
+            retry_id,
+        )
+        assert task.consecutive_failures == 0
+
+
+def test_projectless_task_step_kind_checked_against_its_app(engine, router):
+    with transaction(engine) as db:
+        task_id = create_projectless_task(db, router)
+        with pytest.raises(StepKindInvalid, match="'plan'"):
+            start_step(db, router, None, task_id=task_id, kind="plan")
+
+
+def test_projectless_task_is_not_a_task_of_a_project(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        task_id = create_projectless_task(db, router)
+        with pytest.raises(ValueError, match="is not a task of project"):
+            start_step(db, router, project_id, task_id=task_id, kind="work")
 
 
 def test_step_start_rejects_task_of_another_project(engine, router):

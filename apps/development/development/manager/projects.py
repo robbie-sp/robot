@@ -18,7 +18,7 @@ from core.work import (
 from development.context import design_doc_dir
 from development.manager.notes import empty_breakdown_note, info_note
 from development.manager.schedule import AWAITING_ANSWER_KINDS
-from development.models import DevProjectRow, DevProjectSubject
+from development.models import DevProjectRow, DevProjectSubject, project_id_of
 from development.outcomes import ProjectPlanOutcome
 from development.slug import slugify
 from development.steps import StepInput
@@ -147,7 +147,7 @@ def project_plan_done(
     manager.submit(
         db,
         ProjectPlanChangeRequested(
-            project_id=step.project_id,
+            project_id=project_id_of(step),
             step_id=step.id,
             change=outcome.plan_change.to_core(),
             summary=outcome.summary,

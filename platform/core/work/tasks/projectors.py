@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select
 
@@ -27,19 +27,25 @@ def _task(db: Session, row: FactRow, task_id: int) -> TaskRow:
 
 
 def _task_created(db: Session, row: FactRow, payload: TaskCreated) -> None:
-    project = db.get_one(ProjectRow, payload.project_id)
-    for later in db.scalars(
-        select(TaskRow).where(
-            TaskRow.project_id == payload.project_id,
-            TaskRow.position >= payload.position,
-        )
-    ):
-        later.position += 1
+    """Add the Task; a Project's Task takes the Project's app and a position there."""
+    if payload.project_id is None:
+        app = cast("str", row.app)
+    else:
+        app = db.get_one(ProjectRow, payload.project_id).app
+        # A Task in a Project has a position.
+        position = cast("int", payload.position)
+        for later in db.scalars(
+            select(TaskRow).where(
+                TaskRow.project_id == payload.project_id,
+                TaskRow.position >= position,
+            )
+        ):
+            later.position = cast("int", later.position) + 1
     db.add(
         TaskRow(
             id=row.id,
             project_id=payload.project_id,
-            app=project.app,
+            app=app,
             task_type=payload.task_type,
             position=payload.position,
             closing=payload.closing,

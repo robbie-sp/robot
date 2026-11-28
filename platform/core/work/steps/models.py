@@ -7,12 +7,13 @@ from core.db import Base
 
 
 class StepRow(Base):
-    """A Step: of a Task, or of a Project when `task_id` is None."""
+    """A Step: of a Task, or of a Project when `task_id` is None; `app` is theirs."""
 
     __tablename__ = "steps"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    project_id: Mapped[int]
+    app: Mapped[str] = mapped_column(String)
+    project_id: Mapped[int | None]
     task_id: Mapped[int | None]
     kind: Mapped[str] = mapped_column(String)
     state: Mapped[str] = mapped_column(String)

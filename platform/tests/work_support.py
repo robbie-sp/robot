@@ -22,6 +22,7 @@ FIXTURE_APPS = Path(__file__).resolve().parent / "fixture_apps"
 MANAGER = FactContext(principal="manager:development", app="development")
 OWNER = FactContext(principal="owner", app="development")
 WORKER = FactContext(principal="core:work", app="development")
+ECHO = FactContext(principal="manager:echo", app="echo")
 
 
 def installed_apps():
@@ -57,6 +58,22 @@ def create_task(  # noqa: PLR0913
             closing=closing,
         ),
         MANAGER.model_copy(update={"project_id": project_id}),
+    )
+    return db.scalars(select(TaskRow.id).order_by(TaskRow.id.desc())).first()
+
+
+def create_projectless_task(db, router, title="Echo", *, task_type="chore", **fields):
+    """An echo Task with no Project."""
+    router.submit(
+        db,
+        TaskCreateRequested(
+            project_id=None,
+            task_type=task_type,
+            title=title,
+            description=f"{title}.",
+            **fields,
+        ),
+        ECHO,
     )
     return db.scalars(select(TaskRow.id).order_by(TaskRow.id.desc())).first()
 

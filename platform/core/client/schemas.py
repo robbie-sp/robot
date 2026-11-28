@@ -74,7 +74,7 @@ class StepOut(Out):
     """A Step with its Sessions."""
 
     id: int
-    project_id: int
+    project_id: int | None
     task_id: int | None
     kind: str
     state: str
@@ -87,10 +87,10 @@ class TaskOut(Out):
     """A Task, with the kind and state of its latest Step."""
 
     id: int
-    project_id: int
+    project_id: int | None
     app: str
     task_type: str
-    position: int
+    position: int | None
     title: str
     description: str
     state: str

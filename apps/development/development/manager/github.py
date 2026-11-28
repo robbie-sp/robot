@@ -20,7 +20,7 @@ from core.work import (
 )
 from development.manager import schedule
 from development.manager.notes import github_failure_note, info_note, restart_note
-from development.models import DevProjectRow, DevTaskRow
+from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.steps import CommentRef, StepInput
 
 if TYPE_CHECKING:
@@ -116,7 +116,7 @@ def execute_with_comments(manager: Manager, db: Session, task: TaskRow) -> bool:
         for item in items
     ]
     manager.start_step(
-        db, "execute", task.project_id, task.id, StepInput(comments=comments)
+        db, "execute", project_id_of(task), task.id, StepInput(comments=comments)
     )
     manager.submit(
         db,

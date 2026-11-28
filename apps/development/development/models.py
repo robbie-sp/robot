@@ -1,12 +1,15 @@
 """Development's own tables, projected from the log by `development.projectors`."""
 
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.db import Base
+
+if TYPE_CHECKING:
+    from core.work import StepRow, TaskRow
 
 type PrState = Literal["open", "merged", "closed"]
 
@@ -44,3 +47,11 @@ class DevTaskRow(Base):
     pr_state: Mapped[PrState | None] = mapped_column(String)
     plan_commit: Mapped[str | None] = mapped_column(String)
     validate_failures: Mapped[int]
+
+
+def project_id_of(row: TaskRow | StepRow) -> int:
+    """Return the Project a Development Task or Step belongs to; each has one."""
+    if row.project_id is None:
+        msg = f"{type(row).__name__} {row.id} belongs to no Project"
+        raise ValueError(msg)
+    return row.project_id

@@ -21,6 +21,7 @@ import core.work.steps.projectors
 import core.work.tasks.projectors  # noqa: F401
 from core.work.handlers import (
     ClosingTaskExists,
+    ClosingTaskWithoutProject,
     PlanChangeInvalid,
     StepKindInvalid,
     TaskNotBlocked,
@@ -88,6 +89,7 @@ from core.work.tasks.models import TaskRow
 __all__ = [
     "AbandonOp",
     "ClosingTaskExists",
+    "ClosingTaskWithoutProject",
     "CreateOp",
     "EditOp",
     "MoveOp",

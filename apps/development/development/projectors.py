@@ -11,7 +11,6 @@ from core.sources import ItemArrived
 from core.tools.github import PrClosed, PrMerged, PrMergeRequested
 from core.work import (
     ProjectCreated,
-    ProjectRow,
     StepAccepted,
     StepDone,
     StepRow,
@@ -53,8 +52,8 @@ def _project_created(db: Session, row: FactRow, payload: ProjectCreated) -> None
     db.add(DevProjectRow(project_id=payload.project_id, **subject.model_dump()))
 
 
-def _task_created(db: Session, row: FactRow, payload: TaskCreated) -> None:
-    if db.get_one(ProjectRow, payload.project_id).app != APP:
+def _task_created(db: Session, row: FactRow, _payload: TaskCreated) -> None:
+    if db.get_one(TaskRow, row.id).app != APP:
         return
     db.add(
         DevTaskRow(
@@ -74,7 +73,8 @@ def _task_activated(db: Session, _row: FactRow, payload: TaskActivated) -> None:
     if (dev_task := _dev_task(db, payload.task_id)) is None:
         return
     task = db.get_one(TaskRow, payload.task_id)
-    slug = db.get_one(DevProjectRow, task.project_id).slug
+    # A Development Task belongs to a Project.
+    slug = db.get_one(DevProjectRow, cast("int", task.project_id)).slug
     dev_task.branch = (
         f"dev/{slug}/{task.position}-{slugify(task.title, f'task-{task.id}')}"
     )

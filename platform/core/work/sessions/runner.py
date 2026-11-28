@@ -32,10 +32,18 @@ if TYPE_CHECKING:
     from core.work.sessions.harness import HarnessResult
 
 
+def _serial_key(step: StepRow) -> tuple[str, int]:
+    """Return what allows one active Step at a time: its Project, else its Task."""
+    if step.project_id is not None:
+        return ("project", step.project_id)
+    # `StepStartRequested` requires a project_id or a task_id.
+    return ("task", cast("int", step.task_id))
+
+
 class SessionRunner:
     """Runs a Session for each startable Step and records how each one ended.
 
-    `apps` holds each app's `SessionApp`, keyed by the app's name (`ProjectRow.app`).
+    `apps` holds each app's `SessionApp`, keyed by the app's name (`StepRow.app`).
     """
 
     def __init__(self, services: Services, apps: dict[str, SessionApp]) -> None:
@@ -45,21 +53,20 @@ class SessionRunner:
     def startable(self, db: Session) -> list[StepRow]:
         """Pending Steps to start now, oldest first.
 
-        At most one active Step per Project, at most `max_sessions` active in all,
-        only in active Projects, and a Task's Steps only while the Task is active.
+        At most one active Step per Project (or per Task, for a Task with no
+        Project), at most `max_sessions` active in all, only in active Projects,
+        and a Task's Steps only while the Task is active.
         """
-        active_projects = list(
-            db.scalars(select(StepRow.project_id).where(StepRow.state == "active"))
-        )
-        busy = set(active_projects)
-        capacity = self._services.config.max_sessions - len(active_projects)
+        active = list(db.scalars(select(StepRow).where(StepRow.state == "active")))
+        busy = {_serial_key(step) for step in active}
+        capacity = self._services.config.max_sessions - len(active)
         pending = db.scalars(
             select(StepRow)
-            .join(ProjectRow, ProjectRow.id == StepRow.project_id)
+            .outerjoin(ProjectRow, ProjectRow.id == StepRow.project_id)
             .outerjoin(TaskRow, TaskRow.id == StepRow.task_id)
             .where(
                 StepRow.state == "pending",
-                ProjectRow.state == "active",
+                or_(StepRow.project_id.is_(None), ProjectRow.state == "active"),
                 or_(StepRow.task_id.is_(None), TaskRow.state == "active"),
             )
             .order_by(StepRow.id)
@@ -68,9 +75,9 @@ class SessionRunner:
         for step in pending:
             if len(startable) >= capacity:
                 break
-            if step.project_id in busy:
+            if _serial_key(step) in busy:
                 continue
-            busy.add(step.project_id)
+            busy.add(_serial_key(step))
             startable.append(step)
         return startable
 
@@ -93,27 +100,22 @@ class SessionRunner:
         with transaction(self._services.engine) as db:
             return self.startable(db)
 
-    def _app_of(self, step: StepRow) -> str:
-        with transaction(self._services.engine) as db:
-            return db.get_one(ProjectRow, step.project_id).app
-
     async def _start(self, sessions: asyncio.TaskGroup, step: StepRow) -> None:
         """Have the app prepare the workdir, record the start, then run the Session.
 
         The Step is checked again once the workdir is ready, and not started if
         it, its Project or its Task changed state meanwhile.
         """
-        app = await asyncio.to_thread(self._app_of, step)
         try:
             workdir = await asyncio.to_thread(
-                self._apps[app].prepare_workdir, self._services, step.id
+                self._apps[step.app].prepare_workdir, self._services, step.id
             )
         except WorkdirFailed as exc:
             await asyncio.to_thread(
                 self._fail_unstarted, step.id, f"workdir preparation failed: {exc}"
             )
             return
-        started = await asyncio.to_thread(self._record_start, step.id, app, workdir)
+        started = await asyncio.to_thread(self._record_start, step.id, workdir)
         if started is None:
             return
         session_id, spec, artifacts_dir, outcome_path = started
@@ -122,7 +124,7 @@ class SessionRunner:
         )
 
     def _record_start(
-        self, step_id: int, app: str, workdir: Path
+        self, step_id: int, workdir: Path
     ) -> tuple[int, SessionSpec, Path, Path] | None:
         """Record the Session's start if the Step is still startable.
 
@@ -133,7 +135,7 @@ class SessionRunner:
             step = db.get_one(StepRow, step_id)
             if not self._still_startable(db, step):
                 return None
-            ctx = self._context(db, step)
+            ctx = self._context(step)
             session_id = append(db, SessionStarted(step_id=step.id), ctx).id
             append(db, StepActivated(step_id=step.id), ctx)
             artifacts_dir = (
@@ -144,7 +146,7 @@ class SessionRunner:
             )
             artifacts_dir.mkdir(parents=True)
             outcome_path = artifacts_dir / "outcome.json"
-            spec = self._apps[app].spec(db, step, workdir, outcome_path)
+            spec = self._apps[step.app].spec(db, step, workdir, outcome_path)
         spec = replace(
             spec,
             env=spec.env
@@ -168,7 +170,7 @@ class SessionRunner:
             step = db.get_one(StepRow, step_id)
             if not self._still_startable(db, step):
                 return
-            ctx = self._context(db, step)
+            ctx = self._context(step)
             append(db, StepActivated(step_id=step.id), ctx)
             append(db, StepFailed(step_id=step.id, error=error), ctx)
 
@@ -176,7 +178,10 @@ class SessionRunner:
         """Whether `step` is pending in an active Project, and its Task is active."""
         if step.state != "pending":
             return False
-        if db.get_one(ProjectRow, step.project_id).state != "active":
+        if (
+            step.project_id is not None
+            and db.get_one(ProjectRow, step.project_id).state != "active"
+        ):
             return False
         if step.task_id is None:
             return True
@@ -223,7 +228,7 @@ class SessionRunner:
         outcome_path: Path,
     ) -> None:
         """Record how the Session on `step` ended, and so how the Step did."""
-        ctx = self._context(db, step)
+        ctx = self._context(step)
         outcome = self._outcome(db, step, result, outcome_path)
         if isinstance(outcome, str):
             append(
@@ -269,9 +274,8 @@ class SessionRunner:
             data = json.loads(outcome_path.read_text())
         except ValueError as exc:  # JSONDecodeError or UnicodeDecodeError
             return f"outcome is not valid JSON: {exc}"
-        app = db.get_one(ProjectRow, step.project_id).app
         try:
-            return self._apps[app].parse_outcome(db, step, data)
+            return self._apps[step.app].parse_outcome(db, step, data)
         except OutcomeInvalid as exc:
             return f"invalid outcome: {exc}"
 
@@ -284,14 +288,14 @@ class SessionRunner:
         ).all()
         for session in running:
             step = db.get_one(StepRow, session.step_id)
-            ctx = self._context(db, step)
+            ctx = self._context(step)
             append(db, SessionInterrupted(session_id=session.id), ctx)
             append(db, StepInterrupted(step_id=step.id), ctx)
 
-    def _context(self, db: Session, step: StepRow) -> FactContext:
+    def _context(self, step: StepRow) -> FactContext:
         return FactContext(
             principal=WORK_PRINCIPAL,
-            app=db.get_one(ProjectRow, step.project_id).app,
+            app=step.app,
             project_id=step.project_id,
             task_id=step.task_id,
             step_id=step.id,

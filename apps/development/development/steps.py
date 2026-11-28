@@ -19,7 +19,7 @@ from core.work.sessions.app import (
     WorkdirFailed,
 )
 from development.context import design_doc_path, render_context
-from development.models import DevProjectRow, DevTaskRow
+from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import ExecuteOutcome, ProjectPlanOutcome, outcome_model
 
 if TYPE_CHECKING:
@@ -188,7 +188,7 @@ class DevelopmentSessions:
             raise OutcomeInvalid(str(exc)) from exc
         if isinstance(outcome, ProjectPlanOutcome) and outcome.plan_change:
             errors = plan_change_errors(
-                db, step.project_id, outcome.plan_change.to_core()
+                db, project_id_of(step), outcome.plan_change.to_core()
             )
             if errors:
                 raise OutcomeInvalid("; ".join(errors))

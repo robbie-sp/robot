@@ -5,15 +5,18 @@ from core.db import Base
 
 
 class TaskRow(Base):
-    """A Task, ordered by `position` within its Project; dense, closing Task last."""
+    """A Task, ordered by `position` within its Project; dense, closing Task last.
+
+    A Task with no Project has no position.
+    """
 
     __tablename__ = "tasks"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    project_id: Mapped[int]
+    project_id: Mapped[int | None]
     app: Mapped[str] = mapped_column(String)
     task_type: Mapped[str] = mapped_column(String)
-    position: Mapped[int]
+    position: Mapped[int | None]
     closing: Mapped[bool]
     title: Mapped[str] = mapped_column(String)
     description: Mapped[str] = mapped_column(String)

@@ -9,7 +9,7 @@ from core.work.handlers import (
     complete_project,
     complete_task,
     create_project,
-    create_task,
+    make_create_task,
     make_plan_change_check,
     make_step_accept_check,
     make_step_start_check,
@@ -43,7 +43,9 @@ def register(router: Router, apps: Mapping[str, InstalledApp]) -> None:
     """Register work's handlers; Task types, Step kinds and gates come from `apps`."""
     router.register(ProjectCreateRequested, create_project)
     router.register(
-        TaskCreateRequested, create_task, validate=make_task_create_check(apps)
+        TaskCreateRequested,
+        make_create_task(apps),
+        validate=make_task_create_check(apps),
     )
     router.register(
         StepStartRequested, start_step, validate=make_step_start_check(apps)

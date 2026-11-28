@@ -8,10 +8,11 @@ class TaskCreateRequested(Request):
     """Create a Task of one of its app's `task_types`.
 
     A `closing` Task stays last in its Project and plan changes leave it alone;
-    a Project has at most one.
+    a Project has at most one. A Task with no Project (`project_id` None) takes its
+    app from the Request's context, has no position and is never `closing`.
     """
 
-    project_id: int
+    project_id: int | None
     task_type: str
     title: str
     description: str
@@ -19,10 +20,10 @@ class TaskCreateRequested(Request):
 
 
 class TaskBlockRequested(Request):
-    """Block a Task on the owner or on the world."""
+    """Block a Task on the owner, on its app or on the world."""
 
     task_id: int
-    blocked_on: Literal["owner", "world"]
+    blocked_on: Literal["owner", "app", "world"]
     reason: str
 
 
@@ -48,11 +49,11 @@ class TaskCompleteRequested(Request):
 class TaskCreated(FactPayload):
     """A Task was created; its id is this Fact's id, so the payload omits it."""
 
-    project_id: int
+    project_id: int | None
     task_type: str
     title: str
     description: str
-    position: int
+    position: int | None
     closing: bool
 
 
@@ -89,7 +90,7 @@ class TaskBlocked(FactPayload):
     """A Task was blocked."""
 
     task_id: int
-    blocked_on: Literal["owner", "world"]
+    blocked_on: Literal["owner", "app", "world"]
     reason: str
 
 

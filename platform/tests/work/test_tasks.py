@@ -7,6 +7,7 @@ from work_support import (
     apply_plan,
     create_bare_project,
     create_project,
+    create_projectless_task,
     create_task,
     ordered,
     positions,
@@ -17,6 +18,7 @@ from core.db import transaction
 from core.history import FactRow
 from core.work import (
     ClosingTaskExists,
+    ClosingTaskWithoutProject,
     CreateOp,
     PlanChange,
     ProjectAbandonRequested,
@@ -140,6 +142,67 @@ def test_block_and_unblock(engine, router):
             None,
             None,
         )
+
+
+def test_block_on_app(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        start_step(db, router, project_id, task_id=task_id)
+        router.submit(
+            db,
+            TaskBlockRequested(task_id=task_id, blocked_on="app", reason="app asks"),
+            MANAGER,
+        )
+        task = db.get_one(TaskRow, task_id)
+        assert (task.state, task.blocked_on, task.blocked_reason) == (
+            "blocked",
+            "app",
+            "app asks",
+        )
+        blocked = db.scalars(select(FactRow).where(FactRow.type == "TaskBlocked")).one()
+        assert blocked.payload == {
+            "task_id": task_id,
+            "blocked_on": "app",
+            "reason": "app asks",
+        }
+
+
+def test_projectless_task_has_no_position(engine, router):
+    with transaction(engine) as db:
+        task_id = create_projectless_task(db, router)
+        task = db.get_one(TaskRow, task_id)
+        assert (task.project_id, task.app, task.position, task.closing) == (
+            None,
+            "echo",
+            None,
+            False,
+        )
+        assert task.state == "ready"
+        created = db.get_one(FactRow, task_id)
+        assert created.payload == {
+            "project_id": None,
+            "task_type": "chore",
+            "title": "Echo",
+            "description": "Echo.",
+            "position": None,
+            "closing": False,
+        }
+        assert (created.app, created.project_id) == ("echo", None)
+
+
+def test_projectless_task_cannot_be_closing(engine, router):
+    with transaction(engine) as db:
+        with pytest.raises(ClosingTaskWithoutProject):
+            create_projectless_task(db, router, closing=True)
+        assert db.scalars(select(TaskRow)).all() == []
+
+
+def test_projectless_task_type_checked_against_its_app(engine, router):
+    with transaction(engine) as db:
+        with pytest.raises(TaskTypeInvalid, match="'build'"):
+            create_projectless_task(db, router, task_type="build")
+        assert db.scalars(select(TaskRow)).all() == []
 
 
 def test_unblock_requires_blocked_task(engine, router):

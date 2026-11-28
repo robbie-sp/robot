@@ -36,6 +36,7 @@ from core.work import (
 )
 from core.work.sessions.app import BaseOutcome
 from development.manager import failures, gates, github, projects, schedule, tasks
+from development.models import project_id_of
 from development.steps import StepInput
 
 if TYPE_CHECKING:
@@ -153,7 +154,7 @@ class Manager:
 
     def rerun_step(self, db: Session, step: StepRow, inp: StepInput) -> None:
         """Start another Step of `step`'s kind, for the same Task or Project."""
-        self.start_step(db, step.kind, step.project_id, step.task_id, inp)
+        self.start_step(db, step.kind, project_id_of(step), step.task_id, inp)
 
     def note(self, db: Session, req: NoteRaiseRequested) -> None:
         """Raise a Note."""

@@ -27,7 +27,7 @@ from development.manager.notes import (
     project_plan_note,
     task_plan_note,
 )
-from development.models import DevTaskRow
+from development.models import DevTaskRow, project_id_of
 from development.steps import StepInput
 
 if TYPE_CHECKING:
@@ -162,7 +162,7 @@ def _request_changes(
         task = db.get_one(TaskRow, _gated_task_id(row))
         manager.unblock_if_blocked(db, task.id)
         manager.start_step(
-            db, "execute", task.project_id, task.id, StepInput(feedback=feedback)
+            db, "execute", project_id_of(task), task.id, StepInput(feedback=feedback)
         )
         return
     held = db.get_one(StepRow, row.step_id)

@@ -586,7 +586,7 @@ export interface components {
             /** Kind */
             kind: string;
             /** Project Id */
-            project_id: number;
+            project_id: number | null;
             /** Result */
             result: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -629,9 +629,9 @@ export interface components {
             /** Notes */
             notes: components["schemas"]["NoteOut"][];
             /** Position */
-            position: number;
+            position: number | null;
             /** Project Id */
-            project_id: number;
+            project_id: number | null;
             /** Requests */
             requests: components["schemas"]["RequestOut"][];
             /** State */
@@ -668,9 +668,9 @@ export interface components {
             /** Id */
             id: number;
             /** Position */
-            position: number;
+            position: number | null;
             /** Project Id */
-            project_id: number;
+            project_id: number | null;
             /** State */
             state: string;
             /** Task Type */

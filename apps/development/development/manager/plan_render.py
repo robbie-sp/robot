@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from core.work import AbandonOp, CreateOp, EditOp, MoveOp
 
@@ -64,6 +64,7 @@ def render_plan_change(tasks: list[TaskRow], change: PlanChange) -> str:
     struck through with its reason. Tasks abandoned earlier are left out. A
     title and goal revision is shown first.
     """
+    # Tasks of a Project have positions.
     lines = [
         _Line(
             ref=task.id,
@@ -71,7 +72,7 @@ def render_plan_change(tasks: list[TaskRow], change: PlanChange) -> str:
             cleanup=task.task_type == "cleanup",
             hidden=task.state == "abandoned",
         )
-        for task in sorted(tasks, key=lambda task: task.position)
+        for task in sorted(tasks, key=lambda task: cast("int", task.position))
     ]
     _apply(lines, change)
     rendered = "\n".join(_render_line(line) for line in lines if not line.hidden)

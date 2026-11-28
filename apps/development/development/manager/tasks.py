@@ -20,7 +20,7 @@ from development.manager import github, schedule
 from development.manager.notes import info_note
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
-from development.models import DevTaskRow
+from development.models import DevTaskRow, project_id_of
 from development.outcomes import TaskPlanOutcome, ValidateOutcome
 from development.steps import StepInput
 
@@ -73,7 +73,7 @@ def _validate_done(
         manager.start_step(
             db,
             "execute",
-            task.project_id,
+            project_id_of(task),
             task.id,
             StepInput(findings=outcome.findings),
         )
@@ -92,7 +92,9 @@ def task_step_done(
         case "plan":
             _task_plan_done(manager, db, step, task, result)
         case "execute":
-            manager.start_step(db, "validate", task.project_id, task.id, StepInput())
+            manager.start_step(
+                db, "validate", project_id_of(task), task.id, StepInput()
+            )
         case "validate":
             _validate_done(manager, db, step, task, result)
         case kind:
@@ -105,7 +107,7 @@ def step_accepted(
 ) -> None:
     """Execute a Task whose plan Step was accepted."""
     task = db.get_one(TaskRow, db.get_one(StepRow, accepted.step_id).task_id)
-    manager.start_step(db, "execute", task.project_id, task.id, StepInput())
+    manager.start_step(db, "execute", project_id_of(task), task.id, StepInput())
 
 
 def _complete_project(manager: Manager, db: Session, project_id: int) -> None:
@@ -154,12 +156,12 @@ def task_completed(
     manager.clear_open_notes(
         db,
         TASK_COMPLETED,
-        project_id=task.project_id,
+        project_id=project_id_of(task),
         task_id=task.id,
         raised_before=fact.id,
         kinds=("review", *AWAITING_ANSWER_KINDS),
     )
-    _complete_or_replan(manager, db, task.project_id)
+    _complete_or_replan(manager, db, project_id_of(task))
 
 
 def merge_failed(
@@ -169,7 +171,7 @@ def merge_failed(
     task = db.get_one(TaskRow, fact.task_id)
     manager.unblock_if_blocked(db, task.id)
     manager.start_step(
-        db, "execute", task.project_id, task.id, StepInput(merge_error=failed.error)
+        db, "execute", project_id_of(task), task.id, StepInput(merge_error=failed.error)
     )
 
 
@@ -191,8 +193,8 @@ def task_abandoned(
     manager.clear_open_notes(
         db,
         TASK_ABANDONED,
-        project_id=task.project_id,
+        project_id=project_id_of(task),
         task_id=task.id,
         raised_before=fact.id,
     )
-    _complete_or_replan(manager, db, task.project_id)
+    _complete_or_replan(manager, db, project_id_of(task))

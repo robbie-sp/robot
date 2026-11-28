@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from core.history import FactRow, register_projector
 from core.route import (
@@ -34,6 +34,7 @@ def _step_created(db: Session, row: FactRow, payload: StepCreated) -> None:
     db.add(
         StepRow(
             id=payload.step_id,
+            app=payload.app,
             project_id=payload.project_id,
             task_id=payload.task_id,
             kind=payload.kind,
@@ -49,22 +50,24 @@ def _step_activated(db: Session, row: FactRow, payload: StepActivated) -> None:
     _step(db, row, payload.step_id, "active")
 
 
+def _failure_count_owner(db: Session, step: StepRow) -> ProjectRow | TaskRow:
+    """Return what counts the Step's failures: its Task, else its Project."""
+    if step.task_id is not None:
+        return db.get_one(TaskRow, step.task_id)
+    # `StepStartRequested` guarantees a Step without a Task has a Project.
+    return db.get_one(ProjectRow, cast("int", step.project_id))
+
+
 def _step_done(db: Session, row: FactRow, payload: StepDone) -> None:
     """Store the result, which only the Step's app interprets."""
     step = _step(db, row, payload.step_id, "done")
     step.result = payload.result
-    if step.task_id is None:
-        db.get_one(ProjectRow, step.project_id).consecutive_failures = 0
-        return
-    db.get_one(TaskRow, step.task_id).consecutive_failures = 0
+    _failure_count_owner(db, step).consecutive_failures = 0
 
 
 def _step_failed(db: Session, row: FactRow, payload: StepFailed) -> None:
     step = _step(db, row, payload.step_id, "failed")
-    if step.task_id is None:
-        db.get_one(ProjectRow, step.project_id).consecutive_failures += 1
-    else:
-        db.get_one(TaskRow, step.task_id).consecutive_failures += 1
+    _failure_count_owner(db, step).consecutive_failures += 1
 
 
 def _step_accepted(db: Session, row: FactRow, payload: StepAccepted) -> None:

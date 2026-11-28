@@ -1,7 +1,7 @@
 """Reactions to GitHub: PR comments, merges and closes; requesting a merge or close."""
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select
 
@@ -14,6 +14,8 @@ from core.tools.github import (
     touches,
 )
 from core.work import (
+    ProjectRow,
+    SessionRow,
     StepRow,
     TaskCompleteRequested,
     TaskRow,
@@ -187,7 +189,27 @@ def complete_merged(
         ),
     )
     if touched_core:
-        manager.note(db, restart_note(task))
+        manager.note(db, restart_note(task, _running_sessions(db)))
+
+
+def _running_sessions(db: Session) -> list[str]:
+    """Describe each running Session, of any app, by its Step and Task or Project."""
+    steps = db.scalars(
+        select(StepRow)
+        .join(SessionRow, SessionRow.step_id == StepRow.id)
+        .where(SessionRow.state == "running")
+        .order_by(SessionRow.id)
+    )
+    described = []
+    for step in steps:
+        if step.task_id is not None:
+            subject = f"Task {db.get_one(TaskRow, step.task_id).title!r}"
+        else:
+            # `StepStartRequested` requires a project_id or a task_id.
+            project_id = cast("int", step.project_id)
+            subject = f"Project {db.get_one(ProjectRow, project_id).title!r}"
+        described.append(f"{step.kind} Step {step.id} ({subject})")
+    return described
 
 
 def _pr_merged(manager: Manager, db: Session, task: TaskRow) -> None:

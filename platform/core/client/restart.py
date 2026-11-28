@@ -2,54 +2,77 @@ import logging
 import os
 import shutil
 import subprocess
-import tempfile
 import threading
 import time
-from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
+
+from core.config import REPO_ROOT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
 RESTART_EXIT_CODE = 75
 EXIT_DELAY_S = 0.5
-BUILD_DIR_PREFIX = ".dist-build-"
+UPDATE_SCRIPT = REPO_ROOT / "deploy" / "update.sh"
+PREFLIGHT_COMMAND = ["uv", "run", "--frozen", "python", "-m", "core", "preflight"]
+# `deploy/update.sh` keeps the UI it replaced here, for a reset or rollback.
+PREVIOUS_UI = "platform/ui/.dist-previous"
 _update_running = threading.Lock()
 
 
-def _build_ui(ui_dir: Path) -> None:
-    """Build the UI into a temporary directory, then swap it in as `dist`.
+def git_head(checkout_dir: Path) -> str:
+    """Return the commit `checkout_dir` has checked out."""
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=checkout_dir,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
 
-    The UI's build script must accept Vite's `--outDir` and `--emptyOutDir`.
-    A failed build leaves the served `dist` untouched.
-    """
-    built = Path(tempfile.mkdtemp(prefix=BUILD_DIR_PREFIX, dir=ui_dir))
-    try:
-        subprocess.run(
-            ["npm", "run", "build", "--", "--outDir", built.name, "--emptyOutDir"],
-            cwd=ui_dir,
-            check=True,
-        )
-        dist = ui_dir / "dist"
-        previous = ui_dir / f"{BUILD_DIR_PREFIX}previous"
-        shutil.rmtree(previous, ignore_errors=True)
-        if dist.exists():
-            dist.rename(previous)
-        built.rename(dist)
-        shutil.rmtree(previous, ignore_errors=True)
-    finally:
-        shutil.rmtree(built, ignore_errors=True)
+
+def _restore_previous_ui(checkout_dir: Path) -> None:
+    """Serve the UI the last update replaced again, if it kept one."""
+    previous = checkout_dir / PREVIOUS_UI
+    if not previous.is_dir():
+        return
+    dist = previous.with_name("dist")
+    if dist.exists():
+        shutil.rmtree(dist)
+    previous.rename(dist)
+
+
+def _reset(checkout_dir: Path, head: str) -> None:
+    """Put `checkout_dir` back at `head`, with its dependencies and its UI."""
+    subprocess.run(["git", "reset", "--hard", head], cwd=checkout_dir, check=True)
+    _restore_previous_ui(checkout_dir)
+    subprocess.run(["uv", "sync", "--frozen"], cwd=checkout_dir, check=True)
 
 
 def update(checkout_dir: Path) -> None:
-    """Pull Core's checkout, sync its dependencies and build the UI."""
-    subprocess.run(["git", "pull", "--ff-only"], cwd=checkout_dir, check=True)
-    subprocess.run(["uv", "sync", "--frozen"], cwd=checkout_dir, check=True)
-    ui_dir = checkout_dir / "platform" / "ui"
-    subprocess.run(["npm", "ci"], cwd=ui_dir, check=True)
-    _build_ui(ui_dir)
+    """Update `checkout_dir` with `deploy/update.sh`, then pre-flight the new code.
+
+    On any failure the checkout goes back to the commit it was at, with that
+    commit's dependencies and UI, and the error is re-raised. If going back
+    fails too, the RuntimeError raised names both failures.
+    """
+    head = git_head(checkout_dir)
+    try:
+        subprocess.run([str(UPDATE_SCRIPT), str(checkout_dir)], check=True)
+        subprocess.run(PREFLIGHT_COMMAND, cwd=checkout_dir, check=True)
+    except Exception as error:
+        try:
+            _reset(checkout_dir, head)
+        except Exception as reset_error:
+            msg = (
+                f"{type(error).__name__}: {error}; resetting to {head} also failed: "
+                f"{type(reset_error).__name__}: {reset_error}"
+            )
+            raise RuntimeError(msg) from reset_error
+        raise
 
 
 def run_update(checkout_dir: Path, on_failure: Callable[[str], None]) -> None:
@@ -93,3 +116,33 @@ def perform(
         _update_running.release()
         raise
     return thread
+
+
+class RestartCoordinator:
+    """Starts Core's update now, or once no Session runs.
+
+    While `draining`, the Session runner starts no Step, and calls `idle` when
+    no Session runs. A failed update ends draining, then reports the error to
+    `on_failure`.
+    """
+
+    def __init__(self, checkout_dir: Path, on_failure: Callable[[str], None]) -> None:
+        self._checkout_dir = checkout_dir
+        self._on_failure = on_failure
+        self.draining = False
+
+    def request(self, mode: Literal["now", "when_idle"]) -> None:
+        """Start the update now, or drain Sessions and start it when idle."""
+        if mode == "now":
+            perform(self._checkout_dir, self._failed)
+        else:
+            self.draining = True
+
+    def idle(self) -> None:
+        """No Session runs while draining: start the update unless it runs."""
+        if not _update_running.locked():
+            perform(self._checkout_dir, self._failed)
+
+    def _failed(self, error: str) -> None:
+        self.draining = False
+        self._on_failure(error)

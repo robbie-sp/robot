@@ -1,5 +1,6 @@
 import pytest
 
+from core.client.restart import RestartCoordinator
 from core.config import Config
 from core.history import Bus
 from core.policy import Policy
@@ -21,4 +22,5 @@ def services(tmp_path, engine, fake_github):
         apps={},
         front_door="development",
         sweep_health=SweepHealth(),
+        restart=RestartCoordinator(tmp_path / "checkout", lambda _error: None),
     )

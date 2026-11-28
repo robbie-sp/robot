@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
     from sqlalchemy.orm import Session
 
+    from core.client.restart import RestartCoordinator
     from core.config import Config
     from core.history import Bus
     from core.registry import InstalledApp
@@ -22,7 +23,8 @@ class Services:
     """What Core's components share: config, engine, Bus, Router, GitHub Tool, apps.
 
     `front_door` names the app that receives owner Notes not about a Project;
-    `sweep_health` is how the sweeps have gone.
+    `sweep_health` is how the sweeps have gone; `restart` starts Core's update,
+    now or once no Session runs.
     """
 
     config: Config
@@ -33,6 +35,7 @@ class Services:
     apps: dict[str, InstalledApp]
     front_door: str
     sweep_health: SweepHealth
+    restart: RestartCoordinator
 
     def transaction(self) -> AbstractContextManager[Session]:
         """Open a transaction that wakes the Bus on commit."""

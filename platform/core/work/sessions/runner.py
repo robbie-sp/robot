@@ -52,12 +52,14 @@ class SessionRunner:
         self._apps = apps
 
     def startable(self, db: Session) -> list[StepRow]:
-        """Pending Steps to start now, oldest first.
+        """Pending Steps to start now, oldest first; none while a restart drains.
 
         At most one active Step per Project (or per Task, for a Task with no
         Project), at most `max_sessions` active in all, only in active Projects,
         and a Task's Steps only while the Task is active.
         """
+        if self._services.restart.draining:
+            return []
         active = list(db.scalars(select(StepRow).where(StepRow.state == "active")))
         busy = {_serial_key(step) for step in active}
         capacity = self._services.config.max_sessions - len(active)
@@ -85,21 +87,34 @@ class SessionRunner:
     async def run(self) -> None:
         """On each Bus wake, start every startable Step; run until cancelled.
 
+        While a restart drains and no Session runs, tell it Core is idle.
         Database work runs on worker threads, so waiting for SQLite's write
         lock never blocks the event loop.
         """
         bus = self._services.bus
+        restart = self._services.restart
         async with asyncio.TaskGroup() as sessions:
             generation = bus.generation
             while True:
                 steps = await asyncio.to_thread(self._startable_in_transaction)
                 for step in steps:
                     await self._start(sessions, step)
+                if restart.draining and not await asyncio.to_thread(self._any_running):
+                    restart.idle()
                 generation = await bus.wait(generation)
 
     def _startable_in_transaction(self) -> list[StepRow]:
         with transaction(self._services.engine) as db:
             return self.startable(db)
+
+    def _any_running(self) -> bool:
+        with transaction(self._services.engine) as db:
+            return (
+                db.scalars(
+                    select(SessionRow.id).where(SessionRow.state == "running")
+                ).first()
+                is not None
+            )
 
     async def _start(self, sessions: asyncio.TaskGroup, step: StepRow) -> None:
         """Have the app prepare the workdir, record the start, then run the Session.

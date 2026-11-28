@@ -1,0 +1,7 @@
+[Unit]
+Description=Roll Robot Core back to the last commit it started on
+
+[Service]
+Type=oneshot
+ExecStart=%h/robot-core/deploy/rollback.sh %h/robot-core
+Environment=PATH=%h/.local/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin

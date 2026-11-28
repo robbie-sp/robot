@@ -11,6 +11,7 @@ ENV_FILE="$CONFIG_DIR/env"
 UNIT_NAME="robot-core.service"
 BACKUP_UNIT_NAME="robot-core-backup.service"
 BACKUP_TIMER_NAME="robot-core-backup.timer"
+ROLLBACK_UNIT_NAME="robot-core-rollback.service"
 
 export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
 uv_bin="$(command -v uv)" || { echo "uv not found" >&2; exit 1; }
@@ -19,26 +20,48 @@ gh auth status >/dev/null 2>&1 || { echo "gh is not logged in: run 'gh auth logi
 gh auth setup-git
 [ -d "$HOME/.pi" ] || { echo "~/.pi not found: run pi once to log in" >&2; exit 1; }
 
-if [ -d "$CHECKOUT/.git" ]; then
-    git -C "$CHECKOUT" pull --ff-only
-else
+if [ ! -d "$CHECKOUT/.git" ]; then
     git clone "$REPO_URL" "$CHECKOUT"
 fi
-
+"$CHECKOUT/deploy/update.sh" "$CHECKOUT"
 cd "$CHECKOUT"
-uv sync --frozen
-(cd platform/ui && npm ci && npm run build)
 
 if [ ! -f "$CONFIG_FILE" ]; then
     mkdir -p "$CONFIG_DIR"
     cat > "$CONFIG_FILE" <<'CONFIG_EOF'
-port = 8765
-runtime_dir = "~/.local/share/robot"
-owner_github_login = "robbie-sp"
-max_sessions = 2
-github_sweep_minutes = 10
-session_timeout_minutes = 120
-merge_method = "squash"
+# Robot Core's configuration. Every setting is commented out at its default:
+# uncomment a line and change its value to override it.
+
+# port = 8765
+# runtime_dir = "~/.local/share/robot"
+# owner_github_login = "robbie-sp"
+# max_sessions = 2
+# github_sweep_minutes = 10
+# session_timeout_minutes = 120
+# merge_method = "squash"
+# pi_args = ["--no-extensions", "--no-skills", "--no-prompt-templates"]
+# pi_model = "<provider>/<model>"  # unset by default: pi uses its own default
+# core_repo = "robbie-sp/robot"
+# pi_command = ["pi"]
+# gh_bin = "gh"
+# gh_timeout_s = 120
+# git_timeout_s = 600
+# git_remote_template = "https://github.com/{repo}.git"
+# git_user_name = "robot"
+# git_user_email = "13321909+robbie-sp@users.noreply.github.com"
+# backup_dir = "~/.local/share/robot/backups"  # unset by default: <runtime_dir>/backups
+# backup_keep_days = 14
+# apps_dir = "~/robot-core/apps"
+# checkout_dir = "~/robot-core"
+
+# Each app's settings, in a table of its own.
+# [apps.development]
+# repos = ["robbie-sp/robot"]
+# validate_max_rounds = 2
+# base_branch = "main"
+
+# [apps.noticeboard]
+# route_to = "development"
 CONFIG_EOF
 fi
 
@@ -55,6 +78,7 @@ for unit in "$UNIT_NAME" "$BACKUP_UNIT_NAME"; do
         "deploy/$unit" > "$UNIT_DIR/$unit"
 done
 cp "deploy/$BACKUP_TIMER_NAME" "$UNIT_DIR/$BACKUP_TIMER_NAME"
+cp "deploy/$ROLLBACK_UNIT_NAME" "$UNIT_DIR/$ROLLBACK_UNIT_NAME"
 
 systemctl --user daemon-reload
 systemctl --user enable robot-core

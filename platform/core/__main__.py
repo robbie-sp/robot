@@ -10,6 +10,7 @@ from alembic import command
 from core.backup import backup
 from core.config import DEFAULT_APPS_DIR, load_config
 from core.db import alembic_config
+from core.preflight import preflight
 from core.wiring import build_core, run_core
 
 
@@ -39,10 +40,19 @@ def backup_command() -> None:
         logging.getLogger(__name__).info("wrote %s", path)
 
 
+def preflight_command() -> None:
+    """Check this code can start Core; see `core.preflight.preflight`.
+
+    A failure raises out of `main`, so the process exits 1 with the error.
+    """
+    preflight(load_config())
+
+
 COMMANDS = {
     "serve": serve,
     "migrations-check": migrations_check,
     "backup": backup_command,
+    "preflight": preflight_command,
 }
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 

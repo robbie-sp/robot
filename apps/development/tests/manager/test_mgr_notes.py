@@ -169,11 +169,16 @@ def test_task_plan_and_pr_notes():
     assert pr.provenance["pr"] == "2"
 
 
+def test_restart_note_says_when_no_session_runs():
+    restart = notes.restart_note(TASKS[1], [])
+    assert "No Sessions are running." in restart.body_md
+
+
 def test_steer_failure_restart_info_notes():
     steer = notes.steer_note(PROJECT, TASKS[1], 7, "Which?")
     task_failure = notes.failure_note(PROJECT, TASKS[1], 7, "boom")
     project_failure = notes.failure_note(PROJECT, None, 7, "boom")
-    restart = notes.restart_note(TASKS[1])
+    restart = notes.restart_note(TASKS[1], ["execute Step 9 (Task 'C')"])
     info = notes.info_note("Merged: B", "Done.", project_id=1, task_id=2)
 
     assert (steer.kind, ids(steer), steer.provenance["step_id"]) == (
@@ -188,11 +193,20 @@ def test_steer_failure_restart_info_notes():
     assert project_failure.task_id is None
     assert (restart.kind, ids(restart), restart.task_id) == (
         "decide",
-        ["restart_now", "later"],
+        ["restart_now", "restart_when_idle", "later"],
         2,
     )
+    assert [r.label for r in restart.responses] == [
+        "Restart now",
+        "Restart when idle",
+        "Later",
+    ]
     assert restart.responses[0].request == NoteRequest(
-        type="CoreRestartRequested", payload={}
+        type="CoreRestartRequested", payload={"mode": "now"}
     )
-    assert restart.responses[1].request is None
+    assert restart.responses[1].request == NoteRequest(
+        type="CoreRestartRequested", payload={"mode": "when_idle"}
+    )
+    assert restart.responses[2].request is None
+    assert "- execute Step 9 (Task 'C')" in restart.body_md
     assert (info.kind, ids(info), info.title) == ("info", ["acknowledge"], "Merged: B")

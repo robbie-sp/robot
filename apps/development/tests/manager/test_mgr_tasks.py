@@ -8,8 +8,9 @@ from manager_support import (
     validate_done,
 )
 
+from core.history import FactContext, append
 from core.tools.github import PrMergeRequested
-from core.work import StepAcceptRequested, TaskAbandonRequested
+from core.work import SessionStarted, StepAcceptRequested, TaskAbandonRequested
 from development.outcomes import DevPlanChange, ProjectPlanOutcome, ValidateOutcome
 from development.steps import CommentRef, StepInput
 
@@ -230,10 +231,39 @@ def test_completed_info_restart_and_replan(dev):
     merged = [n for n in dev.notes(kind="info") if n.title == "Merged: One"]
     assert len(merged) == 1
     restart = dev.open_note(kind="decide")
-    assert [r["id"] for r in restart.responses] == ["restart_now", "later"]
+    assert [r["id"] for r in restart.responses] == [
+        "restart_now",
+        "restart_when_idle",
+        "later",
+    ]
+    assert "No Sessions are running." in restart.body_md
     step = dev.latest_project_step(t.project_id)
     assert (step.kind, step.state) == ("plan", "pending")
     assert dev.cleanup_task(t.project_id).state == "ready"
+
+
+def test_restart_note_lists_running_sessions(dev):
+    t = dev.task_at_merge_gate({"apps/development/x.py": "x = 1\n"})
+    other = dev.new_project("Another project")
+    plan = dev.latest_project_step(other)
+    with dev.tx() as db:
+        append(
+            db,
+            SessionStarted(step_id=plan.id, run_id="run"),
+            FactContext(
+                principal="core:work",
+                app="development",
+                project_id=other,
+                step_id=plan.id,
+            ),
+        )
+
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
+    dev.drive()
+
+    restart = dev.open_note(kind="decide", task_id=t.id)
+    title = dev.project(other).title
+    assert f"- plan Step {plan.id} (Project {title!r})" in restart.body_md
 
 
 def test_task_abandoned_before_its_merge_completes_stays_abandoned(dev):

@@ -1,10 +1,13 @@
 import asyncio
+import json
 import logging
 import subprocess
 import sys
 
 import pytest
 import uvicorn
+from alembic.runtime.migration import MigrationContext
+from checkout_support import commit, git, isolate_git
 from sqlalchemy import select
 
 import core.__main__ as entry
@@ -18,18 +21,22 @@ MANAGER = FactContext(principal="manager:development", app="development")
 
 
 class Serve:
-    """Replaces uvicorn.Server; `serve` runs the test's behaviour then returns."""
+    """Replaces uvicorn.Server; `serve` runs the test's behaviour then returns.
+
+    The server reports `started` (bound and serving) only if the test says so.
+    """
 
     def __init__(self, monkeypatch):
         self.configs = []
         self._monkeypatch = monkeypatch
 
-    def __call__(self, behaviour):
+    def __call__(self, behaviour, *, started=False):
         configs = self.configs
 
         class FakeServer:
             def __init__(self, config):
                 configs.append(config)
+                self.started = started
 
             async def serve(self):
                 await behaviour()
@@ -162,6 +169,44 @@ async def test_run_core_fails_when_a_loop_raises(core, serve, monkeypatch):
         await asyncio.wait_for(run_core(core), 10)
 
     assert raised.group_contains(RuntimeError, match="sessions died")
+
+
+async def test_run_core_records_last_good_once_serving(
+    core, serve, tmp_path, monkeypatch
+):
+    isolate_git(monkeypatch, tmp_path)
+    checkout = core.services.config.checkout_dir
+    checkout.mkdir()
+    git(checkout, "init", "-q")
+    head = commit(checkout, {"README": "core\n"}, "core")
+    previous_ui = checkout / "platform" / "ui" / ".dist-previous"
+    previous_ui.mkdir(parents=True)
+    last_good = core.services.config.runtime_dir / "last-good.json"
+
+    async def behaviour():
+        async with asyncio.timeout(5):
+            while not last_good.exists():  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+
+    serve(behaviour, started=True)
+
+    await asyncio.wait_for(run_core(core), 10)
+
+    recorded = json.loads(last_good.read_text())
+    assert recorded["commit"] == head
+    with core.services.engine.connect() as connection:
+        heads = MigrationContext.configure(connection).get_current_heads()
+    assert heads
+    assert recorded["heads"] == sorted(heads)
+    assert not previous_ui.exists()
+
+
+async def test_run_core_records_nothing_until_serving(core, serve):
+    serve(lambda: asyncio.sleep(0.2))
+
+    await asyncio.wait_for(run_core(core), 10)
+
+    assert not (core.services.config.runtime_dir / "last-good.json").exists()
 
 
 @pytest.mark.parametrize("argv", [[], ["serve"]])

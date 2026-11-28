@@ -32,7 +32,12 @@ GUIDANCE = NoteResponse(id="guidance", label="Reply with guidance", takes_text=T
 RESTART_NOW = NoteResponse(
     id="restart_now",
     label="Restart now",
-    request=NoteRequest.of(CoreRestartRequested()),
+    request=NoteRequest.of(CoreRestartRequested(mode="now")),
+)
+RESTART_WHEN_IDLE = NoteResponse(
+    id="restart_when_idle",
+    label="Restart when idle",
+    request=NoteRequest.of(CoreRestartRequested(mode="when_idle")),
 )
 LATER = NoteResponse(id="later", label="Later")
 ACKNOWLEDGE = NoteResponse(id="acknowledge", label="Acknowledge")
@@ -212,16 +217,26 @@ def github_failure_note(task: TaskRow, step_id: int, error: str) -> NoteRaiseReq
     )
 
 
-def restart_note(task: TaskRow) -> NoteRaiseRequested:
-    """Decide when to restart Core after a merge changed it."""
+def restart_note(task: TaskRow, running: list[str]) -> NoteRaiseRequested:
+    """Decide when to restart Core after a merge changed it.
+
+    `running` describes each Session running as the Note is raised.
+    """
+    sessions = (
+        "**Running Sessions** (Restart now interrupts them; Restart when idle "
+        "starts no more Steps and restarts once they end):\n\n"
+        + "\n".join(f"- {session}" for session in running)
+        if running
+        else "No Sessions are running."
+    )
     return NoteRaiseRequested(
         kind="decide",
         title="Core changed — restart now or later?",
         body_md=(
             f"Merging {task.title!r} changed Core (`platform/` or `apps/`). "
-            "Restart to run the new code."
+            f"Restart to run the new code.\n\n{sessions}"
         ),
-        responses=[RESTART_NOW, LATER],
+        responses=[RESTART_NOW, RESTART_WHEN_IDLE, LATER],
         provenance=_provenance(project_id=task.project_id, task_id=task.id),
         project_id=task.project_id,
         task_id=task.id,

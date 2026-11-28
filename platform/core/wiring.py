@@ -1,8 +1,11 @@
 import asyncio
+import json
+import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import uvicorn
+from alembic.runtime.migration import MigrationContext
 from fastapi import FastAPI  # noqa: TC002 (the dataclass field type)
 from sqlalchemy import event
 
@@ -32,30 +35,49 @@ if TYPE_CHECKING:
 
 CLIENT_PRINCIPAL = "core:client"
 RUNTIME_SUBDIRECTORIES = ("artifacts/sessions", "worktrees")
+LAST_GOOD_FILE = "last-good.json"
+SERVER_START_POLL_S = 0.1
 
 
 def _restart_core_handler(services: Services) -> Handler:
-    """Handle `CoreRestartRequested` by updating Core after the Request commits.
+    """Handle `CoreRestartRequested` by asking for the update after the Request commits.
 
-    A rollback drops the pending restart. A failed update is recorded as a
-    `CoreRestartFailed` Fact in a transaction of its own.
+    A rollback drops the pending restart.
     """
 
-    def record_failure(error: str) -> None:
-        with services.transaction() as db:
-            append(
-                db,
-                CoreRestartFailed(error=error),
-                FactContext(principal=CLIENT_PRINCIPAL),
-            )
-
-    def start_update(_db: Session) -> None:
-        restart.perform(services.config.checkout_dir, record_failure)
-
-    def restart_core(db: Session, _row: FactRow, _request: Request) -> None:
-        event.listen(db, "after_commit", start_update, once=True)
+    def restart_core(db: Session, _row: FactRow, request: Request) -> None:
+        if not isinstance(request, CoreRestartRequested):
+            msg = f"expected CoreRestartRequested, got {type(request).__name__}"
+            raise TypeError(msg)
+        mode = request.mode
+        event.listen(
+            db,
+            "after_commit",
+            lambda _db: services.restart.request(mode),
+            once=True,
+        )
 
     return restart_core
+
+
+def record_last_good(services: Services) -> None:
+    """Record that Core started: its checkout's commit and the migration heads.
+
+    Writes `<runtime>/last-good.json`, which `deploy/rollback.sh` rolls back to.
+    The UI the last update replaced is no longer needed to roll back, so it goes.
+    """
+    config = services.config
+    with services.engine.connect() as connection:
+        heads = sorted(MigrationContext.configure(connection).get_current_heads())
+    last_good = config.runtime_dir / LAST_GOOD_FILE
+    written = last_good.with_name(f"{LAST_GOOD_FILE}.tmp")
+    written.write_text(
+        json.dumps({"commit": restart.git_head(config.checkout_dir), "heads": heads})
+    )
+    written.replace(last_good)
+    previous_ui = config.checkout_dir / restart.PREVIOUS_UI
+    if previous_ui.exists():
+        shutil.rmtree(previous_ui)
 
 
 def build_services(config: Config, github: GitHubTool | None = None) -> Services:
@@ -85,6 +107,14 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
     github_tool.register(router, github, config.merge_method, config.core_repo)
     register_route(router)
 
+    def record_restart_failure(error: str) -> None:
+        with services.transaction() as db:
+            append(
+                db,
+                CoreRestartFailed(error=error),
+                FactContext(principal=CLIENT_PRINCIPAL),
+            )
+
     services = Services(
         config,
         make_engine(db_path),
@@ -94,6 +124,7 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
         apps,
         front_door,
         SweepHealth(),
+        restart.RestartCoordinator(config.checkout_dir, record_restart_failure),
     )
     sources.register(router, sources.installed_readers(apps), services)
     router.register(CoreRestartRequested, _restart_core_handler(services))
@@ -161,12 +192,19 @@ def _recover_sessions(core: Core) -> None:
         core.sessions.recover(db)
 
 
+async def _record_last_good_once_serving(core: Core, server: uvicorn.Server) -> None:
+    while not server.started:  # noqa: ASYNC110 (uvicorn has no event for it)
+        await asyncio.sleep(SERVER_START_POLL_S)
+    await asyncio.to_thread(record_last_good, core.services)
+
+
 async def run_core(core: Core) -> None:
     """Recover, catch up, then run every loop and the server until the server stops.
 
     A subscriber that stops, even while catching up, does not end the run: the
     UI reports it from `GET /api/health`. Any loop that raises ends the run with
-    an error, so the process exits non-zero and systemd restarts Core.
+    an error, so the process exits non-zero and systemd restarts Core. Once the
+    server is serving, Core records `last-good.json`.
     """
     await asyncio.to_thread(_recover_sessions, core)
     await asyncio.to_thread(core.subscribers.catch_up_all)
@@ -181,6 +219,7 @@ async def run_core(core: Core) -> None:
                 core.sessions.run(),
                 core.sweeps.run(),
                 core.notifier.run(),
+                _record_last_good_once_serving(core, server),
             )
         ]
         await server.serve()

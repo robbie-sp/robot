@@ -120,7 +120,7 @@ def note_answered(
         case "abandon_project":
             project = db.get_one(ProjectRow, note.project_id)
             manager.abandon_project(db, project.id, "Owner abandoned the Project")
-        case "acknowledge" | "later" | "restart_now":
+        case "acknowledge" | "later" | "restart_now" | "restart_when_idle":
             return
         case response:
             msg = f"unknown response {response!r} to Note {note.id}"

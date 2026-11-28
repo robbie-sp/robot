@@ -28,6 +28,10 @@ class GatedRequested(Request):
         return "merge_pr"
 
 
+class UnscopedRequested(Request):
+    pass
+
+
 class PlainDone(FactPayload):
     pass
 
@@ -194,6 +198,19 @@ def test_unregistered_type_logs_nothing(engine, router):
 
 def test_assert_complete_lists_missing(router):
     with pytest.raises(ValueError, match="NoteRaiseRequested"):
+        router.assert_complete()
+
+
+def test_assert_complete_both_directions(router, monkeypatch):
+    for request_type in set(SCOPE) - {"PlainRequested", "GatedRequested"}:
+        monkeypatch.delitem(SCOPE, request_type)
+    router.assert_complete()
+    monkeypatch.setitem(SCOPE, "MissingRequested", frozenset({"owner"}))
+    with pytest.raises(ValueError, match="without a handler: MissingRequested"):
+        router.assert_complete()
+    monkeypatch.delitem(SCOPE, "MissingRequested")
+    router.register(UnscopedRequested, handle)
+    with pytest.raises(ValueError, match="without a scope: UnscopedRequested"):
         router.assert_complete()
 
 

@@ -21,10 +21,10 @@ class ProjectRow(Base):
     consecutive_failures: Mapped[int]
 
 
-def project_is_active(db: Session, project_id: int) -> bool:
-    """Whether a Project with this id exists and is active."""
+def active_project_app(db: Session, project_id: int) -> str | None:
+    """Return the app of the active Project with this id; None if there is none."""
     project = db.get(ProjectRow, project_id)
-    return project is not None and project.state == "active"
+    return project.app if project is not None and project.state == "active" else None
 
 
 def touch_activity(db: Session, project_id: int | None, at: datetime) -> None:

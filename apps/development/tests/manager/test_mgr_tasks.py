@@ -127,6 +127,7 @@ def test_validate_pass_requests_merge(dev):
         "id": "approve",
         "label": "Approve & merge",
         "takes_text": False,
+        "request": None,
     }
     assert [r["id"] for r in note.responses] == [
         "approve",

@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 
 from core.history import FactPayload
 from core.route import Request
@@ -8,16 +8,31 @@ from core.route import Request
 type Kind = Literal["decide", "review", "steer", "authorise", "do", "info"]
 
 
+class NoteRequest(BaseModel):
+    """A Request a Note response submits as the owner: its type name and payload."""
+
+    type: str
+    payload: dict[str, JsonValue]
+
+
 class NoteResponse(BaseModel):
-    """One response a Note accepts; `takes_text` means the answer needs text."""
+    """One response a Note accepts; `takes_text` means the answer needs text.
+
+    Answering with a response that carries a `request` submits that Request.
+    """
 
     id: str
     label: str
     takes_text: bool = False
+    request: NoteRequest | None = None
 
 
 class NoteRaiseRequested(Request):
-    """Raise a Note: a Manager's, or the owner's own (kind None, one target)."""
+    """Raise a Note: a Manager's, or the owner's own (kind None).
+
+    An owner Note is about one active Project (`target_project_id`), or else
+    carries a `subject` the front-door app checks.
+    """
 
     kind: Kind | None
     title: str
@@ -28,7 +43,7 @@ class NoteRaiseRequested(Request):
     project_id: int | None = None
     task_id: int | None = None
     request_id: int | None = None
-    target_repo: str | None = None
+    subject: dict[str, JsonValue] = Field(default_factory=dict)
     target_project_id: int | None = None
 
 
@@ -63,7 +78,7 @@ class NoteRaised(FactPayload):
     project_id: int | None
     task_id: int | None
     request_id: int | None
-    target_repo: str | None
+    subject: dict[str, JsonValue]
     target_project_id: int | None
 
 

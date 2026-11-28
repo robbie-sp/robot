@@ -20,11 +20,14 @@ def register(
     router: Router,
     apps: Mapping[str, InstalledApp],
     front_door: str,
-    project_is_active: Callable[[Session, int], bool],
+    active_project_app: Callable[[Session, int], str | None],
 ) -> None:
-    """Register the inbox's handlers: raise, answer and clear a Note."""
+    """Register the inbox's handlers: raise, answer and clear a Note.
+
+    `active_project_app` names the app of an active Project, or None.
+    """
     router.register(
-        NoteRaiseRequested, make_raise_handler(apps, front_door, project_is_active)
+        NoteRaiseRequested, make_raise_handler(apps, front_door, active_project_app)
     )
     router.register(NoteAnswerRequested, make_answer_handler(router))
     router.register(NoteClearRequested, clear)

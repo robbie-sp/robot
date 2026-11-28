@@ -12,7 +12,13 @@ from core.client.app import HELLO, create_app
 from core.client.openapi import schema_json
 from core.config import Config
 from core.history import FactContext, FactRow
-from core.inbox import NoteClearRequested, NoteRaiseRequested, NoteResponse, NoteRow
+from core.inbox import (
+    NoteClearRequested,
+    NoteRaiseRequested,
+    NoteRequest,
+    NoteResponse,
+    NoteRow,
+)
 from core.route import RequestNotHeld
 from core.tools.github import GitHubError
 from core.wiring import build_core
@@ -21,9 +27,14 @@ from core.work import PlanChangeInvalid, StepDone
 BASE_URL = "http://127.0.0.1:8765"
 WS_URL = "ws://127.0.0.1:8765/api/ws"
 MANAGER = FactContext(principal="manager:development", app="development")
+RESTART_NOW = NoteResponse(
+    id="restart_now",
+    label="Restart now",
+    request=NoteRequest(type="CoreRestartRequested", payload={}),
+)
 
 
-def manager_note(core, *response_ids):
+def manager_note(core, *response_ids, responses=()):
     with core.services.transaction() as db:
         core.services.router.submit(
             db,
@@ -31,7 +42,10 @@ def manager_note(core, *response_ids):
                 kind="decide",
                 title="Restart?",
                 body_md="Core changed.",
-                responses=[NoteResponse(id=r, label=r) for r in response_ids],
+                responses=[
+                    *responses,
+                    *(NoteResponse(id=r, label=r) for r in response_ids),
+                ],
             ),
             MANAGER,
         )
@@ -43,14 +57,28 @@ def fact_types(core):
         return list(db.scalars(select(FactRow.type).order_by(FactRow.id)))
 
 
-async def test_config_lists_repos(api):
-    r = await api.get("/api/config")
-    assert r.json() == {"repos": ["robbie-sp/robot"]}
+async def test_apps_lists_note_fields(api):
+    r = await api.get("/api/apps")
+    assert r.status_code == 200
+    assert r.json() == [
+        {
+            "name": "development",
+            "note_fields": [
+                {
+                    "name": "repo",
+                    "label": "Repository",
+                    "choices": ["robbie-sp/robot"],
+                }
+            ],
+            "front_door": True,
+        }
+    ]
 
 
-async def test_raise_note_new_project(api):
+async def test_raise_note_new_project(api, core):
     r = await api.post(
-        "/api/notes", json={"text": "Project: x\nmore", "repo": "robbie-sp/robot"}
+        "/api/notes",
+        json={"text": "Project: x\nmore", "subject": {"repo": "robbie-sp/robot"}},
     )
     assert r.status_code == 200
     note = r.json()
@@ -58,13 +86,17 @@ async def test_raise_note_new_project(api):
     assert note["body_md"] == "Project: x\nmore"
     assert note["kind"] is None
     assert note["state"] == "open"
-    assert note["target_repo"] == "robbie-sp/robot"
+    with core.services.transaction() as db:
+        raised = db.scalars(select(FactRow).where(FactRow.type == "NoteRaised")).one()
+        assert raised.payload["subject"] == {"repo": "robbie-sp/robot"}
 
 
 async def test_raise_two_notes(api):
     ids = []
     for text in ("Project: one", "Project: two"):
-        r = await api.post("/api/notes", json={"text": text, "repo": "robbie-sp/robot"})
+        r = await api.post(
+            "/api/notes", json={"text": text, "subject": {"repo": "robbie-sp/robot"}}
+        )
         assert r.status_code == 200
         assert r.json()["title"] == text
         ids.append(r.json()["id"])
@@ -73,13 +105,19 @@ async def test_raise_two_notes(api):
 
 @pytest.mark.parametrize("text", ["", "   \n  "])
 async def test_raise_note_blank_text_400(api, text):
-    r = await api.post("/api/notes", json={"text": text, "repo": "robbie-sp/robot"})
+    r = await api.post(
+        "/api/notes", json={"text": text, "subject": {"repo": "robbie-sp/robot"}}
+    )
     assert r.status_code == 400
 
 
-async def test_raise_note_bad_repo_400(api):
-    r = await api.post("/api/notes", json={"text": "x", "repo": "other/repo"})
+async def test_raise_note_bad_repo_400(api, core):
+    before = fact_types(core)
+    r = await api.post(
+        "/api/notes", json={"text": "x", "subject": {"repo": "other/repo"}}
+    )
     assert r.status_code == 400
+    assert fact_types(core) == before
 
 
 async def test_raise_note_without_target_400(api):
@@ -146,16 +184,24 @@ async def test_answer_unknown_note_404(api):
 async def test_answer_restart_now_submits_restart(api, core, monkeypatch):
     calls = []
     monkeypatch.setattr(restart, "perform", lambda *args: calls.append(args[0]))
-    note_id = manager_note(core, "restart_now", "later")
+    note_id = manager_note(core, "later", responses=[RESTART_NOW])
     r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "restart_now"})
     assert r.status_code == 200
     assert calls == [core.services.config.checkout_dir]
     assert "CoreRestartRequested" in fact_types(core)
 
 
+async def test_answer_without_request_does_not_restart(api, core, monkeypatch):
+    monkeypatch.setattr(restart, "perform", lambda *_: pytest.fail("restarted"))
+    note_id = manager_note(core, "restart_now")
+    r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "restart_now"})
+    assert r.status_code == 200
+    assert "CoreRestartRequested" not in fact_types(core)
+
+
 async def test_answer_later_does_not_restart(api, core, monkeypatch):
     monkeypatch.setattr(restart, "perform", lambda *_: pytest.fail("restarted"))
-    note_id = manager_note(core, "restart_now", "later")
+    note_id = manager_note(core, "later", responses=[RESTART_NOW])
     r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "later"})
     assert r.status_code == 200
 
@@ -333,7 +379,7 @@ def test_ws_receives_fact(core):
             with client.websocket_connect(WS_URL) as ws:
                 posted = client.post(
                     "/api/notes",
-                    json={"text": "Project: x", "repo": "robbie-sp/robot"},
+                    json={"text": "Project: x", "subject": {"repo": "robbie-sp/robot"}},
                 )
                 note_id = posted.json()["id"]
                 messages = [ws.receive_json() for _ in range(5)]
@@ -352,7 +398,7 @@ async def test_static_ui_served_when_dist_exists(core, tmp_path):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as c:
         assert (await c.get("/")).text == "<html>desk</html>"
-        assert (await c.get("/api/config")).status_code == 200
+        assert (await c.get("/api/apps")).status_code == 200
 
 
 async def test_no_static_ui_without_dist(core, tmp_path):
@@ -395,7 +441,7 @@ async def test_post_origin_check(api, origin, status):
 
 
 async def test_get_ignores_origin(api):
-    r = await api.get("/api/config", headers={"Origin": "http://evil.example"})
+    r = await api.get("/api/apps", headers={"Origin": "http://evil.example"})
     assert r.status_code == 200
 
 
@@ -432,7 +478,7 @@ async def test_session_log_skips_partial_last_line(api, core):
     ],
 )
 async def test_host_header_must_be_local(api, host, status):
-    r = await api.get("/api/config", headers={"Host": host})
+    r = await api.get("/api/apps", headers={"Host": host})
     assert r.status_code == status
 
 

@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from core.route import Handler, Request
 
 CLIENT_PRINCIPAL = "core:client"
-RUNTIME_SUBDIRECTORIES = ("artifacts/sessions", "repos", "worktrees")
+RUNTIME_SUBDIRECTORIES = ("artifacts/sessions", "worktrees")
 
 
 def _restart_core_handler(services: Services) -> Handler:
@@ -78,7 +78,7 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
             config.git_user_email,
         )
     router = Router(Policy())
-    inbox.register(router, apps, front_door, work.project_is_active)
+    inbox.register(router, apps, front_door, work.active_project_app)
     work.register(router, apps)
     github_tool.register(router, github, config.merge_method, config.core_repo)
     register_route(router)
@@ -108,8 +108,12 @@ class Core:
 
 
 def build_core(config: Config, github: GitHubTool | None = None) -> Core:
-    """Build the services, then each app's Manager, the loops and the HTTP app."""
+    """Build the services, then each app's Manager, the loops and the HTTP app.
+
+    Every Request type in scope must have a handler, and every handler a scope.
+    """
     services = build_services(config, github)
+    services.router.assert_complete()
     managers = [
         installed.runtime.manager(services, installed.manifest)
         for installed in services.apps.values()

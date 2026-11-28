@@ -14,6 +14,14 @@ if TYPE_CHECKING:
 type PrState = Literal["open", "merged", "closed"]
 
 
+class OwnerNoteSubject(BaseModel):
+    """An owner Note's `subject`: the repo its new Project changes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    repo: str
+
+
 class DevProjectSubject(BaseModel):
     """A Development Project's `subject`: projected into its `DevProjectRow`."""
 

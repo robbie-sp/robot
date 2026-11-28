@@ -98,7 +98,6 @@ def upgrade() -> None:
         sa.Column("request_id", sa.Integer(), nullable=True),
         sa.Column("state", sa.String(), nullable=False),
         sa.Column("answer", sa.JSON(), nullable=True),
-        sa.Column("target_repo", sa.String(), nullable=True),
         sa.Column("target_project_id", sa.Integer(), nullable=True),
         sa.Column("link", sa.String(), nullable=True),
         sa.PrimaryKeyConstraint("id"),

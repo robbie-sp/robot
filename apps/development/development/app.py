@@ -5,7 +5,7 @@ Importing it imports Development's tables and registers their projectors.
 
 from typing import TYPE_CHECKING, ClassVar
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
 import development.models
 import development.projectors  # noqa: F401
@@ -13,7 +13,7 @@ from core.inbox import InvalidOwnerNote
 from core.registry import Detail, NoteField
 from development.github_reader import GitHubReader
 from development.manager import Manager
-from development.models import DevProjectRow, DevTaskRow
+from development.models import DevProjectRow, DevTaskRow, OwnerNoteSubject
 from development.steps import DevelopmentSessions
 
 if TYPE_CHECKING:
@@ -67,9 +67,14 @@ class Development:
         subject: dict[str, JsonValue],
         apps: Mapping[str, InstalledApp],  # noqa: ARG002
     ) -> None:
-        """Reject an owner Note whose repo is not one of the configured repos."""
-        if subject["repo"] not in self.config.repos:
-            msg = f"{subject['repo']} is not a configured repo"
+        """Reject an owner Note that names no repo, or one not configured."""
+        try:
+            repo = OwnerNoteSubject.model_validate(subject).repo
+        except ValidationError as error:
+            msg = f"an owner Note needs a repo: {error}"
+            raise InvalidOwnerNote(msg) from error
+        if repo not in self.config.repos:
+            msg = f"{repo} is not a configured repo"
             raise InvalidOwnerNote(msg)
 
     def describe_project(self, db: Session, project_id: int) -> list[Detail]:

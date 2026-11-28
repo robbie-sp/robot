@@ -49,7 +49,7 @@ from core.work.projects.facts import (
     ProjectPlanChanged,
     ProjectRevised,
 )
-from core.work.projects.models import ProjectRow, project_is_active
+from core.work.projects.models import ProjectRow, active_project_app
 from core.work.register import register
 from core.work.sessions.facts import (
     SessionEnded,
@@ -139,7 +139,7 @@ __all__ = [
     "TaskTypeInvalid",
     "TaskUnblockRequested",
     "TaskUnblocked",
+    "active_project_app",
     "plan_change_errors",
-    "project_is_active",
     "register",
 ]

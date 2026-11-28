@@ -4,15 +4,15 @@
  */
 
 export interface paths {
-    "/api/config": {
+    "/api/apps": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Config */
-        get: operations["get_config_api_config_get"];
+        /** List Apps */
+        get: operations["list_apps_api_apps_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -266,12 +266,18 @@ export interface components {
             text?: string | null;
         };
         /**
-         * ConfigOut
-         * @description What the client needs of the configuration.
+         * AppOut
+         * @description An installed app: the fields of an owner Note raised to it.
+         *
+         *     `front_door` marks the app that receives owner Notes not about a Project.
          */
-        ConfigOut: {
-            /** Repos */
-            repos: string[];
+        AppOut: {
+            /** Front Door */
+            front_door: boolean;
+            /** Name */
+            name: string;
+            /** Note Fields */
+            note_fields: components["schemas"]["NoteField"][];
         };
         /**
          * Detail
@@ -368,6 +374,18 @@ export interface components {
             text: string | null;
         };
         /**
+         * NoteField
+         * @description One field of the owner's raise form, with its choices if it has any.
+         */
+        NoteField: {
+            /** Choices */
+            choices?: string[] | null;
+            /** Label */
+            label: string;
+            /** Name */
+            name: string;
+        };
+        /**
          * NoteOut
          * @description A Note.
          */
@@ -406,22 +424,35 @@ export interface components {
             state: "open" | "answered" | "cleared";
             /** Target Project Id */
             target_project_id: number | null;
-            /** Target Repo */
-            target_repo: string | null;
             /** Task Id */
             task_id: number | null;
             /** Title */
             title: string;
         };
         /**
+         * NoteRequest
+         * @description A Request a Note response submits as the owner: its type name and payload.
+         */
+        NoteRequest: {
+            /** Payload */
+            payload: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Type */
+            type: string;
+        };
+        /**
          * NoteResponse
          * @description One response a Note accepts; `takes_text` means the answer needs text.
+         *
+         *     Answering with a response that carries a `request` submits that Request.
          */
         NoteResponse: {
             /** Id */
             id: string;
             /** Label */
             label: string;
+            request?: components["schemas"]["NoteRequest"] | null;
             /**
              * Takes Text
              * @default false
@@ -486,13 +517,18 @@ export interface components {
         };
         /**
          * RaiseNoteIn
-         * @description The owner raises a Note: for a new Project (`repo`) or about one.
+         * @description The owner raises a Note: about a Project, or with the front door's `subject`.
          */
         RaiseNoteIn: {
             /** Project Id */
             project_id?: number | null;
-            /** Repo */
-            repo?: string | null;
+            /**
+             * Subject
+             * @default {}
+             */
+            subject: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
             /** Text */
             text: string;
         };
@@ -702,7 +738,7 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    get_config_api_config_get: {
+    list_apps_api_apps_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -717,7 +753,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ConfigOut"];
+                    "application/json": components["schemas"]["AppOut"][];
                 };
             };
         };

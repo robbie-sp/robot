@@ -18,7 +18,12 @@ from core.work import (
 from development.context import design_doc_dir
 from development.manager.notes import empty_breakdown_note, info_note
 from development.manager.schedule import AWAITING_ANSWER_KINDS
-from development.models import DevProjectRow, DevProjectSubject, project_id_of
+from development.models import (
+    DevProjectRow,
+    DevProjectSubject,
+    OwnerNoteSubject,
+    project_id_of,
+)
 from development.outcomes import ProjectPlanOutcome
 from development.slug import slugify
 from development.steps import StepInput
@@ -87,21 +92,21 @@ def _create_project(
 def owner_note(
     manager: Manager, db: Session, _fact: FactRow, raised: NoteRaised
 ) -> None:
-    """Start a plan Step for an owner's Note, creating its Project if new."""
+    """Start a plan Step for an owner's Note.
+
+    A Note about a Project revisits its plan; any other creates a Project for
+    the repo its `subject` names.
+    """
     text = raised.body_md
-    if raised.target_repo is not None:
-        project_id = _create_project(
-            manager, db, raised.note_id, raised.target_repo, text
-        )
-        inp = StepInput(owner_text=text, breakdown=True)
-        reason = "Project created"
-    elif raised.target_project_id is not None:
+    if raised.target_project_id is not None:
         project_id = raised.target_project_id
         inp = StepInput(owner_text=text, owner_asked=True)
         reason = "Project plan Step started"
     else:
-        msg = f"owner Note {raised.note_id} names no target"
-        raise ValueError(msg)
+        repo = OwnerNoteSubject.model_validate(raised.subject).repo
+        project_id = _create_project(manager, db, raised.note_id, repo, text)
+        inp = StepInput(owner_text=text, breakdown=True)
+        reason = "Project created"
     manager.start_step(db, "plan", project_id, None, inp)
     manager.submit(
         db,

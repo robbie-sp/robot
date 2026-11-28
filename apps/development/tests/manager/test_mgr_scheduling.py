@@ -166,7 +166,7 @@ def test_pump_after_fact_without_reaction(dev):
                 project_id=project_id,
                 task_id=None,
                 request_id=None,
-                target_repo=None,
+                subject={},
                 target_project_id=None,
             ),
             FactContext(

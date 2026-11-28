@@ -18,7 +18,6 @@ function note(id: number, kind: NoteOut["kind"], overrides: Partial<NoteOut> = {
     request_id: null,
     state: "open",
     answer: null,
-    target_repo: null,
     target_project_id: null,
     link: null,
     ...overrides,

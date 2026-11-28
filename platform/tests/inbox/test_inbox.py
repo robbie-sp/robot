@@ -1,6 +1,7 @@
 import pytest
 from sqlalchemy import select
 
+from core.client.requests import CoreRestartRequested
 from core.config import Config
 from core.db import transaction
 from core.history import FactContext, FactRow
@@ -11,6 +12,7 @@ from core.inbox import (
     NoteClearRequested,
     NoteNotOpen,
     NoteRaiseRequested,
+    NoteRequest,
     NoteResponse,
     NoteRow,
     register,
@@ -40,8 +42,8 @@ class InboxGatedRequested(Request):
         return "merge_pr"
 
 
-def active_only(active_ids):
-    return lambda _db, project_id: project_id in active_ids
+def active_projects(apps_by_id):
+    return lambda _db, project_id: apps_by_id.get(project_id)
 
 
 @pytest.fixture(autouse=True)
@@ -53,7 +55,7 @@ def calls(monkeypatch, router):
     )
     register_route(router)
     apps = load_apps(Config(apps={FRONT_DOOR: {"repos": REPOS}}))
-    register(router, apps, FRONT_DOOR, active_only({7}))
+    register(router, apps, FRONT_DOOR, active_projects({7: FRONT_DOOR, 9: "elsewhere"}))
     return handled
 
 
@@ -92,6 +94,7 @@ def test_manager_raises_review_note(engine, router):
             "id": "request_changes",
             "label": "Request changes",
             "takes_text": True,
+            "request": None,
         }
         assert fact_types(db) == [
             "NoteRaiseRequested",
@@ -226,7 +229,7 @@ def owner_note(**target):
 
 def test_owner_note_routed_to_front_door(engine, router):
     with transaction(engine) as db:
-        router.submit(db, owner_note(target_repo="robbie-sp/robot"), OWNER)
+        router.submit(db, owner_note(subject={"repo": "robbie-sp/robot"}), OWNER)
         note = db.get_one(NoteRow, 1)
         assert (note.app, note.kind, note.state, note.raised_by) == (
             FRONT_DOOR,
@@ -234,9 +237,16 @@ def test_owner_note_routed_to_front_door(engine, router):
             "open",
             "owner",
         )
-        assert note.target_repo == "robbie-sp/robot"
+        raised = db.scalars(select(FactRow).where(FactRow.type == "NoteRaised")).one()
+        assert raised.payload["subject"] == {"repo": "robbie-sp/robot"}
         router.submit(db, owner_note(target_project_id=7), OWNER)
         assert db.get_one(NoteRow, 5).target_project_id == 7
+
+
+def test_owner_note_about_project_goes_to_its_app(engine, router):
+    with transaction(engine) as db:
+        router.submit(db, owner_note(target_project_id=9), OWNER)
+        assert db.get_one(NoteRow, 1).app == "elsewhere"
 
 
 def test_owner_note_inactive_project_rejected(engine, router):
@@ -244,21 +254,77 @@ def test_owner_note_inactive_project_rejected(engine, router):
         router.submit(db, owner_note(target_project_id=8), OWNER)
 
 
-def test_owner_note_unknown_repo_rejected(engine, router):
-    with transaction(engine) as db, pytest.raises(InvalidOwnerNote):
-        router.submit(db, owner_note(target_repo="someone/else"), OWNER)
+def test_owner_note_for_unconfigured_repo_rejected(engine, router):
+    with pytest.raises(InvalidOwnerNote), transaction(engine) as db:
+        router.submit(db, owner_note(subject={"repo": "x/y"}), OWNER)
+    with transaction(engine) as db:
+        assert fact_types(db) == []
 
 
-def test_owner_note_needs_exactly_one_target(engine, router):
+def test_owner_note_needs_a_subject_or_a_project(engine, router):
     with transaction(engine) as db:
         with pytest.raises(InvalidOwnerNote):
             router.submit(db, owner_note(), OWNER)
         with pytest.raises(InvalidOwnerNote):
             router.submit(
                 db,
-                owner_note(target_repo="robbie-sp/robot", target_project_id=7),
+                owner_note(subject={"repo": "robbie-sp/robot"}, target_project_id=7),
                 OWNER,
             )
+
+
+def restart_note():
+    return NoteRaiseRequested(
+        kind="decide",
+        title="Restart?",
+        body_md="Core changed.",
+        responses=[
+            NoteResponse(
+                id="restart_now",
+                label="Restart now",
+                request=NoteRequest(type="CoreRestartRequested", payload={}),
+            ),
+            NoteResponse(id="later", label="Later"),
+        ],
+    )
+
+
+def test_response_request_submitted_as_owner(engine, router):
+    restarts = []
+    router.register(
+        CoreRestartRequested, lambda _db, row, _request: restarts.append(row.principal)
+    )
+    with transaction(engine) as db:
+        router.submit(db, restart_note(), MANAGER)
+        router.submit(db, restart_note(), MANAGER)
+        router.submit(db, NoteAnswerRequested(note_id=5, response="later"), OWNER)
+        assert restarts == []
+        router.submit(db, NoteAnswerRequested(note_id=1, response="restart_now"), OWNER)
+        restart = db.scalars(
+            select(FactRow).where(FactRow.type == "CoreRestartRequested")
+        ).one()
+        assert restart.principal == "owner"
+        assert db.get_one(RequestRow, restart.id).state == "done"
+    assert restarts == ["owner"]
+
+
+def test_response_request_scope_checked(engine, router):
+    note = NoteRaiseRequested(
+        kind="decide",
+        title="Merge?",
+        body_md="Merge it.",
+        responses=[
+            NoteResponse(
+                id="merge",
+                label="Merge",
+                request=NoteRequest(type="InboxGatedRequested", payload={}),
+            )
+        ],
+    )
+    with transaction(engine) as db:
+        router.submit(db, note, MANAGER)
+        with pytest.raises(ScopeDenied):
+            router.submit(db, NoteAnswerRequested(note_id=1, response="merge"), OWNER)
 
 
 def test_register_completes_inbox_scope(router):

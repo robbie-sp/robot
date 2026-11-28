@@ -11,7 +11,8 @@ export type TaskDetailOut = Schemas["TaskDetailOut"];
 export type StepOut = Schemas["StepOut"];
 export type SessionOut = Schemas["SessionOut"];
 export type SessionLogEntry = Schemas["SessionLogEntry"];
-export type ConfigOut = Schemas["ConfigOut"];
+export type AppOut = Schemas["AppOut"];
+export type NoteField = Schemas["NoteField"];
 export type HealthOut = Schemas["HealthOut"];
 
 const RECONNECT_MS = 2000;

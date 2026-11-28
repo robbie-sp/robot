@@ -28,7 +28,7 @@ def make_services(tmp_path, fake_github):
 def test_build_services_creates_runtime_directories(tmp_path, fake_github):
     s = make_services(tmp_path, fake_github)
     runtime = tmp_path / "runtime"
-    for sub in ("artifacts/sessions", "repos", "worktrees"):
+    for sub in ("artifacts/sessions", "worktrees"):
         assert (runtime / sub).is_dir()
     assert (runtime / "core.db").exists()
     s.engine.dispose()

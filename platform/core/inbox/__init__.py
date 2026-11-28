@@ -12,6 +12,7 @@ from core.inbox.notes import (
     NoteClearRequested,
     NoteRaised,
     NoteRaiseRequested,
+    NoteRequest,
     NoteResponse,
 )
 from core.inbox.register import register
@@ -27,6 +28,7 @@ __all__ = [
     "NoteNotOpen",
     "NoteRaiseRequested",
     "NoteRaised",
+    "NoteRequest",
     "NoteResponse",
     "NoteRow",
     "register",

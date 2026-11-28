@@ -11,7 +11,7 @@ from core.work import (
     ProjectCreateRequested,
     ProjectRow,
     TaskRow,
-    project_is_active,
+    active_project_app,
 )
 
 ECHO = FactContext(principal="manager:echo", app="echo")
@@ -52,14 +52,14 @@ def test_project_created_holds_only_core_fields(engine, router):
         assert db.scalars(select(TaskRow)).all() == []
 
 
-def test_project_is_active(engine, router):
+def test_active_project_app(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)
-        assert project_is_active(db, project_id)
-        assert not project_is_active(db, project_id + 1000)
+        assert active_project_app(db, project_id) == "development"
+        assert active_project_app(db, project_id + 1000) is None
         router.submit(db, ProjectCompleteRequested(project_id=project_id), MANAGER)
         assert db.get_one(ProjectRow, project_id).state == "done"
-        assert not project_is_active(db, project_id)
+        assert active_project_app(db, project_id) is None
 
 
 def test_project_abandon_marks_project_abandoned(engine, router):
@@ -69,7 +69,7 @@ def test_project_abandon_marks_project_abandoned(engine, router):
             db, ProjectAbandonRequested(project_id=project_id, reason="no"), OWNER
         )
         assert db.get_one(ProjectRow, project_id).state == "abandoned"
-        assert not project_is_active(db, project_id)
+        assert active_project_app(db, project_id) is None
         states = set(db.scalars(select(TaskRow.state)))
         assert states == {"abandoned"}
 

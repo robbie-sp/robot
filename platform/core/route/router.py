@@ -60,11 +60,19 @@ class Router:
             self._validators[request_type] = validate
 
     def assert_complete(self) -> None:
-        """Raise if any Request type in `SCOPE` has no registered handler."""
+        """Raise unless `SCOPE` and the registered handlers name the same types.
+
+        Every Request type in `SCOPE` needs a handler, and every type with a
+        handler needs a `SCOPE` entry.
+        """
         registered = {request_type.__name__ for request_type in self._handlers}
         missing = sorted(set(SCOPE) - registered)
         if missing:
             msg = f"Request types without a handler: {', '.join(missing)}"
+            raise ValueError(msg)
+        unscoped = sorted(registered - set(SCOPE))
+        if unscoped:
+            msg = f"Request types without a scope: {', '.join(unscoped)}"
             raise ValueError(msg)
 
     def submit(

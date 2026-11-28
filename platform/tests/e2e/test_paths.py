@@ -38,7 +38,7 @@ def one_task_scenario(**kinds):
 async def start_project(cut):
     """Raise the Note for a new Project and approve its breakdown."""
     raised = await cut.api.post(
-        "/api/notes", json={"text": "Project: demo", "repo": REPO}
+        "/api/notes", json={"text": "Project: demo", "subject": {"repo": REPO}}
     )
     raised.raise_for_status()
     await cut.answer((await cut.open_note(title_contains="Plan for")).id, "approve")

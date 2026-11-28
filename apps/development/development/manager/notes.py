@@ -2,7 +2,8 @@
 
 from typing import TYPE_CHECKING
 
-from core.inbox import NoteRaiseRequested, NoteResponse
+from core.client.requests import CoreRestartRequested
+from core.inbox import NoteRaiseRequested, NoteRequest, NoteResponse
 from development.manager.plan_render import render_plan_change
 from development.outcomes import TaskPlanOutcome
 
@@ -28,7 +29,11 @@ ABANDON_TASK = NoteResponse(id="abandon_task", label="Abandon task")
 ANSWER = NoteResponse(id="answer", label="Answer", takes_text=True)
 RETRY = NoteResponse(id="retry", label="Retry")
 GUIDANCE = NoteResponse(id="guidance", label="Reply with guidance", takes_text=True)
-RESTART_NOW = NoteResponse(id="restart_now", label="Restart now")
+RESTART_NOW = NoteResponse(
+    id="restart_now",
+    label="Restart now",
+    request=NoteRequest(type=CoreRestartRequested.__name__, payload={}),
+)
 LATER = NoteResponse(id="later", label="Later")
 ACKNOWLEDGE = NoteResponse(id="acknowledge", label="Acknowledge")
 

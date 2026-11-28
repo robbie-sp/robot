@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Literal
 from sqlalchemy import or_, select
 
 from core.client.schemas import (
+    AppOut,
     FactOut,
     ItemOut,
     NoteOut,
@@ -26,6 +27,18 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from core.registry import InstalledApp
+
+
+def apps(apps: Mapping[str, InstalledApp], front_door: str) -> list[AppOut]:
+    """Return each installed app with the fields of an owner Note raised to it."""
+    return [
+        AppOut(
+            name=name,
+            note_fields=installed.runtime.owner_note_fields(apps),
+            front_door=name == front_door,
+        )
+        for name, installed in apps.items()
+    ]
 
 
 def notes(db: Session, state: Literal["open", "all"]) -> list[NoteOut]:

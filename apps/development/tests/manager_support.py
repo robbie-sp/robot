@@ -117,7 +117,7 @@ class Dev:
                 kind=None,
                 title=text.splitlines()[0],
                 body_md=text,
-                target_repo=repo,
+                subject={} if repo is None else {"repo": repo},
                 target_project_id=project_id,
             )
         )

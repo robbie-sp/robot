@@ -18,7 +18,6 @@ function note(id: number, state: NoteOut["state"] = "open"): NoteOut {
     request_id: null,
     state,
     answer: null,
-    target_repo: null,
     target_project_id: null,
     link: null,
   };

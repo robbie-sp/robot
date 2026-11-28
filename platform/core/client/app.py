@@ -18,7 +18,7 @@ from core.client.requests import CoreRestartRequested
 from core.client.schemas import (
     AbandonIn,
     AnswerNoteIn,
-    ConfigOut,
+    AppOut,
     HealthOut,
     NoteOut,
     ProjectDetailOut,
@@ -173,7 +173,7 @@ def _note_routes(app: FastAPI, services: Services) -> None:
                     kind=None,
                     title=text.splitlines()[0],
                     body_md=body.text,
-                    target_repo=body.repo,
+                    subject=body.subject,
                     target_project_id=body.project_id,
                 ),
                 FactContext(principal=OWNER),
@@ -185,16 +185,13 @@ def _note_routes(app: FastAPI, services: Services) -> None:
         with services.transaction() as db:
             if db.get(NoteRow, note_id) is None:
                 _not_found("Note", note_id)
-            ctx = FactContext(principal=OWNER)
             router.submit(
                 db,
                 NoteAnswerRequested(
                     note_id=note_id, response=body.response, text=body.text
                 ),
-                ctx,
+                FactContext(principal=OWNER),
             )
-            if body.response == "restart_now":
-                router.submit(db, CoreRestartRequested(), ctx)
             return NoteOut.model_validate(db.get_one(NoteRow, note_id))
 
 
@@ -280,13 +277,9 @@ def _core_routes(
     notifier: Notifier,
     stopped_subscribers: Mapping[str, str],
 ) -> None:
-    @app.get("/api/config")
-    def get_config() -> ConfigOut:
-        fields = services.apps[services.front_door].runtime.owner_note_fields(
-            services.apps
-        )
-        repos = next((f.choices or [] for f in fields if f.name == "repo"), [])
-        return ConfigOut(repos=repos)
+    @app.get("/api/apps")
+    def list_apps() -> list[AppOut]:
+        return queries.apps(services.apps, services.front_door)
 
     @app.get("/api/health")
     def get_health() -> HealthOut:

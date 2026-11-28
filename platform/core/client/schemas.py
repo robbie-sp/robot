@@ -4,7 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from core.inbox import Kind, NoteResponse  # noqa: TC001
-from core.registry import Detail  # noqa: TC001
+from core.registry import Detail, NoteField  # noqa: TC001
 from core.sources import TrustLevel  # noqa: TC001
 
 
@@ -14,10 +14,15 @@ class Out(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class ConfigOut(Out):
-    """What the client needs of the configuration."""
+class AppOut(BaseModel):
+    """An installed app: the fields of an owner Note raised to it.
 
-    repos: list[str]
+    `front_door` marks the app that receives owner Notes not about a Project.
+    """
+
+    name: str
+    note_fields: list[NoteField]
+    front_door: bool
 
 
 class HealthOut(BaseModel):
@@ -50,7 +55,6 @@ class NoteOut(Out):
     request_id: int | None
     state: Literal["open", "answered", "cleared"]
     answer: NoteAnswerOut | None
-    target_repo: str | None
     target_project_id: int | None
     link: str | None
 
@@ -181,11 +185,11 @@ class SessionLogEntry(BaseModel):
 
 
 class RaiseNoteIn(BaseModel):
-    """The owner raises a Note: for a new Project (`repo`) or about one."""
+    """The owner raises a Note: about a Project, or with the front door's `subject`."""
 
     text: str
-    repo: str | None = None
     project_id: int | None = None
+    subject: dict[str, JsonValue] = {}
 
 
 class AnswerNoteIn(BaseModel):

@@ -1,3 +1,4 @@
+from core.inbox import NoteRequest
 from core.tools.github import PrMergeRequested
 from core.work import (
     PlanChange,
@@ -190,4 +191,8 @@ def test_steer_failure_restart_info_notes():
         ["restart_now", "later"],
         2,
     )
+    assert restart.responses[0].request == NoteRequest(
+        type="CoreRestartRequested", payload={}
+    )
+    assert restart.responses[1].request is None
     assert (info.kind, ids(info), info.title) == ("info", ["acknowledge"], "Merged: B")

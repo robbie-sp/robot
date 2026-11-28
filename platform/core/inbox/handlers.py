@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from core.history import FactRow, append, ctx_of
+from core.history import FACT_TYPES, FactRow, append, ctx_of
 from core.inbox.models import NoteRow
 from core.inbox.notes import (
     NoteAnswered,
@@ -9,6 +9,7 @@ from core.inbox.notes import (
     NoteClearRequested,
     NoteRaised,
     NoteRaiseRequested,
+    NoteRequest,
     NoteResponse,
 )
 from core.route import Request, Router
@@ -33,7 +34,7 @@ class InvalidNoteResponse(ValueError):  # noqa: N818
 
 
 class InvalidOwnerNote(ValueError):  # noqa: N818
-    """An owner Note names no valid target, or more than one."""
+    """An owner Note's subject is invalid, or its Project is not active."""
 
 
 def _open_note(db: Session, note_id: int) -> NoteRow:
@@ -51,35 +52,43 @@ def _expect[R: Request](request: Request, request_type: type[R]) -> R:
     return request
 
 
+def _carried_request(note_request: NoteRequest) -> Request:
+    """Build the Request a Note response carries from its type name and payload."""
+    request = FACT_TYPES[note_request.type].model_validate(note_request.payload)
+    if not isinstance(request, Request):
+        msg = f"{note_request.type} is not a Request"
+        raise TypeError(msg)
+    return request
+
+
 def make_raise_handler(
     apps: Mapping[str, InstalledApp],
     front_door: str,
-    project_is_active: Callable[[Session, int], bool],
+    active_project_app: Callable[[Session, int], str | None],
 ) -> Callable[[Session, FactRow, Request], None]:
-    """Build the NoteRaiseRequested handler; owner Notes go to the `front_door` app.
+    """Build the NoteRaiseRequested handler.
 
-    The front-door app's runtime checks an owner Note's `target_repo`.
+    An owner Note about a Project goes to that Project's app. Any other goes to
+    the `front_door` app, whose runtime first checks the Note's `subject`.
     """
 
-    def check_owner_target(db: Session, request: NoteRaiseRequested) -> None:
-        if (request.target_repo is None) == (request.target_project_id is None):
-            msg = "an owner Note needs exactly one of target_repo and target_project_id"
+    def owner_note_app(db: Session, request: NoteRaiseRequested) -> str:
+        if request.target_project_id is None:
+            apps[front_door].runtime.check_owner_note(db, request.subject, apps)
+            return front_door
+        if request.subject:
+            msg = "an owner Note about a Project takes no subject"
             raise InvalidOwnerNote(msg)
-        if request.target_repo is not None:
-            apps[front_door].runtime.check_owner_note(
-                db, {"repo": request.target_repo}, apps
-            )
-        if request.target_project_id is not None and not project_is_active(
-            db, request.target_project_id
-        ):
+        app = active_project_app(db, request.target_project_id)
+        if app is None:
             msg = f"Project {request.target_project_id} is not active"
             raise InvalidOwnerNote(msg)
+        return app
 
     def raise_note(db: Session, row: FactRow, request: Request) -> None:
         raise_request = _expect(request, NoteRaiseRequested)
         if row.principal == OWNER:
-            check_owner_target(db, raise_request)
-            app = front_door
+            app = owner_note_app(db, raise_request)
         elif row.app is None:
             msg = "a Manager's Note needs an app"
             raise ValueError(msg)
@@ -100,7 +109,7 @@ def make_raise_handler(
                 project_id=raise_request.project_id,
                 task_id=raise_request.task_id,
                 request_id=raise_request.request_id,
-                target_repo=raise_request.target_repo,
+                subject=raise_request.subject,
                 target_project_id=raise_request.target_project_id,
             ),
             ctx_of(row, INBOX_PRINCIPAL, request_id=row.id),
@@ -110,7 +119,11 @@ def make_raise_handler(
 
 
 def make_answer_handler(router: Router) -> Callable[[Session, FactRow, Request], None]:
-    """Build the NoteAnswerRequested handler, deciding the held Request via `router`."""
+    """Build the NoteAnswerRequested handler, submitting and deciding via `router`.
+
+    A response that carries a Request submits it as the owner; a Note that
+    holds a Request approves it on "approve" and declines it otherwise.
+    """
 
     def answer(db: Session, row: FactRow, request: Request) -> None:
         answer_request = _expect(request, NoteAnswerRequested)
@@ -119,7 +132,8 @@ def make_answer_handler(router: Router) -> Callable[[Session, FactRow, Request],
         if answer_request.response not in responses:
             msg = f"{answer_request.response} is not a response of Note {note.id}"
             raise InvalidNoteResponse(msg)
-        takes_text = responses[answer_request.response].takes_text
+        response = responses[answer_request.response]
+        takes_text = response.takes_text
         if takes_text != (answer_request.text is not None):
             msg = f"response {answer_request.response} {
                 'needs' if takes_text else 'takes no'
@@ -134,6 +148,8 @@ def make_answer_handler(router: Router) -> Callable[[Session, FactRow, Request],
             ),
             ctx_of(row, INBOX_PRINCIPAL, request_id=row.id),
         )
+        if response.request is not None:
+            router.submit(db, _carried_request(response.request), ctx_of(row, OWNER))
         if note.request_id is not None:
             if answer_request.response == "approve":
                 router.approve(db, note.request_id)

@@ -59,7 +59,7 @@ async def test_full_project(start_core):
     async with start_core(SCENARIO) as cut:
         # 1. Raise a Note, then approve the breakdown.
         raised = await cut.api.post(
-            "/api/notes", json={"text": "Project: demo", "repo": REPO}
+            "/api/notes", json={"text": "Project: demo", "subject": {"repo": REPO}}
         )
         raised.raise_for_status()
         breakdown_note = await cut.open_note(kind="review", title_contains="Plan for")

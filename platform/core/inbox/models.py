@@ -28,7 +28,6 @@ class NoteRow(Base):
     request_id: Mapped[int | None]
     state: Mapped[str] = mapped_column(String)
     answer: Mapped[dict[str, Any] | None] = mapped_column(JSON)
-    target_repo: Mapped[str | None] = mapped_column(String)
     target_project_id: Mapped[int | None]
     link: Mapped[str | None] = mapped_column(String)
 
@@ -50,7 +49,6 @@ def _project_raised(db: Session, _row: FactRow, payload: NoteRaised) -> None:
             request_id=payload.request_id,
             state="open",
             answer=None,
-            target_repo=payload.target_repo,
             target_project_id=payload.target_project_id,
             link=None,
         )

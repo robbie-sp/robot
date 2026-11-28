@@ -1,28 +1,70 @@
 import { useState } from "react";
-import { type ConfigOut, type NoteOut, type ProjectOut, post, useLiveQuery } from "../client";
+import { type AppOut, type NoteField, type NoteOut, type ProjectOut, post, useLiveQuery } from "../client";
 
 const NEW_PROJECT = "new";
 
-/** Raise a Note for a new Project (repo) or about an active Project. */
+/** The value of each note field: what the owner chose, else its first choice, else empty. */
+export function subjectOf(fields: NoteField[], chosen: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(fields.map((field) => [field.name, chosen[field.name] ?? field.choices?.[0] ?? ""]));
+}
+
+/** The front-door app's note fields: a field with choices as a select, any other as a text input. */
+export function NoteFields({
+  fields,
+  values,
+  onChange,
+}: {
+  fields: NoteField[];
+  values: Record<string, string>;
+  onChange: (name: string, value: string) => void;
+}) {
+  return (
+    <>
+      {fields.map((field) =>
+        field.choices ? (
+          <select
+            key={field.name}
+            className="input"
+            title={field.label}
+            value={values[field.name]}
+            onChange={(event) => onChange(field.name, event.target.value)}
+          >
+            {field.choices.map((choice) => (
+              <option key={choice}>{choice}</option>
+            ))}
+          </select>
+        ) : (
+          <input
+            key={field.name}
+            className="input"
+            placeholder={field.label}
+            value={values[field.name]}
+            onChange={(event) => onChange(field.name, event.target.value)}
+          />
+        ),
+      )}
+    </>
+  );
+}
+
+/** Raise a Note about an active Project, or to the front-door app with its note fields. */
 export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose: () => void }) {
-  const config = useLiveQuery<ConfigOut>("/api/config");
+  const apps = useLiveQuery<AppOut[]>("/api/apps");
   const projects = useLiveQuery<ProjectOut[]>("/api/projects");
   const [target, setTarget] = useState(projectId === undefined ? NEW_PROJECT : String(projectId));
-  const [repo, setRepo] = useState<string | undefined>(undefined);
+  const [chosen, setChosen] = useState<Record<string, string>>({});
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const repos = config.data?.repos ?? [];
+  const fields = apps.data?.find((app) => app.front_door)?.note_fields ?? [];
+  const subject = subjectOf(fields, chosen);
   const activeProjects = (projects.data ?? []).filter((p) => p.state === "active");
 
   async function submit() {
     setBusy(true);
     setError(null);
-    const body =
-      target === NEW_PROJECT
-        ? { text, repo: repo ?? repos[0] }
-        : { text, project_id: Number(target) };
+    const body = target === NEW_PROJECT ? { text, subject } : { text, project_id: Number(target) };
     try {
       const note = await post<NoteOut>("/api/notes", body);
       onClose();
@@ -61,11 +103,11 @@ export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose:
               ))}
             </select>
             {target === NEW_PROJECT && (
-              <select className="input" value={repo ?? repos[0] ?? ""} onChange={(event) => setRepo(event.target.value)}>
-                {repos.map((r) => (
-                  <option key={r}>{r}</option>
-                ))}
-              </select>
+              <NoteFields
+                fields={fields}
+                values={subject}
+                onChange={(name, value) => setChosen({ ...chosen, [name]: value })}
+              />
             )}
             <span className="sp" />
             <button className="btn ghost" onClick={onClose}>

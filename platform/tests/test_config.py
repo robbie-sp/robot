@@ -33,6 +33,8 @@ def test_implementation_defaults(tmp_path):
     assert c.core_repo == "robbie-sp/robot"
     assert c.pi_command == ["pi"]
     assert c.gh_bin == "gh"
+    assert c.gh_timeout_s == 120
+    assert c.git_timeout_s == 600
     assert c.git_remote_template == "https://github.com/{repo}.git"
     assert c.git_user_name == "robot"
     assert c.git_user_email == "13321909+robbie-sp@users.noreply.github.com"

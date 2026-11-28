@@ -4,6 +4,9 @@
 State is JSON in $FAKE_GH_ROOT/state.json under an flock; the bare repos are
 $FAKE_GH_ROOT/remotes/<owner>/<name>.git. Standalone: stdlib and git only.
 A `refuse_next_merge` error in the state fails the next `pr merge`, once.
+$FAKE_GH_HANG_S makes every invocation sleep that many seconds first; the
+`GIT_TERMINAL_PROMPT` and `GH_PROMPT_DISABLED` values it was started with are
+written to $FAKE_GH_ENV_LOG as JSON, when that is set.
 """
 
 import fcntl
@@ -13,6 +16,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -232,6 +236,11 @@ def cmd_api(args):
 
 
 def main(argv):
+    env_log = os.environ.get("FAKE_GH_ENV_LOG")
+    if env_log is not None:
+        names = ("GIT_TERMINAL_PROMPT", "GH_PROMPT_DISABLED")
+        Path(env_log).write_text(json.dumps({n: os.environ.get(n) for n in names}))
+    time.sleep(float(os.environ.get("FAKE_GH_HANG_S", "0")))
     commands = {
         ("pr", "create"): cmd_pr_create,
         ("pr", "view"): cmd_pr_view,

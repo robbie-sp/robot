@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -8,8 +9,27 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _run(command: list[str]) -> str:
-    result = subprocess.run(command, capture_output=True, text=True, check=False)
+NO_PROMPTS_ENV = {"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
+
+
+def _completed(command: list[str], timeout_s: int) -> subprocess.CompletedProcess[str]:
+    """Run `command` with prompts disabled; a run past `timeout_s` is an error."""
+    try:
+        return subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=timeout_s,
+            env=os.environ | NO_PROMPTS_ENV,
+        )
+    except subprocess.TimeoutExpired as timed_out:
+        msg = f"{' '.join(command)} timed out after {timeout_s}s"
+        raise GitHubError(msg) from timed_out
+
+
+def _run(command: list[str], timeout_s: int) -> str:
+    result = _completed(command, timeout_s)
     if result.returncode != 0:
         msg = f"{' '.join(command)} failed ({result.returncode}): {result.stderr}"
         raise GitHubError(msg)
@@ -33,19 +53,24 @@ def _json_documents(output: str) -> list[Any]:
 class GhCli:
     """The GitHub Tool over the `gh` and `git` executables."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         runtime_dir: Path,
         gh_bin: str,
         remote_template: str,
         git_name: str,
         git_email: str,
+        *,
+        gh_timeout_s: int,
+        git_timeout_s: int,
     ) -> None:
         self._repos_dir = runtime_dir / "repos"
         self._gh_bin = gh_bin
         self._remote_template = remote_template
         self._git_name = git_name
         self._git_email = git_email
+        self._gh_timeout_s = gh_timeout_s
+        self._git_timeout_s = git_timeout_s
 
     def ensure_clone(self, repo: str) -> Path:
         """Clone `repo` if it is not cloned yet; return the clone's path."""
@@ -58,7 +83,8 @@ class GhCli:
                     "clone",
                     self._remote_template.format(repo=repo),
                     str(clone),
-                ]
+                ],
+                self._git_timeout_s,
             )
             self._git(clone, "config", "user.name", self._git_name)
             self._git(clone, "config", "user.email", self._git_email)
@@ -216,17 +242,17 @@ class GhCli:
             )
 
     def _ref_exists(self, clone: Path, ref: str) -> bool:
-        result = subprocess.run(
+        result = _completed(
             ["git", "-C", str(clone), "show-ref", "--verify", "--quiet", ref],
-            check=False,
+            self._git_timeout_s,
         )
         return result.returncode == 0
 
     def _git(self, path: Path, *args: str) -> str:
-        return _run(["git", "-C", str(path), *args])
+        return _run(["git", "-C", str(path), *args], self._git_timeout_s)
 
     def _gh(self, *args: str) -> str:
-        return _run([self._gh_bin, *args])
+        return _run([self._gh_bin, *args], self._gh_timeout_s)
 
     def _gh_json(self, *args: str) -> dict[str, Any]:
         return json.loads(self._gh(*args))

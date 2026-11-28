@@ -36,6 +36,8 @@ class Config(BaseModel):
     core_repo: str = "robbie-sp/robot"
     pi_command: list[str] = ["pi"]
     gh_bin: str = "gh"
+    gh_timeout_s: int = 120
+    git_timeout_s: int = 600
     git_remote_template: str = "https://github.com/{repo}.git"
     git_user_name: str = "robot"
     git_user_email: str = "13321909+robbie-sp@users.noreply.github.com"

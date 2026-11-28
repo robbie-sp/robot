@@ -76,6 +76,8 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
             config.git_remote_template,
             config.git_user_name,
             config.git_user_email,
+            gh_timeout_s=config.gh_timeout_s,
+            git_timeout_s=config.git_timeout_s,
         )
     router = Router(Policy())
     inbox.register(router, apps, front_door, work.active_project_app)

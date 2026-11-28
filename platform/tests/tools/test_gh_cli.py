@@ -243,3 +243,33 @@ def test_pr_files_reads_every_page_of_the_files_api(tmp_path, fake_github, tool)
         "platform/b.py",
     ]
     assert tool.pr_files(REPO, number) == ["apps/a.py", "platform/b.py"]
+
+
+def test_hanging_gh_times_out(tmp_path, fake_github, monkeypatch):
+    fake_github.create_repo(REPO, {"README.md": "hello\n"})
+    tool = fake_github.tool(tmp_path / "runtime", gh_timeout_s=1)
+    monkeypatch.setenv("FAKE_GH_HANG_S", "30")
+    with pytest.raises(GitHubError, match="timed out after 1s"):
+        tool.pr_view(REPO, 1)
+
+
+def test_hanging_git_times_out(tmp_path, fake_github, monkeypatch):
+    fake_github.create_repo(REPO, {"README.md": "hello\n"})
+    hanging_git = tmp_path / "bin" / "git"
+    hanging_git.parent.mkdir()
+    hanging_git.write_text("#!/bin/sh\nsleep 30\n")
+    hanging_git.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{hanging_git.parent}{os.pathsep}{os.environ['PATH']}")
+    tool = fake_github.tool(tmp_path / "runtime", git_timeout_s=1)
+    with pytest.raises(GitHubError, match="timed out after 1s"):
+        tool.ensure_clone(REPO)
+
+
+def test_prompts_disabled(tmp_path, tool, monkeypatch):
+    env_log = tmp_path / "gh-env.json"
+    monkeypatch.setenv("FAKE_GH_ENV_LOG", str(env_log))
+    with pytest.raises(GitHubError, match="no pull requests found"):
+        tool.pr_view(REPO, 99)
+    recorded = json.loads(env_log.read_text())
+    assert recorded["GIT_TERMINAL_PROMPT"] == "0"
+    assert recorded["GH_PROMPT_DISABLED"] == "1"

@@ -51,7 +51,9 @@ class FakeGitHub:
             "FAKE_GH_ROOT": str(self.root),
         }
 
-    def tool(self, runtime_dir: Path) -> GhCli:
+    def tool(
+        self, runtime_dir: Path, gh_timeout_s: int = 120, git_timeout_s: int = 600
+    ) -> GhCli:
         """A `GhCli` that runs the fake `gh` and clones from the bare repos."""
         return GhCli(
             runtime_dir,
@@ -59,6 +61,8 @@ class FakeGitHub:
             remote_template=self.remote_template,
             git_name=AGENT_NAME,
             git_email=AGENT_EMAIL,
+            gh_timeout_s=gh_timeout_s,
+            git_timeout_s=git_timeout_s,
         )
 
     def create_repo(self, repo: str, files: dict[str, str]) -> None:

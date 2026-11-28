@@ -69,7 +69,7 @@ These govern the code as much as the architecture.
 | Network and auth | Tailscale only; Core never internet-exposed; WebAuthn for user presence on Authorise answers |
 | Push | Web Push (VAPID), payload end-to-end encrypted |
 | Views and Note bodies | A2UI 1.0 Views bound to named queries; Notes are markdown plus typed responses |
-| Stores | SQLite files, plain SQL, forward-only migrations; Knowledge in a separate private git repo of markdown |
+| Stores | SQLite files through SQLAlchemy, Alembic migrations; Knowledge in a separate private git repo of markdown |
 | Repos | Monorepo for platform and apps; separate Knowledge repo |
 | Deploy | Pull, sync, migrate, restart; rollback by previous commit and pre-migration copy |
 | Learning | An ordinary Learnings app, fed by Facts |
@@ -89,7 +89,7 @@ The specification's vocabulary is used throughout. These mechanism terms belong 
 | **Handler** | What carries out a Request and appends its result Facts: a Core component, a Tool, or an app task type |
 | **Principal** | Who a Request is made by: the owner, an app's Manager role, a work Session, a code Task, a Tool server, or a Core component |
 | **Domain request** | A Request an app publishes naming a need in its own terms, answered by every app that declares it handles that need |
-| **Gate** | A point an app declares where a change needs approval — a Tool call that changes the world, or a change to the app's own plan (specification §9); the unit autonomy is held in, per app |
+| **Gate** | Specification §9; the unit autonomy is held in, per app |
 | **Reader** | Code that sweeps one channel for new items, run by Sources |
 | **Code Task** | An internal job carried out by a Python function in an app package, with no agent — a sweep for things coming due, housekeeping |
 | **Staged Deliverable** | A Step's result held at a gate: a Deliverable prepared but not yet applied, such as a pull request not yet merged |
@@ -111,7 +111,7 @@ Each component has one responsibility.
 | **Registry** | Apps and their lifecycle state, declared capabilities, declared Health definitions, and channels |
 | **Ledger** | Records cost from usage and Tool-call Facts |
 | **History** | The log: append, the projectors that keep State tables in step with it, and cursor reads for subscribers (§6) |
-| **Scheduler** | Holds Triggers; when one fires, submits a Request to create a Task; applies each Trigger's missed-fire rule |
+| **Scheduler** | Holds Triggers; when one fires, submits a Request to create a Task or start a Step; applies each Trigger's missed-fire rule |
 | **Task engine** | Handles Task Requests: Task and Project state, blocking reasons, dates, performer and failure rules; requests Sessions and code runs for Ready Tasks; turns domain requests into child Tasks and gathers them; submits the Request to apply a staged Deliverable when it may be applied |
 | **Session runner** | Runs agent Sessions in containers and code Tasks as processes, within the concurrency limit; starts and restarts app Tool servers; assembles each Session's context; streams Attended Sessions to the PWA |
 | **Knowledge** | Handles Knowledge-change Requests (commits with provenance), maintains the search index, and provides scoped read-only mounts to the Session runner |
@@ -135,7 +135,7 @@ Every instruction travels one route, whoever issues it. Adapters at the edge —
   - *allow* — dispatches it to its handlers and returns the reply: synchronously for Tool and model calls; at once with the child Task ids for a domain request, whose results then arrive as Task state.
   - *deny* — raises the refusal to the caller.
   - *ask* — holds it (below). Only reactions (§8) and changes behind a gate (§9) are ever held; Tool and model calls are allowed or denied.
-- **Other Facts** record what happened as a result (`TaskCompleted`, `NoteAnswered`, `ToolCalled`, `RequestHeld`, `DeliverableApplied`); handlers append them. The State tables — Tasks, Notes, Projects and the rest of system State — are **projections**: each Fact's projector updates them **in the same transaction** as the append, and nothing else writes them, so a crash never separates a Fact from its effect. They are not rebuilt from the log, so History stays a record rather than the home of anything that must be remembered. Subscribers — Ledger, Ratchet, Monitoring, Notifier, the Task engine, and the Scheduler for event Triggers — are async tasks holding a cursor, woken after each commit and catching up from their cursor at startup. A subscriber that writes to `core.db` advances its cursor in the same transaction, so it processes each Fact exactly once; the Notifier may at worst send a duplicate push. A subscriber that raises stops at that Fact, without skipping or retrying; Monitoring reports it and a restart resumes from the cursor.
+- **Other Facts** record what happened as a result (`TaskCompleted`, `NoteAnswered`, `ToolCalled`, `RequestHeld`, `DeliverableApplied`); the Route and handlers append them. The State tables — Tasks, Notes, Projects and the rest of system State — are **projections**: each Fact's projector updates them **in the same transaction** as the append, and nothing else writes them, so a crash never separates a Fact from its effect. They are not rebuilt from the log, so History stays a record rather than the home of anything that must be remembered. Subscribers — Ledger, Ratchet, Monitoring, Notifier, the Task engine, and the Scheduler for event Triggers — are async tasks holding a cursor, woken after each commit and catching up from their cursor at startup. A subscriber that writes to `core.db` advances its cursor in the same transaction, so it processes each Fact exactly once; the Notifier may at worst send a duplicate push. A subscriber that raises stops at that Fact, without skipping or retrying; Monitoring reports it and a restart resumes from the cursor.
 
 **Held Requests.** When Policy says *ask*, the Route records `RequestHeld` and replies *held* at once; no caller waits. The Task the Request acts for becomes **Blocked on the owner**, and the Step whose result it carries is held at its gate — this is what approval is. The **leading app's Manager role** raises the Note: for work published as a domain request, the publishing app; otherwise the app whose Policy asked. Because absorption is deferred, this part of every Manager role is fixed code. The Note's accepted responses are owner Requests to approve or decline the held Request; the Route dispatches it on approval, or records the decline, and the Task engine moves the Task on. One approval covers what it holds: an approved change is not asked about again when it is applied.
 
@@ -210,7 +210,7 @@ A **sweep** of a channel starts in one of four ways: on a schedule, run by Sourc
 
 ## 9. Work
 
-**Triggers** create Tasks. Schedule, event and on-request Triggers are held in `core.db` and rebuilt at startup; event Triggers fire from the Scheduler's subscription to the log. Because rob-mini can be down, each Trigger declares a missed-fire rule; the default is to run once on recovery.
+**Triggers** create Tasks or start Steps. Schedule, event and on-request Triggers are held in `core.db` and rebuilt at startup; event Triggers fire from the Scheduler's subscription to the log. Because rob-mini can be down, each Trigger declares a missed-fire rule; the default is to run once on recovery.
 
 **Tasks** are performed by the owner, by an **agent** (through one or more Sessions) or by **code**. A code Task is reviewed code that cannot be talked into anything by what it reads, so it acts directly within the Tool calls its app declares, under Policy's capability scope, without passing a gate; what it does is recorded like any other change. For a Ready Task performed by the system, the Task engine requests a Session or a code run, which the Session runner starts within the concurrency limit. When the work fails, the failure is recorded and the task type's declared failure rule applies: back to Ready, Abandoned, or Blocked on the owner with a Note through the Manager.
 
@@ -318,7 +318,7 @@ Policy defaults seed Policy only when an app is first installed. An approved cha
 | **Artifacts** — ingested items, transcripts, staged Deliverables | Filesystem |
 | **Secrets** | A file readable only by Core's user; included in backups only encrypted |
 
-**Migrations.** Numbered plain-SQL files, applied in order at startup, tracked with SQLite's `user_version`. Forward-only: a database file is copied before migrating, and rollback restores that copy. Database access is plain SQL, no ORM.
+**Migrations.** Alembic revisions, applied at startup after copying the database file (`core.db.pre-<rev>`). Forward-only: rollback restores that copy. Database access is through SQLAlchemy.
 
 **Knowledge.** Markdown pages, organised by scope (platform, app, project, subject) and cross-linked in the manner of an LLM-maintained wiki. Front-matter carries scope, provenance (the Sessions and Notes it came from), when it was last confirmed, and status: **active** or **archived**, with a reason. Proposals the owner declines are recorded as **declined** so they are not proposed again. A Knowledge change is an ordinary staged Deliverable, reviewed in the Inbox and committed by the Knowledge component with its provenance. It is kept apart from the monorepo because it is personal data that changes constantly and should not trigger tests or deploys.
 
@@ -408,7 +408,7 @@ Not built now; each can be added without reshaping anything above.
 
 ## 21. Left to planning
 
-Libraries (web framework, async runtime, SQLite access, Web Push, WebAuthn), the PWA's framework around the A2UI React renderer, container image contents, the manifest, Request and Fact schemas, the first domain-request vocabulary and catalogue of gates, the platform A2UI catalog's first components, the Sources readers' verification details per channel, eval fixture format, backup and dead-man's-switch services, and all questions of delivery order and migration from the current system.
+Libraries (web framework, async runtime, Web Push, WebAuthn), the PWA's framework around the A2UI React renderer, container image contents, the manifest, Request and Fact schemas, the first domain-request vocabulary and catalogue of gates, the platform A2UI catalog's first components, the Sources readers' verification details per channel, eval fixture format, backup and dead-man's-switch services, and all questions of delivery order and migration from the current system.
 
 ---
 
@@ -437,4 +437,5 @@ Core and one app, Development, are built: `platform/`, `apps/development/` and `
 - **Polling.** GitHub is the only Source, swept every 10 minutes while a pull request is open.
 - **A localhost client.** A browser app at `localhost` with browser notifications, not a PWA over Tailscale with Web Push.
 - **A fixed-code front door.** The platform app's front door routes every owner-raised Note to Development.
+- **Deploy by restart Note.** `deploy/install.sh` installs Core; after a merge that changes Core, a Decide Note offers a restart (pull, sync, UI build, restart). There is no timer and no test gate before deploying.
 - **Not yet built:** the Ratchet, Knowledge, Evals, Monitoring, the Ledger beyond per-Session cost, the liveness delivery, the dead-man's switch and `doctor`. Triggers are not held as data.

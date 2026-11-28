@@ -123,7 +123,7 @@ Every app declares the following. This list is the platform's only interface to 
 | **Capabilities offered** | What it exposes for other apps to use |
 | **Triggers** | The standing rules by which work in this domain arises |
 | **Task types** | For each: its deliverable, the Steps it moves through, its cost of verification, and what should happen when it fails |
-| **Gates** | The points at which a change needs approval: a change to the world, or to the app's own plan |
+| **Gates** | The points at which Policy decides whether a change waits for the owner: a change to the world, or to the app's own plan |
 | **Policy defaults** | Starting autonomy per gate, and content-trust posture |
 | **Manager** | The judgement this app applies before spending the owner's attention |
 | **Evals** | The verification set, which must exist before any of the app's gates rises above the autonomy floor |
@@ -246,7 +246,7 @@ A **Capability** is something an app can use that it does not itself provide. Tw
 
 - **Tool** — the ability to reach or act on something outside the app. Has an authorisation, a scope, and a health: it can become **unavailable**.
 
-The changes a Tool can make to the world are simply its calls — send an email, add a calendar entry, merge a change. Where a change needs approval, its app declares a **gate** in front of it: a point where the change waits on Policy. A gate may equally stand in front of a change to the app's own plan, such as accepting a Task's plan. Reading passes no gate. A Task is broader: one piece of work may pass several gates, and Policy governs each gate separately.
+The changes a Tool can make to the world are simply its calls — send an email, add a calendar entry, merge a change. Where Policy decides whether a change waits for the owner, its app declares a **gate** in front of it. A gate may equally stand in front of a change to the app's own plan, such as accepting a Task's plan. Reading passes no gate. A Task is broader: one piece of work may pass several gates, and Policy governs each gate separately.
 - **Skill** — a procedure the system knows how to carry out. Has a version and a verification set: it can be **wrong**, but never unavailable.
 
 Both exist at two tiers:

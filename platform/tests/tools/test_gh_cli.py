@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 
 import pytest
 from fakes.github_state import AGENT_EMAIL, AGENT_NAME
@@ -257,12 +258,62 @@ def test_hanging_git_times_out(tmp_path, fake_github, monkeypatch):
     fake_github.create_repo(REPO, {"README.md": "hello\n"})
     hanging_git = tmp_path / "bin" / "git"
     hanging_git.parent.mkdir()
-    hanging_git.write_text("#!/bin/sh\nsleep 30\n")
+    hanging_git.write_text("#!/bin/sh\nexec sleep 30\n")
     hanging_git.chmod(0o755)
     monkeypatch.setenv("PATH", f"{hanging_git.parent}{os.pathsep}{os.environ['PATH']}")
     tool = fake_github.tool(tmp_path / "runtime", git_timeout_s=1)
     with pytest.raises(GitHubError, match="timed out after 1s"):
         tool.ensure_clone(REPO)
+
+
+def test_timed_out_clone_leaves_no_half_clone_to_reuse(
+    tmp_path, fake_github, monkeypatch
+):
+    fake_github.create_repo(REPO, {"README.md": "hello\n"})
+    real_path = os.environ["PATH"]
+    half_cloning_git = tmp_path / "bin" / "git"
+    half_cloning_git.parent.mkdir()
+    half_cloning_git.write_text(
+        "#!/bin/sh\nfor destination; do :; done\n"
+        'mkdir -p "$destination"\nexec sleep 30\n'
+    )
+    half_cloning_git.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{half_cloning_git.parent}{os.pathsep}{real_path}")
+    tool = fake_github.tool(tmp_path / "runtime", git_timeout_s=1)
+    with pytest.raises(GitHubError, match="timed out after 1s"):
+        tool.ensure_clone(REPO)
+    monkeypatch.setenv("PATH", real_path)
+    clone = tool.ensure_clone(REPO)
+    configured = subprocess.run(
+        ["git", "-C", str(clone), "config", "user.name"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert configured.stdout.strip() == AGENT_NAME
+
+
+def test_timed_out_git_leaves_no_process_behind(tmp_path, fake_github, monkeypatch):
+    fake_github.create_repo(REPO, {"README.md": "hello\n"})
+    grandchild_pid_file = tmp_path / "grandchild.pid"
+    hanging_git = tmp_path / "bin" / "git"
+    hanging_git.parent.mkdir()
+    hanging_git.write_text(
+        f"#!/bin/sh\nsleep 30 &\necho $! > {grandchild_pid_file}\nwait\n"
+    )
+    hanging_git.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{hanging_git.parent}{os.pathsep}{os.environ['PATH']}")
+    tool = fake_github.tool(tmp_path / "runtime", git_timeout_s=1)
+    with pytest.raises(GitHubError, match="timed out after 1s"):
+        tool.ensure_clone(REPO)
+    grandchild_pid = int(grandchild_pid_file.read_text())
+    for _ in range(50):
+        try:
+            os.kill(grandchild_pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.1)
+    pytest.fail("the timed-out git's grandchild is still running")
 
 
 def test_prompts_disabled(tmp_path, tool, monkeypatch):

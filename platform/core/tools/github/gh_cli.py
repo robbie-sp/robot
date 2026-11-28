@@ -1,5 +1,8 @@
+import contextlib
 import json
 import os
+import shutil
+import signal
 import subprocess
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -10,22 +13,40 @@ if TYPE_CHECKING:
 
 
 NO_PROMPTS_ENV = {"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
+TERMINATE_GRACE_S = 5
 
 
 def _completed(command: list[str], timeout_s: int) -> subprocess.CompletedProcess[str]:
-    """Run `command` with prompts disabled; a run past `timeout_s` is an error."""
-    try:
-        return subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=timeout_s,
-            env=os.environ | NO_PROMPTS_ENV,
-        )
-    except subprocess.TimeoutExpired as timed_out:
-        msg = f"{' '.join(command)} timed out after {timeout_s}s"
-        raise GitHubError(msg) from timed_out
+    """Run `command` with prompts disabled; a run past `timeout_s` is an error.
+
+    The command runs in its own process group, so a timeout stops it and
+    everything it spawned (git's helpers, and the lock files they hold).
+    """
+    with subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=os.environ | NO_PROMPTS_ENV,
+        start_new_session=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout_s)
+        except subprocess.TimeoutExpired as timed_out:
+            _stop_group(process)
+            msg = f"{' '.join(command)} timed out after {timeout_s}s"
+            raise GitHubError(msg) from timed_out
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def _stop_group(process: subprocess.Popen[str]) -> None:
+    """SIGTERM `process`'s group, give it a grace period, then SIGKILL it."""
+    os.killpg(process.pid, signal.SIGTERM)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=TERMINATE_GRACE_S)
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.communicate()
 
 
 def _run(command: list[str], timeout_s: int) -> str:
@@ -77,17 +98,20 @@ class GhCli:
         clone = self._repos_dir / repo
         if not clone.exists():
             clone.parent.mkdir(parents=True, exist_ok=True)
+            partial = clone.with_name(f"{clone.name}.partial")
+            shutil.rmtree(partial, ignore_errors=True)
             _run(
                 [
                     "git",
                     "clone",
                     self._remote_template.format(repo=repo),
-                    str(clone),
+                    str(partial),
                 ],
                 self._git_timeout_s,
             )
-            self._git(clone, "config", "user.name", self._git_name)
-            self._git(clone, "config", "user.email", self._git_email)
+            self._git(partial, "config", "user.name", self._git_name)
+            self._git(partial, "config", "user.email", self._git_email)
+            partial.rename(clone)
         return clone
 
     def fetch(self, repo: str) -> None:

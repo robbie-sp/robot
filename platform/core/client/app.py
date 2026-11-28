@@ -19,6 +19,7 @@ from core.client.schemas import (
     AbandonIn,
     AnswerNoteIn,
     ConfigOut,
+    HealthOut,
     NoteOut,
     ProjectDetailOut,
     ProjectOut,
@@ -49,7 +50,7 @@ from core.work import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from sqlalchemy.orm import Session
 
@@ -264,10 +265,19 @@ def _task_routes(app: FastAPI, services: Services) -> None:
         return condense(events)
 
 
-def _core_routes(app: FastAPI, services: Services, notifier: Notifier) -> None:
+def _core_routes(
+    app: FastAPI,
+    services: Services,
+    notifier: Notifier,
+    stopped_subscribers: Mapping[str, str],
+) -> None:
     @app.get("/api/config")
     def get_config() -> ConfigOut:
         return ConfigOut(repos=services.config.repos)
+
+    @app.get("/api/health")
+    def get_health() -> HealthOut:
+        return HealthOut(stopped=dict(stopped_subscribers))
 
     @app.post("/api/sources/github/sweep")
     def sweep() -> None:
@@ -305,9 +315,15 @@ def _core_routes(app: FastAPI, services: Services, notifier: Notifier) -> None:
 
 
 def create_app(
-    services: Services, notifier: Notifier, ui_dist: Path = UI_DIST
+    services: Services,
+    notifier: Notifier,
+    stopped_subscribers: Mapping[str, str],
+    ui_dist: Path = UI_DIST,
 ) -> FastAPI:
     """Build the HTTP API, the WebSocket and, if built, the UI.
+
+    `stopped_subscribers` is the live map of subscribers that stopped, by name,
+    reported by `GET /api/health`.
 
     Handlers are plain functions, which FastAPI runs on its thread pool, so
     SQLite never blocks the event loop. Each command submits a Request from
@@ -334,7 +350,7 @@ def create_app(
 
     for error, status in ERROR_STATUS.items():
         app.add_exception_handler(error, _error_handler(status))
-    _core_routes(app, services, notifier)
+    _core_routes(app, services, notifier, stopped_subscribers)
     _note_routes(app, services)
     _project_routes(app, services)
     _task_routes(app, services)

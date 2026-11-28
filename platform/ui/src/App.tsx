@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { type NoteOut, post, useLiveQuery } from "./client";
+import { type HealthOut, type NoteOut, post, useLiveQuery } from "./client";
 import { RaiseNote } from "./components/RaiseNote";
+import { stoppedBanner } from "./lib/health";
 import { useNotifications } from "./notify";
 import { Inbox } from "./pages/Inbox";
 import { Projects } from "./pages/Projects";
@@ -73,9 +74,12 @@ export function App() {
   useNotifications(openNotes);
 
   const openCount = openNotes?.filter((n) => n.kind !== null).length ?? 0;
+  const { data: health } = useLiveQuery<HealthOut>("/api/health");
+  const banner = stoppedBanner(health);
 
   return (
     <div className="app">
+      {banner !== null && <div className="banner">{banner}</div>}
       <Rail route={route} openCount={openCount} onRaise={() => setRaising(true)} />
       {route.page === "inbox" &&
         (notes === undefined ? <div className="page empty">{error ?? "Loading…"}</div> : <Inbox notes={notes} id={route.id} />)}

@@ -28,7 +28,11 @@ class Subscriber(Protocol):
 
 
 class SubscriberRunner:
-    """Feeds the log to each subscriber from its cursor, one transaction per Fact."""
+    """Feeds the log to each subscriber from its cursor, one transaction per Fact.
+
+    A subscriber that raises stops at that Fact: it is recorded in `stopped`
+    (name to error) and Core runs on without it until restarted.
+    """
 
     def __init__(
         self, engine: Engine, bus: Bus, subscribers: Sequence[Subscriber]
@@ -37,7 +41,6 @@ class SubscriberRunner:
         self._bus = bus
         self.subscribers = subscribers
         self.stopped: dict[str, str] = {}
-        self.failed = asyncio.Event()
 
     def catch_up(self, sub: Subscriber) -> int:
         """Handle every Fact after `sub`'s cursor; return how many were handled."""
@@ -48,9 +51,19 @@ class SubscriberRunner:
         return handled
 
     def catch_up_all(self) -> None:
-        """Bring every subscriber up to date once; a failure propagates."""
+        """Bring every subscriber up to date once; one that fails is stopped."""
         for sub in self.subscribers:
+            self._catch_up_or_stop(sub)
+
+    def _catch_up_or_stop(self, sub: Subscriber) -> bool:
+        """Catch `sub` up; on failure record it stopped and return False."""
+        try:
             self.catch_up(sub)
+        except Exception as exc:
+            logger.exception("subscriber %s stopped", sub.name)
+            self.stopped[sub.name] = str(exc)
+            return False
+        return True
 
     def _handle_next(self, sub: Subscriber) -> bool:
         with transaction(self._engine) as db:
@@ -68,19 +81,13 @@ class SubscriberRunner:
             return True
 
     async def run(self) -> None:
-        """Run every subscriber until cancelled."""
+        """Run every subscriber not stopped until cancelled."""
         async with asyncio.TaskGroup() as group:
             for sub in self.subscribers:
-                group.create_task(self._run_one(sub))
+                if sub.name not in self.stopped:
+                    group.create_task(self._run_one(sub))
 
     async def _run_one(self, sub: Subscriber) -> None:
         generation = self._bus.generation
-        while True:
-            try:
-                await asyncio.to_thread(self.catch_up, sub)
-            except Exception as exc:
-                logger.exception("subscriber %s stopped", sub.name)
-                self.stopped[sub.name] = str(exc)
-                self.failed.set()
-                return
+        while await asyncio.to_thread(self._catch_up_or_stop, sub):
             generation = await self._bus.wait(generation)

@@ -14,11 +14,9 @@ from core.route import (
 )
 from core.tools.github import PrMergeRequested
 from core.work import (
-    ProjectAbandonRequested,
     ProjectPlanChangeRequested,
     ProjectRow,
     StepRow,
-    TaskAbandonRequested,
     TaskPlanAcceptRequested,
     TaskRow,
 )
@@ -174,27 +172,14 @@ def request_declined(
             return
         case "abandon_task":
             gated = _task_gated(request)
-            task = db.get_one(TaskRow, gated.task_id)
-            manager.submit(
-                db,
-                TaskAbandonRequested(
-                    task_id=task.id,
-                    reason=f"Owner abandoned the Task at {gated.gate()}",
-                ),
-                project_id=task.project_id,
-                task_id=task.id,
+            manager.abandon_task(
+                db, gated.task_id, f"Owner abandoned the Task at {gated.gate()}"
             )
         case "abandon_project":
             if row.project_id is None:
                 msg = f"Request {row.id} names no Project"
                 raise ValueError(msg)
-            manager.submit(
-                db,
-                ProjectAbandonRequested(
-                    project_id=row.project_id, reason="Owner abandoned the Project"
-                ),
-                project_id=row.project_id,
-            )
+            manager.abandon_project(db, row.project_id, "Owner abandoned the Project")
         case response:
             msg = f"unknown response {response!r} to Request {row.id}"
             raise ValueError(msg)

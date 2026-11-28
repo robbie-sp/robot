@@ -163,6 +163,18 @@ async def test_core_restart_endpoint(api, core, monkeypatch):
     assert "CoreRestartRequested" in fact_types(core)
 
 
+async def test_health_reports_stopped_subscribers(api, core):
+    assert (await api.get("/api/health")).json() == {"stopped": {}}
+
+    core.subscribers.stopped["manager:development"] = "TaskNotOpen: task 3"
+
+    response = await api.get("/api/health")
+    assert response.status_code == 200
+    assert response.json() == {
+        "stopped": {"manager:development": "TaskNotOpen: task 3"}
+    }
+
+
 async def test_sweep_endpoint_submits_request(api, core):
     r = await api.post("/api/sources/github/sweep")
     assert r.status_code == 200
@@ -274,7 +286,7 @@ async def test_static_ui_served_when_dist_exists(core, tmp_path):
     dist = tmp_path / "dist"
     dist.mkdir()
     (dist / "index.html").write_text("<html>desk</html>")
-    app = create_app(core.services, core.notifier, ui_dist=dist)
+    app = create_app(core.services, core.notifier, {}, ui_dist=dist)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as c:
         assert (await c.get("/")).text == "<html>desk</html>"
@@ -282,7 +294,7 @@ async def test_static_ui_served_when_dist_exists(core, tmp_path):
 
 
 async def test_no_static_ui_without_dist(core, tmp_path):
-    app = create_app(core.services, core.notifier, ui_dist=tmp_path / "missing")
+    app = create_app(core.services, core.notifier, {}, ui_dist=tmp_path / "missing")
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as c:
         assert (await c.get("/")).status_code == 404

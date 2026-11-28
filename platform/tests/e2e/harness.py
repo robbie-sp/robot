@@ -100,7 +100,7 @@ class CoreUnderTest:
 
     def _check_running(self) -> None:
         """Fail at once if a subscriber stopped or a loop ended."""
-        if self.core.subscribers.failed.is_set():
+        if self.core.subscribers.stopped:
             msg = f"subscribers stopped: {self.core.subscribers.stopped}"
             raise AssertionError(msg)
         for loop in self._loops:

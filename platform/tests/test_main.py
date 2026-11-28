@@ -103,22 +103,40 @@ async def test_run_core_catches_up_subscribers_before_serving(core, serve):
     assert seen_at_serve[:2] == ["NoteRaiseRequested", "RequestAllowed"]
 
 
-async def test_run_core_fails_when_a_subscriber_stops(core, serve):
+async def test_run_core_keeps_serving_when_a_subscriber_stops(core, serve):
     core.subscribers = SubscriberRunner(
         core.services.engine, core.services.bus, [FailsOnNote()]
     )
 
     async def behaviour():
         await asyncio.to_thread(raise_note, core)
-        await asyncio.sleep(30)
+        async with asyncio.timeout(5):
+            while not core.subscribers.stopped:  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+        await asyncio.sleep(0.2)
 
     serve(behaviour)
 
-    with pytest.raises(ExceptionGroup) as raised:
-        await asyncio.wait_for(run_core(core), 10)
+    await asyncio.wait_for(run_core(core), 10)
 
-    assert raised.group_contains(RuntimeError, match="fails")
     assert core.subscribers.stopped == {"fails": "boom"}
+
+
+async def test_run_core_serves_when_catch_up_fails(core, serve):
+    raise_note(core)
+    core.subscribers = SubscriberRunner(
+        core.services.engine, core.services.bus, [FailsOnNote()]
+    )
+    stopped_at_serve = []
+
+    async def behaviour():
+        stopped_at_serve.append(dict(core.subscribers.stopped))
+
+    serve(behaviour)
+
+    await asyncio.wait_for(run_core(core), 10)
+
+    assert stopped_at_serve == [{"fails": "boom"}]
 
 
 async def test_run_core_fails_when_a_loop_raises(core, serve, monkeypatch):

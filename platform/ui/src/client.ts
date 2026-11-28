@@ -11,6 +11,7 @@ export type StepOut = Schemas["StepOut"];
 export type SessionOut = Schemas["SessionOut"];
 export type SessionLogEntry = Schemas["SessionLogEntry"];
 export type ConfigOut = Schemas["ConfigOut"];
+export type HealthOut = Schemas["HealthOut"];
 
 const RECONNECT_MS = 2000;
 

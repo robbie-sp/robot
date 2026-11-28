@@ -20,6 +20,12 @@ class ConfigOut(Out):
     repos: list[str]
 
 
+class HealthOut(BaseModel):
+    """Core's health: the subscribers that stopped, each with its error."""
+
+    stopped: dict[str, str]
+
+
 class NoteAnswerOut(Out):
     """How the owner answered a Note."""
 

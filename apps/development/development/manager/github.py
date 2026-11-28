@@ -1,19 +1,19 @@
 """Reactions to GitHub: PR comments, merges and closes, and requesting a merge."""
 
+import logging
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
 from core.sources import ItemArrived, ItemRow, ItemsMarkHandledRequested
-from core.tools.github import PrMergeRequested, touches
+from core.tools.github import GitHubError, PrMergeRequested, touches
 from core.work import (
     ProjectRow,
     StepRow,
-    TaskAbandonRequested,
     TaskCompleteRequested,
     TaskRow,
 )
-from development.manager.notes import info_note
+from development.manager.notes import github_failure_note, info_note
 from development.steps import CommentRef, StepInput
 
 if TYPE_CHECKING:
@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
     from core.history import FactRow
     from development.manager.manager import Manager
+
+logger = logging.getLogger(__name__)
 
 COMMENT_KINDS = ("pr_comment", "review_comment", "review")
 STARTED_TASK_STATES = ("active", "blocked")
@@ -49,25 +51,34 @@ def request_merge(  # noqa: PLR0913, PLR0917
     summary: str,
     findings: list[str],
 ) -> None:
-    """Request the Task's PR be merged, at the gate its files call for."""
+    """Request the Task's PR be merged, at the gate its files call for.
+
+    If GitHub fails reading the files (here or in Core's check of the Request,
+    which runs before anything is logged), the Task blocks on a Decide Note
+    whose Retry reruns Step `step_id`.
+    """
     repo = db.get_one(ProjectRow, task.project_id).repo
     number = _pr_number(task)
-    touches_platform, touches_core = _touches(manager, repo, number)
-    manager.submit(
-        db,
-        PrMergeRequested(
+    try:
+        touches_platform, touches_core = _touches(manager, repo, number)
+        manager.submit(
+            db,
+            PrMergeRequested(
+                task_id=task.id,
+                repo=repo,
+                pr_number=number,
+                touches_platform=touches_platform,
+                touches_core=touches_core,
+                summary=summary,
+                findings=findings,
+            ),
+            project_id=task.project_id,
             task_id=task.id,
-            repo=repo,
-            pr_number=number,
-            touches_platform=touches_platform,
-            touches_core=touches_core,
-            summary=summary,
-            findings=findings,
-        ),
-        project_id=task.project_id,
-        task_id=task.id,
-        step_id=step_id,
-    )
+            step_id=step_id,
+        )
+    except GitHubError as error:
+        manager.block(db, task, "GitHub failed")
+        manager.note(db, github_failure_note(task, step_id, str(error)))
 
 
 def execute_with_comments(manager: Manager, db: Session, task: TaskRow) -> bool:
@@ -147,11 +158,19 @@ def _comment_arrived(manager: Manager, db: Session, task: TaskRow) -> None:
 
 
 def _pr_merged(manager: Manager, db: Session, task: TaskRow) -> None:
-    """Complete a Task whose PR the owner merged on GitHub, as Core would."""
+    """Complete a Task whose PR the owner merged on GitHub, as Core would.
+
+    If GitHub fails reading the PR's files, a PR in Core's repo is taken to
+    have touched Core, so the owner is offered a restart.
+    """
     _withdraw_held_merge(manager, db, task, "PR merged on GitHub")
     repo = db.get_one(ProjectRow, task.project_id).repo
     number = _pr_number(task)
-    _, touched_core = _touches(manager, repo, number)
+    try:
+        _, touched_core = _touches(manager, repo, number)
+    except GitHubError:
+        logger.exception("reading the files of %s#%d failed", repo, number)
+        touched_core = repo == manager.services.config.core_repo
     manager.submit(
         db,
         TaskCompleteRequested(
@@ -167,12 +186,8 @@ def _pr_closed(manager: Manager, db: Session, task: TaskRow) -> None:
 
     The owner didn't choose this in the inbox, so an Info Note says so.
     """
-    manager.submit(
-        db,
-        TaskAbandonRequested(task_id=task.id, reason=PR_CLOSED),
-        project_id=task.project_id,
-        task_id=task.id,
-    )
+    if not manager.abandon_task(db, task.id, PR_CLOSED):
+        return
     manager.note(
         db,
         info_note(

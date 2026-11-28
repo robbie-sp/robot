@@ -13,7 +13,7 @@ def schema_json() -> str:
     with tempfile.TemporaryDirectory() as runtime_dir:
         services = build_services(Config(runtime_dir=Path(runtime_dir)))
         try:
-            app = create_app(services, Notifier(services.engine, services.bus))
+            app = create_app(services, Notifier(services.engine, services.bus), {})
             return json.dumps(app.openapi(), indent=2, sort_keys=True)
         finally:
             services.engine.dispose()

@@ -44,10 +44,6 @@ CLIENT_PRINCIPAL = "core:client"
 RUNTIME_SUBDIRECTORIES = ("artifacts/sessions", "repos", "worktrees")
 
 
-class SubscriberStopped(RuntimeError):  # noqa: N818
-    """A subscriber failed and stopped; Core cannot go on without it."""
-
-
 def _restart_core_handler(services: Services) -> Handler:
     """Handle `CoreRestartRequested` by updating Core after the Request commits.
 
@@ -124,9 +120,10 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
         for m in load_manifests(config.apps_dir)
     ]
     notifier = Notifier(services.engine, services.bus)
+    subscribers = SubscriberRunner(services.engine, services.bus, managers)
     return Core(
         services=services,
-        subscribers=SubscriberRunner(services.engine, services.bus, managers),
+        subscribers=subscribers,
         sessions=SessionRunner(services, {"development": DevelopmentSessions()}),
         sweeps=SweepSchedule(
             services.engine,
@@ -135,7 +132,7 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
             config.github_sweep_minutes,
         ),
         notifier=notifier,
-        app=create_app(services, notifier),
+        app=create_app(services, notifier, subscribers.stopped),
     )
 
 
@@ -144,20 +141,12 @@ def _recover_sessions(core: Core) -> None:
         core.sessions.recover(db)
 
 
-async def _fail_when_a_subscriber_stops(subscribers: SubscriberRunner) -> None:
-    await subscribers.failed.wait()
-    stopped = ", ".join(
-        f"{name}: {error}" for name, error in subscribers.stopped.items()
-    )
-    msg = f"subscribers stopped: {stopped}"
-    raise SubscriberStopped(msg)
-
-
 async def run_core(core: Core) -> None:
     """Recover, catch up, then run every loop and the server until the server stops.
 
-    Any loop that raises, or any subscriber that stops, ends the run with an
-    error, so the process exits non-zero and systemd restarts Core.
+    A subscriber that stops, even while catching up, does not end the run: the
+    UI reports it from `GET /api/health`. Any loop that raises ends the run with
+    an error, so the process exits non-zero and systemd restarts Core.
     """
     await asyncio.to_thread(_recover_sessions, core)
     await asyncio.to_thread(core.subscribers.catch_up_all)
@@ -172,7 +161,6 @@ async def run_core(core: Core) -> None:
                 core.sessions.run(),
                 core.sweeps.run(),
                 core.notifier.run(),
-                _fail_when_a_subscriber_stops(core.subscribers),
             )
         ]
         await server.serve()

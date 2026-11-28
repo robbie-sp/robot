@@ -163,6 +163,25 @@ def failure_note(
     )
 
 
+def github_failure_note(task: TaskRow, step_id: int, error: str) -> NoteRaiseRequested:
+    """Decide what to do when GitHub failed while requesting a Task's merge.
+
+    Retry reruns the Step whose result led to the merge request.
+    """
+    return NoteRaiseRequested(
+        kind="decide",
+        title=f"GitHub failed: {task.title}",
+        body_md=f"Requesting the merge failed while reading GitHub:\n\n{error}",
+        responses=[RETRY, ABANDON_TASK],
+        priority="high",
+        provenance=_provenance(
+            project_id=task.project_id, task_id=task.id, step_id=step_id
+        ),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
+
+
 def restart_note(task: TaskRow) -> NoteRaiseRequested:
     """Decide when to restart Core after a merge changed it."""
     return NoteRaiseRequested(

@@ -4,12 +4,10 @@ from typing import TYPE_CHECKING
 
 from core.inbox import NoteAnswered, NoteRow
 from core.work import (
-    ProjectAbandonRequested,
     ProjectRow,
     StepFailed,
     StepInterrupted,
     StepRow,
-    TaskAbandonRequested,
     TaskRow,
 )
 from core.work.sessions.app import BaseOutcome
@@ -136,23 +134,10 @@ def note_answered(
             _rerun_from_note(manager, db, note, {"guidance": _answer_text(answered)})
         case "abandon_task":
             task = db.get_one(TaskRow, note.task_id)
-            manager.submit(
-                db,
-                TaskAbandonRequested(
-                    task_id=task.id, reason="Owner abandoned the Task after failures"
-                ),
-                project_id=task.project_id,
-                task_id=task.id,
-            )
+            manager.abandon_task(db, task.id, "Owner abandoned the Task after failures")
         case "abandon_project":
             project = db.get_one(ProjectRow, note.project_id)
-            manager.submit(
-                db,
-                ProjectAbandonRequested(
-                    project_id=project.id, reason="Owner abandoned the Project"
-                ),
-                project_id=project.id,
-            )
+            manager.abandon_project(db, project.id, "Owner abandoned the Project")
         case "acknowledge" | "later" | "restart_now":
             return
         case response:

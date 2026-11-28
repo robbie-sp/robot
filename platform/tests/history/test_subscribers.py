@@ -127,20 +127,31 @@ async def test_run_is_idle_when_there_are_no_facts(engine):
     assert bus.generation == 0
 
 
-async def test_failed_event_is_set_when_a_subscriber_stops(engine):
-    bus = Bus()
-    runner = SubscriberRunner(engine, bus, [FailsOnSecond()])
-    add_things(engine, 3)
+def test_catch_up_all_records_a_failure_and_goes_on(engine):
+    """A subscriber that fails catching up stops; the ones after it catch up."""
+    add_things(engine, 1)
+    runner = SubscriberRunner(engine, Bus(), [FailsOnSecond(), Echoer()])
+
+    runner.catch_up_all()
+
+    assert runner.stopped == {"fails": "boom"}
+    assert cursor_of(engine, "echoer") is not None
+    assert runner.catch_up(Echoer()) == 0
+
+
+async def test_run_skips_a_subscriber_stopped_at_catch_up(engine):
+    add_things(engine, 1)
+    failing = FailsOnSecond()
+    runner = SubscriberRunner(engine, Bus(), [failing, Echoer()])
+    runner.catch_up_all()
+    calls = failing.calls
     task = asyncio.create_task(runner.run())
     try:
-        await asyncio.wait_for(runner.failed.wait(), 5)
+        await asyncio.to_thread(add_things, engine, 1)
+        runner._bus.wake()
+        async with asyncio.timeout(5):
+            while cursor_of(engine, "echoer") != 5:  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
     finally:
         task.cancel()
-    assert runner.stopped == {"fails": "boom"}
-
-
-def test_catch_up_all_catches_up_every_subscriber(engine):
-    runner = SubscriberRunner(engine, Bus(), [Echoer(), FailsOnSecond()])
-    add_things(engine, 1)
-    with pytest.raises(RuntimeError, match="boom"):
-        runner.catch_up_all()
+    assert failing.calls == calls

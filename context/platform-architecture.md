@@ -131,13 +131,13 @@ Every instruction travels one route, whoever issues it. Adapters at the edge —
 
 **One log.** History is a single append-only log of Facts in `core.db`; every entry records something that happened. A Request is a kind of Fact.
 
-- **A Request** carries its type, principal, the app and Task it acts for, the gate it names (if any), its source trust (for Requests from a Session, the lowest trust level that Session has read), a payload, and a correlation id. The Route appends it, obtains Policy's decision once — itself recorded as a Fact — and acts on it:
+- **A Request** carries its type, principal, the app and Task it acts for, the gate it names (if any), its source trust (for Requests from a Session, the lowest trust level that Session has read), a payload, and a correlation id. **A requester never asserts its gate**: Core derives it in a validator that runs before Policy decides — from the pull request's files for a merge, from the manifest for a Step's acceptance — and a Request type's own rule sets it otherwise. The Route appends it, obtains Policy's decision once — itself recorded as a Fact — and acts on it:
   - *allow* — dispatches it to its handlers and returns the reply: synchronously for Tool and model calls; at once with the child Task ids for a domain request, whose results then arrive as Task state.
   - *deny* — raises the refusal to the caller.
   - *ask* — holds it (below). Only reactions (§8) and changes behind a gate (§9) are ever held; Tool and model calls are allowed or denied.
 - **Other Facts** record what happened as a result (`TaskCompleted`, `NoteAnswered`, `ToolCalled`, `RequestHeld`, `DeliverableApplied`); the Route and handlers append them. The State tables — Tasks, Notes, Projects and the rest of system State — are **projections**: each Fact's projector updates them **in the same transaction** as the append, and nothing else writes them, so a crash never separates a Fact from its effect. They are not rebuilt from the log, so History stays a record rather than the home of anything that must be remembered. Subscribers — Ledger, Ratchet, Monitoring, Notifier, the Task engine, and the Scheduler for event Triggers — are async tasks holding a cursor, woken after each commit and catching up from their cursor at startup. A subscriber that writes to `core.db` advances its cursor in the same transaction, so it processes each Fact exactly once; the Notifier may at worst send a duplicate push. A subscriber that raises stops at that Fact, without skipping or retrying; Monitoring reports it and a restart resumes from the cursor.
 
-**Held Requests.** When Policy says *ask*, the Route records `RequestHeld` and replies *held* at once; no caller waits. The Task the Request acts for becomes **Blocked on the owner**, and the Step whose result it carries is held at its gate — this is what approval is. The **leading app's Manager role** raises the Note: for work published as a domain request, the publishing app; otherwise the app whose Policy asked. Because absorption is deferred, this part of every Manager role is fixed code. The Note's accepted responses are owner Requests to approve or decline the held Request; the Route dispatches it on approval, or records the decline, and the Task engine moves the Task on. One approval covers what it holds: an approved change is not asked about again when it is applied.
+**Held Requests.** When Policy says *ask*, the Route records `RequestHeld` and replies *held* at once; no caller waits. The Task the Request acts for becomes **Blocked on the owner**, and the Step whose result it carries is held at its gate — this is what approval is. The **leading app's Manager role** raises the Note: for work published as a domain request, the publishing app; otherwise the app whose Policy asked. Because absorption is deferred, this part of every Manager role is fixed code. The Note's accepted responses are owner Requests to approve or decline the held Request; the Route dispatches it on approval, or records the decline, and the Task engine moves the Task on. A response may itself carry an owner Request (a restart offer, say), but only a type in the Inbox's allow-list (`NOTE_CARRIED_REQUESTS`), checked when the Note is raised and again when it is answered. One approval covers what it holds: an approved change is not asked about again when it is applied.
 
 **Handlers are declared.** Each Request type states how many handlers it takes: **exactly one** for instructions with a known owner (call a Tool, raise a Note, create a Task, apply a Deliverable, call a model), or **one or more** for domain requests. A handler is a Core component, a Tool (served by Core or by an app's Tool server, through the broker), or an app task type, for which the Task engine creates a child Task. Tests check that every Request type has its handlers and that every declared handler names a real type. At runtime, a Request whose handlers are all Paused fails loudly.
 
@@ -181,7 +181,7 @@ A Manager is a role, not a process type. For most apps the judgement part of the
 
 **Tasks for the owner.** When a Task performed by the owner is created, and again as its date approaches if it is not done, the app's Manager raises a Do Note; marking it done completes the Task. A platform View lists every open owner Task across apps.
 
-The platform app's agent Manager is the front door: an owner-raised Note not addressed to an app starts a Session there, which answers it, publishes a domain request, or creates Tasks.
+The platform app's agent Manager is the front door: an owner-raised Note not addressed to an app starts a Session there, which answers it, publishes a domain request, or creates Tasks. Until it exists the front door is the **noticeboard app** (`apps/noticeboard/`, marked `front_door` in its manifest): fixed code that forwards each such Note to the app it is configured to route to, by a `NoteForwardRequested` Request, and does no work of its own.
 
 ---
 
@@ -267,8 +267,11 @@ An app is a directory `apps/<name>/` in the monorepo:
 | Skills | `SKILL.md` files (front-matter plus markdown) |
 | Evals | Eval cases with recorded fixtures |
 | Code | Tool servers (MCP, Python), readers and code-Task functions, where needed |
+| Runtime | `manifest` names a `runtime` — the object through which Core reaches the app's Manager, Session preparation and outcome parsing, readers, config model, and the details it shows for Projects and Tasks |
 
 Platform-tier Skills live in `apps/shared/`. The platform app lives in `platform/` with Core.
+
+**Plugging in.** An app is installed by its manifest's `runtime`; Core imports nothing from an app by name, and holds no app's terms. Importing the runtime registers the app's tables and projectors, which keep them in step with the log like Core's own (§6). Each app's migrations form their own Alembic branch beside Core's. Its settings are a section of Core's config, validated by the app's config model.
 
 **App code at runtime.** Tool servers and code Tasks run as ordinary processes under an app system user, separate from Core's. Core passes the credential a Tool call needs with the call. App code may read any app's State; it changes another app's data only through that app's offered capability — kept so by review and tests in the one repo, not by fences. Core's database and secrets file are readable only by Core's user, so app code cannot touch the platform itself.
 
@@ -312,13 +315,13 @@ Policy defaults seed Policy only when an app is first installed. An approved cha
 | Store | Medium |
 |---|---|
 | **State (system)** — Inbox, Tasks, Projects, Triggers, Policy and trust settings, Registry, Ledger, Session metadata, and the History log | `core.db` (SQLite). History is an append-only table: update and delete are rejected by the database; the other tables are projections of it, in the same file, so both commit together; Sessions read it through a Tool |
-| **State (apps)** — each app's operational state and durable domain data | `state/<app>.db` (SQLite), one file per app, schema and migrations in the app package |
+| **State (apps)** — each app's operational state and durable domain data | Tables in `core.db` for now, projected from the log like Core's; schema and migrations in the app package. A file per app (`state/<app>.db`) is the intent (§24) |
 | **Knowledge** | Separate private git repo of markdown |
 | **Evals** | Cases in the monorepo with their app; results in `core.db` |
 | **Artifacts** — ingested items, transcripts, staged Deliverables | Filesystem |
 | **Secrets** | A file readable only by Core's user; included in backups only encrypted |
 
-**Migrations.** Alembic revisions, applied at startup after copying the database file (`core.db.pre-<rev>`). Forward-only: rollback restores that copy. Database access is through SQLAlchemy.
+**Migrations.** Alembic revisions — Core's and one branch per app — applied at startup after an online backup of the database file (`core.db.pre-<rev>`). Forward-only: rollback restores that copy. Database access is through SQLAlchemy.
 
 **Knowledge.** Markdown pages, organised by scope (platform, app, project, subject) and cross-linked in the manner of an LLM-maintained wiki. Front-matter carries scope, provenance (the Sessions and Notes it came from), when it was last confirmed, and status: **active** or **archived**, with a reason. Proposals the owner declines are recorded as **declined** so they are not proposed again. A Knowledge change is an ordinary staged Deliverable, reviewed in the Inbox and committed by the Knowledge component with its provenance. It is kept apart from the monorepo because it is personal data that changes constantly and should not trigger tests or deploys.
 
@@ -431,13 +434,16 @@ OpenClaw and Hermes Agent were studied. Taken from them: a single long-lived dae
 
 ## 24. Current state
 
-Core and one app, Development, are built: `platform/`, `apps/development/` and `deploy/`. Where they and this document differ, the code describes what runs. The main shortcuts against this design:
+Core and two apps are built: `platform/`, `apps/development/`, `apps/noticeboard/` and `deploy/`. Where they and this document differ, the code describes what runs. The main shortcuts against this design:
 
-- **Sessions on the host.** pi runs on rob-mini as the owner, in a worktree per Task, not in a container; there is no capability broker, so gates bind the Manager's Requests but not an agent's shell.
+- **Sessions on the host.** pi runs on rob-mini as the owner, in a worktree per Task, not in a container, with a minimal profile (no extensions, skills or prompt templates); there is no capability broker, so gates bind the Manager's Requests but not an agent's shell.
 - **Polling.** GitHub is the only Source, swept every 10 minutes while a pull request is open.
-- **A localhost client.** A browser app at `localhost` with browser notifications, not a PWA over Tailscale with Web Push.
-- **A fixed-code front door.** The platform app's front door routes every owner-raised Note to Development.
-- **`apps/` merges are not pinned.** A pull request touching only `apps/` (an app's manifest Policy, capabilities or Manager) goes through `merge_pr`; only `platform/` changes go through the pinned `merge_platform_pr`. Core derives which from the pull request's files.
-- **A banner, not a Monitoring Note.** A subscriber that raises stops and Core runs on; the UI shows a red banner naming it until Core restarts.
-- **Deploy by restart Note.** `deploy/install.sh` installs Core; after a merge that changes Core, a Decide Note offers a restart (pull, sync, UI build, restart). There is no timer and no test gate before deploying.
+- **A localhost client.** A browser app at `localhost` with browser notifications, not a PWA over Tailscale with Web Push. It renders each app's details for a Project or Task, not A2UI Views.
+- **App tables in `core.db`.** An app's State shares Core's file, not `state/<app>.db` (§14).
+- **Manifest Steps are checked, not driving.** Step kinds and gates are validated against the manifest, but the app's Manager still decides the sequence. Tasks may exist without a Project; no app creates one and the UI does not show them.
+- **A fixed-code front door.** The noticeboard app (§7) forwards every owner-raised Note not about a Project to Development, until the platform app's agent Manager exists.
+- **`apps/` merges are not pinned.** A pull request touching only `apps/` (an app's manifest Policy, capabilities or Manager) goes through `merge_pr`; only `platform/` changes go through the pinned `merge_platform_pr`. Core derives which from the pull request's files (§6).
+- **A banner, not a Monitoring Note.** A subscriber that raises stops and Core runs on; the UI shows a red banner naming it, with the option to skip the Fact it stopped on. The health view also shows sweep status and running Sessions.
+- **Deploy by restart Note.** `deploy/install.sh` installs Core; after a merge that changes Core, a Decide Note offers a restart: now, or when no Session is running. The restart pre-flights the new code against a copy of the database and resets to the previous commit if that fails; if Core then keeps failing to start, systemd runs `deploy/rollback.sh`. There is no timer and no test gate before deploying.
+- **Backups are local.** A nightly timer writes `core.db` and the artifacts into a local directory (`backup_dir`, which may be a synced folder); there is no off-site copy.
 - **Not yet built:** the Ratchet, Knowledge, Evals, Monitoring, the Ledger beyond per-Session cost, the liveness delivery, the dead-man's switch and `doctor`. Triggers are not held as data.

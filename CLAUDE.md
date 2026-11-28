@@ -8,7 +8,7 @@ Configuration and context for a personal AI steward built on Claude Code. Schedu
 
 ## Platform specification
 
-The platform this project is becoming is defined conceptually in [`context/specification.md`](context/specification.md) — the Desk, Apps and their contract, Managers, Triggers, Tasks, Projects, Sessions, Policy, Capabilities and the four stores. That document is the source of truth for the domain language: it sets out what the concepts are, and deliberately says nothing about how anything is implemented. Read it before any work on the shape of the platform, and use its vocabulary rather than introducing synonyms.
+The platform this project is becoming is defined conceptually in [`context/specification.md`](context/specification.md) — Apps and their contract, Managers, Triggers, Tasks, Projects, Sessions, Policy, Capabilities and the four stores. That document is the source of truth for the domain language: it sets out what the concepts are, and deliberately says nothing about how anything is implemented. Read it before any work on the shape of the platform, and use its vocabulary rather than introducing synonyms.
 
 How that platform is built at the highest level — what runs where, the major components, how the invariants are enforced, and how it is deployed — is in [`context/platform-architecture.md`](context/platform-architecture.md). Read it before planning any implementation work. (`robot/ARCHITECTURE.md` describes the system running today, which the platform replaces.)
 
@@ -20,7 +20,7 @@ kid-admin/       # School, activities, admin deadlines for the kids
 fitness/         # Workouts, goals, progress tracking
 robot/           # Core robot files: architecture, orchestrator, skills, cross-domain context
 platform/        # Core, the new platform (Python package `core`) and its client UI
-apps/            # Platform apps, one directory each (e.g. apps/development/)
+apps/            # Platform apps, one directory each (apps/development/, apps/noticeboard/ — the front door)
 deploy/          # Installer and systemd user unit for running Core
 ```
 

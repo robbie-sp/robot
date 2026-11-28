@@ -99,3 +99,10 @@ def test_migrate_copies_db_behind_head_before_upgrading(tmp_path, monkeypatch):
     )
     migrate(db_path)
     assert (tmp_path / "core.db.pre-r1").exists()
+
+
+def test_engine_waits_a_minute_for_the_write_lock(tmp_path):
+    eng = make_engine(tmp_path / "x.db")
+    with eng.connect() as conn:
+        assert conn.execute(text("PRAGMA busy_timeout")).scalar_one() == 60_000
+    eng.dispose()

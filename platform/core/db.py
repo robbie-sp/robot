@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from sqlalchemy.pool import ConnectionPoolEntry
 
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
+BUSY_TIMEOUT_S = 60
 
 
 class Base(DeclarativeBase):
@@ -42,8 +43,14 @@ def _set_sqlite_pragmas(
 
 
 def make_engine(db_path: Path) -> Engine:
-    """Open a SQLite engine with foreign keys on and WAL journaling."""
-    engine = create_engine(f"sqlite:///{db_path}")
+    """Open a SQLite engine with foreign keys on and WAL journaling.
+
+    A writer waits up to `BUSY_TIMEOUT_S` for another's write lock, since some
+    transactions hold it across a GitHub call (a merge, or a Session's PR check).
+    """
+    engine = create_engine(
+        f"sqlite:///{db_path}", connect_args={"timeout": BUSY_TIMEOUT_S}
+    )
     event.listen(engine, "connect", _set_sqlite_pragmas)
     return engine
 

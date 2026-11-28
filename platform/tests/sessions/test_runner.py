@@ -1,11 +1,12 @@
 import asyncio
 import json
+import threading
 from dataclasses import replace
 
 import pytest
 from github_support import open_pr
 from session_support import facts_of
-from sqlalchemy import select
+from sqlalchemy import event, select
 from work_support import MANAGER, add_tasks, append_fact, create_project, start_step
 
 from core.route import RequestRow
@@ -455,3 +456,35 @@ async def test_workdir_failure_fails_step_not_runner(runner_env):
         assert facts_of(db, "StepActivated")[0] == StepActivated(step_id=broken_step)
         sessions = db.scalars(select(SessionRow)).all()
         assert [session.step_id for session in sessions] == [healthy_step]
+
+
+async def test_runner_keeps_database_work_off_the_event_loop(runner_env):
+    """Waiting for SQLite's write lock must never block the event loop."""
+    with runner_env.services.transaction() as db:
+        project_id = create_project(db, runner_env.services.router)
+        step_id = start_step(db, runner_env.services.router, project_id)
+    runner_env.scenario({"project-plan": [{"behaviour": "crash"}]})
+    loop_thread = threading.get_ident()
+    checkouts = []
+    event.listen(
+        runner_env.services.engine,
+        "checkout",
+        lambda *_: checkouts.append(threading.get_ident()),
+    )
+
+    def step_failed():
+        with runner_env.services.transaction() as db:
+            return db.get_one(StepRow, step_id).state == "failed"
+
+    task = asyncio.create_task(runner_env.runner.run())
+    try:
+        async with asyncio.timeout(20):
+            while not await asyncio.to_thread(step_failed):  # noqa: ASYNC110
+                await asyncio.sleep(0.05)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert checkouts
+    assert loop_thread not in checkouts

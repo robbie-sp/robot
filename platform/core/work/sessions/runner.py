@@ -77,16 +77,29 @@ class SessionRunner:
         return startable
 
     async def run(self) -> None:
-        """On each Bus wake, start every startable Step; run until cancelled."""
+        """On each Bus wake, start every startable Step; run until cancelled.
+
+        Database work runs on worker threads, so waiting for SQLite's write
+        lock never blocks the event loop.
+        """
         bus = self._services.bus
         async with asyncio.TaskGroup() as sessions:
             generation = bus.generation
             while True:
-                with transaction(self._services.engine) as db:
-                    steps = self.startable(db)
+                steps = await asyncio.to_thread(self._startable_in_transaction)
                 for step in steps:
                     await self._start(sessions, step)
                 generation = await bus.wait(generation)
+
+    def _startable_in_transaction(self) -> list[StepRow]:
+        with transaction(self._services.engine) as db:
+            return self.startable(db)
+
+    def _load(self, step: StepRow) -> tuple[ProjectRow, TaskRow | None]:
+        with transaction(self._services.engine) as db:
+            project = db.get_one(ProjectRow, step.project_id)
+            task = None if step.task_id is None else db.get_one(TaskRow, step.task_id)
+        return project, task
 
     async def _start(self, sessions: asyncio.TaskGroup, step: StepRow) -> None:
         """Prepare the workdir, record the start, then run the Session in a task.
@@ -94,18 +107,36 @@ class SessionRunner:
         The Step is checked again once the workdir is ready, and not started if
         it, its Project or its Task changed state meanwhile.
         """
-        with transaction(self._services.engine) as db:
-            project = db.get_one(ProjectRow, step.project_id)
-            task = None if step.task_id is None else db.get_one(TaskRow, step.task_id)
+        project, task = await asyncio.to_thread(self._load, step)
         try:
             workdir = await asyncio.to_thread(self._prepare_workdir, project, task)
         except GitHubError as exc:
-            self._fail_unstarted(step.id, f"workdir preparation failed: {exc}")
+            await asyncio.to_thread(
+                self._fail_unstarted, step.id, f"workdir preparation failed: {exc}"
+            )
             return
+        started = await asyncio.to_thread(
+            self._record_start, step.id, project.app, workdir
+        )
+        if started is None:
+            return
+        session_id, spec, artifacts_dir, outcome_path = started
+        sessions.create_task(
+            self._session(step.id, session_id, spec, artifacts_dir, outcome_path)
+        )
+
+    def _record_start(
+        self, step_id: int, app: str, workdir: Path
+    ) -> tuple[int, SessionSpec, Path, Path] | None:
+        """Record the Session's start if the Step is still startable.
+
+        Return the Session id, its spec, artifacts directory and outcome path,
+        or None when the Step is no longer startable.
+        """
         with self._services.transaction() as db:
-            step = db.get_one(StepRow, step.id)
+            step = db.get_one(StepRow, step_id)
             if not self._still_startable(db, step):
-                return
+                return None
             ctx = self._context(db, step)
             session_id = append(db, SessionStarted(step_id=step.id), ctx).id
             append(db, StepActivated(step_id=step.id), ctx)
@@ -117,7 +148,7 @@ class SessionRunner:
             )
             artifacts_dir.mkdir(parents=True)
             outcome_path = artifacts_dir / "outcome.json"
-            spec = self._apps[project.app].spec(db, step, workdir, outcome_path)
+            spec = self._apps[app].spec(db, step, workdir, outcome_path)
         spec = replace(
             spec,
             env=spec.env
@@ -129,9 +160,7 @@ class SessionRunner:
                 "DEV_SESSION_ID": str(session_id),
             },
         )
-        sessions.create_task(
-            self._session(step.id, session_id, spec, artifacts_dir, outcome_path)
-        )
+        return session_id, spec, artifacts_dir, outcome_path
 
     def _fail_unstarted(self, step_id: int, error: str) -> None:
         """Fail a Step whose Session could not start, as a Session failure would.

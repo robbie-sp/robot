@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from core.history import Bus
     from core.registry import InstalledApp
     from core.route import Router
+    from core.sources import SweepHealth
     from core.tools.github import GitHubTool
 
 
@@ -20,7 +21,8 @@ if TYPE_CHECKING:
 class Services:
     """What Core's components share: config, engine, Bus, Router, GitHub Tool, apps.
 
-    `front_door` names the app that receives owner Notes not about a Project.
+    `front_door` names the app that receives owner Notes not about a Project;
+    `sweep_health` is how the sweeps have gone.
     """
 
     config: Config
@@ -30,6 +32,7 @@ class Services:
     github: GitHubTool
     apps: dict[str, InstalledApp]
     front_door: str
+    sweep_health: SweepHealth
 
     def transaction(self) -> AbstractContextManager[Session]:
         """Open a transaction that wakes the Bus on commit."""

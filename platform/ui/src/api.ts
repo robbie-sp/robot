@@ -192,6 +192,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/subscribers/{name}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Skip Fact */
+        post: operations["skip_fact_api_subscribers__name__skip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -323,13 +340,16 @@ export interface components {
         };
         /**
          * HealthOut
-         * @description Core's health: the subscribers that stopped, each with its error.
+         * @description Core's health: stopped subscribers, the sweeps, and the running Sessions.
          */
         HealthOut: {
+            /** Sessions */
+            sessions: components["schemas"]["RunningSessionOut"][];
             /** Stopped */
             stopped: {
-                [key: string]: string;
+                [key: string]: components["schemas"]["StoppedOut"];
             };
+            sweep: components["schemas"]["SweepHealthOut"];
         };
         /**
          * ItemOut
@@ -560,6 +580,21 @@ export interface components {
             type: string;
         };
         /**
+         * RunningSessionOut
+         * @description A Session still running, and since when.
+         */
+        RunningSessionOut: {
+            /** Id */
+            id: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Step Id */
+            step_id: number;
+        };
+        /**
          * SessionLogEntry
          * @description One condensed line of a Session's log.
          */
@@ -609,6 +644,14 @@ export interface components {
             tokens: number | null;
         };
         /**
+         * SkipIn
+         * @description The owner skips the Fact a subscriber stopped on.
+         */
+        SkipIn: {
+            /** Fact Id */
+            fact_id: number;
+        };
+        /**
          * StepOut
          * @description A Step with its Sessions.
          */
@@ -633,6 +676,28 @@ export interface components {
             state: string;
             /** Task Id */
             task_id: number | null;
+        };
+        /**
+         * StoppedOut
+         * @description A stopped subscriber: the error it raised on Fact `fact_id`.
+         */
+        StoppedOut: {
+            /** Error */
+            error: string;
+            /** Fact Id */
+            fact_id: number;
+        };
+        /**
+         * SweepHealthOut
+         * @description How the sweeps have gone since Core started.
+         */
+        SweepHealthOut: {
+            /** Last Error */
+            last_error: string | null;
+            /** Last Error At */
+            last_error_at: string | null;
+            /** Last Ok At */
+            last_ok_at: string | null;
         };
         /**
          * TaskDetailOut
@@ -1061,6 +1126,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    skip_fact_api_subscribers__name__skip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkipIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import UTC, datetime
 
 from reader_support import RaisingReader, StubReader, batch, raw
 from sqlalchemy import select
@@ -15,6 +16,7 @@ from core.sources import (
     ItemRow,
     ItemsHandled,
     ItemsMarkHandledRequested,
+    SweepHealth,
     SweepRequested,
     seed_owner,
     sweep,
@@ -140,6 +142,55 @@ def test_failing_reader_does_not_stop_others(engine, services):
         ((_, item),) = arrived(db)
         assert isinstance(item, ItemArrived)
         assert item.body == "arrives"
+
+
+def sweep_request_at(db):
+    return db.scalars(select(FactRow.at).where(FactRow.type == "SweepRequested")).one()
+
+
+def test_sweep_records_reader_errors_in_health(engine, services):
+    ok = StubReader([batch(raw("c1", "arrives"))])
+    router = routed(services, RaisingReader(), ok)
+    with transaction(engine) as db:
+        router.submit(db, SweepRequested(), SOURCES)
+
+        assert [item.body for item in db.scalars(select(ItemRow))] == ["arrives"]
+        requested_at = sweep_request_at(db)
+    health = services.sweep_health
+    assert (health.last_ok_at, health.last_error, health.last_error_at) == (
+        None,
+        "github: channel down",
+        requested_at,
+    )
+
+
+def test_clean_sweep_records_ok_in_health(engine, services):
+    router = routed(services, StubReader([batch(raw("c1"))]))
+    with transaction(engine) as db:
+        router.submit(db, SweepRequested(), SOURCES)
+
+        requested_at = sweep_request_at(db)
+    health = services.sweep_health
+    assert (health.last_ok_at, health.last_error, health.last_error_at) == (
+        requested_at,
+        None,
+        None,
+    )
+
+
+def test_sweep_health_keeps_the_last_error_after_an_ok_sweep():
+    health = SweepHealth()
+    failed_at = datetime(2026, 11, 28, 9, tzinfo=UTC)
+    ok_at = datetime(2026, 11, 28, 10, tzinfo=UTC)
+
+    health.record(["github: down", "mail: down"], failed_at)
+    health.record([], ok_at)
+
+    assert (health.last_ok_at, health.last_error, health.last_error_at) == (
+        ok_at,
+        "github: down; mail: down",
+        failed_at,
+    )
 
 
 def test_sweep_request_reads_every_reader(engine, services):

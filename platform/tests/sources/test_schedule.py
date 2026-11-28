@@ -29,17 +29,17 @@ def router(services, due):
     return router
 
 
-def test_schedule_skips_when_no_reader_is_due(engine, router):
+def test_schedule_skips_when_no_reader_is_due(engine, router, services):
     readers = [StubReader([], is_due=False), StubReader([], is_due=False)]
-    schedule = SweepSchedule(engine, Bus(), router, 10, readers)
+    schedule = SweepSchedule(engine, Bus(), router, 10, readers, services.sweep_health)
     with transaction(engine) as db:
         assert schedule.tick(db) is False
         assert sweep_requests(db) == []
 
 
-def test_schedule_sweeps_when_any_reader_is_due(engine, router, due):
+def test_schedule_sweeps_when_any_reader_is_due(engine, router, due, services):
     readers = [StubReader([], is_due=False), due]
-    schedule = SweepSchedule(engine, Bus(), router, 10, readers)
+    schedule = SweepSchedule(engine, Bus(), router, 10, readers, services.sweep_health)
     with transaction(engine) as db:
         assert schedule.tick(db) is True
         (row,) = sweep_requests(db)
@@ -48,7 +48,7 @@ def test_schedule_sweeps_when_any_reader_is_due(engine, router, due):
     assert due.reads == 1
 
 
-def test_schedule_run_ticks_then_sleeps(engine, router, due, monkeypatch):
+def test_schedule_run_ticks_then_sleeps(engine, router, due, services, monkeypatch):
     sleeps = []
 
     async def fake_sleep(seconds):
@@ -58,7 +58,7 @@ def test_schedule_run_ticks_then_sleeps(engine, router, due, monkeypatch):
 
     monkeypatch.setattr("core.sources.schedule.asyncio.sleep", fake_sleep)
     bus = Bus()
-    schedule = SweepSchedule(engine, bus, router, 3, [due])
+    schedule = SweepSchedule(engine, bus, router, 3, [due], services.sweep_health)
 
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(schedule.run())
@@ -69,7 +69,9 @@ def test_schedule_run_ticks_then_sleeps(engine, router, due, monkeypatch):
         assert len(sweep_requests(db)) == 2
 
 
-def test_schedule_run_retries_after_a_failed_tick(engine, router, due, monkeypatch):
+def test_schedule_run_retries_after_a_failed_tick(
+    engine, router, due, services, monkeypatch
+):
     sleeps = []
 
     async def fake_sleep(seconds):
@@ -78,7 +80,7 @@ def test_schedule_run_retries_after_a_failed_tick(engine, router, due, monkeypat
             raise asyncio.CancelledError
 
     monkeypatch.setattr("core.sources.schedule.asyncio.sleep", fake_sleep)
-    schedule = SweepSchedule(engine, Bus(), router, 10, [due])
+    schedule = SweepSchedule(engine, Bus(), router, 10, [due], services.sweep_health)
     ticks = []
     real_tick = schedule.tick
 
@@ -97,3 +99,6 @@ def test_schedule_run_retries_after_a_failed_tick(engine, router, due, monkeypat
     assert sleeps == [600, 600]
     with transaction(engine) as db:
         assert len(sweep_requests(db)) == 1
+    health = services.sweep_health
+    assert "database is locked" in health.last_error
+    assert health.last_error_at < health.last_ok_at

@@ -5,6 +5,7 @@ from core.history import Bus
 from core.policy import Policy
 from core.route import Router
 from core.services import Services
+from core.sources import SweepHealth
 
 
 @pytest.fixture
@@ -19,4 +20,5 @@ def services(tmp_path, engine, fake_github):
         github=fake_github.tool(runtime),
         apps={},
         front_door="development",
+        sweep_health=SweepHealth(),
     )

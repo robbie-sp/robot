@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from core.sources import ItemBatch, RawItem
+from core.sources import ItemBatch, RawItem, ReadResult
 from core.tools.github import GitHubError
 from core.work import TaskRow
 from development.manager.schedule import CLOSED_TASK_STATES
@@ -96,12 +96,14 @@ class GitHubReader:
         """Whether any open Task has an open PR."""
         return bool(_open_prs(db))
 
-    def read(self, db: Session, services: Services) -> list[ItemBatch]:
+    def read(self, db: Session, services: Services) -> ReadResult:
         """Read each open PR; one that GitHub fails to read is skipped.
 
-        A skipped PR is logged and read again at the next sweep.
+        A skipped PR is logged, reported as an error and read again at the
+        next sweep.
         """
         batches: list[ItemBatch] = []
+        errors: list[str] = []
         for task, dev_task in _open_prs(db):
             repo = db.get_one(DevProjectRow, task.project_id).repo
             number = dev_task.pr_number
@@ -110,14 +112,15 @@ class GitHubReader:
                 raise ValueError(msg)
             try:
                 items = read_pr(services.github, repo, number)
-            except GitHubError:
+            except GitHubError as exc:
                 logger.exception(
                     "reading %s#%d failed; next sweep retries", repo, number
                 )
+                errors.append(f"{repo}#{number}: {exc}")
                 continue
             batches.append(
                 ItemBatch(
                     app=APP, project_id=task.project_id, task_id=task.id, items=items
                 )
             )
-        return batches
+        return ReadResult(batches=batches, errors=errors)

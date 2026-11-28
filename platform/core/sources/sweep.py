@@ -32,20 +32,25 @@ def installed_readers(apps: Mapping[str, InstalledApp]) -> list[Reader]:
 
 def read_all(
     db: Session, readers: Sequence[Reader], services: Services
-) -> list[ChannelBatch]:
-    """Read every reader; one that raises is logged, and the others still run.
+) -> tuple[list[ChannelBatch], list[str]]:
+    """Read every reader; return the batches read and the errors of failed reads.
 
-    A failed reader is read again at the next sweep.
+    A reader that raises is logged and counted as one error, named by its
+    channel, and the others still run. A failed read is retried at the next
+    sweep.
     """
     reads: list[ChannelBatch] = []
+    errors: list[str] = []
     for reader in readers:
         try:
-            batches = reader.read(db, services)
-        except Exception:
+            result = reader.read(db, services)
+        except Exception as exc:
             logger.exception("reader %r failed; next sweep retries", reader)
+            errors.append(f"{reader.channel}: {exc}")
             continue
-        reads.extend((reader.channel, batch) for batch in batches)
-    return reads
+        reads.extend((reader.channel, batch) for batch in result.batches)
+        errors.extend(result.errors)
+    return reads, errors
 
 
 def record_items(db: Session, reads: list[ChannelBatch]) -> int:
@@ -95,4 +100,5 @@ def record_items(db: Session, reads: list[ChannelBatch]) -> int:
 
 def sweep(db: Session, readers: Sequence[Reader], services: Services) -> int:
     """Read every reader and record each new item; return how many."""
-    return record_items(db, read_all(db, readers, services))
+    reads, _errors = read_all(db, readers, services)
+    return record_items(db, reads)

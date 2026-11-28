@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import subprocess
 import sys
 
@@ -124,7 +125,7 @@ async def test_run_core_keeps_serving_when_a_subscriber_stops(core, serve):
 
     await asyncio.wait_for(run_core(core), 10)
 
-    assert core.subscribers.stopped == {"fails": "boom"}
+    assert core.subscribers.stopped["fails"].error == "boom"
 
 
 async def test_run_core_serves_when_catch_up_fails(core, serve):
@@ -135,13 +136,15 @@ async def test_run_core_serves_when_catch_up_fails(core, serve):
     stopped_at_serve = []
 
     async def behaviour():
-        stopped_at_serve.append(dict(core.subscribers.stopped))
+        stopped_at_serve.extend(
+            (name, stopped.error) for name, stopped in core.subscribers.stopped.items()
+        )
 
     serve(behaviour)
 
     await asyncio.wait_for(run_core(core), 10)
 
-    assert stopped_at_serve == [{"fails": "boom"}]
+    assert stopped_at_serve == [("fails", "boom")]
 
 
 async def test_run_core_fails_when_a_loop_raises(core, serve, monkeypatch):
@@ -176,6 +179,29 @@ def test_main_loads_config_builds_and_runs_core(monkeypatch, tmp_path, argv):
     entry.main(argv)
 
     assert calls == [("run", ("core", config))]
+
+
+def test_logging_configured(monkeypatch, tmp_path):
+    configured = []
+
+    async def fake_run_core(_core):
+        pass
+
+    monkeypatch.setattr(
+        entry.logging, "basicConfig", lambda **kwargs: configured.append(kwargs)
+    )
+    monkeypatch.setattr(entry, "load_config", lambda: Config(runtime_dir=tmp_path))
+    monkeypatch.setattr(entry, "build_core", lambda c: c)
+    monkeypatch.setattr(entry, "run_core", fake_run_core)
+
+    entry.main(["serve"])
+
+    assert configured == [
+        {
+            "level": logging.INFO,
+            "format": "%(asctime)s %(levelname)s %(name)s: %(message)s",
+        }
+    ]
 
 
 def test_build_core_default_github(tmp_path):

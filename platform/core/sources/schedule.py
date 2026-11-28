@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from core.db import transaction
@@ -15,27 +16,34 @@ if TYPE_CHECKING:
 
     from core.history import Bus
     from core.route import Router
+    from core.sources.health import SweepHealth
     from core.sources.readers import Reader
 
 logger = logging.getLogger(__name__)
 
 
 class SweepSchedule:
-    """Submits `SweepRequested` every `minutes`, only while a reader is due."""
+    """Submits `SweepRequested` every `minutes`, only while a reader is due.
 
-    def __init__(
+    A tick that fails is recorded as a failed sweep in `health`; the sweep's
+    handler records the rest.
+    """
+
+    def __init__(  # noqa: PLR0913, PLR0917
         self,
         engine: Engine,
         bus: Bus,
         router: Router,
         minutes: int,
         readers: Sequence[Reader],
+        health: SweepHealth,
     ) -> None:
         self._engine = engine
         self._bus = bus
         self._router = router
         self._minutes = minutes
         self._readers = readers
+        self._health = health
 
     def tick(self, db: Session) -> bool:
         """Submit a sweep if any reader is due; return whether it did."""
@@ -54,8 +62,9 @@ class SweepSchedule:
         try:
             with transaction(self._engine, self._bus) as db:
                 self.tick(db)
-        except Exception:
+        except Exception as exc:
             logger.exception("sweep tick failed; the next tick retries")
+            self._health.record([str(exc)], datetime.now(UTC))
 
     async def run(self) -> None:
         """Tick, then sleep, until cancelled."""

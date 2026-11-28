@@ -1,7 +1,7 @@
 from github_support import open_pr
 from manager_support import REPO, execute_done
 
-from core.sources import ItemArrived, ItemBatch, RawItem
+from core.sources import ItemArrived, ItemBatch, RawItem, ReadResult
 from core.tools.github import GitHubError
 from development.github_reader import GitHubReader, read_pr
 
@@ -94,8 +94,10 @@ def test_read_returns_a_batch_per_open_pr(dev):
     dev.github.add_comment(REPO, number, "alice", "hi")
 
     with dev.tx() as db:
-        (batch,) = GitHubReader().read(db, dev.services)
+        result = GitHubReader().read(db, dev.services)
 
+    assert result.errors == []
+    (batch,) = result.batches
     assert isinstance(batch, ItemBatch)
     assert (batch.app, batch.project_id, batch.task_id) == (
         "development",
@@ -105,7 +107,7 @@ def test_read_returns_a_batch_per_open_pr(dev):
     assert [item.body for item in batch.items] == ["hi"]
 
 
-def test_read_skips_a_pr_github_fails_to_read(dev, monkeypatch):
+def test_read_reports_a_pr_github_fails_to_read(dev, monkeypatch):
     _, number = dev.task_validating()
     dev.github.add_comment(REPO, number, "alice", "later")
 
@@ -116,10 +118,35 @@ def test_read_skips_a_pr_github_fails_to_read(dev, monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(dev.services.github, "pr_comments", github_down)
         with dev.tx() as db:
-            assert GitHubReader().read(db, dev.services) == []
+            result = GitHubReader().read(db, dev.services)
+    assert result == ReadResult(batches=[], errors=[f"{REPO}#{number}: gh: HTTP 502"])
     with dev.tx() as db:
-        (batch,) = GitHubReader().read(db, dev.services)
+        (batch,) = GitHubReader().read(db, dev.services).batches
     assert [item.body for item in batch.items] == ["later"]
+
+
+def test_sweep_reads_the_other_prs_when_one_fails(dev, monkeypatch):
+    _, failing = dev.task_validating()
+    other_task_id, other = dev.task_validating()
+    dev.github.add_comment(REPO, failing, "alice", "lost for now")
+    dev.github.add_comment(REPO, other, "alice", "arrives")
+    pr_comments = dev.services.github.pr_comments
+
+    def flaky(repo, number):
+        if number == failing:
+            msg = "gh: HTTP 502"
+            raise GitHubError(msg)
+        return pr_comments(repo, number)
+
+    monkeypatch.setattr(dev.services.github, "pr_comments", flaky)
+
+    dev.sweep()
+
+    items = dev.payloads("ItemArrived")
+    assert [(item.task_id, item.body) for item in items] == [(other_task_id, "arrives")]
+    health = dev.services.sweep_health
+    assert health.last_error == f"{REPO}#{failing}: gh: HTTP 502"
+    assert health.last_ok_at is None
 
 
 def test_sweep_records_github_items_with_trust(dev):

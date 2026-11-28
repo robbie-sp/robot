@@ -9,7 +9,7 @@ from core.history.log import (
     register_projector,
 )
 from core.history.models import CursorRow, FactRow
-from core.history.subscribers import Subscriber, SubscriberRunner
+from core.history.subscribers import Stopped, Subscriber, SubscriberRunner
 
 __all__ = [
     "FACT_TYPES",
@@ -18,6 +18,7 @@ __all__ = [
     "FactContext",
     "FactPayload",
     "FactRow",
+    "Stopped",
     "Subscriber",
     "SubscriberRunner",
     "append",

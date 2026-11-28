@@ -15,8 +15,9 @@ from core.sources.facts import (
     SweepRequested,
     TrustLevel,
 )
+from core.sources.health import SweepHealth
 from core.sources.models import ItemRow, OriginatorRow
-from core.sources.readers import ItemBatch, RawItem, Reader
+from core.sources.readers import ItemBatch, RawItem, Reader, ReadResult
 from core.sources.register import register
 from core.sources.schedule import SweepSchedule
 from core.sources.sweep import SELF_ECHO_MARKER, installed_readers, sweep
@@ -31,7 +32,9 @@ __all__ = [
     "ItemsMarkHandledRequested",
     "OriginatorRow",
     "RawItem",
+    "ReadResult",
     "Reader",
+    "SweepHealth",
     "SweepRequested",
     "SweepSchedule",
     "TrustLevel",

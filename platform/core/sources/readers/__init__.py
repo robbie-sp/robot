@@ -36,6 +36,18 @@ class ItemBatch:
     items: list[RawItem]
 
 
+@dataclass(frozen=True)
+class ReadResult:
+    """What one read found: its batches, and an error for each part that failed.
+
+    A part that failed (one PR, say) is read again at the next sweep; the
+    others' batches still arrive.
+    """
+
+    batches: list[ItemBatch]
+    errors: list[str]
+
+
 class Reader(Protocol):
     """Reads one channel for an app's items."""
 
@@ -45,6 +57,6 @@ class Reader(Protocol):
         """Whether there is anything to read now."""
         ...
 
-    def read(self, db: Session, services: Services) -> list[ItemBatch]:
+    def read(self, db: Session, services: Services) -> ReadResult:
         """Read the channel; called before the sweep's transaction writes."""
         ...

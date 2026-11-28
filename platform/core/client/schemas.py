@@ -25,10 +25,35 @@ class AppOut(BaseModel):
     front_door: bool
 
 
-class HealthOut(BaseModel):
-    """Core's health: the subscribers that stopped, each with its error."""
+class StoppedOut(BaseModel):
+    """A stopped subscriber: the error it raised on Fact `fact_id`."""
 
-    stopped: dict[str, str]
+    error: str
+    fact_id: int
+
+
+class SweepHealthOut(BaseModel):
+    """How the sweeps have gone since Core started."""
+
+    last_ok_at: datetime | None
+    last_error: str | None
+    last_error_at: datetime | None
+
+
+class RunningSessionOut(Out):
+    """A Session still running, and since when."""
+
+    id: int
+    step_id: int
+    started_at: datetime
+
+
+class HealthOut(BaseModel):
+    """Core's health: stopped subscribers, the sweeps, and the running Sessions."""
+
+    stopped: dict[str, StoppedOut]
+    sweep: SweepHealthOut
+    sessions: list[RunningSessionOut]
 
 
 class NoteAnswerOut(Out):
@@ -197,6 +222,12 @@ class AnswerNoteIn(BaseModel):
 
     response: str
     text: str | None = None
+
+
+class SkipIn(BaseModel):
+    """The owner skips the Fact a subscriber stopped on."""
+
+    fact_id: int
 
 
 class AbandonIn(BaseModel):

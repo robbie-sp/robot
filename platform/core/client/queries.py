@@ -10,6 +10,7 @@ from core.client.schemas import (
     ProjectDetailOut,
     ProjectOut,
     RequestOut,
+    RunningSessionOut,
     SessionOut,
     StepOut,
     TaskDetailOut,
@@ -39,6 +40,14 @@ def apps(apps: Mapping[str, InstalledApp], front_door: str) -> list[AppOut]:
         )
         for name, installed in apps.items()
     ]
+
+
+def running_sessions(db: Session) -> list[RunningSessionOut]:
+    """Return the Sessions still running, oldest first."""
+    rows = db.scalars(
+        select(SessionRow).where(SessionRow.state == "running").order_by(SessionRow.id)
+    )
+    return [RunningSessionOut.model_validate(row) for row in rows]
 
 
 def notes(db: Session, state: Literal["open", "all"]) -> list[NoteOut]:

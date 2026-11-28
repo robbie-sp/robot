@@ -25,11 +25,15 @@ from core.client.schemas import (
     ProjectOut,
     RaiseNoteIn,
     SessionLogEntry,
+    SkipIn,
+    StoppedOut,
+    SweepHealthOut,
     TaskDetailOut,
     TaskOut,
 )
 from core.client.session_log import condense
 from core.history import FactContext, FactRow, payload_of
+from core.history.skip import SubscriberNotStoppedAt, SubscriberSkipRequested
 from core.inbox import (
     InvalidNoteResponse,
     InvalidOwnerNote,
@@ -58,6 +62,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from core.history import Stopped
     from core.notifier import Notifier
     from core.registry import InstalledApp
     from core.services import Services
@@ -79,6 +84,7 @@ ERROR_STATUS: dict[type[Exception], int] = {
     TaskNotOpen: 409,
     PlanChangeInvalid: 409,
     RequestNotHeld: 409,
+    SubscriberNotStoppedAt: 409,
     GitHubError: 502,
 }
 
@@ -281,7 +287,7 @@ def _core_routes(
     app: FastAPI,
     services: Services,
     notifier: Notifier,
-    stopped_subscribers: Mapping[str, str],
+    stopped_subscribers: Mapping[str, Stopped],
 ) -> None:
     @app.get("/api/apps")
     def list_apps() -> list[AppOut]:
@@ -289,7 +295,30 @@ def _core_routes(
 
     @app.get("/api/health")
     def get_health() -> HealthOut:
-        return HealthOut(stopped=dict(stopped_subscribers))
+        with services.transaction() as db:
+            sessions = queries.running_sessions(db)
+        sweep_health = services.sweep_health
+        return HealthOut(
+            stopped={
+                name: StoppedOut(error=stopped.error, fact_id=stopped.fact_id)
+                for name, stopped in dict(stopped_subscribers).items()
+            },
+            sweep=SweepHealthOut(
+                last_ok_at=sweep_health.last_ok_at,
+                last_error=sweep_health.last_error,
+                last_error_at=sweep_health.last_error_at,
+            ),
+            sessions=sessions,
+        )
+
+    @app.post("/api/subscribers/{name}/skip")
+    def skip_fact(name: str, body: SkipIn) -> None:
+        with services.transaction() as db:
+            services.router.submit(
+                db,
+                SubscriberSkipRequested(subscriber=name, fact_id=body.fact_id),
+                FactContext(principal=OWNER),
+            )
 
     @app.post("/api/sources/github/sweep")
     def sweep() -> None:
@@ -329,13 +358,13 @@ def _core_routes(
 def create_app(
     services: Services,
     notifier: Notifier,
-    stopped_subscribers: Mapping[str, str],
+    stopped_subscribers: Mapping[str, Stopped],
     ui_dist: Path = UI_DIST,
 ) -> FastAPI:
     """Build the HTTP API, the WebSocket and, if built, the UI.
 
     `stopped_subscribers` is the live map of subscribers that stopped, by name,
-    reported by `GET /api/health`.
+    reported by `GET /api/health` with `services.sweep_health`.
 
     Handlers are plain functions, which FastAPI runs on its thread pool, so
     SQLite never blocks the event loop. Each command submits a Request from

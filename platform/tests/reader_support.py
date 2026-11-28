@@ -1,6 +1,6 @@
 """Readers for testing Core's sweep without any channel behind them."""
 
-from core.sources import ItemBatch, RawItem
+from core.sources import ItemBatch, RawItem, ReadResult
 
 
 def raw(external_id, body="hi", originator="alice", **fields):
@@ -31,7 +31,7 @@ class StubReader:
 
     def read(self, db, services):
         self.reads += 1
-        return self.batches
+        return ReadResult(batches=self.batches, errors=[])
 
 
 class RaisingReader:

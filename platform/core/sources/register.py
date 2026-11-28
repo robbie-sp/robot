@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from core.history import FactRow
-    from core.route import Request, Router, Validator
+    from core.route import Handler, Request, Router, Validator
     from core.services import Services
     from core.sources.readers import Reader
 
@@ -28,17 +28,25 @@ def _make_read_before_writing(
     """Read every reader while the transaction has not yet written: no lock is held."""
 
     def read(db: Session, request: Request) -> Request:
-        return _sweep_request(request).with_reads(read_all(db, readers, services))
+        reads, errors = read_all(db, readers, services)
+        return _sweep_request(request).with_reads(reads, errors)
 
     return read
 
 
-def _record_sweep(db: Session, _row: FactRow, request: Request) -> None:
-    reads = _sweep_request(request).reads
-    if reads is None:
-        msg = "SweepRequested reached its handler without its validator's reads"
-        raise ValueError(msg)
-    record_items(db, reads)
+def _make_record_sweep(services: Services) -> Handler:
+    """Record the items a sweep read, and its errors in `services.sweep_health`."""
+
+    def record_sweep(db: Session, row: FactRow, request: Request) -> None:
+        sweep_request = _sweep_request(request)
+        reads = sweep_request.reads
+        if reads is None:
+            msg = "SweepRequested reached its handler without its validator's reads"
+            raise ValueError(msg)
+        record_items(db, reads)
+        services.sweep_health.record(sweep_request.errors, row.at)
+
+    return record_sweep
 
 
 def _mark_handled(db: Session, row: FactRow, request: Request) -> None:
@@ -56,7 +64,7 @@ def register(router: Router, readers: Sequence[Reader], services: Services) -> N
     """Register the handlers that sweep `readers` and mark items handled."""
     router.register(
         SweepRequested,
-        _record_sweep,
+        _make_record_sweep(services),
         validate=_make_read_before_writing(readers, services),
     )
     router.register(ItemsMarkHandledRequested, _mark_handled)

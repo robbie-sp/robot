@@ -12,13 +12,13 @@ from core.client.app import create_app
 from core.client.facts import CoreRestartFailed
 from core.client.requests import CoreRestartRequested
 from core.db import make_engine, migrate
-from core.history import Bus, FactContext, SubscriberRunner, append
+from core.history import Bus, FactContext, SubscriberRunner, append, skip
 from core.notifier import Notifier
 from core.policy import Policy
 from core.registry import front_door_of, install, load_apps
 from core.route import Router, register_route
 from core.services import Services
-from core.sources import SweepSchedule
+from core.sources import SweepHealth, SweepSchedule
 from core.tools import github as github_tool
 from core.tools.github import GhCli, GitHubTool
 from core.work.sessions.runner import SessionRunner
@@ -86,7 +86,14 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
     register_route(router)
 
     services = Services(
-        config, make_engine(db_path), Bus(), router, github, apps, front_door
+        config,
+        make_engine(db_path),
+        Bus(),
+        router,
+        github,
+        apps,
+        front_door,
+        SweepHealth(),
     )
     sources.register(router, sources.installed_readers(apps), services)
     router.register(CoreRestartRequested, _restart_core_handler(services))
@@ -112,16 +119,20 @@ class Core:
 def build_core(config: Config, github: GitHubTool | None = None) -> Core:
     """Build the services, then each app's Manager, the loops and the HTTP app.
 
+    A subscriber that stops makes the Notifier tell clients to refetch health.
     Every Request type in scope must have a handler, and every handler a scope.
     """
     services = build_services(config, github)
-    services.router.assert_complete()
     managers = [
         installed.runtime.manager(services, installed.manifest)
         for installed in services.apps.values()
     ]
     notifier = Notifier(services.engine, services.bus)
-    subscribers = SubscriberRunner(services.engine, services.bus, managers)
+    subscribers = SubscriberRunner(
+        services.engine, services.bus, managers, on_stop=notifier.health_changed
+    )
+    skip.register(services.router, subscribers)
+    services.router.assert_complete()
     return Core(
         services=services,
         subscribers=subscribers,
@@ -138,6 +149,7 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
             services.router,
             config.github_sweep_minutes,
             sources.installed_readers(services.apps),
+            services.sweep_health,
         ),
         notifier=notifier,
         app=create_app(services, notifier, subscribers.stopped),

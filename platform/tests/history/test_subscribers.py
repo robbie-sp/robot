@@ -1,6 +1,7 @@
 import asyncio
 
 import pytest
+from sqlalchemy import select
 
 from core.db import transaction
 from core.history import (
@@ -8,10 +9,21 @@ from core.history import (
     CursorRow,
     FactContext,
     FactPayload,
+    FactRow,
+    Stopped,
     SubscriberRunner,
     append,
     facts_after,
+    payload_of,
 )
+from core.history.skip import (
+    SubscriberNotStoppedAt,
+    SubscriberSkipped,
+    SubscriberSkipRequested,
+)
+from core.history.skip import register as register_skip
+from core.policy import Policy
+from core.route import Router
 
 OWNER = FactContext(principal="owner")
 
@@ -104,7 +116,7 @@ async def test_run_catches_up_after_wake_and_records_failure(engine):
                 await asyncio.sleep(0.01)
     finally:
         task.cancel()
-    assert runner.stopped == {"fails": "boom"}
+    assert runner.stopped == {"fails": Stopped(error="boom", fact_id=2)}
     with transaction(engine) as db:
         echoes = [f for f in facts_after(db, 0) if f.type == "SubEcho"]
     assert len(echoes) == 3  # 2 from echoer + 1 committed by failing
@@ -134,7 +146,7 @@ def test_catch_up_all_records_a_failure_and_goes_on(engine):
 
     runner.catch_up_all()
 
-    assert runner.stopped == {"fails": "boom"}
+    assert runner.stopped == {"fails": Stopped(error="boom", fact_id=2)}
     assert cursor_of(engine, "echoer") is not None
     assert runner.catch_up(Echoer()) == 0
 
@@ -155,3 +167,93 @@ async def test_run_skips_a_subscriber_stopped_at_catch_up(engine):
     finally:
         task.cancel()
     assert failing.calls == calls
+
+
+class Poisoned:
+    """Raises on one Fact, the poisoned one; records every other Fact it handles."""
+
+    name = "poisoned"
+
+    def __init__(self, poison_id):
+        self.poison_id = poison_id
+        self.seen = []
+
+    def handle(self, db, fact):
+        if fact.id == self.poison_id:
+            msg = "poison"
+            raise RuntimeError(msg)
+        self.seen.append(fact.id)
+
+
+def skip_router(runner):
+    router = Router(Policy())
+    register_skip(router, runner)
+    return router
+
+
+def submit_skip(engine, bus, router, subscriber, fact_id):
+    with transaction(engine, bus) as db:
+        router.submit(
+            db, SubscriberSkipRequested(subscriber=subscriber, fact_id=fact_id), OWNER
+        )
+
+
+def skipped_payloads(engine):
+    with transaction(engine) as db:
+        rows = db.scalars(select(FactRow).where(FactRow.type == "SubscriberSkipped"))
+        return [payload_of(row) for row in rows]
+
+
+def test_on_stop_is_called_when_a_subscriber_stops(engine):
+    add_things(engine, 1)
+    stops = []
+    runner = SubscriberRunner(
+        engine, Bus(), [FailsOnSecond()], on_stop=lambda: stops.append(True)
+    )
+
+    runner.catch_up_all()
+
+    assert stops == [True]
+
+
+async def test_skip_resumes_after_the_poisoned_fact(engine):
+    poison, after = add_things(engine, 2)
+    bus = Bus()
+    poisoned = Poisoned(poison)
+    runner = SubscriberRunner(engine, bus, [poisoned])
+    router = skip_router(runner)
+    task = asyncio.create_task(runner.run())
+    try:
+        async with asyncio.timeout(5):
+            while "poisoned" not in runner.stopped:  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+        assert runner.stopped == {"poisoned": Stopped(error="poison", fact_id=poison)}
+
+        await asyncio.to_thread(submit_skip, engine, bus, router, "poisoned", poison)
+
+        async with asyncio.timeout(5):
+            while after not in poisoned.seen:  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+    finally:
+        task.cancel()
+    assert runner.stopped == {}
+    assert poison not in poisoned.seen
+    assert skipped_payloads(engine) == [
+        SubscriberSkipped(subscriber="poisoned", fact_id=poison, error="poison")
+    ]
+
+
+def test_skip_wrong_fact_rejected(engine):
+    poison, after = add_things(engine, 2)
+    runner = SubscriberRunner(engine, Bus(), [Poisoned(poison), Echoer()])
+    router = skip_router(runner)
+    runner.catch_up_all()
+
+    with pytest.raises(SubscriberNotStoppedAt, match="stopped at"):
+        submit_skip(engine, Bus(), router, "poisoned", after)
+    with pytest.raises(ValueError, match="echoer is not stopped"):
+        submit_skip(engine, Bus(), router, "echoer", poison)
+
+    assert runner.stopped == {"poisoned": Stopped(error="poison", fact_id=poison)}
+    assert cursor_of(engine, "poisoned") is None
+    assert skipped_payloads(engine) == []

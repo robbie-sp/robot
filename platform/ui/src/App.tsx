@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { type HealthOut, type NoteOut, post, useLiveQuery } from "./client";
 import { RaiseNote } from "./components/RaiseNote";
-import { stoppedBanner } from "./lib/health";
+import { type StoppedSubscriber, stoppedSubscribers, sweepFailingBanner } from "./lib/health";
 import { useNotifications } from "./notify";
 import { Inbox } from "./pages/Inbox";
 import { Projects } from "./pages/Projects";
@@ -66,6 +66,37 @@ function Rail({ route, openCount, onRaise }: { route: Route; openCount: number; 
   );
 }
 
+function HealthBanner({ health }: { health: HealthOut | undefined }) {
+  const [error, setError] = useState<string | null>(null);
+  const stopped = stoppedSubscribers(health);
+  const sweepFailing = sweepFailingBanner(health);
+  if (stopped.length === 0 && sweepFailing === null) {
+    return null;
+  }
+
+  async function skip(subscriber: StoppedSubscriber) {
+    setError(null);
+    try {
+      await post(`/api/subscribers/${encodeURIComponent(subscriber.name)}/skip`, { fact_id: subscriber.factId });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
+
+  return (
+    <div className="banner">
+      {stopped.map((subscriber) => (
+        <div key={subscriber.name}>
+          {subscriber.name} stopped on Fact {subscriber.factId}: {subscriber.error}
+          <button onClick={() => void skip(subscriber)}>Skip this Fact</button>
+        </div>
+      ))}
+      {sweepFailing !== null && <div>{sweepFailing}</div>}
+      {error !== null && <div>{error}</div>}
+    </div>
+  );
+}
+
 export function App() {
   const route = useRoute();
   const [raising, setRaising] = useState(false);
@@ -75,11 +106,10 @@ export function App() {
 
   const openCount = openNotes?.filter((n) => n.kind !== null).length ?? 0;
   const { data: health } = useLiveQuery<HealthOut>("/api/health");
-  const banner = stoppedBanner(health);
 
   return (
     <div className="app">
-      {banner !== null && <div className="banner">{banner}</div>}
+      <HealthBanner health={health} />
       <Rail route={route} openCount={openCount} onRaise={() => setRaising(true)} />
       {route.page === "inbox" &&
         (notes === undefined ? <div className="page empty">{error ?? "Loading…"}</div> : <Inbox notes={notes} id={route.id} />)}

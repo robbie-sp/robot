@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import logging
 import tempfile
 from pathlib import Path
 
@@ -31,10 +32,15 @@ def migrations_check() -> None:
 
 
 COMMANDS = {"serve": serve, "migrations-check": migrations_check}
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Run the command named in `argv` (default: the process's arguments)."""
+    """Run the command named in `argv` (default: the process's arguments).
+
+    Logs at INFO, each line with its time, level and logger name.
+    """
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT)
     parser = argparse.ArgumentParser(prog="python -m core")
     parser.add_argument("command", nargs="?", choices=COMMANDS, default="serve")
     COMMANDS[parser.parse_args(argv).command]()

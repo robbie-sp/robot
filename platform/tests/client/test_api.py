@@ -1,4 +1,6 @@
+import asyncio
 import json
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -11,7 +13,7 @@ from core.client import restart
 from core.client.app import HELLO, create_app
 from core.client.openapi import schema_json
 from core.config import Config
-from core.history import FactContext, FactRow
+from core.history import FactContext, FactRow, Stopped
 from core.inbox import (
     NoteClearRequested,
     NoteRaiseRequested,
@@ -227,15 +229,65 @@ async def test_owner_facing_errors_have_a_status_and_message(
 
 
 async def test_health_reports_stopped_subscribers(api, core):
-    assert (await api.get("/api/health")).json() == {"stopped": {}}
+    assert (await api.get("/api/health")).json()["stopped"] == {}
 
-    core.subscribers.stopped["manager:development"] = "TaskNotOpen: task 3"
+    core.subscribers.stopped["manager:development"] = Stopped(
+        error="TaskNotOpen: task 3", fact_id=7
+    )
 
     response = await api.get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {
-        "stopped": {"manager:development": "TaskNotOpen: task 3"}
+    assert response.json()["stopped"] == {
+        "manager:development": {"error": "TaskNotOpen: task 3", "fact_id": 7}
     }
+
+
+async def test_health_reports_sweep_and_sessions(api, core, dev_state):
+    assert (await api.get("/api/health")).json()["sweep"] == {
+        "last_ok_at": None,
+        "last_error": None,
+        "last_error_at": None,
+    }
+    core.services.sweep_health.record([], datetime(2026, 11, 28, 9, tzinfo=UTC))
+    core.services.sweep_health.record(
+        ["github: HTTP 502", "mail: down"], datetime(2026, 11, 28, 10, tzinfo=UTC)
+    )
+
+    health = (await api.get("/api/health")).json()
+
+    assert health["sweep"] == {
+        "last_ok_at": "2026-11-28T09:00:00Z",
+        "last_error": "github: HTTP 502; mail: down",
+        "last_error_at": "2026-11-28T10:00:00Z",
+    }
+    with core.services.transaction() as db:
+        session = db.scalars(select(SessionRow)).one()
+    (running,) = health["sessions"]
+    assert (running["id"], running["step_id"]) == (session.id, dev_state["step_id"])
+    assert datetime.fromisoformat(running["started_at"]) == session.started_at
+
+
+async def test_skip_a_fact_a_subscriber_stopped_on(api, core):
+    manager_note(core, "ok")
+    with core.services.transaction() as db:
+        last = db.scalars(select(FactRow.id).order_by(FactRow.id.desc())).first()
+    stopped = Stopped(error="boom", fact_id=last)
+    core.subscribers.stopped["manager:noticeboard"] = stopped
+    skip_url = "/api/subscribers/manager:noticeboard/skip"
+
+    wrong = await api.post(skip_url, json={"fact_id": last - 1})
+    assert wrong.status_code == 409
+    assert core.subscribers.stopped == {"manager:noticeboard": stopped}
+
+    loops = asyncio.create_task(core.subscribers.run())
+    try:
+        await asyncio.sleep(0)
+        response = await api.post(skip_url, json={"fact_id": last})
+    finally:
+        loops.cancel()
+    assert response.status_code == 200
+    assert core.subscribers.stopped == {}
+    assert "SubscriberSkipped" in fact_types(core)
 
 
 async def test_sweep_endpoint_submits_request(api, core):

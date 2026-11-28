@@ -115,4 +115,5 @@ pre.json { background: var(--sunk); border-radius: var(--r); padding: 10px 12px;
 .modal .mh { padding: 14px 18px; border-bottom: 1px solid var(--line); font-weight: 700; display: flex; align-items: center; }
 .modal .mb { padding: 16px 18px; }
 .banner { position: fixed; top: 0; left: 0; right: 0; background: var(--redF); color: #fff; padding: 8px 18px; font-weight: 600; z-index: 40; }
+.banner button { margin-left: 12px; padding: 2px 10px; border: 1px solid #fff; border-radius: 999px; background: transparent; color: #fff; font-weight: 600; cursor: pointer; }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 999px; font-weight: 600; z-index: 30; }

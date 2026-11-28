@@ -15,21 +15,29 @@ class SweepRequested(Request):
 
     The route's validator reads the channels before the transaction writes and
     keeps what it read on this object, unlogged: the `ItemArrived` Facts record
-    it. Each batch is paired with the channel its reader reads.
+    it. Each batch is paired with the channel its reader reads. The errors of
+    the reads that failed are kept alongside, for the sweep's health.
     """
 
     _reads: list[ChannelBatch] | None = PrivateAttr(default=None)
+    _errors: list[str] = PrivateAttr(default_factory=list)
 
-    def with_reads(self, reads: list[ChannelBatch]) -> Self:
-        """Return a copy carrying what the readers found."""
+    def with_reads(self, reads: list[ChannelBatch], errors: list[str]) -> Self:
+        """Return a copy carrying what the readers found and how they failed."""
         copy = self.model_copy()
         copy._reads = reads  # noqa: SLF001 (a copy of this class)
+        copy._errors = errors  # noqa: SLF001 (a copy of this class)
         return copy
 
     @property
     def reads(self) -> list[ChannelBatch] | None:
         """What the readers found, if read before routing."""
         return self._reads
+
+    @property
+    def errors(self) -> list[str]:
+        """The errors of the reads that failed."""
+        return self._errors
 
 
 class ItemsMarkHandledRequested(Request):

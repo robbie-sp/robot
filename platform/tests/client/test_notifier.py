@@ -64,3 +64,35 @@ async def test_notifier_drops_a_socket_that_fails(core):
     finally:
         task.cancel()
     assert notifier.connections == [healthy]
+
+
+async def test_notifier_broadcasts_health(core):
+    notifier = Notifier(core.services.engine, core.services.bus)
+    socket = FakeSocket()
+    notifier.connect(socket)
+
+    await notifier.broadcast_health()
+
+    assert socket.sent.get_nowait() == {"type": "health"}
+
+
+async def test_a_stopped_subscriber_broadcasts_health(core, monkeypatch):
+    def boom(_db, _fact):
+        msg = "boom"
+        raise RuntimeError(msg)
+
+    manager = core.subscribers.subscribers[0]
+    monkeypatch.setattr(manager, "handle", boom)
+    raise_note(core)
+    socket = FakeSocket()
+    core.notifier.connect(socket)
+    task = asyncio.create_task(core.notifier.run())
+    messages = []
+    try:
+        await asyncio.sleep(0)
+        await asyncio.to_thread(core.subscribers.catch_up_all)
+        while {"type": "health"} not in messages:
+            messages.append(await asyncio.wait_for(socket.sent.get(), 5))
+    finally:
+        task.cancel()
+    assert manager.name in core.subscribers.stopped

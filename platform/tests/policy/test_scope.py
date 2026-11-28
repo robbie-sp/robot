@@ -4,7 +4,7 @@ from core.policy import NOTE_CARRIED_REQUESTS, SCOPE, in_scope
 
 
 def test_scope_has_every_request_type():
-    assert len(SCOPE) == 21
+    assert len(SCOPE) == 22
 
 
 def test_manager_wildcard_matches_any_manager():
@@ -20,6 +20,8 @@ def test_wildcard_does_not_match_owner_or_core():
 def test_exact_principals():
     assert in_scope("owner", "CoreRestartRequested")
     assert not in_scope("manager:development", "CoreRestartRequested")
+    assert in_scope("owner", "SubscriberSkipRequested")
+    assert not in_scope("manager:development", "SubscriberSkipRequested")
     assert in_scope("core:sources", "SweepRequested")
     assert not in_scope("core:work", "SweepRequested")
     assert in_scope("owner", "NoteRaiseRequested")

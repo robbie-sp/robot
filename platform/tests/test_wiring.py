@@ -34,10 +34,9 @@ def test_build_services_creates_runtime_directories(tmp_path, fake_github):
     s.engine.dispose()
 
 
-def test_every_request_type_has_handler(tmp_path, fake_github):
-    s = make_services(tmp_path, fake_github)
-    s.router.assert_complete()
-    s.engine.dispose()
+def test_every_request_type_has_handler(core):
+    """build_core registers the last handlers (the subscriber skip) after services."""
+    core.services.router.assert_complete()
 
 
 def test_build_services_installs_manifests_and_seeds_owner(tmp_path, fake_github):

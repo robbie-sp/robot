@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Details } from "../components/Details";
 import { Pill } from "../components/Pill";
 import { SessionLog } from "../components/SessionLog";
 import { type SessionOut, type StepOut, type TaskDetailOut, post, useLiveQuery } from "../client";
@@ -74,12 +75,7 @@ export function Task({ id }: { id: number }) {
         <a className="ext" href={`#/projects/${task.project_id}`}>
           Project {task.project_id}
         </a>
-        {task.branch !== null && <span className="tag mono">{task.branch}</span>}
-        {task.pr_url !== null && (
-          <a className="ext" href={task.pr_url} target="_blank" rel="noreferrer">
-            PR #{task.pr_number}
-          </a>
-        )}
+        <Details details={task.details} />
       </div>
       <h1>{task.title}</h1>
       {task.blocked_reason !== null && (

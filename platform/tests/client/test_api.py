@@ -5,6 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
+from work_support import append_fact
 
 from core.client import restart
 from core.client.app import HELLO, create_app
@@ -13,7 +14,7 @@ from core.history import FactContext, FactRow
 from core.inbox import NoteClearRequested, NoteRaiseRequested, NoteResponse, NoteRow
 from core.route import RequestNotHeld
 from core.tools.github import GitHubError
-from core.work import PlanChangeInvalid
+from core.work import PlanChangeInvalid, TaskPrRecorded
 
 BASE_URL = "http://127.0.0.1:8765"
 WS_URL = "ws://127.0.0.1:8765/api/ws"
@@ -212,6 +213,41 @@ async def test_projects_list_and_detail(api, dev_state):
     (plan_step,) = detail["plan_steps"]
     assert (plan_step["kind"], plan_step["task_id"]) == ("plan", None)
     assert (await api.get("/api/projects/9999")).status_code == 404
+
+
+async def test_project_details_name_the_repo(api, dev_state):
+    project_id = dev_state["project_id"]
+    (listed,) = (await api.get("/api/projects")).json()
+    detail = (await api.get(f"/api/projects/{project_id}")).json()
+    for project in (listed, detail):
+        assert project["details"] == [
+            {"label": "Repo", "value": "robbie-sp/robot", "url": None}
+        ]
+        assert not {"slug", "repo", "base_branch"} & project.keys()
+
+
+async def test_task_details_carry_the_pr_link(api, core, dev_state):
+    task_id = dev_state["task_id"]
+    url = "https://github.com/robbie-sp/robot/pull/1"
+    branch = {"label": "Branch", "value": "dev/attended/1-one", "url": None}
+    before = (await api.get(f"/api/tasks/{task_id}")).json()
+    assert before["details"] == [branch]
+    with core.services.transaction() as db:
+        append_fact(
+            db,
+            TaskPrRecorded(task_id=task_id, pr_number=1, pr_url=url),
+            dev_state["project_id"],
+            task_id,
+        )
+
+    detail = (await api.get(f"/api/tasks/{task_id}")).json()
+    listed = next(t for t in (await api.get("/api/tasks")).json() if t["id"] == task_id)
+
+    pr = {"label": "PR", "value": "#1", "url": url}
+    assert detail["details"] == [branch, pr]
+    assert listed["details"] == [branch, pr]
+    assert not {"branch", "pr_number", "pr_url"} & detail.keys()
+    assert not {"branch", "pr_number", "pr_url"} & listed.keys()
 
 
 async def test_tasks_list_filters_by_state(api, dev_state):

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "./api";
 
 type Schemas = components["schemas"];
+export type Detail = Schemas["Detail"];
 export type NoteOut = Schemas["NoteOut"];
 export type ProjectOut = Schemas["ProjectOut"];
 export type ProjectDetailOut = Schemas["ProjectDetailOut"];

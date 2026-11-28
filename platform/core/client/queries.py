@@ -21,10 +21,11 @@ from core.sources import ItemRow
 from core.work import ProjectRow, SessionRow, StepRow, TaskRow
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.orm import Session
 
+    from core.registry import InstalledApp
     from core.work import StepKind
 
 
@@ -60,8 +61,9 @@ def _steps(db: Session, rows: Sequence[StepRow]) -> list[StepOut]:
     ]
 
 
-def _task(db: Session, row: TaskRow) -> TaskOut:
+def _task(db: Session, apps: Mapping[str, InstalledApp], row: TaskRow) -> TaskOut:
     task = TaskOut.model_validate(row)
+    task.details = apps[row.app].runtime.describe_task(db, row.id)
     latest = db.scalars(
         select(StepRow).where(StepRow.task_id == row.id).order_by(StepRow.id.desc())
     ).first()
@@ -71,21 +73,33 @@ def _task(db: Session, row: TaskRow) -> TaskOut:
     return task
 
 
-def tasks(db: Session, state: str | None) -> list[TaskOut]:
+def tasks(
+    db: Session, apps: Mapping[str, InstalledApp], state: str | None
+) -> list[TaskOut]:
     """Tasks in id order; only those in `state` when it is given."""
     query = select(TaskRow).order_by(TaskRow.id)
     if state is not None:
         query = query.where(TaskRow.state == state)
-    return [_task(db, row) for row in db.scalars(query)]
+    return [_task(db, apps, row) for row in db.scalars(query)]
 
 
-def projects(db: Session) -> list[ProjectOut]:
+def _project(
+    db: Session, apps: Mapping[str, InstalledApp], row: ProjectRow
+) -> ProjectOut:
+    project = ProjectOut.model_validate(row)
+    project.details = apps[row.app].runtime.describe_project(db, row.id)
+    return project
+
+
+def projects(db: Session, apps: Mapping[str, InstalledApp]) -> list[ProjectOut]:
     """Projects, most recently active first."""
     rows = db.scalars(select(ProjectRow).order_by(ProjectRow.last_activity_at.desc()))
-    return [ProjectOut.model_validate(row) for row in rows]
+    return [_project(db, apps, row) for row in rows]
 
 
-def project_detail(db: Session, project_id: int) -> ProjectDetailOut | None:
+def project_detail(
+    db: Session, apps: Mapping[str, InstalledApp], project_id: int
+) -> ProjectDetailOut | None:
     """Return a Project with its Tasks in position order and its plan Steps."""
     project = db.get(ProjectRow, project_id)
     if project is None:
@@ -101,13 +115,15 @@ def project_detail(db: Session, project_id: int) -> ProjectDetailOut | None:
         .order_by(StepRow.id)
     ).all()
     return ProjectDetailOut(
-        **ProjectOut.model_validate(project).model_dump(),
-        tasks=[_task(db, row) for row in task_rows],
+        **_project(db, apps, project).model_dump(),
+        tasks=[_task(db, apps, row) for row in task_rows],
         plan_steps=_steps(db, plan_steps),
     )
 
 
-def task_detail(db: Session, task_id: int) -> TaskDetailOut | None:
+def task_detail(
+    db: Session, apps: Mapping[str, InstalledApp], task_id: int
+) -> TaskDetailOut | None:
     """Return a Task with its Steps, Requests, items, Notes and Facts."""
     task = db.get(TaskRow, task_id)
     if task is None:
@@ -128,7 +144,7 @@ def task_detail(db: Session, task_id: int) -> TaskDetailOut | None:
         .order_by(RequestRow.id)
     )
     return TaskDetailOut(
-        **_task(db, task).model_dump(),
+        **_task(db, apps, task).model_dump(),
         steps=_steps(db, step_rows),
         requests=[
             RequestOut(

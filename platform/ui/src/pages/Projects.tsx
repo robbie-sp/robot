@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Details } from "../components/Details";
 import { Pill } from "../components/Pill";
 import { RaiseNote } from "../components/RaiseNote";
 import { type ProjectDetailOut, type ProjectOut, post, useLiveQuery } from "../client";
@@ -31,7 +32,7 @@ function ProjectDetail({ id }: { id: number }) {
     <div className="det">
       <div className="meta">
         <Pill value={project.state} />
-        <span className="tag">{project.repo}</span>
+        <Details details={project.details} />
         <span>last activity {when(project.last_activity_at)}</span>
       </div>
       <h1>{project.title}</h1>
@@ -54,11 +55,7 @@ function ProjectDetail({ id }: { id: number }) {
                 )}
               </td>
               <td>
-                {task.pr_url !== null && (
-                  <a className="ext" href={task.pr_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-                    PR #{task.pr_number}
-                  </a>
-                )}
+                <Details details={task.details} />
               </td>
             </tr>
           ))}

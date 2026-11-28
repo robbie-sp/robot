@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from core.notifier import Notifier
+    from core.registry import InstalledApp
     from core.services import Services
 
 UI_DIST = Path(__file__).resolve().parents[2] / "ui" / "dist"
@@ -109,15 +110,17 @@ def _not_found(what: str, entity_id: int) -> NoReturn:
     raise HTTPException(404, detail)
 
 
-def _project(db: Session, project_id: int) -> ProjectDetailOut:
-    project = queries.project_detail(db, project_id)
+def _project(
+    db: Session, apps: Mapping[str, InstalledApp], project_id: int
+) -> ProjectDetailOut:
+    project = queries.project_detail(db, apps, project_id)
     if project is None:
         _not_found("Project", project_id)
     return project
 
 
-def _task(db: Session, task_id: int) -> TaskDetailOut:
-    task = queries.task_detail(db, task_id)
+def _task(db: Session, apps: Mapping[str, InstalledApp], task_id: int) -> TaskDetailOut:
+    task = queries.task_detail(db, apps, task_id)
     if task is None:
         _not_found("Task", task_id)
     return task
@@ -201,12 +204,12 @@ def _project_routes(app: FastAPI, services: Services) -> None:
     @app.get("/api/projects")
     def list_projects() -> list[ProjectOut]:
         with services.transaction() as db:
-            return queries.projects(db)
+            return queries.projects(db, services.apps)
 
     @app.get("/api/projects/{project_id}")
     def get_project(project_id: int) -> ProjectDetailOut:
         with services.transaction() as db:
-            return _project(db, project_id)
+            return _project(db, services.apps, project_id)
 
     @app.post("/api/projects/{project_id}/abandon")
     def abandon_project(project_id: int, body: AbandonIn) -> ProjectDetailOut:
@@ -221,7 +224,7 @@ def _project_routes(app: FastAPI, services: Services) -> None:
                 ),
                 FactContext(principal=OWNER, app=project.app, project_id=project_id),
             )
-            return _project(db, project_id)
+            return _project(db, services.apps, project_id)
 
 
 def _task_routes(app: FastAPI, services: Services) -> None:
@@ -230,12 +233,12 @@ def _task_routes(app: FastAPI, services: Services) -> None:
     @app.get("/api/tasks")
     def list_tasks(state: str | None = None) -> list[TaskOut]:
         with services.transaction() as db:
-            return queries.tasks(db, state)
+            return queries.tasks(db, services.apps, state)
 
     @app.get("/api/tasks/{task_id}")
     def get_task(task_id: int) -> TaskDetailOut:
         with services.transaction() as db:
-            return _task(db, task_id)
+            return _task(db, services.apps, task_id)
 
     @app.post("/api/tasks/{task_id}/abandon")
     def abandon_task(task_id: int, body: AbandonIn) -> TaskDetailOut:
@@ -255,7 +258,7 @@ def _task_routes(app: FastAPI, services: Services) -> None:
                     task_id=task_id,
                 ),
             )
-            return _task(db, task_id)
+            return _task(db, services.apps, task_id)
 
     @app.get("/api/sessions/{session_id}/log")
     def get_session_log(session_id: int) -> list[SessionLogEntry]:

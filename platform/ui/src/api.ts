@@ -274,6 +274,18 @@ export interface components {
             repos: string[];
         };
         /**
+         * Detail
+         * @description One fact an app shows about its Project or Task: a label, a value, a link.
+         */
+        Detail: {
+            /** Label */
+            label: string;
+            /** Url */
+            url?: string | null;
+            /** Value */
+            value: string;
+        };
+        /**
          * FactOut
          * @description A Fact of the Task's history.
          */
@@ -424,8 +436,11 @@ export interface components {
         ProjectDetailOut: {
             /** App */
             app: string;
-            /** Base Branch */
-            base_branch: string;
+            /**
+             * Details
+             * @default []
+             */
+            details: components["schemas"]["Detail"][];
             /** Goal */
             goal: string;
             /** Id */
@@ -437,10 +452,6 @@ export interface components {
             last_activity_at: string;
             /** Plan Steps */
             plan_steps: components["schemas"]["StepOut"][];
-            /** Repo */
-            repo: string;
-            /** Slug */
-            slug: string;
             /** State */
             state: string;
             /** Tasks */
@@ -455,8 +466,11 @@ export interface components {
         ProjectOut: {
             /** App */
             app: string;
-            /** Base Branch */
-            base_branch: string;
+            /**
+             * Details
+             * @default []
+             */
+            details: components["schemas"]["Detail"][];
             /** Goal */
             goal: string;
             /** Id */
@@ -466,10 +480,6 @@ export interface components {
              * Format: date-time
              */
             last_activity_at: string;
-            /** Repo */
-            repo: string;
-            /** Slug */
-            slug: string;
             /** State */
             state: string;
             /** Title */
@@ -601,13 +611,16 @@ export interface components {
             blocked_on: string | null;
             /** Blocked Reason */
             blocked_reason: string | null;
-            /** Branch */
-            branch: string | null;
             current_step_kind?: components["schemas"]["StepKind"] | null;
             /** Current Step State */
             current_step_state?: string | null;
             /** Description */
             description: string;
+            /**
+             * Details
+             * @default []
+             */
+            details: components["schemas"]["Detail"][];
             /** Facts */
             facts: components["schemas"]["FactOut"][];
             /** Id */
@@ -618,10 +631,6 @@ export interface components {
             notes: components["schemas"]["NoteOut"][];
             /** Position */
             position: number;
-            /** Pr Number */
-            pr_number: number | null;
-            /** Pr Url */
-            pr_url: string | null;
             /** Project Id */
             project_id: number;
             /** Requests */
@@ -646,21 +655,20 @@ export interface components {
             blocked_on: string | null;
             /** Blocked Reason */
             blocked_reason: string | null;
-            /** Branch */
-            branch: string | null;
             current_step_kind?: components["schemas"]["StepKind"] | null;
             /** Current Step State */
             current_step_state?: string | null;
             /** Description */
             description: string;
+            /**
+             * Details
+             * @default []
+             */
+            details: components["schemas"]["Detail"][];
             /** Id */
             id: number;
             /** Position */
             position: number;
-            /** Pr Number */
-            pr_number: number | null;
-            /** Pr Url */
-            pr_url: string | null;
             /** Project Id */
             project_id: number;
             /** State */

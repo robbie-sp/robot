@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Details } from "../components/Details";
 import { Pill } from "../components/Pill";
 import { type TaskOut, useLiveQuery } from "../client";
 
@@ -27,7 +28,7 @@ export function Tasks() {
               <th>Task</th>
               <th>State</th>
               <th>Step</th>
-              <th>PR</th>
+              <th>Details</th>
             </tr>
           </thead>
           <tbody>
@@ -45,11 +46,7 @@ export function Tasks() {
                   )}
                 </td>
                 <td>
-                  {task.pr_url !== null && (
-                    <a className="ext" href={task.pr_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
-                      PR #{task.pr_number}
-                    </a>
-                  )}
+                  <Details details={task.details} />
                 </td>
               </tr>
             ))}

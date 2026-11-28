@@ -4,6 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from core.inbox import Kind, NoteResponse  # noqa: TC001
+from core.registry import Detail  # noqa: TC001
 from core.sources import ItemKind, TrustLevel  # noqa: TC001
 from core.work import StepKind  # noqa: TC001
 
@@ -96,9 +97,7 @@ class TaskOut(Out):
     state: str
     blocked_on: str | None
     blocked_reason: str | None
-    branch: str | None
-    pr_number: int | None
-    pr_url: str | None
+    details: list[Detail] = []
     current_step_kind: StepKind | None = None
     current_step_state: str | None = None
 
@@ -108,13 +107,11 @@ class ProjectOut(Out):
 
     id: int
     app: str
-    slug: str
     title: str
     goal: str
-    repo: str
-    base_branch: str
     state: str
     last_activity_at: datetime
+    details: list[Detail] = []
 
 
 class ProjectDetailOut(ProjectOut):

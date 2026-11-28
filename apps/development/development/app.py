@@ -12,6 +12,7 @@ import development.projectors  # noqa: F401
 from core.inbox import InvalidOwnerNote
 from core.registry import Detail, NoteField
 from development.manager import Manager
+from development.models import DevProjectRow, DevTaskRow
 from development.steps import DevelopmentSessions
 
 if TYPE_CHECKING:
@@ -65,10 +66,19 @@ class Development:
             msg = f"{subject['repo']} is not a configured repo"
             raise InvalidOwnerNote(msg)
 
-    def describe_project(self, db: Session, project_id: int) -> list[Detail]:  # noqa: ARG002
-        """No details yet."""
-        return []
+    def describe_project(self, db: Session, project_id: int) -> list[Detail]:
+        """Name the repository the Project changes."""
+        project = db.get_one(DevProjectRow, project_id)
+        return [Detail(label="Repo", value=project.repo)]
 
-    def describe_task(self, db: Session, task_id: int) -> list[Detail]:  # noqa: ARG002
-        """No details yet."""
-        return []
+    def describe_task(self, db: Session, task_id: int) -> list[Detail]:
+        """Name the Task's branch once it has one, and its pull request once opened."""
+        task = db.get_one(DevTaskRow, task_id)
+        details: list[Detail] = []
+        if task.branch is not None:
+            details.append(Detail(label="Branch", value=task.branch))
+        if task.pr_number is not None:
+            details.append(
+                Detail(label="PR", value=f"#{task.pr_number}", url=task.pr_url)
+            )
+        return details

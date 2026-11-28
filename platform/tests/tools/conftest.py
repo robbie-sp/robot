@@ -18,5 +18,5 @@ def tool(tmp_path, fake_github):
 def router(tool):
     router = Router(Policy())
     work.register(router, tool)
-    github.register(router, tool, "squash")
+    github.register(router, tool, "squash", REPO)
     return router

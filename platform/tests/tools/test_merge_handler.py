@@ -17,7 +17,7 @@ from core.tools.github import (
     PrMergeRequested,
     touches,
 )
-from core.work import StepDone, TaskCompleted, TaskRow
+from core.work import StepDone, TaskCompleted, TaskPrRecorded, TaskRow
 
 REPO = "robbie-sp/robot"
 
@@ -32,6 +32,19 @@ def request(task_id, number, *, touches_platform=False, touches_core=False):
         summary="s",
         findings=["f"],
     )
+
+
+def record_pr(db, fake_github, tool, tmp_path, task_id, files):  # noqa: PLR0913, PLR0917
+    """Open a PR changing `files` and record it on the Task; return its number."""
+    task = db.get_one(TaskRow, task_id)
+    number = open_pr(fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", files)
+    append_fact(
+        db,
+        TaskPrRecorded(task_id=task_id, pr_number=number, pr_url="u"),
+        task.project_id,
+        task_id,
+    )
+    return number
 
 
 def facts_of(db, *types):
@@ -63,8 +76,8 @@ def test_merge_handler_success(tmp_path, engine, router, tool, fake_github):
         (task_id,) = add_tasks(db, router, project_id, "One")
         start_step(db, router, project_id, task_id=task_id)
         seed(db, "development", {"merge_pr": "act_silently"})
-        number = open_pr(
-            fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x.txt": "x"}
+        number = record_pr(
+            db, fake_github, tool, tmp_path, task_id, {"apps/x.py": "x = 1\n"}
         )
 
         outcome = router.submit(
@@ -88,28 +101,33 @@ def test_merge_handler_success(tmp_path, engine, router, tool, fake_github):
     assert fake_github.pr(REPO, number)["state"] == "merged"
 
 
-def test_merge_handler_failure(engine, router):
+def test_merge_handler_failure(tmp_path, engine, router, tool, fake_github):
     with transaction(engine) as db:
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
         start_step(db, router, project_id, task_id=task_id)
         seed(db, "development", {"merge_pr": "act_silently"})
+        number = record_pr(db, fake_github, tool, tmp_path, task_id, {"x.txt": "x"})
+        fake_github.refuse_next_merge("merge conflict in x.txt")
 
-        router.submit(db, request(task_id, 99), MANAGER)
+        router.submit(db, request(task_id, number), MANAGER)
 
         (failed,) = facts_of(db, "PrMergeFailed")
         assert isinstance(failed, PrMergeFailed)
-        assert (failed.task_id, failed.pr_number) == (task_id, 99)
-        assert "no pull requests found" in failed.error
+        assert (failed.task_id, failed.pr_number) == (task_id, number)
+        assert "merge conflict in x.txt" in failed.error
         assert not facts_of(db, "PrMerged", "TaskCompleted")
         assert db.get_one(TaskRow, task_id).state == "active"
 
 
-def test_merge_request_resets_validate_failures(engine, router):
+def test_merge_request_resets_validate_failures(
+    tmp_path, engine, router, tool, fake_github
+):
     with transaction(engine) as db:
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
         step_id = start_step(db, router, project_id, task_id=task_id, kind="validate")
+        number = record_pr(db, fake_github, tool, tmp_path, task_id, {"x.txt": "x"})
         append_fact(
             db,
             StepDone(step_id=step_id, result={"status": "done", "verdict": "fail"}),
@@ -120,7 +138,7 @@ def test_merge_request_resets_validate_failures(engine, router):
         assert task.validate_failures == 1
         seed(db, "development", {"merge_pr": "always_ask"})
 
-        outcome = router.submit(db, request(task_id, 1), MANAGER)
+        outcome = router.submit(db, request(task_id, number), MANAGER)
 
         assert outcome == "held"
         assert task.validate_failures == 0

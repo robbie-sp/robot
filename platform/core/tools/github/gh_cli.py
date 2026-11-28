@@ -110,9 +110,14 @@ class GhCli:
         )
 
     def pr_files(self, repo: str, number: int) -> list[str]:
-        """Return the paths pull request `number` changes."""
-        view = self._gh_json("pr", "view", str(number), "-R", repo, "--json", "files")
-        return [file["path"] for file in view["files"]]
+        """Return every path pull request `number` changes, across all pages.
+
+        Not `gh pr view --json files`, which stops at 100 files.
+        """
+        return [
+            file["filename"]
+            for file in self._api_list(f"repos/{repo}/pulls/{number}/files")
+        ]
 
     def pr_merge(self, repo: str, number: int, method: str) -> None:
         """Merge pull request `number` by `method` and delete its branch."""

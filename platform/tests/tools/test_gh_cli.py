@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -214,3 +215,31 @@ def test_fake_refuses_the_next_merge_once(tmp_path, fake_github, tool):
     assert tool.pr_view(REPO, number).state == "open"
     tool.pr_merge(REPO, number, "squash")
     assert tool.pr_view(REPO, number).state == "merged"
+
+
+def test_pr_files_reads_every_page_of_the_files_api(tmp_path, fake_github, tool):
+    """`gh pr view --json files` stops at 100 files; the REST API paginates."""
+    number = open_pr(
+        fake_github,
+        tool,
+        REPO,
+        tmp_path / "wt",
+        "dev/p/1-one",
+        {"apps/a.py": "a\n", "platform/b.py": "b\n"},
+    )
+    listed = subprocess.run(
+        [
+            str(fake_github.bin_dir / "gh"),
+            "api",
+            "--paginate",
+            f"repos/{REPO}/pulls/{number}/files",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert [f["filename"] for f in json.loads(listed.stdout)] == [
+        "apps/a.py",
+        "platform/b.py",
+    ]
+    assert tool.pr_files(REPO, number) == ["apps/a.py", "platform/b.py"]

@@ -120,8 +120,6 @@ def cmd_pr_view(args):
         "baseRefName": pr["base"],
         "mergedBy": None if pr["merged_by"] is None else {"login": pr["merged_by"]},
     }
-    if "files" in fields:
-        values["files"] = [{"path": path} for path in pr_files(pr, repo)]
     print(json.dumps({field: values[field] for field in fields}))
 
 
@@ -183,6 +181,13 @@ def cmd_pr_comment(args):
 
 def cmd_api(args):
     endpoint = next(arg for arg in args if arg.startswith("repos/"))
+    files = re.fullmatch(r"repos/(.+/[^/]+)/pulls/(\d+)/files", endpoint)
+    if files is not None:
+        repo, number = files.groups()
+        with locked_state() as state:
+            pr = dict(get_pr(state, repo, int(number)))
+        print(json.dumps([{"filename": path} for path in pr_files(pr, repo)]))
+        return
     match = re.fullmatch(
         r"repos/(.+/[^/]+)/(issues|pulls)/(\d+)/(comments|reviews)", endpoint
     )

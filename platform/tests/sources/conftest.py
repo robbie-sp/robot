@@ -42,3 +42,30 @@ def pr_task(engine, router, tool, fake_github, tmp_path):
             task_id,
         )
     return project_id, task_id, number
+
+
+@pytest.fixture
+def two_pr_tasks(engine, router, tool, fake_github, tmp_path):
+    """Two active Tasks, each with an open PR; returns [(task_id, pr number)]."""
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        task_ids = add_tasks(db, router, project_id, "One", "Two")
+        prs = []
+        for index, task_id in enumerate(task_ids, start=1):
+            start_step(db, router, project_id, task_id=task_id)
+            number = open_pr(
+                fake_github,
+                tool,
+                REPO,
+                tmp_path / f"wt{index}",
+                f"dev/p/{index}",
+                {f"{index}.txt": "x"},
+            )
+            append_fact(
+                db,
+                TaskPrRecorded(task_id=task_id, pr_number=number, pr_url="u"),
+                project_id,
+                task_id,
+            )
+            prs.append((task_id, number))
+    return prs

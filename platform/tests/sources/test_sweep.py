@@ -1,10 +1,14 @@
-from github_support import open_pr
+import sqlite3
+
+from github_support import FailingPrTool, open_pr
 from sqlalchemy import select
 from work_support import MANAGER, add_tasks, append_fact, create_project, start_step
 
 from core import sources
 from core.db import transaction
 from core.history import FactContext, FactRow, payload_of
+from core.policy import Policy
+from core.route import Router
 from core.sources import (
     SELF_ECHO_MARKER,
     ItemArrived,
@@ -204,3 +208,67 @@ def test_mark_handled(engine, router, pr_task, tool, fake_github):
             select(FactRow).where(FactRow.type == "ItemsHandled")
         ).one()
         assert payload_of(handled) == ItemsHandled(item_ids=[first.id])
+
+
+def test_sweep_skips_a_pr_whose_read_fails(engine, two_pr_tasks, tool, fake_github):
+    (failing_task, failing), (ok_task, ok) = two_pr_tasks
+    fake_github.add_comment(REPO, failing, "alice", "lost for now")
+    fake_github.add_comment(REPO, ok, "alice", "arrives")
+    with transaction(engine) as db:
+        assert sweep(db, FailingPrTool(tool, {failing})) == 1
+
+        ((_, item),) = arrived(db)
+        assert isinstance(item, ItemArrived)
+        assert (item.task_id, item.body) == (ok_task, "arrives")
+    with transaction(engine) as db:
+        assert sweep(db, tool) == 1
+        _, late = arrived(db)[-1]
+        assert isinstance(late, ItemArrived)
+        assert late.task_id == failing_task
+
+
+def test_sweep_reads_github_before_writing(engine, pr_task, tool, fake_github):
+    """Reading GitHub holds no write lock: another writer gets in meanwhile."""
+    _, _, number = pr_task
+    fake_github.add_comment(REPO, number, "alice", "hi")
+    db_path = engine.url.database
+    writes_during_read = []
+
+    class WriteProbingTool(FailingPrTool):
+        def pr_comments(self, repo, number):
+            other = sqlite3.connect(db_path, timeout=0)
+            try:
+                other.execute("BEGIN IMMEDIATE")
+                other.execute("ROLLBACK")
+                writes_during_read.append(True)
+            except sqlite3.OperationalError:
+                writes_during_read.append(False)
+            finally:
+                other.close()
+            return super().pr_comments(repo, number)
+
+    router = Router(Policy())
+    sources.register(router, WriteProbingTool(tool, set()))
+    with transaction(engine) as db:
+        router.submit(db, sources.SweepRequested(), SOURCES)
+
+        assert db.scalars(select(ItemRow)).one().body == "hi"
+    assert writes_during_read == [True]
+
+
+def test_sweep_records_a_merge_without_merger_as_unknown(
+    engine, pr_task, tool, fake_github
+):
+    _, _, number = pr_task
+    fake_github.merge_on_github(REPO, number, None)
+    with transaction(engine) as db:
+        assert sweep(db, tool) == 1
+
+        ((_, item),) = arrived(db)
+        assert isinstance(item, ItemArrived)
+        assert (item.kind, item.originator, item.verified, item.trust_level) == (
+            "pr_merged",
+            "unknown",
+            False,
+            "unknown",
+        )

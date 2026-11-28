@@ -12,6 +12,7 @@ from core.route.router import (
     Handler,
     RequestNotHeld,
     Router,
+    Validator,
     register_route,
 )
 
@@ -28,6 +29,7 @@ __all__ = [
     "RequestWithdrawRequested",
     "RequestWithdrawn",
     "Router",
+    "Validator",
     "register_route",
     "set_note",
 ]

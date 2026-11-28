@@ -20,6 +20,7 @@ ROUTE_PRINCIPAL = "core:route"
 OWNER = "owner"
 
 type Handler = Callable[[Session, FactRow, Request], None]
+type Validator = Callable[[Session, Request], Request]
 
 
 class RequestNotHeld(Exception):  # noqa: N818
@@ -35,13 +36,28 @@ class Router:
     def __init__(self, policy: Policy) -> None:
         self._policy = policy
         self._handlers: dict[type[Request], Handler] = {}
+        self._validators: dict[type[Request], Validator] = {}
 
-    def register(self, request_type: type[Request], handler: Handler) -> None:
-        """Register the one handler of a Request type; a duplicate raises."""
+    def register(
+        self,
+        request_type: type[Request],
+        handler: Handler,
+        validate: Validator | None = None,
+    ) -> None:
+        """Register the one handler of a Request type; a duplicate raises.
+
+        `validate`, if given, runs on each submitted Request before Policy
+        decides and before anything is logged: it returns the Request to route
+        (possibly normalised) or raises to reject it. It runs before `submit`
+        writes, so slow reads there (GitHub) hold no SQLite write lock unless
+        the caller's transaction has already written.
+        """
         if request_type in self._handlers:
             msg = f"duplicate handler for {request_type.__name__}"
             raise ValueError(msg)
         self._handlers[request_type] = handler
+        if validate is not None:
+            self._validators[request_type] = validate
 
     def assert_complete(self) -> None:
         """Raise if any Request type in `SCOPE` has no registered handler."""
@@ -54,7 +70,13 @@ class Router:
     def submit(
         self, db: Session, request: Request, ctx: FactContext
     ) -> Literal["allowed", "held"]:
-        """Check scope, log the Request and Policy's decision, dispatch if allowed."""
+        """Validate, check scope, log the Request and Policy's decision, dispatch.
+
+        A held Request is not dispatched until the owner approves it.
+        """
+        validate = self._validators.get(type(request))
+        if validate is not None:
+            request = validate(db, request)
         request_type = type(request).__name__
         gate = request.gate()
         decision = self._policy.decide(db, ctx.principal, ctx.app, request_type, gate)

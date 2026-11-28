@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from typing import TYPE_CHECKING
 
 from core.db import transaction
@@ -12,6 +13,8 @@ if TYPE_CHECKING:
 
     from core.history import Bus
     from core.route import Router
+
+logger = logging.getLogger(__name__)
 
 
 class SweepSchedule:
@@ -33,11 +36,18 @@ class SweepSchedule:
         return True
 
     def _tick_in_transaction(self) -> None:
-        with transaction(self._engine, self._bus) as db:
-            self.tick(db)
+        """Tick in a transaction of its own; a failure is logged, not raised.
+
+        The next tick retries, so no GitHub or database error stops Core.
+        """
+        try:
+            with transaction(self._engine, self._bus) as db:
+                self.tick(db)
+        except Exception:
+            logger.exception("sweep tick failed; the next tick retries")
 
     async def run(self) -> None:
-        """Tick, then sleep, until cancelled; a failed tick propagates."""
+        """Tick, then sleep, until cancelled."""
         while True:
             await asyncio.to_thread(self._tick_in_transaction)
             await asyncio.sleep(self._minutes * 60)

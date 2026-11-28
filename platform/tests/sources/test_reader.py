@@ -50,3 +50,16 @@ def test_reader_open_pr_without_comments(tmp_path, tool, fake_github):
     number = open_pr(fake_github, tool, REPO, tmp_path / "wt", "b", {"x": "x"})
 
     assert read_pr(tool, REPO, number) == []
+
+
+def test_reader_merged_without_merger_is_unknown(tmp_path, tool, fake_github):
+    number = open_pr(fake_github, tool, REPO, tmp_path / "wt", "b", {"x": "x"})
+    fake_github.merge_on_github(REPO, number, None)
+
+    (item,) = read_pr(tool, REPO, number)
+
+    assert (item.kind, item.originator, item.verified) == (
+        "pr_merged",
+        "unknown",
+        False,
+    )

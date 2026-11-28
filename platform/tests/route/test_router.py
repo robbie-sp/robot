@@ -2,7 +2,7 @@ import pytest
 from sqlalchemy import select
 
 from core.db import transaction
-from core.history import FactContext, FactPayload, FactRow, append, ctx_of
+from core.history import FactContext, FactPayload, FactRow, append, ctx_of, payload_of
 from core.policy import SCOPE, ScopeDenied, seed
 from core.route import (
     Request,
@@ -222,3 +222,48 @@ def test_set_note_records_note(engine, router):
         router.submit(db, GatedRequested(), MANAGER)
         set_note(db, 1, 42)
         assert db.get_one(RequestRow, 1).note_id == 42
+
+
+class ChosenGateRequested(Request):
+    platform: bool
+
+    def gate(self):
+        return "merge_platform_pr" if self.platform else "merge_pr"
+
+
+def test_validator_normalises_before_policy_decides(engine, router, monkeypatch):
+    monkeypatch.setitem(SCOPE, "ChosenGateRequested", frozenset({"manager:*"}))
+    seen = []
+
+    def validate(db, request):
+        seen.append(fact_types(db))
+        return request.model_copy(update={"platform": True})
+
+    router.register(ChosenGateRequested, handle, validate=validate)
+    with transaction(engine) as db:
+        seed(
+            db,
+            "development",
+            {"merge_pr": "act_silently", "merge_platform_pr": "always_ask"},
+        )
+        assert router.submit(db, ChosenGateRequested(platform=False), MANAGER) == (
+            "held"
+        )
+        assert seen == [[]]
+        assert db.get_one(RequestRow, 1).gate == "merge_platform_pr"
+        assert payload_of(db.get_one(FactRow, 1)) == ChosenGateRequested(platform=True)
+
+
+def test_validator_rejection_logs_nothing(engine, router, monkeypatch):
+    monkeypatch.setitem(SCOPE, "ChosenGateRequested", frozenset({"manager:*"}))
+
+    def validate(db, request):
+        msg = "lies about its gate"
+        raise ValueError(msg)
+
+    router.register(ChosenGateRequested, handle, validate=validate)
+    with transaction(engine) as db:
+        with pytest.raises(ValueError, match="lies"):
+            router.submit(db, ChosenGateRequested(platform=False), MANAGER)
+        assert fact_types(db) == []
+    assert CALLS == []

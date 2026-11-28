@@ -1,12 +1,14 @@
 import subprocess
 from typing import TYPE_CHECKING
 
+from core.tools.github import GitHubError
+
 if TYPE_CHECKING:
     from pathlib import Path
 
     from fakes.github_state import FakeGitHub
 
-    from core.tools.github import GitHubTool
+    from core.tools.github import GitHubTool, PrState, RemoteComment
 
 GIT_IDENTITY = ["-c", "user.name=test", "-c", "user.email=test@localhost"]
 
@@ -46,3 +48,40 @@ def open_pr(  # noqa: PLR0913, PLR0917
         cwd=worktree,
     )
     return int(created.stdout.strip().rsplit("/", 1)[1])
+
+
+class FailingPrTool:
+    """A GitHub Tool whose reads of the `failing` PRs raise `GitHubError`."""
+
+    def __init__(self, tool: GitHubTool, failing: set[int]) -> None:
+        self._tool = tool
+        self.failing = failing
+
+    def ensure_clone(self, repo: str) -> Path:
+        return self._tool.ensure_clone(repo)
+
+    def fetch(self, repo: str) -> None:
+        self._tool.fetch(repo)
+
+    def ensure_worktree(
+        self, repo: str, path: Path, branch: str | None, base: str
+    ) -> None:
+        self._tool.ensure_worktree(repo, path, branch, base)
+
+    def pr_view(self, repo: str, number: int) -> PrState:
+        return self._tool.pr_view(repo, number)
+
+    def pr_files(self, repo: str, number: int) -> list[str]:
+        return self._tool.pr_files(repo, number)
+
+    def pr_merge(self, repo: str, number: int, method: str) -> None:
+        self._tool.pr_merge(repo, number, method)
+
+    def pr_close(self, repo: str, number: int) -> None:
+        self._tool.pr_close(repo, number)
+
+    def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
+        if number in self.failing:
+            msg = f"gh api repos/{repo}/issues/{number}/comments: HTTP 502"
+            raise GitHubError(msg)
+        return self._tool.pr_comments(repo, number)

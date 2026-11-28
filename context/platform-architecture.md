@@ -437,5 +437,7 @@ Core and one app, Development, are built: `platform/`, `apps/development/` and `
 - **Polling.** GitHub is the only Source, swept every 10 minutes while a pull request is open.
 - **A localhost client.** A browser app at `localhost` with browser notifications, not a PWA over Tailscale with Web Push.
 - **A fixed-code front door.** The platform app's front door routes every owner-raised Note to Development.
+- **`apps/` merges are not pinned.** A pull request touching only `apps/` (an app's manifest Policy, capabilities or Manager) goes through `merge_pr`; only `platform/` changes go through the pinned `merge_platform_pr`. Core derives which from the pull request's files.
+- **A banner, not a Monitoring Note.** A subscriber that raises stops and Core runs on; the UI shows a red banner naming it until Core restarts.
 - **Deploy by restart Note.** `deploy/install.sh` installs Core; after a merge that changes Core, a Decide Note offers a restart (pull, sync, UI build, restart). There is no timer and no test gate before deploying.
 - **Not yet built:** the Ratchet, Knowledge, Evals, Monitoring, the Ledger beyond per-Session cost, the liveness delivery, the dead-man's switch and `doctor`. Triggers are not held as data.

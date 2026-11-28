@@ -22,11 +22,8 @@ def _project_created(db: Session, row: FactRow, payload: ProjectCreated) -> None
         ProjectRow(
             id=payload.project_id,
             app=row.app,
-            slug=payload.slug,
             title=payload.title,
             goal=payload.goal,
-            repo=payload.repo,
-            base_branch=payload.base_branch,
             state="active",
             last_activity_at=row.at,
             consecutive_failures=0,

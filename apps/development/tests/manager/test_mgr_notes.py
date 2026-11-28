@@ -43,9 +43,27 @@ def test_render_plan_change_marks_resulting_order():
         {
             "project": {"title": "T2", "goal": "G2"},
             "ops": [
-                {"op": "create", "title": "N", "description": "n", "after": 1},
-                {"op": "create", "title": "M", "description": "m", "after": "new:0"},
-                {"op": "create", "title": "Z", "description": "z", "after": None},
+                {
+                    "op": "create",
+                    "task_type": "build",
+                    "title": "N",
+                    "description": "n",
+                    "after": 1,
+                },
+                {
+                    "op": "create",
+                    "task_type": "build",
+                    "title": "M",
+                    "description": "m",
+                    "after": "new:0",
+                },
+                {
+                    "op": "create",
+                    "task_type": "build",
+                    "title": "Z",
+                    "description": "z",
+                    "after": None,
+                },
                 {"op": "edit", "task_id": 2, "title": "B2", "description": None},
                 {"op": "move", "task_id": 3, "after": None},
                 {"op": "abandon", "task_id": 6, "reason": "obsolete"},
@@ -82,6 +100,7 @@ def test_project_plan_note_breakdown_and_change():
                     "ops": [
                         {
                             "op": "create",
+                            "task_type": "build",
                             "title": "N",
                             "description": "n",
                             "after": None,

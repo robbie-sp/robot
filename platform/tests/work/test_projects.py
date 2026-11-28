@@ -3,58 +3,53 @@ from sqlalchemy import select
 from work_support import MANAGER, OWNER, add_tasks, create_project, start_step
 
 from core.db import transaction
-from core.history import FactRow
+from core.history import FactContext, FactRow
 from core.policy import ScopeDenied
 from core.work import (
     ProjectAbandonRequested,
     ProjectCompleteRequested,
+    ProjectCreateRequested,
     ProjectRow,
     TaskRow,
     project_is_active,
-    slugify,
 )
 
+ECHO = FactContext(principal="manager:echo", app="echo")
 
-def test_create_project_adds_cleanup_task_last(engine, router):
+
+def test_project_created_holds_only_core_fields(engine, router):
+    subject = {"anything": ["the app's", 1]}
     with transaction(engine) as db:
-        project_id = create_project(db, router)
+        router.submit(
+            db,
+            ProjectCreateRequested(
+                title="Echoes", goal="Echo", subject=subject, owner_note_id=None
+            ),
+            ECHO,
+        )
+        project_id = db.scalars(select(ProjectRow.id)).one()
+        assert db.get_one(FactRow, project_id).type == "ProjectCreateRequested"
+        created = db.scalars(
+            select(FactRow).where(FactRow.type == "ProjectCreated")
+        ).one()
+        assert created.payload == {
+            "project_id": project_id,
+            "title": "Echoes",
+            "goal": "Echo",
+            "subject": subject,
+        }
         project = db.get_one(ProjectRow, project_id)
         assert (
             project.app,
-            project.slug,
             project.title,
             project.goal,
-            project.repo,
-            project.base_branch,
             project.state,
             project.consecutive_failures,
-        ) == (
-            "development",
-            "attended",
-            "Attended Sessions",
-            "Attend plan Steps",
-            "robbie-sp/robot",
-            "main",
-            "active",
-            0,
+        ) == ("echo", "Echoes", "Echo", "active", 0)
+        assert not {"slug", "repo", "base_branch"} & set(
+            ProjectRow.__table__.columns.keys()
         )
-        request = db.get_one(FactRow, project_id)
-        assert request.type == "ProjectCreateRequested"
-        (cleanup,) = db.scalars(select(TaskRow)).all()
-        assert (cleanup.project_id, cleanup.task_type, cleanup.position) == (
-            project_id,
-            "cleanup",
-            1,
-        )
-        assert cleanup.state == "ready"
-        assert cleanup.title == "Clean up design documents"
-        assert cleanup.description == (
-            "Delete docs/projects/attended/ after moving what must last into code "
-            "or long-lived documents."
-        )
-        created = db.scalars(select(FactRow).where(FactRow.type == "TaskCreated")).one()
-        assert cleanup.id == created.id
-        assert created.project_id == project_id
+        assert db.scalars(select(TaskRow)).all() == []
 
 
 def test_project_is_active(engine, router):
@@ -97,22 +92,3 @@ def test_activity_follows_facts(engine, router):
         add_tasks(db, router, project_id, "One")
         start_step(db, router, project_id)
         assert db.get_one(ProjectRow, project_id).last_activity_at > created_at
-
-
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        ("Session console", "session-console"),
-        ("  Fix: the (weird) bug!! ", "fix-the-weird-bug"),
-        ("Ünïcode & spaces", "n-code-spaces"),
-        ("", "fallback-1"),
-        ("日本語のタイトル", "fallback-1"),
-    ],
-)
-def test_slugify(text, expected):
-    assert slugify(text, "fallback-1") == expected
-
-
-def test_slugify_truncates_without_trailing_hyphen():
-    assert slugify("abcd efgh", "x", max_len=5) == "abcd"
-    assert len(slugify("word " * 30, "x")) <= 40

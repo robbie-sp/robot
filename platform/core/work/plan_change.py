@@ -13,15 +13,16 @@ NEW_REFERENCE = re.compile(r"new:(\d+)")
 
 
 class CreateOp(BaseModel):
-    """Create a build Task.
+    """Create a Task of one of the app's `task_types`.
 
     `after` is a Task id, `"new:<i>"` (an earlier create op, by index) or None
-    (just before the cleanup Task).
+    (just before the closing Task, or last if there is none).
     """
 
     model_config = ConfigDict(frozen=True)
 
     op: Literal["create"]
+    task_type: str
     title: str
     description: str
     after: int | str | None
@@ -80,11 +81,6 @@ class PlanChange(BaseModel):
     project: ProjectRevision | None = None
     ops: list[PlanOp] = Field(default_factory=list)
 
-    @property
-    def is_empty(self) -> bool:
-        """Whether the change revises nothing and has no ops."""
-        return self.project is None and not self.ops
-
 
 class ProjectPlanChangeRequested(Request):
     """Apply a Project plan Step's change, held at `change_project_plan`."""
@@ -104,8 +100,8 @@ def _task_errors(db: Session, project_id: int, task_id: int, index: int) -> list
     task = db.get(TaskRow, task_id)
     if task is None or task.project_id != project_id:
         return [f"op {index}: task {task_id} is not a task of project {project_id}"]
-    if task.task_type == "cleanup":
-        return [f"op {index}: task {task_id} is the cleanup task"]
+    if task.closing:
+        return [f"op {index}: task {task_id} is the closing task"]
     if task.state != "ready":
         return [f"op {index}: task {task_id} is {task.state}, not ready"]
     return []
@@ -119,8 +115,8 @@ def _after_errors(
     task = db.get(TaskRow, after)
     if task is None or task.project_id != project_id:
         return [f"op {index}: after {after} is not a task of project {project_id}"]
-    if task.task_type == "cleanup":
-        return [f"op {index}: nothing may come after the cleanup task"]
+    if task.closing:
+        return [f"op {index}: nothing may come after the closing task"]
     if after == own_id:
         return [f"op {index}: task {after} cannot be moved after itself"]
     return []
@@ -146,9 +142,10 @@ def _create_after_errors(
 def plan_change_errors(db: Session, project_id: int, change: PlanChange) -> list[str]:
     """List why `change` may not be applied; empty when it may.
 
-    Ops may touch only Ready Tasks of the Project, never the cleanup Task, and
-    every `after` must name a Task of the Project (other than the cleanup Task)
-    or an earlier create op.
+    Ops may touch only Ready Tasks of the Project, never the closing Task, and
+    every `after` must name a Task of the Project (other than the closing Task)
+    or an earlier create op. Create ops' Task types are checked at submission
+    (`make_plan_change_check`).
     """
     errors: list[str] = []
     for index, op in enumerate(change.ops):

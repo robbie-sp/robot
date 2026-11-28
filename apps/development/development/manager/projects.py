@@ -13,12 +13,14 @@ from core.work import (
     ProjectPlanChangeRequested,
     ProjectRow,
     StepRow,
-    slugify,
+    TaskCreateRequested,
 )
+from development.context import design_doc_dir
 from development.manager.notes import empty_breakdown_note, info_note
 from development.manager.schedule import AWAITING_ANSWER_KINDS
-from development.models import DevProjectRow
+from development.models import DevProjectRow, DevProjectSubject
 from development.outcomes import ProjectPlanOutcome
+from development.slug import slugify
 from development.steps import StepInput
 
 if TYPE_CHECKING:
@@ -29,6 +31,7 @@ if TYPE_CHECKING:
 
 TITLE_MAX = 80
 PROJECT_COMPLETED = "Project complete"
+CLEANUP_TITLE = "Clean up design documents"
 
 
 def _unique_slug(db: Session, title: str, note_id: int) -> str:
@@ -43,23 +46,42 @@ def _unique_slug(db: Session, title: str, note_id: int) -> str:
 def _create_project(
     manager: Manager, db: Session, note_id: int, repo: str, text: str
 ) -> int:
-    """Create a Project from an owner Note's text; return its id."""
+    """Create a Project from an owner Note's text, with its closing cleanup Task.
+
+    Return the Project's id.
+    """
     title = text.strip().splitlines()[0][:TITLE_MAX].strip()
     slug = _unique_slug(db, title, note_id)
+    subject = DevProjectSubject(
+        repo=repo, base_branch=manager.config.base_branch, slug=slug
+    )
     manager.submit(
         db,
         ProjectCreateRequested(
-            repo=repo,
-            base_branch=manager.config.base_branch,
             title=title,
             goal=text,
-            slug=slug,
+            subject=subject.model_dump(),
             owner_note_id=note_id,
         ),
     )
-    return db.scalars(
+    project_id = db.scalars(
         select(DevProjectRow.project_id).where(DevProjectRow.slug == slug)
     ).one()
+    manager.submit(
+        db,
+        TaskCreateRequested(
+            project_id=project_id,
+            task_type="cleanup",
+            title=CLEANUP_TITLE,
+            description=(
+                f"Delete {design_doc_dir(slug)} after moving what must last "
+                "into code or long-lived documents."
+            ),
+            closing=True,
+        ),
+        project_id=project_id,
+    )
+    return project_id
 
 
 def owner_note(
@@ -127,7 +149,7 @@ def project_plan_done(
         ProjectPlanChangeRequested(
             project_id=step.project_id,
             step_id=step.id,
-            change=outcome.plan_change,
+            change=outcome.plan_change.to_core(),
             summary=outcome.summary,
             breakdown=inp.breakdown,
         ),

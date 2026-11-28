@@ -10,8 +10,8 @@ its insert and no counter exists:
   its own Fact id), and neither Fact's context can name its own Task.
 
 Positions number all of a Project's Tasks, abandoned and done ones included.
-They are dense from 1 with the cleanup Task last: `TaskCreated` shifts later
-Tasks up and `TaskMoved` renumbers.
+They are dense from 1 with the closing Task, if any, last: `TaskCreated` shifts
+later Tasks up and `TaskMoved` renumbers.
 
 Importing this package registers the projectors of every work Fact.
 """
@@ -20,10 +20,12 @@ import core.work.projects.projectors
 import core.work.steps.projectors
 import core.work.tasks.projectors  # noqa: F401
 from core.work.handlers import (
+    ClosingTaskExists,
     PlanChangeInvalid,
     StepKindInvalid,
     TaskNotBlocked,
     TaskNotOpen,
+    TaskTypeInvalid,
 )
 from core.work.plan_change import (
     AbandonOp,
@@ -55,7 +57,6 @@ from core.work.sessions.facts import (
     SessionStarted,
 )
 from core.work.sessions.models import SessionRow
-from core.work.slug import slugify
 from core.work.steps.facts import (
     StepAccepted,
     StepAcceptRequested,
@@ -76,6 +77,7 @@ from core.work.tasks.facts import (
     TaskCompleted,
     TaskCompleteRequested,
     TaskCreated,
+    TaskCreateRequested,
     TaskEdited,
     TaskMoved,
     TaskUnblocked,
@@ -85,6 +87,7 @@ from core.work.tasks.models import TaskRow
 
 __all__ = [
     "AbandonOp",
+    "ClosingTaskExists",
     "CreateOp",
     "EditOp",
     "MoveOp",
@@ -124,16 +127,17 @@ __all__ = [
     "TaskBlocked",
     "TaskCompleteRequested",
     "TaskCompleted",
+    "TaskCreateRequested",
     "TaskCreated",
     "TaskEdited",
     "TaskMoved",
     "TaskNotBlocked",
     "TaskNotOpen",
     "TaskRow",
+    "TaskTypeInvalid",
     "TaskUnblockRequested",
     "TaskUnblocked",
     "plan_change_errors",
     "project_is_active",
     "register",
-    "slugify",
 ]

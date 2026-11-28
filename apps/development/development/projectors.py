@@ -18,9 +18,9 @@ from core.work import (
     TaskActivated,
     TaskCreated,
     TaskRow,
-    slugify,
 )
-from development.models import DevProjectRow, DevTaskRow
+from development.models import DevProjectRow, DevProjectSubject, DevTaskRow
+from development.slug import slugify
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -46,16 +46,11 @@ def _dev_task_of(row: FactRow) -> int | None:
 
 
 def _project_created(db: Session, row: FactRow, payload: ProjectCreated) -> None:
+    """Record the Project's subject; an invalid one raises, rejecting the Project."""
     if row.app != APP:
         return
-    db.add(
-        DevProjectRow(
-            project_id=payload.project_id,
-            repo=payload.repo,
-            base_branch=payload.base_branch,
-            slug=payload.slug,
-        )
-    )
+    subject = DevProjectSubject.model_validate(payload.subject)
+    db.add(DevProjectRow(project_id=payload.project_id, **subject.model_dump()))
 
 
 def _task_created(db: Session, row: FactRow, payload: TaskCreated) -> None:

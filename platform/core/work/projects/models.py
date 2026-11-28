@@ -14,11 +14,8 @@ class ProjectRow(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     app: Mapped[str] = mapped_column(String)
-    slug: Mapped[str] = mapped_column(String)
     title: Mapped[str] = mapped_column(String)
     goal: Mapped[str] = mapped_column(String)
-    repo: Mapped[str] = mapped_column(String)
-    base_branch: Mapped[str] = mapped_column(String)
     state: Mapped[str] = mapped_column(String)
     last_activity_at: Mapped[datetime] = mapped_column(UtcDateTime)
     consecutive_failures: Mapped[int]

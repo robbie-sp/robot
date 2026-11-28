@@ -4,13 +4,21 @@ from work_support import (
     MANAGER,
     OWNER,
     add_tasks,
+    apply_plan,
+    create_bare_project,
     create_project,
+    create_task,
+    ordered,
+    positions,
     start_step,
 )
 
 from core.db import transaction
 from core.history import FactRow
 from core.work import (
+    ClosingTaskExists,
+    CreateOp,
+    PlanChange,
     ProjectAbandonRequested,
     TaskAbandonRequested,
     TaskBlockRequested,
@@ -18,8 +26,96 @@ from core.work import (
     TaskNotBlocked,
     TaskNotOpen,
     TaskRow,
+    TaskTypeInvalid,
     TaskUnblockRequested,
 )
+
+
+def test_closing_task_stays_last(engine, router):
+    with transaction(engine) as db:
+        project_id = create_bare_project(db, router)
+        first = create_task(db, router, project_id, "First")
+        closing = create_task(
+            db, router, project_id, "Close", task_type="cleanup", closing=True
+        )
+        second = create_task(db, router, project_id, "Second")
+        apply_plan(
+            db,
+            router,
+            project_id,
+            PlanChange(
+                ops=[
+                    CreateOp(
+                        op="create",
+                        task_type="build",
+                        title="Third",
+                        description="Third.",
+                        after=None,
+                    )
+                ]
+            ),
+        )
+        (third,) = db.scalars(select(TaskRow.id).where(TaskRow.title == "Third"))
+        assert [task_id for task_id, _ in ordered(db, project_id)] == [
+            first,
+            second,
+            third,
+            closing,
+        ]
+        assert positions(db, project_id) == [1, 2, 3, 4]
+        assert [
+            t.closing for t in db.scalars(select(TaskRow).order_by(TaskRow.id))
+        ] == [
+            False,
+            True,
+            False,
+            False,
+        ]
+        created = db.scalars(select(FactRow).where(FactRow.id == closing)).one()
+        assert created.payload == {
+            "project_id": project_id,
+            "task_type": "cleanup",
+            "title": "Close",
+            "description": "Close.",
+            "position": 2,
+            "closing": True,
+        }
+        assert created.project_id == project_id
+
+
+def test_second_closing_task_rejected(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        with pytest.raises(ClosingTaskExists, match="already has a closing Task"):
+            create_task(
+                db, router, project_id, "Again", task_type="cleanup", closing=True
+            )
+        assert len(db.scalars(select(TaskRow)).all()) == 1
+
+
+def test_undeclared_task_type_rejected(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        with pytest.raises(TaskTypeInvalid, match="'chore'"):
+            create_task(db, router, project_id, "Echo", task_type="chore")
+        with pytest.raises(TaskTypeInvalid, match="'chore'"):
+            apply_plan(
+                db,
+                router,
+                project_id,
+                PlanChange(
+                    ops=[
+                        CreateOp(
+                            op="create",
+                            task_type="chore",
+                            title="Echo",
+                            description="Echo.",
+                            after=None,
+                        )
+                    ]
+                ),
+            )
+        assert len(db.scalars(select(TaskRow)).all()) == 1
 
 
 def test_block_and_unblock(engine, router):

@@ -35,9 +35,14 @@ KIND_SHAPES = {
 }
 
 
+def design_doc_dir(slug: str) -> str:
+    """Return the repo-relative directory of a Project's working design documents."""
+    return f"docs/projects/{slug}/"
+
+
 def design_doc_path(dev_project: DevProjectRow) -> str:
     """Return the repo-relative path of the Project's working design document."""
-    return f"docs/projects/{dev_project.slug}/design.md"
+    return f"{design_doc_dir(dev_project.slug)}design.md"
 
 
 def section_heading(task: TaskRow) -> str:

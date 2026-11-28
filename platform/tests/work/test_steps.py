@@ -29,7 +29,7 @@ from core.work import (
     StepRow,
     StepStartRequested,
     TaskActivated,
-    TaskCreated,
+    TaskCreateRequested,
     TaskRow,
 )
 
@@ -43,24 +43,19 @@ def echo_chore(db, router):
     router.submit(
         db,
         ProjectCreateRequested(
-            repo="robbie-sp/robot",
-            base_branch="main",
-            title="Echoes",
-            goal="Echo",
-            slug="echoes",
-            owner_note_id=None,
+            title="Echoes", goal="Echo", subject={}, owner_note_id=None
         ),
         ECHO,
     )
     project_id = db.scalars(select(ProjectRow.id)).one()
-    chore = TaskCreated(
-        project_id=project_id,
-        task_type="chore",
-        title="Echo",
-        description="Echo.",
-        position=1,
+    router.submit(
+        db,
+        TaskCreateRequested(
+            project_id=project_id, task_type="chore", title="Echo", description="Echo."
+        ),
+        ECHO.model_copy(update={"project_id": project_id}),
     )
-    return project_id, append_fact(db, chore, project_id).id
+    return project_id, db.scalars(select(TaskRow.id)).one()
 
 
 def test_step_start_activates_ready_task(engine, router):

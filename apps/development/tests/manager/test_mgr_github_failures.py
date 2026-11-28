@@ -77,4 +77,4 @@ def test_abandon_answer_after_owner_abandoned_the_project(dev):
     assert dev.runner.stopped == {}
     assert dev.project(project_id).state == "abandoned"
     assert len(dev.payloads("ProjectAbandoned")) == 1
-    assert dev.project(project_id).repo == REPO
+    assert dev.dev_project(project_id).repo == REPO

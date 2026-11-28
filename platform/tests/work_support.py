@@ -14,6 +14,7 @@ from core.work import (
     ProjectRow,
     StepRow,
     StepStartRequested,
+    TaskCreateRequested,
     TaskRow,
 )
 
@@ -28,20 +29,50 @@ def installed_apps():
     return load_apps(Config()) | load_apps(Config(apps_dir=FIXTURE_APPS))
 
 
-def create_project(db, router, slug="attended", repo="robbie-sp/robot"):
+def create_bare_project(db, router, slug="attended", repo="robbie-sp/robot"):
+    """A Development Project with no Tasks."""
     router.submit(
         db,
         ProjectCreateRequested(
-            repo=repo,
-            base_branch="main",
             title="Attended Sessions",
             goal="Attend plan Steps",
-            slug=slug,
+            subject={"repo": repo, "base_branch": "main", "slug": slug},
             owner_note_id=None,
         ),
         MANAGER,
     )
     return db.scalars(select(ProjectRow.id).order_by(ProjectRow.id.desc())).first()
+
+
+def create_task(  # noqa: PLR0913
+    db, router, project_id, title, *, task_type="build", closing=False
+):
+    router.submit(
+        db,
+        TaskCreateRequested(
+            project_id=project_id,
+            task_type=task_type,
+            title=title,
+            description=f"{title}.",
+            closing=closing,
+        ),
+        MANAGER.model_copy(update={"project_id": project_id}),
+    )
+    return db.scalars(select(TaskRow.id).order_by(TaskRow.id.desc())).first()
+
+
+def create_project(db, router, slug="attended", repo="robbie-sp/robot"):
+    """A Development Project with its closing cleanup Task, as its Manager makes it."""
+    project_id = create_bare_project(db, router, slug, repo)
+    create_task(
+        db,
+        router,
+        project_id,
+        "Clean up design documents",
+        task_type="cleanup",
+        closing=True,
+    )
+    return project_id
 
 
 def start_step(db, router, project_id, task_id=None, kind="plan", **step_input):
@@ -85,24 +116,28 @@ def apply_plan(db, router, project_id, change):
 
 
 def add_tasks(db, router, project_id, *titles):
-    """Create build Tasks in order, each just before the cleanup Task."""
+    """Create build Tasks in order, each just before the closing Task."""
     ops = [
-        CreateOp(op="create", title=title, description=f"{title}.", after=None)
+        CreateOp(
+            op="create",
+            task_type="build",
+            title=title,
+            description=f"{title}.",
+            after=None,
+        )
         for title in titles
     ]
     apply_plan(db, router, project_id, PlanChange(ops=ops))
     return [
         task_id
         for task_id, _ in ordered(db, project_id)
-        if task_id != cleanup_id(db, project_id)
+        if task_id != closing_id(db, project_id)
     ]
 
 
-def cleanup_id(db, project_id):
+def closing_id(db, project_id):
     return db.scalars(
-        select(TaskRow.id).where(
-            TaskRow.project_id == project_id, TaskRow.task_type == "cleanup"
-        )
+        select(TaskRow.id).where(TaskRow.project_id == project_id, TaskRow.closing)
     ).one()
 
 

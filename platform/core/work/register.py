@@ -9,8 +9,11 @@ from core.work.handlers import (
     complete_project,
     complete_task,
     create_project,
+    create_task,
+    make_plan_change_check,
     make_step_accept_check,
     make_step_start_check,
+    make_task_create_check,
     start_step,
     unblock_task,
 )
@@ -25,6 +28,7 @@ from core.work.tasks.facts import (
     TaskAbandonRequested,
     TaskBlockRequested,
     TaskCompleteRequested,
+    TaskCreateRequested,
     TaskUnblockRequested,
 )
 
@@ -36,12 +40,19 @@ if TYPE_CHECKING:
 
 
 def register(router: Router, apps: Mapping[str, InstalledApp]) -> None:
-    """Register work's handlers; Step kinds and gates come from `apps`' manifests."""
+    """Register work's handlers; Task types, Step kinds and gates come from `apps`."""
     router.register(ProjectCreateRequested, create_project)
+    router.register(
+        TaskCreateRequested, create_task, validate=make_task_create_check(apps)
+    )
     router.register(
         StepStartRequested, start_step, validate=make_step_start_check(apps)
     )
-    router.register(ProjectPlanChangeRequested, change_project_plan)
+    router.register(
+        ProjectPlanChangeRequested,
+        change_project_plan,
+        validate=make_plan_change_check(apps),
+    )
     router.register(
         StepAcceptRequested, accept_step, validate=make_step_accept_check(apps)
     )

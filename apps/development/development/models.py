@@ -2,12 +2,23 @@
 
 from typing import Literal
 
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.db import Base
 
 type PrState = Literal["open", "merged", "closed"]
+
+
+class DevProjectSubject(BaseModel):
+    """A Development Project's `subject`: projected into its `DevProjectRow`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    repo: str
+    base_branch: str
+    slug: str
 
 
 class DevProjectRow(Base):

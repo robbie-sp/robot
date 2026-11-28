@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 from sqlalchemy import select
-from work_support import add_tasks, cleanup_id, create_project, start_step
+from work_support import add_tasks, closing_id, create_project, start_step
 
 from core.db import transaction
 from core.work import ProjectRow, StepRow, TaskRow
@@ -201,7 +201,7 @@ def prompt_names(db, step_id):
 def test_prompt_file_choice(engine, router):
     with transaction(engine) as db:
         project_id, second, _ = setup(db, router)
-        cleanup = cleanup_id(db, project_id)
+        cleanup = closing_id(db, project_id)
         project_plan = start_step(db, router, project_id)
         task_plan = start_step(db, router, project_id, second, kind="plan")
         execute = start_step(db, router, project_id, second, kind="execute")

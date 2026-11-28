@@ -1,8 +1,8 @@
-from typing import TYPE_CHECKING, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from core.work import PlanChange  # noqa: TC001
+from core.work import AbandonOp, CreateOp, EditOp, MoveOp, PlanChange, ProjectRevision
 from core.work.sessions.app import BaseOutcome
 
 if TYPE_CHECKING:
@@ -19,10 +19,52 @@ def _require(outcome: BaseOutcome, **fields: object) -> None:
             raise ValueError(msg)
 
 
+class DevCreateOp(BaseModel):
+    """Create a build Task: Core's `CreateOp`, whose Task type is not the agent's."""
+
+    model_config = ConfigDict(frozen=True)
+
+    op: Literal["create"]
+    title: str
+    description: str
+    after: int | str | None
+
+
+type DevPlanOp = Annotated[
+    DevCreateOp | EditOp | MoveOp | AbandonOp, Field(discriminator="op")
+]
+
+
+class DevPlanChange(BaseModel):
+    """The plan change a Project plan Step proposes; `to_core` makes it Core's."""
+
+    model_config = ConfigDict(frozen=True)
+
+    project: ProjectRevision | None = None
+    ops: list[DevPlanOp] = Field(default_factory=list)
+
+    @property
+    def is_empty(self) -> bool:
+        """Whether the change revises nothing and has no ops."""
+        return self.project is None and not self.ops
+
+    def to_core(self) -> PlanChange:
+        """Return Core's plan change: each create op makes a build Task."""
+        return PlanChange(
+            project=self.project,
+            ops=[
+                CreateOp(task_type="build", **op.model_dump())
+                if isinstance(op, DevCreateOp)
+                else op
+                for op in self.ops
+            ],
+        )
+
+
 class ProjectPlanOutcome(BaseOutcome):
     """A Project plan Step's outcome: the proposed plan change."""
 
-    plan_change: PlanChange | None = None
+    plan_change: DevPlanChange | None = None
 
     @model_validator(mode="after")
     def _done_fields(self) -> Self:

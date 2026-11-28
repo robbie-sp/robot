@@ -1,15 +1,19 @@
+from pydantic import JsonValue  # noqa: TC002
+
 from core.history import FactPayload
 from core.route import Request
 
 
 class ProjectCreateRequested(Request):
-    """Create a Project; its id is the id of this Fact."""
+    """Create a Project; its id is the id of this Fact.
 
-    repo: str
-    base_branch: str
+    `subject` is the app's, uninterpreted by Core: what the Project is about
+    (for Development, its repo).
+    """
+
     title: str
     goal: str
-    slug: str
+    subject: dict[str, JsonValue]
     owner_note_id: int | None
 
 
@@ -27,14 +31,12 @@ class ProjectCompleteRequested(Request):
 
 
 class ProjectCreated(FactPayload):
-    """A Project was created."""
+    """A Project was created; its app's projector reads `subject`."""
 
     project_id: int
-    repo: str
-    base_branch: str
     title: str
     goal: str
-    slug: str
+    subject: dict[str, JsonValue]
 
 
 class ProjectRevised(FactPayload):

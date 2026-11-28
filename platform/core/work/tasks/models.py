@@ -5,7 +5,7 @@ from core.db import Base
 
 
 class TaskRow(Base):
-    """A Task, ordered by `position` within its Project; dense, cleanup last."""
+    """A Task, ordered by `position` within its Project; dense, closing Task last."""
 
     __tablename__ = "tasks"
 
@@ -14,6 +14,7 @@ class TaskRow(Base):
     app: Mapped[str] = mapped_column(String)
     task_type: Mapped[str] = mapped_column(String)
     position: Mapped[int]
+    closing: Mapped[bool]
     title: Mapped[str] = mapped_column(String)
     description: Mapped[str] = mapped_column(String)
     state: Mapped[str] = mapped_column(String)

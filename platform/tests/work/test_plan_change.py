@@ -5,8 +5,10 @@ from work_support import (
     OWNER,
     add_tasks,
     apply_plan,
-    cleanup_id,
+    closing_id,
+    create_bare_project,
     create_project,
+    create_task,
     ordered,
     positions,
     start_step,
@@ -36,7 +38,13 @@ def titles(db, project_id):
 
 
 def create(title, after=None):
-    return CreateOp(op="create", title=title, description=f"{title}.", after=after)
+    return CreateOp(
+        op="create",
+        task_type="build",
+        title=title,
+        description=f"{title}.",
+        after=after,
+    )
 
 
 def test_plan_change_create_edit_move_abandon(engine, router):
@@ -51,7 +59,7 @@ def test_plan_change_create_edit_move_abandon(engine, router):
         change = PlanChange(
             project=ProjectRevision(title="Attended", goal="Attend steps"),
             ops=[
-                create("Alpha"),  # just before cleanup
+                create("Alpha"),  # just before the closing Task
                 create("Beta", after="new:0"),
                 create("Gamma", after=first),
                 EditOp(op="edit", task_id=second, title="Second!", description=None),
@@ -142,7 +150,7 @@ def test_new_reference_names_op_index_not_create_count(engine, router):
         ]
 
 
-def test_plan_change_is_dense_with_cleanup_last_after_every_op(engine, router):
+def test_plan_change_is_dense_with_closing_last_after_every_op(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)
         a, b, c = add_tasks(db, router, project_id, "A", "B", "C")
@@ -171,7 +179,7 @@ def test_plan_change_is_dense_with_cleanup_last_after_every_op(engine, router):
             "Clean up design documents",
         ]
         assert positions(db, project_id) == [1, 2, 3, 4]
-        assert ordered(db, project_id)[-1][0] == cleanup_id(db, project_id)
+        assert ordered(db, project_id)[-1][0] == closing_id(db, project_id)
 
 
 def test_plan_change_rejects_started_task(engine, router):
@@ -196,27 +204,42 @@ def test_plan_change_rejects_started_task(engine, router):
             )
 
 
-def test_plan_change_rejects_cleanup_ops(engine, router):
+def test_op_on_closing_task_rejected(engine, router):
+    """The rules follow `closing`, whatever the closing Task's type."""
     with transaction(engine) as db:
-        project_id = create_project(db, router)
-        (task_id,) = add_tasks(db, router, project_id, "One")
-        cleanup = cleanup_id(db, project_id)
+        project_id = create_bare_project(db, router)
+        create_task(db, router, project_id, "One")
+        closing = create_task(db, router, project_id, "Last", closing=True)
         ops = [
-            EditOp(op="edit", task_id=cleanup, title="x", description=None),
-            MoveOp(op="move", task_id=cleanup, after=None),
-            AbandonOp(op="abandon", task_id=cleanup, reason="x"),
-            MoveOp(op="move", task_id=task_id, after=cleanup),
-            create("Late", after=cleanup),
+            EditOp(op="edit", task_id=closing, title="x", description=None),
+            MoveOp(op="move", task_id=closing, after=None),
+            AbandonOp(op="abandon", task_id=closing, reason="x"),
         ]
         errors = plan_change_errors(db, project_id, PlanChange(ops=ops))
         assert errors == [
-            f"op 0: task {cleanup} is the cleanup task",
-            f"op 1: task {cleanup} is the cleanup task",
-            f"op 2: task {cleanup} is the cleanup task",
-            "op 3: nothing may come after the cleanup task",
-            "op 4: nothing may come after the cleanup task",
+            f"op 0: task {closing} is the closing task",
+            f"op 1: task {closing} is the closing task",
+            f"op 2: task {closing} is the closing task",
         ]
-        with pytest.raises(PlanChangeInvalid):
+        with pytest.raises(PlanChangeInvalid, match="is the closing task"):
+            apply_plan(db, router, project_id, PlanChange(ops=ops))
+
+
+def test_nothing_after_closing_task(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        closing = closing_id(db, project_id)
+        ops = [
+            MoveOp(op="move", task_id=task_id, after=closing),
+            create("Late", after=closing),
+        ]
+        errors = plan_change_errors(db, project_id, PlanChange(ops=ops))
+        assert errors == [
+            "op 0: nothing may come after the closing task",
+            "op 1: nothing may come after the closing task",
+        ]
+        with pytest.raises(PlanChangeInvalid, match="after the closing task"):
             apply_plan(db, router, project_id, PlanChange(ops=ops))
 
 
@@ -270,14 +293,11 @@ def test_new_reference_must_name_a_create_op(engine, router):
         ]
 
 
-def test_valid_change_has_no_errors_and_empty_change_is_empty(engine, router):
+def test_valid_change_has_no_errors(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)
         change = PlanChange(ops=[create("A"), create("B", after="new:0")])
         assert plan_change_errors(db, project_id, change) == []
-        assert not change.is_empty
-        assert PlanChange().is_empty
-        assert not PlanChange(project=ProjectRevision(title="t", goal="g")).is_empty
 
 
 def test_held_plan_change_applies_on_approval_with_step_context(engine, router):

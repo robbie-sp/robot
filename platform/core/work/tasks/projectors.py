@@ -42,6 +42,7 @@ def _task_created(db: Session, row: FactRow, payload: TaskCreated) -> None:
             app=project.app,
             task_type=payload.task_type,
             position=payload.position,
+            closing=payload.closing,
             title=payload.title,
             description=payload.description,
             state="ready",

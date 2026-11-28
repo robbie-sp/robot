@@ -187,7 +187,9 @@ class DevelopmentSessions:
         except ValidationError as exc:
             raise OutcomeInvalid(str(exc)) from exc
         if isinstance(outcome, ProjectPlanOutcome) and outcome.plan_change:
-            errors = plan_change_errors(db, step.project_id, outcome.plan_change)
+            errors = plan_change_errors(
+                db, step.project_id, outcome.plan_change.to_core()
+            )
             if errors:
                 raise OutcomeInvalid("; ".join(errors))
         if (

@@ -1,6 +1,6 @@
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from core.history import FactContext, FactRow, append, ctx_of
 from core.route import Request
@@ -39,6 +39,7 @@ from core.work.tasks.facts import (
     TaskCompleted,
     TaskCompleteRequested,
     TaskCreated,
+    TaskCreateRequested,
     TaskEdited,
     TaskMoved,
     TaskUnblocked,
@@ -55,7 +56,6 @@ if TYPE_CHECKING:
     from core.route import Validator
 
 WORK_PRINCIPAL = "core:work"
-CLEANUP_TITLE = "Clean up design documents"
 OPEN_TASK_STATES = ("ready", "active", "blocked")
 
 
@@ -65,6 +65,14 @@ class PlanChangeInvalid(ValueError):  # noqa: N818
 
 class StepKindInvalid(ValueError):  # noqa: N818
     """The app's manifest declares no such Step kind, or no gate to accept it at."""
+
+
+class TaskTypeInvalid(ValueError):  # noqa: N818
+    """The app's manifest declares no such Task type."""
+
+
+class ClosingTaskExists(ValueError):  # noqa: N818
+    """The Project already has its one closing Task."""
 
 
 class TaskNotBlocked(Exception):  # noqa: N818
@@ -96,34 +104,85 @@ def _ctx(
 
 
 def create_project(db: Session, row: FactRow, request: Request) -> None:
-    """Create the Project, with id = this Fact's id, and its cleanup Task."""
+    """Create the Project, with id = this Fact's id."""
     create = _expect(request, ProjectCreateRequested)
-    ctx = _ctx(row, project_id=row.id)
     append(
         db,
         ProjectCreated(
             project_id=row.id,
-            repo=create.repo,
-            base_branch=create.base_branch,
             title=create.title,
             goal=create.goal,
-            slug=create.slug,
+            subject=create.subject,
         ),
-        ctx,
+        _ctx(row, project_id=row.id),
     )
+
+
+def _check_task_type(
+    apps: Mapping[str, InstalledApp], app: str, task_type: str
+) -> None:
+    declared = list(apps[app].manifest.task_types)
+    if task_type not in declared:
+        msg = f"Task type {task_type!r} is not one of {app}'s task_types: {declared}"
+        raise TaskTypeInvalid(msg)
+
+
+def _closing_task(db: Session, project_id: int) -> TaskRow | None:
+    return db.scalars(
+        select(TaskRow).where(TaskRow.project_id == project_id, TaskRow.closing)
+    ).one_or_none()
+
+
+def _last_position(db: Session, project_id: int) -> int:
+    """Return the position after every Task of the Project."""
+    last = db.scalar(
+        select(func.max(TaskRow.position)).where(TaskRow.project_id == project_id)
+    )
+    return 1 if last is None else last + 1
+
+
+def _position_before_closing(db: Session, project_id: int) -> int:
+    """Return the position just before the closing Task, or last if none."""
+    closing = _closing_task(db, project_id)
+    return _last_position(db, project_id) if closing is None else closing.position
+
+
+def make_task_create_check(apps: Mapping[str, InstalledApp]) -> Validator:
+    """Reject a Task of a type its Project's app does not declare.
+
+    Also reject a second closing Task in the same Project.
+    """
+
+    def check(db: Session, request: Request) -> Request:
+        create = _expect(request, TaskCreateRequested)
+        project = db.get_one(ProjectRow, create.project_id)
+        _check_task_type(apps, project.app, create.task_type)
+        if create.closing and (closing := _closing_task(db, project.id)) is not None:
+            msg = f"project {project.id} already has a closing Task: {closing.id}"
+            raise ClosingTaskExists(msg)
+        return create
+
+    return check
+
+
+def create_task(db: Session, row: FactRow, request: Request) -> None:
+    """Create a Task: a closing Task last, any other just before the closing one."""
+    create = _expect(request, TaskCreateRequested)
     append(
         db,
         TaskCreated(
-            project_id=row.id,
-            task_type="cleanup",
-            title=CLEANUP_TITLE,
-            description=(
-                f"Delete docs/projects/{create.slug}/ after moving what must last "
-                "into code or long-lived documents."
+            project_id=create.project_id,
+            task_type=create.task_type,
+            title=create.title,
+            description=create.description,
+            position=(
+                _last_position(db, create.project_id)
+                if create.closing
+                else _position_before_closing(db, create.project_id)
             ),
-            position=1,
+            closing=create.closing,
         ),
-        ctx,
+        _ctx(row, project_id=create.project_id),
     )
 
 
@@ -219,16 +278,25 @@ def accept_step(db: Session, row: FactRow, request: Request) -> None:
 
 def _position_after(db: Session, project_id: int, after: int | str | None) -> int:
     if after is None:
-        cleanup = db.execute(
-            select(TaskRow).where(
-                TaskRow.project_id == project_id, TaskRow.task_type == "cleanup"
-            )
-        ).scalar_one()
-        return cleanup.position
+        return _position_before_closing(db, project_id)
     if isinstance(after, str):
         msg = f"unresolved reference {after}"
         raise TypeError(msg)
     return db.get_one(TaskRow, after).position + 1
+
+
+def make_plan_change_check(apps: Mapping[str, InstalledApp]) -> Validator:
+    """Reject a plan change creating a Task of a type its app does not declare."""
+
+    def check(db: Session, request: Request) -> Request:
+        change = _expect(request, ProjectPlanChangeRequested)
+        app = db.get_one(ProjectRow, change.project_id).app
+        for op in change.change.ops:
+            if isinstance(op, CreateOp):
+                _check_task_type(apps, app, op.task_type)
+        return change
+
+    return check
 
 
 def change_project_plan(db: Session, row: FactRow, request: Request) -> None:
@@ -253,10 +321,11 @@ def change_project_plan(db: Session, row: FactRow, request: Request) -> None:
                     db,
                     TaskCreated(
                         project_id=project_id,
-                        task_type="build",
+                        task_type=op.task_type,
                         title=op.title,
                         description=op.description,
                         position=_position_after(db, project_id, after),
+                        closing=False,
                     ),
                     _ctx(row, project_id=project_id),
                 )

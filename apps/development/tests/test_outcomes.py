@@ -10,6 +10,7 @@ from core.work import (
     EditOp,
     MoveOp,
     PlanChange,
+    ProjectRevision,
     StepRow,
     TaskRow,
     plan_change_errors,
@@ -17,6 +18,8 @@ from core.work import (
 from core.work.sessions.app import OutcomeInvalid
 from development.models import DevTaskRow
 from development.outcomes import (
+    DevCreateOp,
+    DevPlanChange,
     ExecuteOutcome,
     ProjectPlanOutcome,
     TaskPlanOutcome,
@@ -82,12 +85,26 @@ def test_project_plan_outcome_parses_ops():
     assert change is not None
     assert change.project is not None
     assert change.project.goal == "Attend steps"
-    assert [type(op) for op in change.ops] == [CreateOp, EditOp, MoveOp, AbandonOp]
+    assert [type(op) for op in change.ops] == [DevCreateOp, EditOp, MoveOp, AbandonOp]
+
+
+def test_dev_plan_change_creates_build_tasks():
+    """The agent names no Task type: a create op always makes a build Task."""
+    first, *rest = PLAN_CHANGE_JSON["ops"]
+    proposed = PLAN_CHANGE_JSON | {"ops": [first | {"task_type": "cleanup"}, *rest]}
+    change = DevPlanChange.model_validate(proposed).to_core()
+    assert change.project == ProjectRevision(title="Attended", goal="Attend steps")
+    assert change.ops[0] == CreateOp(
+        op="create", task_type="build", title="A", description="a", after=None
+    )
+    assert change.ops[1:] == DevPlanChange.model_validate(PLAN_CHANGE_JSON).ops[1:]
 
 
 def test_project_plan_empty_ops_is_valid():
     outcome = ProjectPlanOutcome.model_validate(done(plan_change={"ops": []}))
-    assert outcome.plan_change == PlanChange()
+    assert outcome.plan_change == DevPlanChange()
+    assert outcome.plan_change.is_empty
+    assert not DevPlanChange(project=ProjectRevision(title="t", goal="g")).is_empty
 
 
 def test_outcome_model_by_step_kind(engine, router):

@@ -1,8 +1,15 @@
 import pytest
 from manager_support import REPO, execute_done, needs_input, validate_done
+from pydantic import ValidationError
+from sqlalchemy import select
 
 from core.history import FactContext, append
-from core.work import StepAccepted, StepStartRequested
+from core.work import (
+    ProjectCreateRequested,
+    ProjectRow,
+    StepAccepted,
+    StepStartRequested,
+)
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import ValidateOutcome
 
@@ -17,6 +24,30 @@ def dev_task_fields(dev, task_id):
         "plan_commit": row.plan_commit,
         "validate_failures": row.validate_failures,
     }
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        {"repo": REPO, "base_branch": "main"},
+        {"repo": REPO, "base_branch": "main", "slug": "s", "extra": 1},
+    ],
+)
+def test_invalid_subject_rolls_back(dev, subject):
+    manager = FactContext(principal="manager:development", app="development")
+    facts_before = dev.last_fact_id()
+    with pytest.raises(ValidationError), dev.tx() as db:
+        dev.services.router.submit(
+            db,
+            ProjectCreateRequested(
+                title="Widgets", goal="Widgets", subject=subject, owner_note_id=None
+            ),
+            manager,
+        )
+    assert dev.last_fact_id() == facts_before
+    with dev.tx() as db:
+        assert db.scalars(select(ProjectRow)).all() == []
+        assert db.scalars(select(DevProjectRow)).all() == []
 
 
 def test_project_and_task_rows_follow_the_log(dev):

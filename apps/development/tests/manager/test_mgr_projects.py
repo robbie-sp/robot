@@ -17,15 +17,16 @@ def test_owner_note_creates_project_and_plan_step(dev):
     dev.drive()
 
     (project,) = [dev.project(p.project_id) for p in dev.payloads("ProjectCreated")]
-    assert (project.title, project.goal, project.slug) == (
+    assert (project.title, project.goal, project.app) == (
         "Add widgets",
         DEFAULT_TEXT,
-        "add-widgets",
+        "development",
     )
-    assert (project.repo, project.base_branch, project.app) == (
+    dev_project = dev.dev_project(project.id)
+    assert (dev_project.repo, dev_project.base_branch, dev_project.slug) == (
         REPO,
         "main",
-        "development",
+        "add-widgets",
     )
     (step,) = dev.project_steps(project.id)
     assert (step.kind, step.state) == ("plan", "pending")
@@ -36,6 +37,38 @@ def test_owner_note_creates_project_and_plan_step(dev):
     assert (note.state, note.link) == ("cleared", f"#/projects/{project.id}")
     (create,) = dev.payloads("ProjectCreateRequested")
     assert create.owner_note_id == note_id
+    assert create.subject == {
+        "repo": REPO,
+        "base_branch": "main",
+        "slug": "add-widgets",
+    }
+
+
+def test_owner_note_creates_project_cleanup_task_then_plan(dev):
+    dev.raise_note(DEFAULT_TEXT, repo=REPO)
+    dev.drive()
+
+    requests = [
+        row
+        for row, _ in dev.facts(
+            "ProjectCreateRequested", "TaskCreateRequested", "StepStartRequested"
+        )
+    ]
+    assert [(r.type, r.principal) for r in requests] == [
+        ("ProjectCreateRequested", "manager:development"),
+        ("TaskCreateRequested", "manager:development"),
+        ("StepStartRequested", "manager:development"),
+    ]
+    project_id = requests[0].id
+    assert (requests[1].project_id, requests[2].project_id) == (project_id,) * 2
+    assert requests[2].task_id is None
+    cleanup = dev.cleanup_task(project_id)
+    assert (cleanup.position, cleanup.state) == (1, "ready")
+    assert cleanup.title == "Clean up design documents"
+    assert cleanup.description == (
+        "Delete docs/projects/add-widgets/ after moving what must last into code "
+        "or long-lived documents."
+    )
 
 
 def test_owner_note_title_truncated_and_slug_made_unique(dev):
@@ -45,10 +78,10 @@ def test_owner_note_title_truncated_and_slug_made_unique(dev):
     dev.raise_note(f"{long_line}\nthird", repo=REPO)
     dev.drive()
 
-    projects = [dev.project(p.project_id) for p in dev.payloads("ProjectCreated")]
-    assert all(p.title == long_line[:80].strip() for p in projects)
-    base = projects[0].slug
-    assert [p.slug for p in projects] == [base, f"{base}-2", f"{base}-3"]
+    created = [p.project_id for p in dev.payloads("ProjectCreated")]
+    assert all(dev.project(p).title == long_line[:80].strip() for p in created)
+    slugs = [dev.dev_project(p).slug for p in created]
+    assert slugs == [slugs[0], f"{slugs[0]}-2", f"{slugs[0]}-3"]
 
 
 def test_owner_note_without_latin_title_gets_a_fallback_slug(dev):
@@ -56,7 +89,7 @@ def test_owner_note_without_latin_title_gets_a_fallback_slug(dev):
     dev.drive()
 
     (project,) = dev.payloads("ProjectCreated")
-    assert project.slug == f"project-{note_id}"
+    assert dev.dev_project(project.project_id).slug == f"project-{note_id}"
 
 
 def test_owner_note_about_project_starts_plan_step(dev):

@@ -4,6 +4,20 @@ from core.history import FactPayload
 from core.route import Request
 
 
+class TaskCreateRequested(Request):
+    """Create a Task of one of its app's `task_types`.
+
+    A `closing` Task stays last in its Project and plan changes leave it alone;
+    a Project has at most one.
+    """
+
+    project_id: int
+    task_type: str
+    title: str
+    description: str
+    closing: bool = False
+
+
 class TaskBlockRequested(Request):
     """Block a Task on the owner or on the world."""
 
@@ -39,6 +53,7 @@ class TaskCreated(FactPayload):
     title: str
     description: str
     position: int
+    closing: bool
 
 
 class TaskEdited(FactPayload):

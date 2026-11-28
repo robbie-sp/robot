@@ -4,7 +4,7 @@ from core.policy import SCOPE, in_scope
 
 
 def test_scope_has_every_request_type():
-    assert len(SCOPE) == 19
+    assert len(SCOPE) == 20
 
 
 def test_manager_wildcard_matches_any_manager():

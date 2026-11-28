@@ -9,8 +9,8 @@ from manager_support import (
 )
 
 from core.tools.github import PrMergeRequested
-from core.work import PlanChange, StepAcceptRequested, TaskAbandonRequested
-from development.outcomes import ProjectPlanOutcome, ValidateOutcome
+from core.work import StepAcceptRequested, TaskAbandonRequested
+from development.outcomes import DevPlanChange, ProjectPlanOutcome, ValidateOutcome
 from development.steps import CommentRef, StepInput
 
 
@@ -330,7 +330,7 @@ def test_plan_change_abandon_op_does_not_replan(dev):
     change = {"ops": [{"op": "abandon", "task_id": two.id, "reason": "Not needed"}]}
     dev.finish_step(
         dev.latest_project_step(project_id).id,
-        plan_done(PlanChange.model_validate(change)),
+        plan_done(DevPlanChange.model_validate(change)),
     )
     dev.drive()
     plan_steps = len(dev.project_steps(project_id))

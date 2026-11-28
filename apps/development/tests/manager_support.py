@@ -9,7 +9,6 @@ from core.policy import AutonomyRow
 from core.route import RequestRow
 from core.sources import ItemRow, SweepRequested
 from core.work import (
-    PlanChange,
     ProjectRow,
     StepActivated,
     StepDone,
@@ -20,8 +19,9 @@ from core.work import (
     TaskRow,
 )
 from development.app import Development
-from development.models import DevTaskRow
+from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
+    DevPlanChange,
     ExecuteOutcome,
     ProjectPlanOutcome,
     TaskPlanOutcome,
@@ -34,7 +34,7 @@ DEFAULT_TEXT = "Add widgets\nWidgets everywhere, please."
 
 
 def create_ops(*titles):
-    return PlanChange.model_validate(
+    return DevPlanChange.model_validate(
         {
             "ops": [
                 {"op": "create", "title": t, "description": f"{t}.", "after": None}
@@ -46,7 +46,7 @@ def create_ops(*titles):
 
 def plan_done(change=None, summary="Plan summary"):
     return ProjectPlanOutcome(
-        status="done", summary=summary, plan_change=change or PlanChange()
+        status="done", summary=summary, plan_change=change or DevPlanChange()
     )
 
 
@@ -198,6 +198,9 @@ class Dev:
     def task(self, task_id):
         return self.get(TaskRow, task_id)
 
+    def dev_project(self, project_id):
+        return self.get(DevProjectRow, project_id)
+
     def project(self, project_id):
         return self.get(ProjectRow, project_id)
 
@@ -239,7 +242,8 @@ class Dev:
         return [t for t in self.tasks(project_id) if t.task_type == "build"]
 
     def cleanup_task(self, project_id):
-        (cleanup,) = [t for t in self.tasks(project_id) if t.task_type == "cleanup"]
+        (cleanup,) = [t for t in self.tasks(project_id) if t.closing]
+        assert cleanup.task_type == "cleanup"
         return cleanup
 
     def notes(self, *, state=None, kind=None, project_id=None, task_id=None):

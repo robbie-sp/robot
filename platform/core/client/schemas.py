@@ -33,11 +33,15 @@ class StoppedOut(BaseModel):
 
 
 class SweepHealthOut(BaseModel):
-    """How the sweeps have gone since Core started."""
+    """How the sweeps have gone since Core started.
+
+    `failing_since` is the first failed sweep since the last ok one, if failing.
+    """
 
     last_ok_at: datetime | None
     last_error: str | None
     last_error_at: datetime | None
+    failing_since: datetime | None
 
 
 class RunningSessionOut(Out):
@@ -49,11 +53,15 @@ class RunningSessionOut(Out):
 
 
 class HealthOut(BaseModel):
-    """Core's health: stopped subscribers, the sweeps, and the running Sessions."""
+    """Core's health: stopped subscribers, the sweeps, and the running Sessions.
+
+    `draining` is true while a restart waits for running Sessions to finish.
+    """
 
     stopped: dict[str, StoppedOut]
     sweep: SweepHealthOut
     sessions: list[RunningSessionOut]
+    draining: bool
 
 
 class NoteAnswerOut(Out):

@@ -247,6 +247,7 @@ async def test_health_reports_sweep_and_sessions(api, core, dev_state):
         "last_ok_at": None,
         "last_error": None,
         "last_error_at": None,
+        "failing_since": None,
     }
     core.services.sweep_health.record([], datetime(2026, 11, 28, 9, tzinfo=UTC))
     core.services.sweep_health.record(
@@ -259,12 +260,21 @@ async def test_health_reports_sweep_and_sessions(api, core, dev_state):
         "last_ok_at": "2026-11-28T09:00:00Z",
         "last_error": "github: HTTP 502; mail: down",
         "last_error_at": "2026-11-28T10:00:00Z",
+        "failing_since": "2026-11-28T10:00:00Z",
     }
     with core.services.transaction() as db:
         session = db.scalars(select(SessionRow)).one()
     (running,) = health["sessions"]
     assert (running["id"], running["step_id"]) == (session.id, dev_state["step_id"])
     assert datetime.fromisoformat(running["started_at"]) == session.started_at
+
+
+async def test_health_reports_a_restart_draining(api, core):
+    assert (await api.get("/api/health")).json()["draining"] is False
+
+    core.services.restart.draining = True
+
+    assert (await api.get("/api/health")).json()["draining"] is True
 
 
 async def test_skip_a_fact_a_subscriber_stopped_on(api, core):

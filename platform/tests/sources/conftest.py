@@ -22,5 +22,5 @@ def services(tmp_path, engine, fake_github):
         apps={},
         front_door="development",
         sweep_health=SweepHealth(),
-        restart=RestartCoordinator(tmp_path / "checkout", lambda _error: None),
+        restart=RestartCoordinator(tmp_path / "checkout", 60, lambda _error: None),
     )

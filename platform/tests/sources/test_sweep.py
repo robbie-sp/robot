@@ -193,6 +193,21 @@ def test_sweep_health_keeps_the_last_error_after_an_ok_sweep():
     )
 
 
+def test_sweep_health_is_failing_since_the_first_error_after_an_ok_sweep():
+    health = SweepHealth()
+    first, second, ok, third = (
+        datetime(2026, 11, 28, hour, tzinfo=UTC) for hour in (9, 10, 11, 12)
+    )
+
+    health.record(["github: down"], first)
+    health.record(["github: down"], second)
+    assert health.failing_since == first
+    health.record([], ok)
+    assert health.failing_since is None
+    health.record(["github: down"], third)
+    assert health.failing_since == third
+
+
 def test_sweep_request_reads_every_reader(engine, services):
     first = StubReader([batch(raw("c1", "one"))])
     second = StubReader([batch(raw("m1", "two"))], channel="mail")

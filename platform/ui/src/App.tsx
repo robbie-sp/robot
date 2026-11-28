@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { type HealthOut, type NoteOut, post, useLiveQuery } from "./client";
 import { RaiseNote } from "./components/RaiseNote";
-import { type StoppedSubscriber, stoppedSubscribers, sweepFailingBanner } from "./lib/health";
+import { drainingBanner, type StoppedSubscriber, stoppedSubscribers, sweepFailingBanner } from "./lib/health";
 import { useNotifications } from "./notify";
 import { Inbox } from "./pages/Inbox";
 import { Projects } from "./pages/Projects";
@@ -70,7 +70,8 @@ function HealthBanner({ health }: { health: HealthOut | undefined }) {
   const [error, setError] = useState<string | null>(null);
   const stopped = stoppedSubscribers(health);
   const sweepFailing = sweepFailingBanner(health);
-  if (stopped.length === 0 && sweepFailing === null) {
+  const draining = drainingBanner(health);
+  if (stopped.length === 0 && sweepFailing === null && draining === null) {
     return null;
   }
 
@@ -92,6 +93,7 @@ function HealthBanner({ health }: { health: HealthOut | undefined }) {
         </div>
       ))}
       {sweepFailing !== null && <div>{sweepFailing}</div>}
+      {draining !== null && <div>{draining}</div>}
       {error !== null && <div>{error}</div>}
     </div>
   );

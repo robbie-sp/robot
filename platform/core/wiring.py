@@ -149,7 +149,9 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
         apps,
         front_door,
         SweepHealth(),
-        restart.RestartCoordinator(config.checkout_dir, record_restart_failure),
+        restart.RestartCoordinator(
+            config.checkout_dir, config.update_timeout_s, record_restart_failure
+        ),
     )
     sources.register(router, sources.installed_readers(apps), services)
     router.register(CoreRestartRequested, _restart_core_handler(services))

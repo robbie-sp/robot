@@ -10,10 +10,12 @@ from work_support import append_fact
 
 from core.client import restart
 from core.client.requests import CoreRestartRequested
+from core.config import Config
 from core.history import FactContext, FactRow
 from core.work import SessionInterrupted, SessionRow
 
 OWNER = FactContext(principal="owner")
+TIMEOUT_S = 60
 UV_SHIM = """
 echo "uv $*" >> "$SHIM_LOG"
 broken="$(cat BROKEN 2>/dev/null || true)"
@@ -44,13 +46,13 @@ def fresh_update_lock(monkeypatch):
 def test_perform_updates_then_exits_with_75(tmp_path, monkeypatch):
     exited = threading.Event()
     codes = []
-    monkeypatch.setattr(restart, "update", lambda _: None)
+    monkeypatch.setattr(restart, "update", lambda *_: None)
     monkeypatch.setattr(restart, "EXIT_DELAY_S", 0)
     monkeypatch.setattr(
         restart.os, "_exit", lambda code: (codes.append(code), exited.set())
     )
 
-    restart.perform(tmp_path, lambda _: pytest.fail("reported a failure"))
+    restart.perform(tmp_path, TIMEOUT_S, lambda _: pytest.fail("reported a failure"))
 
     assert exited.wait(5)
     assert codes == [75]
@@ -60,7 +62,7 @@ def test_failed_update_reports_and_does_not_exit(tmp_path, monkeypatch):
     codes = []
     errors = []
 
-    def fail(_):
+    def fail(*_):
         msg = "pull failed"
         raise RuntimeError(msg)
 
@@ -68,7 +70,7 @@ def test_failed_update_reports_and_does_not_exit(tmp_path, monkeypatch):
     monkeypatch.setattr(restart.os, "_exit", codes.append)
     assert restart._update_running.acquire(blocking=False)
 
-    restart.run_update(tmp_path, errors.append)
+    restart.run_update(tmp_path, TIMEOUT_S, errors.append)
 
     assert codes == []
     assert errors == ["RuntimeError: pull failed"]
@@ -83,7 +85,7 @@ def test_lock_is_released_when_the_thread_cannot_start(tmp_path, monkeypatch):
     monkeypatch.setattr(restart.threading.Thread, "start", refuse)
 
     with pytest.raises(RuntimeError, match="can't start"):
-        restart.perform(tmp_path, lambda _: None)
+        restart.perform(tmp_path, TIMEOUT_S, lambda _: None)
 
     assert not restart._update_running.locked()
 
@@ -94,7 +96,7 @@ def test_a_second_restart_while_one_runs_is_a_no_op(tmp_path, monkeypatch):
     finished = threading.Event()
     updates = []
 
-    def slow_update(checkout_dir):
+    def slow_update(checkout_dir, _timeout_s):
         updates.append(checkout_dir)
         started.set()
         assert release.wait(5)
@@ -104,9 +106,11 @@ def test_a_second_restart_while_one_runs_is_a_no_op(tmp_path, monkeypatch):
     monkeypatch.setattr(restart, "update", slow_update)
     monkeypatch.setattr(restart.os, "_exit", lambda _: pytest.fail("exited"))
 
-    thread = restart.perform(tmp_path, lambda _: finished.set())
+    thread = restart.perform(tmp_path, TIMEOUT_S, lambda _: finished.set())
     assert started.wait(5)
-    second = restart.perform(tmp_path, lambda _: pytest.fail("second restart ran"))
+    second = restart.perform(
+        tmp_path, TIMEOUT_S, lambda _: pytest.fail("second restart ran")
+    )
     release.set()
     assert finished.wait(5)
     assert thread is not None
@@ -120,14 +124,14 @@ def test_restart_can_run_again_after_a_failure(tmp_path, monkeypatch):
     failures = []
     updates = []
 
-    def fail(checkout_dir):
+    def fail(checkout_dir, _timeout_s):
         updates.append(checkout_dir)
         msg = "no"
         raise RuntimeError(msg)
 
     monkeypatch.setattr(restart, "update", fail)
     for _ in range(2):
-        thread = restart.perform(tmp_path, failures.append)
+        thread = restart.perform(tmp_path, TIMEOUT_S, failures.append)
         assert thread is not None
         thread.join(5)
 
@@ -231,14 +235,20 @@ def test_failed_reset_reports_both_errors(tmp_path, monkeypatch):
         calls.append(command)
         if command[:2] == ["git", "rev-parse"]:
             return restart.subprocess.CompletedProcess(command, 0, stdout="abc\n")
-        if command[:2] == ["git", "reset"] or "preflight" in command:
+        if command[:2] == ["git", "reset"]:
             raise restart.subprocess.CalledProcessError(1, command)
         return restart.subprocess.CompletedProcess(command, 0)
 
+    def run_bounded(command, _cwd, _timeout_s):
+        calls.append(command)
+        if "preflight" in command:
+            raise restart.subprocess.CalledProcessError(1, command)
+
     monkeypatch.setattr(restart.subprocess, "run", run)
+    monkeypatch.setattr(restart, "_run_bounded", run_bounded)
 
     with pytest.raises(RuntimeError) as raised:
-        restart.update(tmp_path)
+        restart.update(tmp_path, TIMEOUT_S)
 
     assert "preflight" in str(raised.value)
     assert "resetting to abc also failed" in str(raised.value)
@@ -250,7 +260,7 @@ async def test_when_idle_waits_for_sessions(core, dev_state, monkeypatch):
     monkeypatch.setattr(
         restart,
         "perform",
-        lambda checkout_dir, _on_failure: updates.append(checkout_dir),
+        lambda checkout_dir, _timeout_s, _on_failure: updates.append(checkout_dir),
     )
 
     with core.services.transaction() as db:
@@ -288,7 +298,9 @@ async def test_when_idle_waits_for_sessions(core, dev_state, monkeypatch):
 def test_failed_update_ends_draining_and_is_recorded(core, monkeypatch):
     failures = []
     monkeypatch.setattr(
-        restart, "perform", lambda _dir, on_failure: failures.append(on_failure)
+        restart,
+        "perform",
+        lambda _dir, _timeout_s, on_failure: failures.append(on_failure),
     )
     coordinator = core.services.restart
 
@@ -303,10 +315,88 @@ def test_failed_update_ends_draining_and_is_recorded(core, monkeypatch):
 
 def test_restart_now_while_draining_starts_at_once(core, monkeypatch):
     updates = []
-    monkeypatch.setattr(restart, "perform", lambda checkout_dir, _: updates.append(1))
+    monkeypatch.setattr(restart, "perform", lambda *_: updates.append(1))
     coordinator = core.services.restart
 
     coordinator.request("when_idle")
     coordinator.request("now")
 
     assert updates == [1]
+
+
+def test_update_timeout_defaults_to_twenty_minutes(core):
+    assert Config().update_timeout_s == 1200
+    assert core.services.restart.timeout_s == core.services.config.update_timeout_s
+
+
+HANGING_SCRIPT = """
+sleep 60 &
+echo $! > "$CHILD_PID"
+trap '' TERM
+wait
+"""
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def wait_until_gone(pid):
+    deadline = time.monotonic() + 5
+    while alive(pid):
+        assert time.monotonic() < deadline, f"process {pid} still running"
+        time.sleep(0.05)
+
+
+def hanging_script(tmp_path, monkeypatch):
+    """A script ignoring SIGTERM whose child sleeps; `child.pid` holds the child."""
+    write_shim(tmp_path / "hang", "hang.sh", HANGING_SCRIPT)
+    monkeypatch.setenv("CHILD_PID", str(tmp_path / "child.pid"))
+    monkeypatch.setattr(restart, "TERMINATE_GRACE_S", 0.2)
+    return tmp_path / "hang" / "hang.sh"
+
+
+def test_run_bounded_kills_the_whole_group_after_its_timeout(tmp_path, monkeypatch):
+    script = hanging_script(tmp_path, monkeypatch)
+
+    with pytest.raises(restart.subprocess.TimeoutExpired):
+        restart._run_bounded([str(script)], tmp_path, 1)
+
+    wait_until_gone(int((tmp_path / "child.pid").read_text()))
+
+
+def test_run_bounded_raises_on_a_failing_command(tmp_path):
+    with pytest.raises(restart.subprocess.CalledProcessError):
+        restart._run_bounded(["false"], tmp_path, 5)
+
+
+def test_update_past_its_timeout_resets_ends_draining_and_reports(
+    tmp_path, monkeypatch
+):
+    checkout, old, _new = make_checkout(tmp_path, monkeypatch, {"core.py": "new\n"})
+    monkeypatch.setattr(restart, "UPDATE_SCRIPT", hanging_script(tmp_path, monkeypatch))
+    monkeypatch.setattr(restart.os, "_exit", lambda _: pytest.fail("exited"))
+    failures = []
+    reported = threading.Event()
+
+    def on_failure(error: str) -> None:
+        failures.append(error)
+        reported.set()
+
+    coordinator = restart.RestartCoordinator(checkout, 1, on_failure)
+
+    coordinator.request("when_idle")
+    coordinator.idle()
+
+    assert reported.wait(30)
+    (error,) = failures
+    assert error.startswith("TimeoutExpired: ")
+    assert not coordinator.draining
+    assert git(checkout, "rev-parse", "HEAD") == old
+    wait_until_gone(int((tmp_path / "child.pid").read_text()))
+    log = (tmp_path / "shims.log").read_text().splitlines()
+    assert log[-1] == "uv sync --frozen"

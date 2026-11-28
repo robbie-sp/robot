@@ -307,8 +307,10 @@ def _core_routes(
                 last_ok_at=sweep_health.last_ok_at,
                 last_error=sweep_health.last_error,
                 last_error_at=sweep_health.last_error_at,
+                failing_since=sweep_health.failing_since,
             ),
             sessions=sessions,
+            draining=services.restart.draining,
         )
 
     @app.post("/api/subscribers/{name}/skip")

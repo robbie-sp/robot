@@ -18,18 +18,22 @@ export function stoppedSubscribers(health: HealthOut | undefined): StoppedSubscr
 }
 
 /**
- * The banner text for a GitHub sweep failing more than 30 minutes after the last
- * ok sweep (or with none ok yet), or null. It is failing since the last ok sweep.
+ * The banner text for a GitHub sweep failing for more than 30 minutes at `now`,
+ * or null. It is failing since the first failed sweep after the last ok one.
  */
-export function sweepFailingBanner(health: HealthOut | undefined): string | null {
+export function sweepFailingBanner(health: HealthOut | undefined, now: number = Date.now()): string | null {
   const sweep = health?.sweep;
-  if (sweep === undefined || sweep.last_error_at === null) {
+  if (sweep === undefined || sweep.failing_since === null) {
     return null;
   }
-  const failedAt = Date.parse(sweep.last_error_at);
-  if (sweep.last_ok_at !== null && failedAt - Date.parse(sweep.last_ok_at) <= SWEEP_FAILING_AFTER_MS) {
+  if (now - Date.parse(sweep.failing_since) <= SWEEP_FAILING_AFTER_MS) {
     return null;
   }
-  const since = new Date(sweep.last_ok_at ?? sweep.last_error_at).toLocaleString();
+  const since = new Date(sweep.failing_since).toLocaleString();
   return `GitHub sweep failing since ${since}: ${sweep.last_error}`;
+}
+
+/** The banner text while a restart waits for running Sessions to finish, or null. */
+export function drainingBanner(health: HealthOut | undefined): string | null {
+  return health?.draining === true ? "Restart waiting for running Sessions to finish" : null;
 }

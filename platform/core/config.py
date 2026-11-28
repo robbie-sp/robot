@@ -46,6 +46,7 @@ class Config(BaseModel):
     backup_keep_days: int = 14
     apps_dir: ExpandedPath = DEFAULT_APPS_DIR
     checkout_dir: ExpandedPath = Path("~/robot-core").expanduser()
+    update_timeout_s: int = 1200
     apps: dict[str, dict[str, JsonValue]] = {}
 
 

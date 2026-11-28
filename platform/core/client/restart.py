@@ -1,6 +1,8 @@
+import contextlib
 import logging
 import os
 import shutil
+import signal
 import subprocess
 import threading
 import time
@@ -16,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 RESTART_EXIT_CODE = 75
 EXIT_DELAY_S = 0.5
+TERMINATE_GRACE_S = 5
 UPDATE_SCRIPT = REPO_ROOT / "deploy" / "update.sh"
 PREFLIGHT_COMMAND = ["uv", "run", "--frozen", "python", "-m", "core", "preflight"]
 # `deploy/update.sh` keeps the UI it replaced here, for a reset or rollback.
@@ -32,6 +35,28 @@ def git_head(checkout_dir: Path) -> str:
         capture_output=True,
         text=True,
     ).stdout.strip()
+
+
+def _run_bounded(command: list[str], cwd: Path, timeout_s: float) -> None:
+    """Run `command` in `cwd` in its own process group; fail past `timeout_s`.
+
+    A timeout SIGTERMs the group, waits `TERMINATE_GRACE_S`, then SIGKILLs it,
+    so nothing it started keeps running, and re-raises the `TimeoutExpired`.
+    A non-zero exit raises `CalledProcessError`.
+    """
+    with subprocess.Popen(command, cwd=cwd, start_new_session=True) as process:
+        try:
+            returncode = process.wait(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGTERM)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=TERMINATE_GRACE_S)
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            raise
+    if returncode != 0:
+        raise subprocess.CalledProcessError(returncode, command)
 
 
 def _restore_previous_ui(checkout_dir: Path) -> None:
@@ -52,17 +77,18 @@ def _reset(checkout_dir: Path, head: str) -> None:
     subprocess.run(["uv", "sync", "--frozen"], cwd=checkout_dir, check=True)
 
 
-def update(checkout_dir: Path) -> None:
+def update(checkout_dir: Path, timeout_s: float) -> None:
     """Update `checkout_dir` with `deploy/update.sh`, then pre-flight the new code.
 
-    On any failure the checkout goes back to the commit it was at, with that
+    Each of the two may run for `timeout_s`. On any failure, a timeout
+    included, the checkout goes back to the commit it was at, with that
     commit's dependencies and UI, and the error is re-raised. If going back
     fails too, the RuntimeError raised names both failures.
     """
     head = git_head(checkout_dir)
     try:
-        subprocess.run([str(UPDATE_SCRIPT), str(checkout_dir)], check=True)
-        subprocess.run(PREFLIGHT_COMMAND, cwd=checkout_dir, check=True)
+        _run_bounded([str(UPDATE_SCRIPT), str(checkout_dir)], checkout_dir, timeout_s)
+        _run_bounded(PREFLIGHT_COMMAND, checkout_dir, timeout_s)
     except Exception as error:
         try:
             _reset(checkout_dir, head)
@@ -75,14 +101,16 @@ def update(checkout_dir: Path) -> None:
         raise
 
 
-def run_update(checkout_dir: Path, on_failure: Callable[[str], None]) -> None:
+def run_update(
+    checkout_dir: Path, timeout_s: float, on_failure: Callable[[str], None]
+) -> None:
     """Update `checkout_dir`, then exit so systemd restarts Core.
 
     A failing step does not exit: `on_failure` gets the error and Core keeps
     running. Releases the single-flight lock when the update fails.
     """
     try:
-        update(checkout_dir)
+        update(checkout_dir, timeout_s)
     except Exception as error:
         logger.exception("updating %s failed; Core keeps running", checkout_dir)
         try:
@@ -95,7 +123,7 @@ def run_update(checkout_dir: Path, on_failure: Callable[[str], None]) -> None:
 
 
 def perform(
-    checkout_dir: Path, on_failure: Callable[[str], None]
+    checkout_dir: Path, timeout_s: float, on_failure: Callable[[str], None]
 ) -> threading.Thread | None:
     """Update `checkout_dir` in the background, then exit so systemd restarts Core.
 
@@ -108,7 +136,7 @@ def perform(
         logger.info("a Core update is already running; ignoring the restart")
         return None
     thread = threading.Thread(
-        target=run_update, args=(checkout_dir, on_failure), daemon=True
+        target=run_update, args=(checkout_dir, timeout_s, on_failure), daemon=True
     )
     try:
         thread.start()
@@ -123,25 +151,28 @@ class RestartCoordinator:
 
     While `draining`, the Session runner starts no Step, and calls `idle` when
     no Session runs. A failed update ends draining, then reports the error to
-    `on_failure`.
+    `on_failure`. The update and its pre-flight may each run for `timeout_s`.
     """
 
-    def __init__(self, checkout_dir: Path, on_failure: Callable[[str], None]) -> None:
+    def __init__(
+        self, checkout_dir: Path, timeout_s: float, on_failure: Callable[[str], None]
+    ) -> None:
         self._checkout_dir = checkout_dir
+        self.timeout_s = timeout_s
         self._on_failure = on_failure
         self.draining = False
 
     def request(self, mode: Literal["now", "when_idle"]) -> None:
         """Start the update now, or drain Sessions and start it when idle."""
         if mode == "now":
-            perform(self._checkout_dir, self._failed)
+            perform(self._checkout_dir, self.timeout_s, self._failed)
         else:
             self.draining = True
 
     def idle(self) -> None:
         """No Session runs while draining: start the update unless it runs."""
         if not _update_running.locked():
-            perform(self._checkout_dir, self._failed)
+            perform(self._checkout_dir, self.timeout_s, self._failed)
 
     def _failed(self, error: str) -> None:
         self.draining = False

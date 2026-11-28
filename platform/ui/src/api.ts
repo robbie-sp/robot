@@ -341,8 +341,12 @@ export interface components {
         /**
          * HealthOut
          * @description Core's health: stopped subscribers, the sweeps, and the running Sessions.
+         *
+         *     `draining` is true while a restart waits for running Sessions to finish.
          */
         HealthOut: {
+            /** Draining */
+            draining: boolean;
             /** Sessions */
             sessions: components["schemas"]["RunningSessionOut"][];
             /** Stopped */
@@ -690,8 +694,12 @@ export interface components {
         /**
          * SweepHealthOut
          * @description How the sweeps have gone since Core started.
+         *
+         *     `failing_since` is the first failed sweep since the last ok one, if failing.
          */
         SweepHealthOut: {
+            /** Failing Since */
+            failing_since: string | null;
             /** Last Error */
             last_error: string | null;
             /** Last Error At */

@@ -77,7 +77,7 @@ def test_core_restart_handler_performs_restart_after_commit(
     calls = []
     s = make_services(tmp_path, fake_github)
 
-    def perform(checkout_dir, on_failure):
+    def perform(checkout_dir, _timeout_s, on_failure):
         calls.append((checkout_dir, count_facts(s, "CoreRestartRequested"), on_failure))
 
     monkeypatch.setattr(restart, "perform", perform)
@@ -114,7 +114,9 @@ def test_restart_failure_is_recorded_as_a_fact_in_its_own_transaction(
 ):
     calls = []
     monkeypatch.setattr(
-        restart, "perform", lambda _dir, on_failure: calls.append(on_failure)
+        restart,
+        "perform",
+        lambda _dir, _timeout_s, on_failure: calls.append(on_failure),
     )
     s = make_services(tmp_path, fake_github)
     with s.transaction() as db:

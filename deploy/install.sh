@@ -53,6 +53,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # backup_keep_days = 14
 # apps_dir = "~/robot-core/apps"
 # checkout_dir = "~/robot-core"
+# update_timeout_s = 1200
 
 # Each app's settings, in a table of its own.
 # [apps.development]

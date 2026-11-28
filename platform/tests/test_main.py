@@ -217,3 +217,18 @@ def test_migrations_check_passes():
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_backup_command_backs_up_with_loaded_config(monkeypatch, tmp_path):
+    config = Config(runtime_dir=tmp_path)
+    calls = []
+    monkeypatch.setattr(entry, "load_config", lambda: config)
+    monkeypatch.setattr(
+        entry, "backup", lambda c, now: calls.append((c, now)) or [tmp_path / "b"]
+    )
+
+    entry.main(["backup"])
+
+    ((used, now),) = calls
+    assert used is config
+    assert now.tzinfo is None

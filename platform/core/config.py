@@ -19,6 +19,7 @@ ExpandedPath = Annotated[Path, BeforeValidator(_expand_path)]
 class Config(BaseModel):
     """Core configuration; every field has a default.
 
+    `backup_dir` of `None` means `<runtime_dir>/backups`.
     `apps` holds each app's `[apps.<name>]` table, validated by that app's runtime.
     """
 
@@ -41,6 +42,8 @@ class Config(BaseModel):
     git_remote_template: str = "https://github.com/{repo}.git"
     git_user_name: str = "robot"
     git_user_email: str = "13321909+robbie-sp@users.noreply.github.com"
+    backup_dir: ExpandedPath | None = None
+    backup_keep_days: int = 14
     apps_dir: ExpandedPath = DEFAULT_APPS_DIR
     checkout_dir: ExpandedPath = Path("~/robot-core").expanduser()
     apps: dict[str, dict[str, JsonValue]] = {}

@@ -90,7 +90,7 @@ def alembic_config(db_url: str, apps_dir: Path) -> AlembicConfig:
     return config
 
 
-def _backup(source: Path, destination: Path) -> None:
+def backup_database(source: Path, destination: Path) -> None:
     """Copy the SQLite database `source` to `destination` with an online backup."""
     with (
         closing(sqlite3.connect(source)) as src,
@@ -117,5 +117,5 @@ def migrate(db_path: Path, apps_dir: Path) -> None:
         applied = {r.revision for r in script.iterate_revisions(current, "base")}
         if not set(script.get_heads()) <= applied:
             suffix = "+".join(sorted(current)) or "base"
-            _backup(db_path, db_path.with_name(f"{db_path.name}.pre-{suffix}"))
+            backup_database(db_path, db_path.with_name(f"{db_path.name}.pre-{suffix}"))
     command.upgrade(config, "heads")

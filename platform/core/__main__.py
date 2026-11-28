@@ -2,10 +2,12 @@ import argparse
 import asyncio
 import logging
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 from alembic import command
 
+from core.backup import backup
 from core.config import DEFAULT_APPS_DIR, load_config
 from core.db import alembic_config
 from core.wiring import build_core, run_core
@@ -31,7 +33,17 @@ def migrations_check() -> None:
         command.check(config)
 
 
-COMMANDS = {"serve": serve, "migrations-check": migrations_check}
+def backup_command() -> None:
+    """Back up `core.db` and `artifacts/` now; see `core.backup.backup`."""
+    for path in backup(load_config(), datetime.now()):  # noqa: DTZ005
+        logging.getLogger(__name__).info("wrote %s", path)
+
+
+COMMANDS = {
+    "serve": serve,
+    "migrations-check": migrations_check,
+    "backup": backup_command,
+}
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
 
 

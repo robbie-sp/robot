@@ -12,6 +12,8 @@ if TYPE_CHECKING:
 DEPLOY_DIR = REPO_ROOT / "deploy"
 UNIT_PATH = DEPLOY_DIR / "robot-core.service"
 INSTALL_SCRIPT = DEPLOY_DIR / "install.sh"
+BACKUP_SERVICE_PATH = DEPLOY_DIR / "robot-core-backup.service"
+BACKUP_TIMER_PATH = DEPLOY_DIR / "robot-core-backup.timer"
 
 
 def _parse_unit(path: Path) -> configparser.ConfigParser:
@@ -110,7 +112,7 @@ def test_install_script_checks_credentials_and_restarts_on_rerun() -> None:
         "GH_TOKEN=<token>",
     ):
         assert expected in script
-    assert "enable --now" not in script
+    assert not re.search(r"enable --now robot-core(?!-)", script)
 
 
 def test_install_script_sed_renders_discovered_uv_path() -> None:
@@ -130,4 +132,42 @@ def test_install_script_sed_renders_discovered_uv_path() -> None:
     assert (
         rendered["Service"]["ExecStart"]
         == "/opt/tools/bin/uv run --frozen python -m core"
+    )
+
+
+def test_backup_timer_runs_daily_and_catches_up() -> None:
+    timer = _parse_unit(BACKUP_TIMER_PATH)
+    assert timer["Timer"]["OnCalendar"] == "daily"
+    assert timer["Timer"]["Persistent"] == "true"
+    assert timer["Install"]["WantedBy"] == "timers.target"
+
+
+def test_backup_service_runs_core_backup_from_the_checkout() -> None:
+    service = _parse_unit(BACKUP_SERVICE_PATH)["Service"]
+    assert service["Type"] == "oneshot"
+    assert service["ExecStart"] == "%h/.local/bin/uv run --frozen python -m core backup"
+    assert service["WorkingDirectory"] == "%h/robot-core"
+    assert service["EnvironmentFile"] == "-%h/.config/robot/env"
+
+
+def test_install_enables_backup_timer() -> None:
+    script = INSTALL_SCRIPT.read_text()
+    assert "systemctl --user enable --now robot-core-backup.timer" in script
+    assert "robot-core-backup.service" in script
+    assert "robot-core-backup.timer" in script
+
+
+def test_install_script_sed_renders_uv_path_in_backup_service() -> None:
+    script = INSTALL_SCRIPT.read_text()
+    match = re.search(r'sed "(s\|\^ExecStart=[^"]*)"', script)
+    assert match, "install.sh has no ExecStart sed expression"
+    expression = match.group(1).replace("$uv_bin", "/opt/tools/bin/uv")
+    result = subprocess.run(
+        ["sed", expression, str(BACKUP_SERVICE_PATH)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "ExecStart=/opt/tools/bin/uv run --frozen python -m core backup" in (
+        result.stdout
     )

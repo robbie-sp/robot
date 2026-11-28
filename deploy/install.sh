@@ -9,6 +9,8 @@ CONFIG_FILE="$CONFIG_DIR/config.toml"
 UNIT_DIR="$HOME/.config/systemd/user"
 ENV_FILE="$CONFIG_DIR/env"
 UNIT_NAME="robot-core.service"
+BACKUP_UNIT_NAME="robot-core-backup.service"
+BACKUP_TIMER_NAME="robot-core-backup.timer"
 
 export PATH="$HOME/.local/bin:$HOME/.npm-global/bin:$PATH"
 uv_bin="$(command -v uv)" || { echo "uv not found" >&2; exit 1; }
@@ -46,14 +48,18 @@ if [ ! -f "$ENV_FILE" ]; then
     (umask 077 && : > "$ENV_FILE")
 fi
 
-# The unit's ExecStart assumes uv at %h/.local/bin/uv; point it at the real one.
+# The units' ExecStart assumes uv at %h/.local/bin/uv; point it at the real one.
 mkdir -p "$UNIT_DIR"
-sed "s|^ExecStart=%h/.local/bin/uv |ExecStart=$uv_bin |" \
-    "deploy/$UNIT_NAME" > "$UNIT_DIR/$UNIT_NAME"
+for unit in "$UNIT_NAME" "$BACKUP_UNIT_NAME"; do
+    sed "s|^ExecStart=%h/.local/bin/uv |ExecStart=$uv_bin |" \
+        "deploy/$unit" > "$UNIT_DIR/$unit"
+done
+cp "deploy/$BACKUP_TIMER_NAME" "$UNIT_DIR/$BACKUP_TIMER_NAME"
 
 systemctl --user daemon-reload
 systemctl --user enable robot-core
 systemctl --user restart robot-core
+systemctl --user enable --now robot-core-backup.timer
 
 if ! systemd-run --user --wait --pipe --quiet gh auth status >/dev/null 2>&1; then
     echo "WARNING: gh cannot read its keyring token from a systemd user service." >&2

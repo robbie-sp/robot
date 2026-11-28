@@ -4,7 +4,7 @@ This file provides guidance to Claude when working in this directory.
 
 ## What this is
 
-Configuration and context for a personal AI steward built on Claude Code. Scheduled and background work runs as cloud Routines against this repo; no application code lives here — this folder contains domain context, skill definitions, and reference documents that inform how Claude assists with life organisation.
+Configuration and context for a personal AI steward built on Claude Code. Scheduled and background work runs as cloud Routines against this repo. Most of this folder is domain context, skill definitions, and reference documents that inform how Claude assists with life organisation; the code of the platform it is becoming lives alongside them in `platform/`, `apps/` and `deploy/`.
 
 ## Platform specification
 
@@ -19,6 +19,9 @@ scheduler/       # Calendar, scheduling, morning brief
 kid-admin/       # School, activities, admin deadlines for the kids
 fitness/         # Workouts, goals, progress tracking
 robot/           # Core robot files: architecture, orchestrator, skills, cross-domain context
+platform/        # Core, the new platform (Python package `core`) and its client UI
+apps/            # Platform apps, one directory each (e.g. apps/development/)
+deploy/          # Installer and systemd user unit for running Core
 ```
 
 Each domain folder (`scheduler/`, `kid-admin/`, `fitness/`) holds a `CONTEXT.md` plus any domain reference docs; the actual mode skills for all three domains live under `.claude/skills/<domain>-<mode>/`, Claude Code's own skill-discovery path — see `robot/ARCHITECTURE.md` → Domain skill pattern for what that pattern is. `robot/` holds the files that aren't specific to any one domain — see `robot/ARCHITECTURE.md` → robot/ folder for the breakdown.

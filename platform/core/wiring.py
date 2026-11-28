@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import shutil
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -33,9 +34,12 @@ if TYPE_CHECKING:
     from core.history import FactRow
     from core.route import Handler, Request
 
+logger = logging.getLogger(__name__)
+
 CLIENT_PRINCIPAL = "core:client"
 RUNTIME_SUBDIRECTORIES = ("artifacts/sessions", "worktrees")
 LAST_GOOD_FILE = "last-good.json"
+ROLLED_BACK_FILE = "rolled-back.json"
 SERVER_START_POLL_S = 0.1
 
 
@@ -78,6 +82,27 @@ def record_last_good(services: Services) -> None:
     previous_ui = config.checkout_dir / restart.PREVIOUS_UI
     if previous_ui.exists():
         shutil.rmtree(previous_ui)
+
+
+def record_rollback(services: Services) -> None:
+    """Record a rollback by `deploy/rollback.sh` as a `CoreRestartFailed`.
+
+    The script leaves `<runtime>/rolled-back.json` ({"from", "to", "at"}); it
+    goes once the Fact is committed, so each rollback is recorded once.
+    """
+    rolled_back_file = services.config.runtime_dir / ROLLED_BACK_FILE
+    if not rolled_back_file.exists():
+        return
+    rolled_back = json.loads(rolled_back_file.read_text())
+    error = (
+        f"rolled back from {rolled_back['from']} to {rolled_back['to']} "
+        f"at {rolled_back['at']}: the new code failed to start"
+    )
+    with services.transaction() as db:
+        append(
+            db, CoreRestartFailed(error=error), FactContext(principal=CLIENT_PRINCIPAL)
+        )
+    rolled_back_file.unlink()
 
 
 def build_services(config: Config, github: GitHubTool | None = None) -> Services:
@@ -192,10 +217,18 @@ def _recover_sessions(core: Core) -> None:
         core.sessions.recover(db)
 
 
-async def _record_last_good_once_serving(core: Core, server: uvicorn.Server) -> None:
+async def _once_serving(core: Core, server: uvicorn.Server) -> None:
+    """Once the server serves, record any rollback, then `last-good.json`.
+
+    Failing to record `last-good.json` is logged and Core keeps serving.
+    """
     while not server.started:  # noqa: ASYNC110 (uvicorn has no event for it)
         await asyncio.sleep(SERVER_START_POLL_S)
-    await asyncio.to_thread(record_last_good, core.services)
+    await asyncio.to_thread(record_rollback, core.services)
+    try:
+        await asyncio.to_thread(record_last_good, core.services)
+    except Exception:
+        logger.exception("recording last-good.json failed; Core keeps serving")
 
 
 async def run_core(core: Core) -> None:
@@ -219,7 +252,7 @@ async def run_core(core: Core) -> None:
                 core.sessions.run(),
                 core.sweeps.run(),
                 core.notifier.run(),
-                _record_last_good_once_serving(core, server),
+                _once_serving(core, server),
             )
         ]
         await server.serve()

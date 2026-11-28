@@ -229,6 +229,26 @@ def test_unit_rolls_back_when_it_keeps_failing_to_start() -> None:
     assert unit["OnFailure"] == "robot-core-rollback.service"
 
 
+def test_unit_counts_the_restart_exit_as_success_and_restarts_directly() -> None:
+    service = _parse_unit(UNIT_PATH)["Service"]
+    assert service["SuccessExitStatus"] == str(restart.RESTART_EXIT_CODE)
+    assert service["RestartMode"] == "direct"
+
+
+def test_install_resets_a_failed_unit_before_restarting_it() -> None:
+    script = INSTALL_SCRIPT.read_text()
+    reset = script.index("systemctl --user reset-failed robot-core || true")
+    assert reset < script.index("systemctl --user restart robot-core")
+
+
+def test_ui_build_leftovers_are_gitignored() -> None:
+    for path in ("platform/ui/.dist-previous", "platform/ui/.dist-build-a1b2"):
+        result = subprocess.run(
+            ["git", "check-ignore", "-q", path], cwd=REPO_ROOT, check=False
+        )
+        assert result.returncode == 0, path
+
+
 def test_rollback_service_runs_rollback_on_the_checkout() -> None:
     service = _parse_unit(ROLLBACK_SERVICE_PATH)["Service"]
     assert service["Type"] == "oneshot"
@@ -328,6 +348,14 @@ def test_update_script_failed_build_keeps_the_served_ui(tmp_path, monkeypatch):
     assert sorted(p.name for p in ui.iterdir()) == ["dist", "package.json"]
 
 
+# `systemctl show` prints robot-core's ActiveState: `$ROBOT_CORE_STATE`.
+SYSTEMCTL_SHIM = """
+echo "systemctl $*" >> "$SHIM_LOG"
+if [ "$2" = show ]; then echo "$ROBOT_CORE_STATE"; fi
+"""
+SHOW_STATE = "systemctl --user show -p ActiveState --value robot-core"
+
+
 def make_rollback_setup(tmp_path, monkeypatch, runtime=None):
     """A checkout at a bad commit after its last good one, and a home with stubs.
 
@@ -344,11 +372,12 @@ def make_rollback_setup(tmp_path, monkeypatch, runtime=None):
     runtime = runtime or home / ".local" / "share" / "robot"
     runtime.mkdir(parents=True)
     bin_dir = tmp_path / "bin"
-    for name in ("uv", "systemctl"):
-        write_shim(bin_dir, name, f'echo "{name} $*" >> "$SHIM_LOG"')
+    write_shim(bin_dir, "uv", 'echo "uv $*" >> "$SHIM_LOG"')
+    write_shim(bin_dir, "systemctl", SYSTEMCTL_SHIM)
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
     monkeypatch.setenv("SHIM_LOG", str(tmp_path / "shims.log"))
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("ROBOT_CORE_STATE", "failed")
     return checkout, good, bad, runtime
 
 
@@ -386,10 +415,38 @@ def test_rollback_restores_last_good(tmp_path, monkeypatch):
     assert (ui / "dist" / "index.html").read_text() == "good\n"
     assert not (ui / ".dist-previous").exists()
     assert shim_log(tmp_path) == [
+        SHOW_STATE,
         "uv sync --frozen",
         "systemctl --user reset-failed robot-core",
         "systemctl --user start robot-core",
     ]
+
+
+def test_rollback_records_what_it_rolled_back_for_core(tmp_path, monkeypatch):
+    checkout, good, bad, runtime = make_rollback_setup(tmp_path, monkeypatch)
+    write_last_good(runtime, good, ["a1"], mtime=1_000_000)
+
+    result = run_script(ROLLBACK_SCRIPT, checkout)
+
+    assert result.returncode == 0, result.stderr
+    rolled_back = json.loads((runtime / "rolled-back.json").read_text())
+    assert set(rolled_back) == {"from", "to", "at"}
+    assert (rolled_back["from"], rolled_back["to"]) == (bad, good)
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", rolled_back["at"])
+
+
+def test_rollback_does_nothing_unless_robot_core_has_failed(tmp_path, monkeypatch):
+    checkout, good, bad, runtime = make_rollback_setup(tmp_path, monkeypatch)
+    write_last_good(runtime, good, ["a1"], mtime=1_000_000)
+    monkeypatch.setenv("ROBOT_CORE_STATE", "active")
+
+    result = run_script(ROLLBACK_SCRIPT, checkout)
+
+    assert result.returncode == 0, result.stderr
+    assert "not failed" in result.stderr
+    assert git(checkout, "rev-parse", "HEAD") == bad
+    assert sorted(p.name for p in runtime.iterdir()) == ["last-good.json"]
+    assert shim_log(tmp_path) == [SHOW_STATE]
 
 
 def test_rollback_reads_a_custom_runtime_dir(tmp_path, monkeypatch):
@@ -438,7 +495,7 @@ def test_rollback_without_last_good_changes_nothing(tmp_path, monkeypatch):
     assert git(checkout, "rev-parse", "HEAD") == bad
     assert sorted(p.name for p in runtime.iterdir()) == ["core.db"]
     assert (runtime / "core.db").read_text() == "current"
-    assert shim_log(tmp_path) == []
+    assert shim_log(tmp_path) == [SHOW_STATE]
 
 
 def test_rollback_with_nothing_to_roll_back_does_not_restart(tmp_path, monkeypatch):
@@ -450,4 +507,4 @@ def test_rollback_with_nothing_to_roll_back_does_not_restart(tmp_path, monkeypat
     assert result.returncode != 0
     assert "nothing to roll back" in result.stderr
     assert git(checkout, "rev-parse", "HEAD") == bad
-    assert shim_log(tmp_path) == []
+    assert shim_log(tmp_path) == [SHOW_STATE]

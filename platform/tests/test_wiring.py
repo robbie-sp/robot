@@ -1,9 +1,11 @@
+import json
 import subprocess
 import sys
 from pathlib import Path
 
 import httpx
 import pytest
+import uvicorn
 from sqlalchemy import select
 
 from core.client import restart
@@ -13,7 +15,7 @@ from core.history import FactContext, FactRow
 from core.registry import AppRow
 from core.sources import OriginatorRow
 from core.tools.github import GhCli
-from core.wiring import build_core, build_services
+from core.wiring import _once_serving, build_core, build_services, record_rollback
 
 REPO = "robbie-sp/robot"
 FIXTURE_APPS = Path(__file__).resolve().parent / "fixture_apps"
@@ -152,3 +154,58 @@ def test_core_does_not_import_development():
         [sys.executable, "-c", code], capture_output=True, text=True, check=False
     )
     assert result.returncode == 0, result.stderr
+
+
+def restart_failures(services):
+    with services.transaction() as db:
+        return [
+            row.payload["error"]
+            for row in db.scalars(
+                select(FactRow).where(FactRow.type == "CoreRestartFailed")
+            )
+        ]
+
+
+ROLLED_BACK_ERROR = (
+    "rolled back from bad1 to good2 at 2026-11-28T09:00:00Z: "
+    "the new code failed to start"
+)
+
+
+def test_record_rollback_appends_core_restart_failed_and_removes_the_file(
+    tmp_path, fake_github
+):
+    s = make_services(tmp_path, fake_github)
+    rolled_back = s.config.runtime_dir / "rolled-back.json"
+    rolled_back.write_text(
+        json.dumps({"from": "bad1", "to": "good2", "at": "2026-11-28T09:00:00Z"})
+    )
+    generation = s.bus.generation
+
+    record_rollback(s)
+
+    assert restart_failures(s) == [ROLLED_BACK_ERROR]
+    assert not rolled_back.exists()
+    assert s.bus.generation > generation
+    record_rollback(s)
+    assert len(restart_failures(s)) == 1
+    s.engine.dispose()
+
+
+async def test_once_serving_records_the_rollback_even_when_last_good_fails(
+    core, caplog
+):
+    """`checkout_dir` is no git checkout, so writing `last-good.json` fails."""
+    runtime = core.services.config.runtime_dir
+    (runtime / "rolled-back.json").write_text(
+        json.dumps({"from": "bad1", "to": "good2", "at": "2026-11-28T09:00:00Z"})
+    )
+
+    server = uvicorn.Server(uvicorn.Config(core.app))
+    server.started = True
+
+    await _once_serving(core, server)
+
+    assert restart_failures(core.services) == [ROLLED_BACK_ERROR]
+    assert not (runtime / "last-good.json").exists()
+    assert "recording last-good.json failed" in caplog.text

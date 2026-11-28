@@ -82,6 +82,8 @@ cp "deploy/$ROLLBACK_UNIT_NAME" "$UNIT_DIR/$ROLLBACK_UNIT_NAME"
 
 systemctl --user daemon-reload
 systemctl --user enable robot-core
+# A unit that hit its start limit refuses a restart until it is reset.
+systemctl --user reset-failed robot-core || true
 systemctl --user restart robot-core
 systemctl --user enable --now robot-core-backup.timer
 

@@ -11,6 +11,8 @@ __pycache__/
 # Node / UI build
 node_modules/
 platform/ui/dist/
+platform/ui/.dist-previous
+platform/ui/.dist-build-*
 
 # Tool caches
 .pytest_cache/

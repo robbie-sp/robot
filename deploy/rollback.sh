@@ -8,7 +8,16 @@
 # newer than `last-good.json`), that copy is restored; the database it replaces
 # is kept beside it as `core.db.rolled-back-<time>`, with its WAL files.
 # With no `last-good.json`, or nothing to roll back, it changes nothing and fails.
+# Once rolled back it writes `rolled-back.json` ({"from", "to", "at"}), which
+# Core records as a `CoreRestartFailed` once it serves again.
+# Unless robot-core has failed, it was started for some other reason: it does nothing.
 set -euo pipefail
+
+state="$(systemctl --user show -p ActiveState --value robot-core)"
+if [ "$state" != failed ]; then
+    echo "rollback: robot-core is $state, not failed: nothing to do" >&2
+    exit 0
+fi
 
 checkout="$1"
 config_file="$HOME/.config/robot/config.toml"
@@ -40,7 +49,8 @@ restore_database=false
 if [ -f "$pre" ] && [ "$pre" -nt "$last_good" ]; then
     restore_database=true
 fi
-if [ "$(git -C "$checkout" rev-parse HEAD)" = "$commit" ] && [ "$restore_database" = false ]; then
+current="$(git -C "$checkout" rev-parse HEAD)"
+if [ "$current" = "$commit" ] && [ "$restore_database" = false ]; then
     echo "rollback: $checkout is at the last good commit $commit and no migration ran since: nothing to roll back" >&2
     exit 1
 fi
@@ -63,5 +73,12 @@ if [ "$restore_database" = true ]; then
     done
     mv "$pre" "$database"
 fi
+
+python3 -c '
+import json, pathlib, sys
+written = pathlib.Path(sys.argv[1] + ".tmp")
+written.write_text(json.dumps({"from": sys.argv[2], "to": sys.argv[3], "at": sys.argv[4]}))
+written.replace(sys.argv[1])
+' "$runtime/rolled-back.json" "$current" "$commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 systemctl --user reset-failed robot-core && systemctl --user start robot-core

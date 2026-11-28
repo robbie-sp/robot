@@ -3,9 +3,14 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import select
 
-from core.client.facts import CoreRestartFailed
 from core.history import FactContext, FactPayload, FactRow, payload_of
-from core.inbox import NoteAnswered, NoteClearRequested, NoteRaised, NoteRow
+from core.inbox import (
+    NoteAnswered,
+    NoteClearRequested,
+    NoteForwarded,
+    NoteRaised,
+    NoteRow,
+)
 from core.route import (
     RequestAllowed,
     RequestApproved,
@@ -94,9 +99,13 @@ class Manager:
     def _is_mine(self, db: Session, fact: FactRow, payload: FactPayload) -> bool:
         match payload:
             case NoteRaised():
-                return payload.raised_by == OWNER and payload.app == self.manifest.name
-            case CoreRestartFailed():
-                return True
+                return (
+                    payload.raised_by == OWNER
+                    and payload.app == self.manifest.name
+                    and payload.target_project_id is not None
+                )
+            case NoteForwarded():
+                return payload.to_app == self.manifest.name
             case NoteAnswered():
                 note = db.get_one(NoteRow, payload.note_id)
                 return note.app == self.manifest.name and note.raised_by == self.name
@@ -320,7 +329,8 @@ def _step_done(manager: Manager, db: Session, _fact: FactRow, done: StepDone) ->
 type Reaction = Callable[[Manager, Session, FactRow, Any], None]
 
 REACTIONS: dict[type[FactPayload], Reaction] = {
-    NoteRaised: projects.owner_note,
+    NoteRaised: projects.project_note,
+    NoteForwarded: projects.forwarded_note,
     NoteAnswered: failures.note_answered,
     StepDone: _step_done,
     StepFailed: failures.step_failed,
@@ -338,5 +348,4 @@ REACTIONS: dict[type[FactPayload], Reaction] = {
     ProjectAbandoned: projects.project_abandoned,
     ProjectCompleted: projects.project_completed,
     ItemArrived: github.item_arrived,
-    CoreRestartFailed: failures.core_restart_failed,
 }

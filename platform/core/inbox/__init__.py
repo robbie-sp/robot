@@ -1,6 +1,7 @@
 from core.inbox.handlers import (
     InvalidNoteResponse,
     InvalidOwnerNote,
+    NoteNotForwardable,
     NoteNotOpen,
 )
 from core.inbox.models import NoteRow
@@ -10,6 +11,8 @@ from core.inbox.notes import (
     NoteAnswerRequested,
     NoteCleared,
     NoteClearRequested,
+    NoteForwarded,
+    NoteForwardRequested,
     NoteRaised,
     NoteRaiseRequested,
     NoteRequest,
@@ -25,6 +28,9 @@ __all__ = [
     "NoteAnswered",
     "NoteClearRequested",
     "NoteCleared",
+    "NoteForwardRequested",
+    "NoteForwarded",
+    "NoteNotForwardable",
     "NoteNotOpen",
     "NoteRaiseRequested",
     "NoteRaised",

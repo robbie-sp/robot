@@ -24,7 +24,7 @@ def test_development_manifest_valid():
     m = development()
     assert m.name == "development"
     assert m.runtime == "development.app:Development"
-    assert m.front_door is True
+    assert m.front_door is False
     assert m.project_steps == ["plan"]
     assert m.gates == [
         "change_project_plan",
@@ -132,3 +132,14 @@ def test_install_seeds_gates_added_to_the_manifest_later(engine):
         install(db, Manifest.model_validate(data))
         assert level(db, "development", "deploy_docs") == "always_ask"
         assert level(db, "development", "merge_pr") == "act_silently"
+
+
+def test_noticeboard_manifest_valid():
+    m = load_manifests(REPO / "apps")[1]
+    assert m.name == "noticeboard"
+    assert m.runtime == "noticeboard.app:Noticeboard"
+    assert m.front_door is True
+    assert m.task_types == {}
+    assert m.project_steps == []
+    assert m.gates == []
+    assert m.policy_defaults == {}

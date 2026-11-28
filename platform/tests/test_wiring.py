@@ -44,6 +44,7 @@ def test_build_services_installs_manifests_and_seeds_owner(tmp_path, fake_github
     s = make_services(tmp_path, fake_github)
     with s.transaction() as db:
         assert db.get_one(AppRow, "development").lifecycle == "live"
+        assert db.get_one(AppRow, "noticeboard").lifecycle == "live"
         (owner,) = db.scalars(select(OriginatorRow)).all()
         assert owner.originator == "robbie-sp"
         assert owner.trust_level == "internal"
@@ -54,7 +55,7 @@ def test_build_services_twice_is_idempotent(tmp_path, fake_github):
     make_services(tmp_path, fake_github).engine.dispose()
     s = make_services(tmp_path, fake_github)
     with s.transaction() as db:
-        assert len(db.scalars(select(AppRow)).all()) == 1
+        assert set(db.scalars(select(AppRow.name))) == {"development", "noticeboard"}
     s.engine.dispose()
 
 

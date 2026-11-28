@@ -1,5 +1,8 @@
 """The full Project flow of design § Testing, end to end, through the HTTP API."""
 
+from sqlalchemy import select
+
+from core.history import FactRow
 from e2e.harness import (
     REPO,
     breakdown,
@@ -51,6 +54,21 @@ SCENARIO = {
 }
 
 
+def origin_fact_types(db):
+    """The types of the Note Facts before the Project was created, with its creation."""
+    types = db.scalars(
+        select(FactRow.type)
+        .where(FactRow.type.in_(["NoteRaised", "NoteForwarded", "ProjectCreated"]))
+        .order_by(FactRow.id)
+    )
+    before_project = []
+    for fact_type in types:
+        before_project.append(fact_type)
+        if fact_type == "ProjectCreated":
+            break
+    return before_project
+
+
 def done_project_steps(db):
     return [step for step in project_steps(db) if step.state == "done"]
 
@@ -65,6 +83,12 @@ async def test_full_project(start_core):
         breakdown_note = await cut.open_note(kind="review", title_contains="Plan for")
         assert "Task one" in breakdown_note.body_md
         assert "Task two" in breakdown_note.body_md
+        # The Note went through the noticeboard: forwarded before the Project.
+        assert await cut.read(origin_fact_types) == [
+            "NoteRaised",
+            "NoteForwarded",
+            "ProjectCreated",
+        ]
         await cut.answer(breakdown_note.id, "approve")
 
         # 2. Task one: plan, approve, execute, validate fail, execute, validate

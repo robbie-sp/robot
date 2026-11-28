@@ -1,9 +1,15 @@
 from typing import TYPE_CHECKING
 
-from core.inbox.handlers import clear, make_answer_handler, make_raise_handler
+from core.inbox.handlers import (
+    clear,
+    make_answer_handler,
+    make_forward_handler,
+    make_raise_handler,
+)
 from core.inbox.notes import (
     NoteAnswerRequested,
     NoteClearRequested,
+    NoteForwardRequested,
     NoteRaiseRequested,
 )
 
@@ -22,7 +28,7 @@ def register(
     front_door: str,
     active_project_app: Callable[[Session, int], str | None],
 ) -> None:
-    """Register the inbox's handlers: raise, answer and clear a Note.
+    """Register the inbox's handlers: raise, answer, clear and forward a Note.
 
     `active_project_app` names the app of an active Project, or None.
     """
@@ -31,3 +37,4 @@ def register(
     )
     router.register(NoteAnswerRequested, make_answer_handler(router))
     router.register(NoteClearRequested, clear)
+    router.register(NoteForwardRequested, make_forward_handler(apps))

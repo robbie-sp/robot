@@ -9,6 +9,8 @@ from core.inbox.notes import (
     NoteAnswerRequested,
     NoteCleared,
     NoteClearRequested,
+    NoteForwarded,
+    NoteForwardRequested,
     NoteRaised,
     NoteRaiseRequested,
     NoteRequest,
@@ -38,6 +40,10 @@ class InvalidNoteResponse(ValueError):  # noqa: N818
 
 class InvalidOwnerNote(ValueError):  # noqa: N818
     """An owner Note's subject is invalid, or its Project is not active."""
+
+
+class NoteNotForwardable(ValueError):  # noqa: N818
+    """The Note is not forwardable by the requester, or `to_app` is not installed."""
 
 
 def _open_note(db: Session, note_id: int) -> NoteRow:
@@ -189,3 +195,35 @@ def clear(db: Session, row: FactRow, request: Request) -> None:
         ),
         ctx_of(row, INBOX_PRINCIPAL, request_id=row.id),
     )
+
+
+def make_forward_handler(
+    apps: Mapping[str, InstalledApp],
+) -> Callable[[Session, FactRow, Request], None]:
+    """Build the NoteForwardRequested handler.
+
+    Only the Manager of the Note's current app may forward it, and only an open
+    owner Note, to an installed app.
+    """
+
+    def forward(db: Session, row: FactRow, request: Request) -> None:
+        forward_request = _expect(request, NoteForwardRequested)
+        note = db.get_one(NoteRow, forward_request.note_id)
+        if note.state != "open" or note.raised_by != OWNER:
+            msg = f"Note {note.id} is not an open owner Note"
+            raise NoteNotForwardable(msg)
+        if note.app != row.app:
+            msg = f"Note {note.id} belongs to {note.app}, not {row.app}"
+            raise NoteNotForwardable(msg)
+        if forward_request.to_app not in apps:
+            msg = f"{forward_request.to_app} is not an installed app"
+            raise NoteNotForwardable(msg)
+        append(
+            db,
+            NoteForwarded(
+                note_id=note.id, from_app=note.app, to_app=forward_request.to_app
+            ),
+            ctx_of(row, INBOX_PRINCIPAL, request_id=row.id),
+        )
+
+    return forward

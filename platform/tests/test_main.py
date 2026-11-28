@@ -68,7 +68,10 @@ def raise_note(core):
 
 
 def test_build_core_wires_manager(core):
-    assert [s.name for s in core.subscribers.subscribers] == ["manager:development"]
+    assert [s.name for s in core.subscribers.subscribers] == [
+        "manager:development",
+        "manager:noticeboard",
+    ]
 
 
 async def test_run_core_recovers_sessions_before_serving(core, dev_state, serve):

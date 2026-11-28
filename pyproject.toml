@@ -1,5 +1,5 @@
 [tool.uv.workspace]
-members = ["platform", "apps/development"]
+members = ["platform", "apps/development", "apps/noticeboard"]
 
 [dependency-groups]
 dev = [
@@ -11,14 +11,14 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["platform/tests", "apps/development/tests"]
-pythonpath = ["platform/tests", "apps/development/tests"]
+testpaths = ["platform/tests", "apps/development/tests", "apps/noticeboard/tests"]
+pythonpath = ["platform/tests", "apps/development/tests", "apps/noticeboard/tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 target-version = "py314"
-src = ["platform", "apps/development"]
+src = ["platform", "apps/development", "apps/noticeboard"]
 # Legacy scripts under robot/ and .claude/ predate this workspace; lint only Core and apps.
 include = ["platform/**/*.py", "apps/**/*.py", "conftest.py"]
 
@@ -40,4 +40,4 @@ ignore = [
 
 [tool.pyrefly]
 project-includes = ["platform", "apps"]
-search-path = ["platform/tests", "apps/development/tests"]
+search-path = ["platform/tests", "apps/development/tests", "apps/noticeboard/tests"]

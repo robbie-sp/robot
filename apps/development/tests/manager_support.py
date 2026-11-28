@@ -96,12 +96,15 @@ class Dev:
         installed = services.apps["development"]
         assert isinstance(installed.runtime, Development)
         self.manager = installed.runtime.manager(services, installed.manifest)
-        self.runner = SubscriberRunner(services.engine, services.bus, [self.manager])
+        board = services.apps["noticeboard"]
+        self.managers = [self.manager, board.runtime.manager(services, board.manifest)]
+        self.runner = SubscriberRunner(services.engine, services.bus, self.managers)
 
     # Driving
 
     def drive(self):
-        while self.runner.catch_up(self.manager):
+        """Run the Managers, the noticeboard's too, until none has more to do."""
+        while sum(self.runner.catch_up(manager) for manager in self.managers):
             pass
 
     def tx(self):

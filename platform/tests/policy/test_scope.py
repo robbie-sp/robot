@@ -4,7 +4,7 @@ from core.policy import NOTE_CARRIED_REQUESTS, SCOPE, in_scope
 
 
 def test_scope_has_every_request_type():
-    assert len(SCOPE) == 20
+    assert len(SCOPE) == 21
 
 
 def test_manager_wildcard_matches_any_manager():
@@ -24,6 +24,11 @@ def test_exact_principals():
     assert not in_scope("core:work", "SweepRequested")
     assert in_scope("owner", "NoteRaiseRequested")
     assert in_scope("manager:development", "NoteRaiseRequested")
+
+
+def test_only_managers_forward_notes():
+    assert in_scope("manager:noticeboard", "NoteForwardRequested")
+    assert not in_scope("owner", "NoteForwardRequested")
 
 
 def test_manager_prefix_needs_the_colon():

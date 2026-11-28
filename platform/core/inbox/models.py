@@ -5,7 +5,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from core.db import Base
 from core.history import FactRow, register_projector
-from core.inbox.notes import NoteAnswered, NoteCleared, NoteRaised
+from core.inbox.notes import NoteAnswered, NoteCleared, NoteForwarded, NoteRaised
 from core.route import set_note
 
 
@@ -69,6 +69,11 @@ def _project_cleared(db: Session, _row: FactRow, payload: NoteCleared) -> None:
     note.link = payload.link
 
 
+def _project_forwarded(db: Session, _row: FactRow, payload: NoteForwarded) -> None:
+    db.get_one(NoteRow, payload.note_id).app = payload.to_app
+
+
 register_projector(NoteRaised, _project_raised)
+register_projector(NoteForwarded, _project_forwarded)
 register_projector(NoteAnswered, _project_answered)
 register_projector(NoteCleared, _project_cleared)

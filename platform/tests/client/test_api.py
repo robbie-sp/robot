@@ -27,6 +27,7 @@ from core.work import PlanChangeInvalid, StepDone
 BASE_URL = "http://127.0.0.1:8765"
 WS_URL = "ws://127.0.0.1:8765/api/ws"
 MANAGER = FactContext(principal="manager:development", app="development")
+REPO_FIELD = {"name": "repo", "label": "Repository", "choices": ["robbie-sp/robot"]}
 RESTART_NOW = NoteResponse(
     id="restart_now",
     label="Restart now",
@@ -61,17 +62,8 @@ async def test_apps_lists_note_fields(api):
     r = await api.get("/api/apps")
     assert r.status_code == 200
     assert r.json() == [
-        {
-            "name": "development",
-            "note_fields": [
-                {
-                    "name": "repo",
-                    "label": "Repository",
-                    "choices": ["robbie-sp/robot"],
-                }
-            ],
-            "front_door": True,
-        }
+        {"name": "development", "note_fields": [REPO_FIELD], "front_door": False},
+        {"name": "noticeboard", "note_fields": [REPO_FIELD], "front_door": True},
     ]
 
 

@@ -68,6 +68,13 @@ class NoteClearRequested(Request):
     link: str | None = None
 
 
+class NoteForwardRequested(Request):
+    """The Manager of a Note's app hands the owner's Note to another app."""
+
+    note_id: int
+    to_app: str
+
+
 class NoteRaised(FactPayload):
     """A Note was raised; `note_id` is the id of its NoteRaiseRequested Fact."""
 
@@ -101,3 +108,11 @@ class NoteCleared(FactPayload):
     note_id: int
     reason: str
     link: str | None
+
+
+class NoteForwarded(FactPayload):
+    """A Note was handed from one app to another; its id is unchanged."""
+
+    note_id: int
+    from_app: str
+    to_app: str

@@ -12,32 +12,14 @@ from core.work import (
 )
 from core.work.sessions.app import BaseOutcome
 from development.manager import schedule
-from development.manager.notes import failure_note, info_note, steer_note
+from development.manager.notes import failure_note, steer_note
 from development.steps import QA, StepInput
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from core.client.facts import CoreRestartFailed
     from core.history import FactRow
     from development.manager.manager import Manager
-
-
-CORE_RESTART_FAILED = "Core restart failed"
-
-
-def core_restart_failed(
-    manager: Manager, db: Session, _fact: FactRow, failed: CoreRestartFailed
-) -> None:
-    """Tell the owner that updating Core for a restart failed."""
-    manager.note(
-        db,
-        info_note(
-            CORE_RESTART_FAILED,
-            "Updating Core for the restart failed; Core is still running:\n\n"
-            + failed.error,
-        ),
-    )
 
 
 def _task_of(db: Session, step: StepRow) -> TaskRow | None:

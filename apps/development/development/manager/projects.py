@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING
 from pydantic import JsonValue  # noqa: TC002 (annotation of a runtime signature)
 from sqlalchemy import select
 
-from core.inbox import NoteClearRequested, NoteRaised, NoteRow
+from core.history import FactRow
+from core.inbox import NoteClearRequested, NoteForwarded, NoteRaised, NoteRow
 from core.work import (
     ProjectAbandoned,
     ProjectCompleted,
@@ -31,7 +32,6 @@ from development.steps import StepInput
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from core.history import FactRow
     from development.manager.manager import Manager
 
 TITLE_MAX = 80
@@ -89,32 +89,51 @@ def _create_project(
     return project_id
 
 
-def owner_note(
-    manager: Manager, db: Session, _fact: FactRow, raised: NoteRaised
+def _clear_note(
+    manager: Manager, db: Session, note_id: int, project_id: int, reason: str
 ) -> None:
-    """Start a plan Step for an owner's Note.
-
-    A Note about a Project revisits its plan; any other creates a Project for
-    the repo its `subject` names.
-    """
-    text = raised.body_md
-    if raised.target_project_id is not None:
-        project_id = raised.target_project_id
-        inp = StepInput(owner_text=text, owner_asked=True)
-        reason = "Project plan Step started"
-    else:
-        repo = OwnerNoteSubject.model_validate(raised.subject).repo
-        project_id = _create_project(manager, db, raised.note_id, repo, text)
-        inp = StepInput(owner_text=text, breakdown=True)
-        reason = "Project created"
-    manager.start_step(db, "plan", project_id, None, inp)
     manager.submit(
         db,
         NoteClearRequested(
-            note_id=raised.note_id, reason=reason, link=f"#/projects/{project_id}"
+            note_id=note_id, reason=reason, link=f"#/projects/{project_id}"
         ),
         project_id=project_id,
     )
+
+
+def project_note(
+    manager: Manager, db: Session, _fact: FactRow, raised: NoteRaised
+) -> None:
+    """Start a plan Step to revisit the plan of the Project an owner's Note is about."""
+    if raised.target_project_id is None:
+        msg = f"Note {raised.note_id} is about no Project"
+        raise ValueError(msg)
+    project_id = raised.target_project_id
+    inp = StepInput(owner_text=raised.body_md, owner_asked=True)
+    manager.start_step(db, "plan", project_id, None, inp)
+    _clear_note(manager, db, raised.note_id, project_id, "Project plan Step started")
+
+
+def forwarded_note(
+    manager: Manager, db: Session, _fact: FactRow, forwarded: NoteForwarded
+) -> None:
+    """Create a Project for the repo the forwarded owner Note's `subject` names.
+
+    The Note's text is the Project's goal; the new Project's plan Step breaks it
+    down. The Note is cleared with a link to the Project.
+    """
+    raised = NoteRaised.model_validate(
+        db.scalars(
+            select(FactRow.payload).where(
+                FactRow.type == "NoteRaised", FactRow.request_id == forwarded.note_id
+            )
+        ).one()
+    )
+    repo = OwnerNoteSubject.model_validate(raised.subject).repo
+    project_id = _create_project(manager, db, raised.note_id, repo, raised.body_md)
+    inp = StepInput(owner_text=raised.body_md, breakdown=True)
+    manager.start_step(db, "plan", project_id, None, inp)
+    _clear_note(manager, db, raised.note_id, project_id, "Project created")
 
 
 def start_project_plan(manager: Manager, db: Session, project_id: int) -> None:

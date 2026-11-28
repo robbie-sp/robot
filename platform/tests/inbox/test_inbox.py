@@ -10,6 +10,8 @@ from core.inbox import (
     InvalidOwnerNote,
     NoteAnswerRequested,
     NoteClearRequested,
+    NoteForwardRequested,
+    NoteNotForwardable,
     NoteNotOpen,
     NoteRaiseRequested,
     NoteRequest,
@@ -28,10 +30,11 @@ from core.route import (
 )
 
 MANAGER = FactContext(principal="manager:development", app="development")
+NOTICEBOARD = FactContext(principal="manager:noticeboard", app="noticeboard")
 OWNER = FactContext(principal="owner")
 
 REPOS = ["robbie-sp/robot"]
-FRONT_DOOR = "development"
+FRONT_DOOR = "noticeboard"
 REVIEW_RESPONSES = [
     NoteResponse(id="approve", label="Approve"),
     NoteResponse(id="request_changes", label="Request changes", takes_text=True),
@@ -55,8 +58,10 @@ def calls(monkeypatch, router):
         InboxGatedRequested, lambda _db, _row, request: handled.append(request)
     )
     register_route(router)
-    apps = load_apps(Config(apps={FRONT_DOOR: {"repos": REPOS}}))
-    register(router, apps, FRONT_DOOR, active_projects({7: FRONT_DOOR, 9: "elsewhere"}))
+    apps = load_apps(Config(apps={"development": {"repos": REPOS}}))
+    register(
+        router, apps, FRONT_DOOR, active_projects({7: "development", 9: "elsewhere"})
+    )
     return handled
 
 
@@ -250,6 +255,13 @@ def test_owner_note_about_project_goes_to_its_app(engine, router):
         assert db.get_one(NoteRow, 1).app == "elsewhere"
 
 
+def test_project_note_goes_to_project_app(engine, router):
+    with transaction(engine) as db:
+        router.submit(db, owner_note(target_project_id=7), OWNER)
+        assert db.get_one(NoteRow, 1).app == "development"
+        assert "NoteForwarded" not in fact_types(db)
+
+
 def test_owner_note_inactive_project_rejected(engine, router):
     with transaction(engine) as db, pytest.raises(InvalidOwnerNote):
         router.submit(db, owner_note(target_project_id=8), OWNER)
@@ -370,3 +382,95 @@ def test_register_completes_inbox_scope(router):
         router.assert_complete()
     assert "NoteRaiseRequested" not in str(caught.value)
     assert "NoteClearRequested" not in str(caught.value)
+    assert "NoteForwardRequested" not in str(caught.value)
+
+
+def raise_front_door_note(db, router):
+    router.submit(db, owner_note(subject={"repo": "robbie-sp/robot"}), OWNER)
+    return 1
+
+
+def test_forward_moves_the_note_to_another_app(engine, router):
+    with transaction(engine) as db:
+        note_id = raise_front_door_note(db, router)
+        router.submit(
+            db, NoteForwardRequested(note_id=note_id, to_app="development"), NOTICEBOARD
+        )
+        assert db.get_one(NoteRow, note_id).app == "development"
+        forwarded = db.scalars(
+            select(FactRow).where(FactRow.type == "NoteForwarded")
+        ).one()
+        assert forwarded.payload == {
+            "note_id": note_id,
+            "from_app": "noticeboard",
+            "to_app": "development",
+        }
+        assert forwarded.principal == "core:inbox"
+
+
+def test_forward_rejected_unless_current_app(engine, router):
+    with transaction(engine) as db:
+        note_id = raise_front_door_note(db, router)
+        with pytest.raises(NoteNotForwardable):
+            router.submit(
+                db,
+                NoteForwardRequested(note_id=note_id, to_app="development"),
+                MANAGER,
+            )
+        assert db.get_one(NoteRow, note_id).app == "noticeboard"
+
+
+def test_forward_rejected_for_a_manager_note(engine, router):
+    with transaction(engine) as db:
+        router.submit(db, review_note(), MANAGER)
+        with pytest.raises(NoteNotForwardable):
+            router.submit(
+                db, NoteForwardRequested(note_id=1, to_app="noticeboard"), MANAGER
+            )
+
+
+def test_forward_rejected_for_a_note_not_open(engine, router):
+    with transaction(engine) as db:
+        note_id = raise_front_door_note(db, router)
+        router.submit(
+            db, NoteClearRequested(note_id=note_id, reason="done"), NOTICEBOARD
+        )
+        with pytest.raises(NoteNotForwardable):
+            router.submit(
+                db,
+                NoteForwardRequested(note_id=note_id, to_app="development"),
+                NOTICEBOARD,
+            )
+
+
+def test_forward_rejected_to_an_app_not_installed(engine, router):
+    with transaction(engine) as db:
+        note_id = raise_front_door_note(db, router)
+        with pytest.raises(NoteNotForwardable):
+            router.submit(
+                db, NoteForwardRequested(note_id=note_id, to_app="nowhere"), NOTICEBOARD
+            )
+
+
+def test_forwarded_note_can_be_cleared_by_its_new_app(engine, router):
+    with transaction(engine) as db:
+        note_id = raise_front_door_note(db, router)
+        router.submit(
+            db, NoteForwardRequested(note_id=note_id, to_app="development"), NOTICEBOARD
+        )
+        router.submit(
+            db,
+            NoteClearRequested(note_id=note_id, reason="Project created", link="#/p/1"),
+            MANAGER,
+        )
+        note = db.get_one(NoteRow, note_id)
+        assert (note.state, note.link, note.app) == ("cleared", "#/p/1", "development")
+
+
+def test_owner_cannot_forward_a_note(engine, router):
+    with transaction(engine) as db:
+        note_id = raise_front_door_note(db, router)
+        with pytest.raises(ScopeDenied):
+            router.submit(
+                db, NoteForwardRequested(note_id=note_id, to_app="development"), OWNER
+            )

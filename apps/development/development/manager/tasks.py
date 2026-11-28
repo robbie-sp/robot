@@ -8,12 +8,12 @@ from core.history import FactRow
 from core.work import (
     ProjectCompleteRequested,
     ProjectRow,
+    StepAccepted,
+    StepAcceptRequested,
     StepRow,
     TaskAbandoned,
     TaskAbandonRequested,
     TaskCompleted,
-    TaskPlanAccepted,
-    TaskPlanAcceptRequested,
     TaskRow,
 )
 from development.manager import github, schedule
@@ -47,13 +47,7 @@ def _task_plan_done(
         raise ValueError(msg)
     manager.submit(
         db,
-        TaskPlanAcceptRequested(
-            task_id=task.id,
-            step_id=step.id,
-            commit_sha=outcome.commit_sha,
-            section_md=outcome.section_md,
-            summary=outcome.summary,
-        ),
+        StepAcceptRequested(step_id=step.id, summary=outcome.summary),
         project_id=task.project_id,
         task_id=task.id,
         step_id=step.id,
@@ -106,11 +100,11 @@ def task_step_done(
             raise ValueError(msg)
 
 
-def task_plan_accepted(
-    manager: Manager, db: Session, _fact: FactRow, accepted: TaskPlanAccepted
+def step_accepted(
+    manager: Manager, db: Session, _fact: FactRow, accepted: StepAccepted
 ) -> None:
-    """Execute a Task whose plan was accepted."""
-    task = db.get_one(TaskRow, accepted.task_id)
+    """Execute a Task whose plan Step was accepted."""
+    task = db.get_one(TaskRow, db.get_one(StepRow, accepted.step_id).task_id)
     manager.start_step(db, "execute", task.project_id, task.id, StepInput())
 
 

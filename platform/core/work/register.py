@@ -3,12 +3,14 @@ from typing import TYPE_CHECKING
 from core.work.handlers import (
     abandon_project,
     abandon_task,
-    accept_task_plan,
+    accept_step,
     block_task,
     change_project_plan,
     complete_project,
     complete_task,
     create_project,
+    make_step_accept_check,
+    make_step_start_check,
     start_step,
     unblock_task,
 )
@@ -18,25 +20,31 @@ from core.work.projects.facts import (
     ProjectCompleteRequested,
     ProjectCreateRequested,
 )
-from core.work.steps.facts import StepStartRequested
+from core.work.steps.facts import StepAcceptRequested, StepStartRequested
 from core.work.tasks.facts import (
     TaskAbandonRequested,
     TaskBlockRequested,
     TaskCompleteRequested,
-    TaskPlanAcceptRequested,
     TaskUnblockRequested,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from core.registry import InstalledApp
     from core.route import Router
 
 
-def register(router: Router) -> None:
-    """Register work's handlers."""
+def register(router: Router, apps: Mapping[str, InstalledApp]) -> None:
+    """Register work's handlers; Step kinds and gates come from `apps`' manifests."""
     router.register(ProjectCreateRequested, create_project)
-    router.register(StepStartRequested, start_step)
+    router.register(
+        StepStartRequested, start_step, validate=make_step_start_check(apps)
+    )
     router.register(ProjectPlanChangeRequested, change_project_plan)
-    router.register(TaskPlanAcceptRequested, accept_task_plan)
+    router.register(
+        StepAcceptRequested, accept_step, validate=make_step_accept_check(apps)
+    )
     router.register(TaskBlockRequested, block_task)
     router.register(TaskUnblockRequested, unblock_task)
     router.register(TaskAbandonRequested, abandon_task)

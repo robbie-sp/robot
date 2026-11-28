@@ -1,17 +1,13 @@
-from typing import Literal
-
 from pydantic import JsonValue  # noqa: TC002
 
 from core.history import FactPayload
 from core.route import Request
 
-type StepKind = Literal["plan", "execute", "validate"]
-
 
 class StepStartRequested(Request):
-    """Start a Step; its id is the id of this Fact."""
+    """Start a Step of a kind its app's manifest declares; its id is this Fact's id."""
 
-    kind: StepKind
+    kind: str
     project_id: int
     task_id: int | None
     input: dict[str, JsonValue]
@@ -21,10 +17,26 @@ class StepCreated(FactPayload):
     """A pending Step was created."""
 
     step_id: int
-    kind: StepKind
+    kind: str
     project_id: int
     task_id: int | None
     input: dict[str, JsonValue]
+
+
+class StepAcceptRequested(Request):
+    """Accept a done Step's result, at the gate its app's manifest names.
+
+    Core sets `gate_name` from the manifest before routing; a requester's value is
+    overwritten.
+    """
+
+    step_id: int
+    summary: str
+    gate_name: str | None = None
+
+    def gate(self) -> str | None:
+        """Return the gate this Request is held at."""
+        return self.gate_name
 
 
 class StepActivated(FactPayload):
@@ -49,5 +61,11 @@ class StepFailed(FactPayload):
 
 class StepInterrupted(FactPayload):
     """A restart interrupted the Step; it does not count as a failure."""
+
+    step_id: int
+
+
+class StepAccepted(FactPayload):
+    """The Step's result was accepted."""
 
     step_id: int

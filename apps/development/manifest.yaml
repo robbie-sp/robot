@@ -8,6 +8,7 @@ project_steps: [plan]
 task_types:
   build:
     steps: [plan, execute, validate]
+    gates: {plan: accept_task_plan}         # a Task plan Step is accepted here
     deliverable: a pull request, applied by merge
     verification_cost: high
     on_failure: retry_once_then_block

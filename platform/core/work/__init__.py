@@ -21,6 +21,7 @@ import core.work.steps.projectors
 import core.work.tasks.projectors  # noqa: F401
 from core.work.handlers import (
     PlanChangeInvalid,
+    StepKindInvalid,
     TaskNotBlocked,
     TaskNotOpen,
 )
@@ -56,12 +57,13 @@ from core.work.sessions.facts import (
 from core.work.sessions.models import SessionRow
 from core.work.slug import slugify
 from core.work.steps.facts import (
+    StepAccepted,
+    StepAcceptRequested,
     StepActivated,
     StepCreated,
     StepDone,
     StepFailed,
     StepInterrupted,
-    StepKind,
     StepStartRequested,
 )
 from core.work.steps.models import StepRow
@@ -76,8 +78,6 @@ from core.work.tasks.facts import (
     TaskCreated,
     TaskEdited,
     TaskMoved,
-    TaskPlanAccepted,
-    TaskPlanAcceptRequested,
     TaskUnblocked,
     TaskUnblockRequested,
 )
@@ -107,12 +107,14 @@ __all__ = [
     "SessionInterrupted",
     "SessionRow",
     "SessionStarted",
+    "StepAcceptRequested",
+    "StepAccepted",
     "StepActivated",
     "StepCreated",
     "StepDone",
     "StepFailed",
     "StepInterrupted",
-    "StepKind",
+    "StepKindInvalid",
     "StepRow",
     "StepStartRequested",
     "TaskAbandonRequested",
@@ -127,8 +129,6 @@ __all__ = [
     "TaskMoved",
     "TaskNotBlocked",
     "TaskNotOpen",
-    "TaskPlanAcceptRequested",
-    "TaskPlanAccepted",
     "TaskRow",
     "TaskUnblockRequested",
     "TaskUnblocked",

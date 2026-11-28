@@ -33,6 +33,8 @@ def test_development_manifest_valid():
         "merge_platform_pr",
     ]
     assert m.task_types["build"].steps == ["plan", "execute", "validate"]
+    assert m.task_types["build"].gates == {"plan": "accept_task_plan"}
+    assert m.task_types["cleanup"].gates == {}
     assert m.task_types["cleanup"].steps == ["execute", "validate"]
     assert m.task_types["cleanup"].verification_cost == "medium"
     assert m.task_types["build"].on_failure == "retry_once_then_block"
@@ -54,6 +56,13 @@ def test_policy_defaults_must_match_gates():
     data = manifest_data()
     del data["policy_defaults"]["merge_pr"]
     with pytest.raises(ValidationError, match="policy_defaults"):
+        Manifest.model_validate(data)
+
+
+def test_task_type_gates_must_be_declared():
+    data = manifest_data()
+    data["task_types"]["build"]["gates"] = {"plan": "accept_anything"}
+    with pytest.raises(ValidationError, match="accept_anything"):
         Manifest.model_validate(data)
 
 

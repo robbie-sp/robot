@@ -126,7 +126,7 @@ def _contract(step: StepRow) -> str:
     kind = "project-plan" if step.task_id is None else step.kind
     return (
         "When you finish, write one JSON object to the file named by "
-        "`$DEV_OUTCOME_PATH` as your last act, shaped:\n\n```\n"
+        "`$ROBOT_OUTCOME_PATH` as your last act, shaped:\n\n```\n"
         + BASE_SHAPE
         + KIND_SHAPES[kind]
         + "}\n```"

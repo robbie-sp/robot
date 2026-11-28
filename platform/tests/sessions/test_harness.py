@@ -24,9 +24,9 @@ def make_spec(tmp_path, *, system_prompt_files=()):
         system_prompt_files=list(system_prompt_files),
         cwd=workdir,
         env={
-            "DEV_OUTCOME_PATH": str(tmp_path / "outcome.json"),
-            "DEV_TASK_ID": "7",
-            "DEV_STEP_KIND": "execute",
+            "ROBOT_OUTCOME_PATH": str(tmp_path / "outcome.json"),
+            "ROBOT_TASK_ID": "7",
+            "ROBOT_STEP_KIND": "execute",
         },
         name="proj/1/execute-3",
     )
@@ -77,10 +77,10 @@ async def test_harness_normal_session(tmp_path, monkeypatch):
         "m",
     ]
     assert started["cwd"] == str(spec.cwd)
-    assert started["dev_env"] == {
-        "DEV_OUTCOME_PATH": str(tmp_path / "outcome.json"),
-        "DEV_STEP_KIND": "execute",
-        "DEV_TASK_ID": "7",
+    assert started["robot_env"] == {
+        "ROBOT_OUTCOME_PATH": str(tmp_path / "outcome.json"),
+        "ROBOT_STEP_KIND": "execute",
+        "ROBOT_TASK_ID": "7",
     }
     types = [event["type"] for event in events]
     assert "agent_settled" in types

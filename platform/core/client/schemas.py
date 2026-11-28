@@ -6,7 +6,6 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 from core.inbox import Kind, NoteResponse  # noqa: TC001
 from core.registry import Detail  # noqa: TC001
 from core.sources import TrustLevel  # noqa: TC001
-from core.work import StepKind  # noqa: TC001
 
 
 class Out(BaseModel):
@@ -77,7 +76,7 @@ class StepOut(Out):
     id: int
     project_id: int
     task_id: int | None
-    kind: StepKind
+    kind: str
     state: str
     input: dict[str, JsonValue]
     result: dict[str, JsonValue] | None
@@ -98,7 +97,7 @@ class TaskOut(Out):
     blocked_on: str | None
     blocked_reason: str | None
     details: list[Detail] = []
-    current_step_kind: StepKind | None = None
+    current_step_kind: str | None = None
     current_step_state: str | None = None
 
 

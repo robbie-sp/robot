@@ -7,10 +7,9 @@ from sqlalchemy import or_, select
 
 from core.db import transaction
 from core.history import FactContext, append
-from core.tools.github.tool import GitHubError
 from core.work.handlers import WORK_PRINCIPAL
 from core.work.projects.models import ProjectRow
-from core.work.sessions.app import BaseOutcome, OutcomeInvalid
+from core.work.sessions.app import BaseOutcome, OutcomeInvalid, WorkdirFailed
 from core.work.sessions.facts import (
     SessionEnded,
     SessionFailed,
@@ -94,29 +93,27 @@ class SessionRunner:
         with transaction(self._services.engine) as db:
             return self.startable(db)
 
-    def _load(self, step: StepRow) -> tuple[ProjectRow, TaskRow | None]:
+    def _app_of(self, step: StepRow) -> str:
         with transaction(self._services.engine) as db:
-            project = db.get_one(ProjectRow, step.project_id)
-            task = None if step.task_id is None else db.get_one(TaskRow, step.task_id)
-        return project, task
+            return db.get_one(ProjectRow, step.project_id).app
 
     async def _start(self, sessions: asyncio.TaskGroup, step: StepRow) -> None:
-        """Prepare the workdir, record the start, then run the Session in a task.
+        """Have the app prepare the workdir, record the start, then run the Session.
 
         The Step is checked again once the workdir is ready, and not started if
         it, its Project or its Task changed state meanwhile.
         """
-        project, task = await asyncio.to_thread(self._load, step)
+        app = await asyncio.to_thread(self._app_of, step)
         try:
-            workdir = await asyncio.to_thread(self._prepare_workdir, project, task)
-        except GitHubError as exc:
+            workdir = await asyncio.to_thread(
+                self._apps[app].prepare_workdir, self._services, step.id
+            )
+        except WorkdirFailed as exc:
             await asyncio.to_thread(
                 self._fail_unstarted, step.id, f"workdir preparation failed: {exc}"
             )
             return
-        started = await asyncio.to_thread(
-            self._record_start, step.id, project.app, workdir
-        )
+        started = await asyncio.to_thread(self._record_start, step.id, app, workdir)
         if started is None:
             return
         session_id, spec, artifacts_dir, outcome_path = started
@@ -152,11 +149,11 @@ class SessionRunner:
             spec,
             env=spec.env
             | {
-                "DEV_OUTCOME_PATH": str(outcome_path),
-                "DEV_TASK_ID": "" if step.task_id is None else str(step.task_id),
-                "DEV_STEP_ID": str(step.id),
-                "DEV_STEP_KIND": step.kind,
-                "DEV_SESSION_ID": str(session_id),
+                "ROBOT_OUTCOME_PATH": str(outcome_path),
+                "ROBOT_TASK_ID": "" if step.task_id is None else str(step.task_id),
+                "ROBOT_STEP_ID": str(step.id),
+                "ROBOT_STEP_KIND": step.kind,
+                "ROBOT_SESSION_ID": str(session_id),
             },
         )
         return session_id, spec, artifacts_dir, outcome_path
@@ -184,23 +181,6 @@ class SessionRunner:
         if step.task_id is None:
             return True
         return db.get_one(TaskRow, step.task_id).state == "active"
-
-    def _prepare_workdir(self, project: ProjectRow, task: TaskRow | None) -> Path:
-        """Make the Step's worktree: the Task's branch, or detached for a Project."""
-        worktrees = self._services.config.runtime_dir / "worktrees"
-        if task is None:
-            path = worktrees / f"project-{project.id}"
-            branch = None
-        else:
-            if task.branch is None:
-                msg = f"task {task.id} has a Step but no branch"
-                raise ValueError(msg)
-            path = worktrees / str(task.id)
-            branch = task.branch
-        self._services.github.ensure_worktree(
-            project.repo, path, branch, project.base_branch
-        )
-        return path
 
     async def _session(
         self,

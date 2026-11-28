@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal
 
 from sqlalchemy import or_, select
 
@@ -26,7 +26,6 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from core.registry import InstalledApp
-    from core.work import StepKind
 
 
 def notes(db: Session, state: Literal["open", "all"]) -> list[NoteOut]:
@@ -51,7 +50,7 @@ def _steps(db: Session, rows: Sequence[StepRow]) -> list[StepOut]:
             id=row.id,
             project_id=row.project_id,
             task_id=row.task_id,
-            kind=cast("StepKind", row.kind),
+            kind=row.kind,
             state=row.state,
             input=row.input,
             result=row.result,
@@ -68,7 +67,7 @@ def _task(db: Session, apps: Mapping[str, InstalledApp], row: TaskRow) -> TaskOu
         select(StepRow).where(StepRow.task_id == row.id).order_by(StepRow.id.desc())
     ).first()
     if latest is not None:
-        task.current_step_kind = cast("StepKind", latest.kind)
+        task.current_step_kind = latest.kind
         task.current_step_state = latest.state
     return task
 

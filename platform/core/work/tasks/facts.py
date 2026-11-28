@@ -4,20 +4,6 @@ from core.history import FactPayload
 from core.route import Request
 
 
-class TaskPlanAcceptRequested(Request):
-    """Ask to accept a Task's plan, as written in its design section."""
-
-    task_id: int
-    step_id: int
-    commit_sha: str
-    section_md: str
-    summary: str
-
-    def gate(self) -> str:
-        """Return the gate this Request is held at."""
-        return "accept_task_plan"
-
-
 class TaskBlockRequested(Request):
     """Block a Task on the owner or on the world."""
 
@@ -49,7 +35,7 @@ class TaskCreated(FactPayload):
     """A Task was created; its id is this Fact's id, so the payload omits it."""
 
     project_id: int
-    task_type: Literal["build", "cleanup"]
+    task_type: str
     title: str
     description: str
     position: int
@@ -79,10 +65,9 @@ class TaskAbandoned(FactPayload):
 
 
 class TaskActivated(FactPayload):
-    """A Task started, on its own branch."""
+    """A Task started: its first Step was created."""
 
     task_id: int
-    branch: str
 
 
 class TaskBlocked(FactPayload):
@@ -97,13 +82,6 @@ class TaskUnblocked(FactPayload):
     """A Task was unblocked."""
 
     task_id: int
-
-
-class TaskPlanAccepted(FactPayload):
-    """A Task's plan was accepted at this commit."""
-
-    task_id: int
-    commit_sha: str
 
 
 class TaskCompleted(FactPayload):

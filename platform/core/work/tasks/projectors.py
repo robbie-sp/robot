@@ -12,7 +12,6 @@ from core.work.tasks.facts import (
     TaskCreated,
     TaskEdited,
     TaskMoved,
-    TaskPlanAccepted,
     TaskUnblocked,
 )
 from core.work.tasks.models import TaskRow
@@ -49,8 +48,6 @@ def _task_created(db: Session, row: FactRow, payload: TaskCreated) -> None:
             blocked_on=None,
             blocked_reason=None,
             consecutive_failures=0,
-            validate_failures=0,
-            branch=None,
         )
     )
     touch_activity(db, payload.project_id, row.at)
@@ -86,9 +83,7 @@ def _task_abandoned(db: Session, row: FactRow, payload: TaskAbandoned) -> None:
 
 
 def _task_activated(db: Session, row: FactRow, payload: TaskActivated) -> None:
-    task = _task(db, row, payload.task_id)
-    task.state = "active"
-    task.branch = payload.branch
+    _task(db, row, payload.task_id).state = "active"
 
 
 def _task_blocked(db: Session, row: FactRow, payload: TaskBlocked) -> None:
@@ -105,10 +100,6 @@ def _task_unblocked(db: Session, row: FactRow, payload: TaskUnblocked) -> None:
     task.blocked_reason = None
 
 
-def _task_plan_accepted(db: Session, row: FactRow, payload: TaskPlanAccepted) -> None:
-    _task(db, row, payload.task_id).validate_failures = 0
-
-
 def _task_completed(db: Session, row: FactRow, payload: TaskCompleted) -> None:
     _task(db, row, payload.task_id).state = "done"
 
@@ -120,5 +111,4 @@ register_projector(TaskAbandoned, _task_abandoned)
 register_projector(TaskActivated, _task_activated)
 register_projector(TaskBlocked, _task_blocked)
 register_projector(TaskUnblocked, _task_unblocked)
-register_projector(TaskPlanAccepted, _task_plan_accepted)
 register_projector(TaskCompleted, _task_completed)

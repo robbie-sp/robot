@@ -48,6 +48,7 @@ class ExecuteOutcome(BaseOutcome):
     `pr_url` is not the agent's to write: `parse_outcome` sets it from GitHub.
     """
 
+    pr_number: int | None = None
     pr_url: str | None = None
 
     @model_validator(mode="after")

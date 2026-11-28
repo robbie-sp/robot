@@ -4,13 +4,15 @@ from typing import TYPE_CHECKING
 
 from core.inbox import NoteRaiseRequested, NoteResponse
 from development.manager.plan_render import render_plan_change
+from development.outcomes import TaskPlanOutcome
 
 if TYPE_CHECKING:
     from core.tools.github import PrMergeRequested
     from core.work import (
         ProjectPlanChangeRequested,
         ProjectRow,
-        TaskPlanAcceptRequested,
+        StepAcceptRequested,
+        StepRow,
         TaskRow,
     )
     from development.models import DevTaskRow
@@ -64,20 +66,21 @@ def project_plan_note(
 
 
 def task_plan_note(
-    task: TaskRow, request_id: int, request: TaskPlanAcceptRequested
+    task: TaskRow, step: StepRow, request_id: int, request: StepAcceptRequested
 ) -> NoteRaiseRequested:
-    """Review a Task plan awaiting approval."""
+    """Review a Task plan awaiting approval: its plan Step's design section."""
+    plan = TaskPlanOutcome.model_validate(step.result)
     return NoteRaiseRequested(
         kind="review",
         title=f"Task plan: {task.title}",
-        body_md=f"{request.summary}\n\n{request.section_md}",
+        body_md=f"{request.summary}\n\n{plan.section_md}",
         responses=[APPROVE, REQUEST_CHANGES, ABANDON_TASK],
         provenance=_provenance(
             project_id=task.project_id,
             task_id=task.id,
             step_id=request.step_id,
             request_id=request_id,
-            commit=request.commit_sha,
+            commit=plan.commit_sha,
         ),
         project_id=task.project_id,
         task_id=task.id,

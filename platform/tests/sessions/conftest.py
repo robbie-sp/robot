@@ -20,6 +20,7 @@ def runner_env(tmp_path, fake_github, monkeypatch):
         pi_command=[sys.executable, str(FAKE_PI)],
     )
     services = build_services(config, github=fake_github.tool(runtime))
-    runner = SessionRunner(services, {"development": EchoApp()})
-    yield RunnerEnv(services, runner, tmp_path, monkeypatch)
+    app = EchoApp()
+    runner = SessionRunner(services, {"development": app})
+    yield RunnerEnv(services, runner, app, tmp_path, monkeypatch)
     services.engine.dispose()

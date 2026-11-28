@@ -33,7 +33,12 @@ class EchoManager:
 
 
 class EchoSessions:
-    """Sessions that prompt `echo` and accept any BaseOutcome."""
+    """Sessions that work in an empty directory, prompt `echo`, accept any outcome."""
+
+    def prepare_workdir(self, services: Services, step_id: int) -> Path:
+        workdir = services.config.runtime_dir / "echo" / str(step_id)
+        workdir.mkdir(parents=True, exist_ok=True)
+        return workdir
 
     def spec(
         self, db: Session, step: StepRow, workdir: Path, outcome_path: Path

@@ -8,6 +8,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from core.services import Services
     from core.work.steps.models import StepRow
 
 
@@ -20,6 +21,10 @@ class SessionSpec:
     cwd: Path
     env: dict[str, str]
     name: str
+
+
+class WorkdirFailed(Exception):  # noqa: N818
+    """An app could not prepare a Step's working directory; the Step fails."""
 
 
 class OutcomeInvalid(Exception):  # noqa: N818
@@ -36,7 +41,6 @@ class BaseOutcome(BaseModel):
     summary: str
     question: str | None = None
     error: str | None = None
-    pr_number: int | None = None
 
     @model_validator(mode="after")
     def _status_fields(self) -> Self:
@@ -50,7 +54,15 @@ class BaseOutcome(BaseModel):
 
 
 class SessionApp(Protocol):
-    """An app's part in its Sessions: the spec to run and the outcome to expect."""
+    """An app's part in its Sessions: the workdir, the spec and the outcome."""
+
+    def prepare_workdir(self, services: Services, step_id: int) -> Path:
+        """Make the directory a Session on the Step works in; return its path.
+
+        Runs on a worker thread outside any transaction. Raise `WorkdirFailed`
+        when it cannot be made, and the Step fails.
+        """
+        ...
 
     def spec(
         self, db: Session, step: StepRow, workdir: Path, outcome_path: Path

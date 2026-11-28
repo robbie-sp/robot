@@ -23,8 +23,13 @@ from core.work.projects.facts import (
     ProjectRevised,
 )
 from core.work.projects.models import ProjectRow
-from core.work.slug import slugify
-from core.work.steps.facts import StepCreated, StepStartRequested
+from core.work.steps.facts import (
+    StepAccepted,
+    StepAcceptRequested,
+    StepCreated,
+    StepStartRequested,
+)
+from core.work.steps.models import StepRow
 from core.work.tasks.facts import (
     TaskAbandoned,
     TaskAbandonRequested,
@@ -36,15 +41,18 @@ from core.work.tasks.facts import (
     TaskCreated,
     TaskEdited,
     TaskMoved,
-    TaskPlanAccepted,
-    TaskPlanAcceptRequested,
     TaskUnblocked,
     TaskUnblockRequested,
 )
 from core.work.tasks.models import TaskRow
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sqlalchemy.orm import Session
+
+    from core.registry import InstalledApp
+    from core.route import Validator
 
 WORK_PRINCIPAL = "core:work"
 CLEANUP_TITLE = "Clean up design documents"
@@ -53,6 +61,10 @@ OPEN_TASK_STATES = ("ready", "active", "blocked")
 
 class PlanChangeInvalid(ValueError):  # noqa: N818
     """A plan change breaks the rules of `plan_change_errors`."""
+
+
+class StepKindInvalid(ValueError):  # noqa: N818
+    """The app's manifest declares no such Step kind, or no gate to accept it at."""
 
 
 class TaskNotBlocked(Exception):  # noqa: N818
@@ -115,6 +127,31 @@ def create_project(db: Session, row: FactRow, request: Request) -> None:
     )
 
 
+def make_step_start_check(apps: Mapping[str, InstalledApp]) -> Validator:
+    """Reject a Step of a kind its app's manifest does not declare.
+
+    A Project Step's kind must be one of `project_steps`; a Task Step's one of
+    its Task type's `steps`.
+    """
+
+    def check(db: Session, request: Request) -> Request:
+        start = _expect(request, StepStartRequested)
+        if start.task_id is None:
+            app = db.get_one(ProjectRow, start.project_id).app
+            declared = apps[app].manifest.project_steps
+            where = f"{app}'s project_steps"
+        else:
+            task = db.get_one(TaskRow, start.task_id)
+            declared = apps[task.app].manifest.task_types[task.task_type].steps
+            where = f"the steps of {task.app}'s task type {task.task_type}"
+        if start.kind not in declared:
+            msg = f"Step kind {start.kind!r} is not one of {where}: {declared}"
+            raise StepKindInvalid(msg)
+        return start
+
+    return check
+
+
 def start_step(db: Session, row: FactRow, request: Request) -> None:
     """Create a pending Step, id = this Fact's id, and activate a Ready Task."""
     start = _expect(request, StepStartRequested)
@@ -136,18 +173,48 @@ def start_step(db: Session, row: FactRow, request: Request) -> None:
         msg = f"task {task.id} is not a task of project {start.project_id}"
         raise ValueError(msg)
     if task.state == "ready":
-        slug = db.get_one(ProjectRow, start.project_id).slug
         append(
             db,
-            TaskActivated(
-                task_id=task.id,
-                branch=(
-                    f"dev/{slug}/{task.position}-"
-                    f"{slugify(task.title, f'task-{task.id}')}"
-                ),
-            ),
+            TaskActivated(task_id=task.id),
             _ctx(row, project_id=start.project_id, task_id=task.id, step_id=row.id),
         )
+
+
+def make_step_accept_check(apps: Mapping[str, InstalledApp]) -> Validator:
+    """Set a Step acceptance's gate from the manifest: its Task type's `gates`.
+
+    The gate is Core's to derive, so whatever the requester sent is overwritten.
+    A Project Step, or a kind its Task type names no gate for, is rejected.
+    """
+
+    def check(db: Session, request: Request) -> Request:
+        accept = _expect(request, StepAcceptRequested)
+        step = db.get_one(StepRow, accept.step_id)
+        if step.task_id is None:
+            msg = f"step {step.id} is a Project Step: no gate accepts it"
+            raise StepKindInvalid(msg)
+        task = db.get_one(TaskRow, step.task_id)
+        gates = apps[task.app].manifest.task_types[task.task_type].gates
+        if step.kind not in gates:
+            msg = (
+                f"{task.app}'s task type {task.task_type} names no gate "
+                f"accepting a {step.kind!r} Step"
+            )
+            raise StepKindInvalid(msg)
+        return accept.model_copy(update={"gate_name": gates[step.kind]})
+
+    return check
+
+
+def accept_step(db: Session, row: FactRow, request: Request) -> None:
+    """Record that a Step's result was accepted."""
+    accept = _expect(request, StepAcceptRequested)
+    step = db.get_one(StepRow, accept.step_id)
+    append(
+        db,
+        StepAccepted(step_id=step.id),
+        _ctx(row, project_id=step.project_id, task_id=step.task_id, step_id=step.id),
+    )
 
 
 def _position_after(db: Session, project_id: int, after: int | str | None) -> int:
@@ -237,17 +304,6 @@ def change_project_plan(db: Session, row: FactRow, request: Request) -> None:
         db,
         ProjectPlanChanged(project_id=project_id, step_id=change_request.step_id),
         _ctx(row, project_id=project_id, step_id=change_request.step_id),
-    )
-
-
-def accept_task_plan(db: Session, row: FactRow, request: Request) -> None:
-    """Record that a Task's plan was accepted."""
-    accept = _expect(request, TaskPlanAcceptRequested)
-    task = db.get_one(TaskRow, accept.task_id)
-    append(
-        db,
-        TaskPlanAccepted(task_id=task.id, commit_sha=accept.commit_sha),
-        _ctx(row, project_id=task.project_id, task_id=task.id, step_id=accept.step_id),
     )
 
 

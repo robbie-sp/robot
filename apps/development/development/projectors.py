@@ -12,12 +12,13 @@ from core.tools.github import PrClosed, PrMerged, PrMergeRequested
 from core.work import (
     ProjectCreated,
     ProjectRow,
+    StepAccepted,
     StepDone,
     StepRow,
     TaskActivated,
     TaskCreated,
-    TaskPlanAccepted,
     TaskRow,
+    slugify,
 )
 from development.models import DevProjectRow, DevTaskRow
 
@@ -74,13 +75,26 @@ def _task_created(db: Session, row: FactRow, payload: TaskCreated) -> None:
 
 
 def _task_activated(db: Session, _row: FactRow, payload: TaskActivated) -> None:
-    if (task := _dev_task(db, payload.task_id)) is not None:
-        task.branch = payload.branch
+    """Name the Task's branch: `dev/<slug>/<position>-<slug of title or task-id>`."""
+    if (dev_task := _dev_task(db, payload.task_id)) is None:
+        return
+    task = db.get_one(TaskRow, payload.task_id)
+    slug = db.get_one(DevProjectRow, task.project_id).slug
+    dev_task.branch = (
+        f"dev/{slug}/{task.position}-{slugify(task.title, f'task-{task.id}')}"
+    )
 
 
-def _task_plan_accepted(db: Session, _row: FactRow, payload: TaskPlanAccepted) -> None:
-    if (task := _dev_task(db, payload.task_id)) is not None:
-        task.plan_commit = payload.commit_sha
+def _step_accepted(db: Session, _row: FactRow, payload: StepAccepted) -> None:
+    """Record the accepted Task plan's commit; validate rounds start again."""
+    step = db.get_one(StepRow, payload.step_id)
+    if step.task_id is None or (task := _dev_task(db, step.task_id)) is None:
+        return
+    if step.result is None:
+        msg = f"accepted Step {step.id} has no result"
+        raise ValueError(msg)
+    task.plan_commit = cast("str", step.result["commit_sha"])
+    task.validate_failures = 0
 
 
 def _step_done(db: Session, _row: FactRow, payload: StepDone) -> None:
@@ -135,7 +149,7 @@ def _pr_closed(db: Session, row: FactRow, _payload: PrClosed) -> None:
 register_projector(ProjectCreated, _project_created)
 register_projector(TaskCreated, _task_created)
 register_projector(TaskActivated, _task_activated)
-register_projector(TaskPlanAccepted, _task_plan_accepted)
+register_projector(StepAccepted, _step_accepted)
 register_projector(StepDone, _step_done)
 register_projector(PrMergeRequested, _pr_merge_requested)
 register_projector(ItemArrived, _item_arrived)

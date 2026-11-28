@@ -20,5 +20,3 @@ class TaskRow(Base):
     blocked_on: Mapped[str | None] = mapped_column(String)
     blocked_reason: Mapped[str | None] = mapped_column(String)
     consecutive_failures: Mapped[int]
-    validate_failures: Mapped[int]
-    branch: Mapped[str | None] = mapped_column(String)

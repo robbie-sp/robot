@@ -9,7 +9,7 @@ from manager_support import (
 )
 
 from core.tools.github import PrMergeRequested
-from core.work import PlanChange, TaskAbandonRequested, TaskPlanAcceptRequested
+from core.work import PlanChange, StepAcceptRequested, TaskAbandonRequested
 from development.outcomes import ProjectPlanOutcome, ValidateOutcome
 from development.steps import CommentRef, StepInput
 
@@ -22,13 +22,9 @@ def test_task_plan_requests_accept(dev):
     dev.finish_step(step.id, task_plan_done(sha="f00d", section="## One\nPlan."))
     dev.drive()
 
-    row, request, request_row = dev.last_request("TaskPlanAcceptRequested")
-    assert request == TaskPlanAcceptRequested(
-        task_id=task.id,
-        step_id=step.id,
-        commit_sha="f00d",
-        section_md="## One\nPlan.",
-        summary="Task plan summary",
+    row, request, request_row = dev.last_request("StepAcceptRequested")
+    assert request == StepAcceptRequested(
+        step_id=step.id, summary="Task plan summary", gate_name="accept_task_plan"
     )
     assert (row.principal, row.task_id, row.step_id) == (
         "manager:development",
@@ -355,18 +351,12 @@ def test_late_request_held_after_abandon_ignored(dev):
     with dev.tx() as db:
         dev.manager.submit(
             db,
-            TaskPlanAcceptRequested(
-                task_id=one.id,
-                step_id=step.id,
-                commit_sha="abc123",
-                section_md="## One",
-                summary="Task plan summary",
-            ),
+            StepAcceptRequested(step_id=step.id, summary="Task plan summary"),
             project_id=project_id,
             task_id=one.id,
             step_id=step.id,
         )
-    _, _, request = dev.last_request("TaskPlanAcceptRequested")
+    _, _, request = dev.last_request("StepAcceptRequested")
     dev.owner(TaskAbandonRequested(task_id=one.id, reason="Not now"))
     dev.drive()
 

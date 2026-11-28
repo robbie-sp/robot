@@ -1,4 +1,5 @@
 import pytest
+from work_support import installed_apps
 
 from core import work
 from core.policy import Policy
@@ -17,6 +18,6 @@ def tool(tmp_path, fake_github):
 @pytest.fixture
 def router(tool):
     router = Router(Policy())
-    work.register(router)
+    work.register(router, installed_apps())
     github.register(router, tool, "squash", REPO)
     return router

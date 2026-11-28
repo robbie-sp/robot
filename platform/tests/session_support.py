@@ -9,7 +9,12 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from core.history import FactRow, payload_of
-from core.work.sessions.app import BaseOutcome, OutcomeInvalid, SessionSpec
+from core.work.sessions.app import (
+    BaseOutcome,
+    OutcomeInvalid,
+    SessionSpec,
+    WorkdirFailed,
+)
 
 if TYPE_CHECKING:
     from core.services import Services
@@ -19,7 +24,21 @@ FAKE_PI = Path(__file__).resolve().parent / "fakes" / "fake_pi.py"
 
 
 class EchoApp:
-    """A trivial SessionApp: prompts with the Step id, accepts any BaseOutcome."""
+    """A trivial SessionApp: prompts with the Step id, accepts any BaseOutcome.
+
+    Each Step works in an empty directory; preparing it fails for `failing_steps`.
+    """
+
+    def __init__(self):
+        self.failing_steps: set[int] = set()
+
+    def prepare_workdir(self, services, step_id):
+        if step_id in self.failing_steps:
+            msg = f"no workdir for step {step_id}"
+            raise WorkdirFailed(msg)
+        workdir = services.config.runtime_dir / "workdirs" / str(step_id)
+        workdir.mkdir(parents=True, exist_ok=True)
+        return workdir
 
     def spec(self, db, step, workdir, outcome_path):
         return SessionSpec(
@@ -55,6 +74,7 @@ def facts_of(db, *types):
 class RunnerEnv:
     services: Services
     runner: SessionRunner
+    app: EchoApp
     tmp_path: Path
     monkeypatch: pytest.MonkeyPatch
 

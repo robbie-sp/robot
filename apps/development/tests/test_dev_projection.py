@@ -1,6 +1,10 @@
-from manager_support import REPO, execute_done, validate_done
+import pytest
+from manager_support import REPO, execute_done, needs_input, validate_done
 
+from core.history import FactContext, append
+from core.work import StepAccepted, StepStartRequested
 from development.models import DevProjectRow, DevTaskRow
+from development.outcomes import ValidateOutcome
 
 
 def dev_task_fields(dev, task_id):
@@ -94,3 +98,75 @@ def test_pr_state_follows_close_on_github(dev):
     dev.drive()
 
     assert dev.get(DevTaskRow, t.id).pr_state == "closed"
+
+
+def test_branch_set_on_activation(dev):
+    project_id = dev.project_with_tasks("One", "コンソール")
+    one, untitled = dev.build_tasks(project_id)
+    (activated,) = dev.payloads("TaskActivated")
+    assert activated.model_dump() == {"task_id": one.id}
+    assert dev.get(DevTaskRow, one.id).branch == "dev/add-widgets/1-one"
+    assert dev.get(DevTaskRow, untitled.id).branch is None
+
+    with dev.tx() as db:
+        dev.services.router.submit(
+            db,
+            StepStartRequested(
+                kind="plan", project_id=project_id, task_id=untitled.id, input={}
+            ),
+            FactContext(principal="manager:development", app="development"),
+        )
+    branch = f"dev/add-widgets/2-task-{untitled.id}"
+    assert dev.get(DevTaskRow, untitled.id).branch == branch
+
+
+def test_step_accepted_records_plan_commit_and_resets_validate_failures(dev):
+    task_id, _ = dev.task_validating()
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["bad"]))
+    assert dev.get(DevTaskRow, task_id).validate_failures == 1
+    plan_step = dev.steps(task_id=task_id)[0]
+    assert plan_step.kind == "plan"
+
+    with dev.tx() as db:
+        append(
+            db,
+            StepAccepted(step_id=plan_step.id),
+            FactContext(
+                principal="core:work",
+                app="development",
+                project_id=plan_step.project_id,
+                task_id=task_id,
+                step_id=plan_step.id,
+            ),
+        )
+
+    task = dev.get(DevTaskRow, task_id)
+    assert (task.plan_commit, task.validate_failures) == ("abc123", 0)
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        needs_input("Which?", model=ValidateOutcome),
+        ValidateOutcome(status="failed", summary="Stopped", error="tests hung"),
+    ],
+)
+def test_validate_without_verdict_leaves_validate_failures(dev, outcome):
+    task_id, number = dev.task_validating()
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["bad"]))
+    dev.drive()
+    dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
+    dev.drive()
+
+    dev.finish_step(dev.latest_step(task_id).id, outcome)
+
+    assert dev.get(DevTaskRow, task_id).validate_failures == 1
+
+
+def test_unknown_validate_verdict_raises(dev):
+    task_id, _ = dev.task_validating()
+    step = dev.latest_step(task_id)
+    with pytest.raises(ValueError, match="unknown validate verdict"):
+        dev.finish_step(
+            step.id, validate_done("pass").model_copy(update={"verdict": "maybe"})
+        )

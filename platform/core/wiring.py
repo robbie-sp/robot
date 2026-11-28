@@ -79,7 +79,7 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
         )
     router = Router(Policy())
     inbox.register(router, apps, front_door, work.project_is_active)
-    work.register(router)
+    work.register(router, apps)
     github_tool.register(router, github, config.merge_method, config.core_repo)
     register_route(router)
 

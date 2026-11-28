@@ -1,22 +1,31 @@
+from pathlib import Path
+
 from sqlalchemy import select
 
+from core.config import Config
 from core.history import FactContext, append
 from core.policy import AutonomyRow
+from core.registry import load_apps
 from core.work import (
     CreateOp,
     PlanChange,
     ProjectCreateRequested,
     ProjectPlanChangeRequested,
     ProjectRow,
-    StepKind,
     StepRow,
     StepStartRequested,
     TaskRow,
 )
 
+FIXTURE_APPS = Path(__file__).resolve().parent / "fixture_apps"
 MANAGER = FactContext(principal="manager:development", app="development")
 OWNER = FactContext(principal="owner", app="development")
 WORKER = FactContext(principal="core:work", app="development")
+
+
+def installed_apps():
+    """Development and the echo fixture app, for registering work's handlers."""
+    return load_apps(Config()) | load_apps(Config(apps_dir=FIXTURE_APPS))
 
 
 def create_project(db, router, slug="attended", repo="robbie-sp/robot"):
@@ -35,9 +44,7 @@ def create_project(db, router, slug="attended", repo="robbie-sp/robot"):
     return db.scalars(select(ProjectRow.id).order_by(ProjectRow.id.desc())).first()
 
 
-def start_step(
-    db, router, project_id, task_id=None, kind: StepKind = "plan", **step_input
-):
+def start_step(db, router, project_id, task_id=None, kind="plan", **step_input):
     router.submit(
         db,
         StepStartRequested(

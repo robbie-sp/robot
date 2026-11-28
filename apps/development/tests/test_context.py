@@ -5,7 +5,7 @@ from sqlalchemy import select
 from work_support import add_tasks, cleanup_id, create_project, start_step
 
 from core.db import transaction
-from core.work import ProjectRow, StepKind, StepRow, TaskRow
+from core.work import ProjectRow, StepRow, TaskRow
 from development.context import render_context
 from development.models import DevProjectRow, DevTaskRow
 from development.steps import CommentRef, DevelopmentSessions, StepInput
@@ -19,7 +19,7 @@ def section(text, heading):
     return re.split(r"\n## (?!Task )", text.split(f"## {heading}\n", 1)[1])[0]
 
 
-def setup(db, router, step_kind: StepKind = "execute", **step_input):
+def setup(db, router, step_kind="execute", **step_input):
     project_id = create_project(db, router, slug="attended")
     _, second = add_tasks(db, router, project_id, "Intake", "Session console")
     step_id = start_step(db, router, project_id, second, kind=step_kind, **step_input)
@@ -169,7 +169,7 @@ def test_context_project_step_has_no_task(engine, router):
         text = render(db, step_id, StepInput(breakdown=True))
     assert "Attend plan Steps" in section(text, "Project goal")
     assert "this Task" not in text.replace("## This Task", "")
-    assert "$DEV_OUTCOME_PATH" in section(text, "Outcome contract")
+    assert "$ROBOT_OUTCOME_PATH" in section(text, "Outcome contract")
     assert "plan_change" in section(text, "Outcome contract")
 
 
@@ -236,7 +236,7 @@ def test_spec_name_cwd_and_prompt_files_exist(engine, router):
     assert project_spec.name == f"attended/project/plan-{project_step}"
     assert spec.cwd == WORKDIR
     assert spec.env == {}
-    assert "$DEV_OUTCOME_PATH" in spec.prompt
+    assert "$ROBOT_OUTCOME_PATH" in spec.prompt
     assert all(path.is_file() for path in spec.system_prompt_files)
 
 
@@ -257,7 +257,7 @@ PROMPTS = Path(__file__).resolve().parents[1] / "development" / "prompts"
 def test_common_prompt_has_the_rules():
     text = (PROMPTS / "common.md").read_text()
     for expected in (
-        "$DEV_OUTCOME_PATH",
+        "$ROBOT_OUTCOME_PATH",
         "last act",
         "<!-- robot-agent -->",
         "unattended",

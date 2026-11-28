@@ -3,7 +3,8 @@ from core.work import (
     PlanChange,
     ProjectPlanChangeRequested,
     ProjectRow,
-    TaskPlanAcceptRequested,
+    StepAcceptRequested,
+    StepRow,
     TaskRow,
 )
 from development.manager import notes
@@ -106,12 +107,20 @@ def test_project_plan_note_breakdown_and_change():
 
 def test_task_plan_and_pr_notes():
     one = TASKS[1]
+    plan_step = StepRow(
+        id=8,
+        project_id=1,
+        task_id=2,
+        kind="plan",
+        result={
+            "status": "done",
+            "summary": "S",
+            "commit_sha": "abc",
+            "section_md": "## B",
+        },
+    )
     plan = notes.task_plan_note(
-        one,
-        11,
-        TaskPlanAcceptRequested(
-            task_id=2, step_id=8, commit_sha="abc", section_md="## B", summary="S"
-        ),
+        one, plan_step, 11, StepAcceptRequested(step_id=8, summary="S")
     )
     pr = notes.pr_note(
         one,

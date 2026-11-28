@@ -4,7 +4,6 @@ from work_support import (
     MANAGER,
     OWNER,
     add_tasks,
-    append_fact,
     create_project,
     start_step,
 )
@@ -13,13 +12,11 @@ from core.db import transaction
 from core.history import FactRow
 from core.work import (
     ProjectAbandonRequested,
-    StepDone,
     TaskAbandonRequested,
     TaskBlockRequested,
     TaskCompleteRequested,
     TaskNotBlocked,
     TaskNotOpen,
-    TaskPlanAccepted,
     TaskRow,
     TaskUnblockRequested,
 )
@@ -74,23 +71,12 @@ def test_task_facts_carry_task_context(engine, router):
         )
 
 
-def test_plan_accepted_and_completed(engine, router):
+def test_completed(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
         task = db.get_one(TaskRow, task_id)
-        step_id = start_step(db, router, project_id, task_id=task_id, kind="validate")
-        append_fact(
-            db,
-            StepDone(step_id=step_id, result={"status": "done", "verdict": "fail"}),
-            project_id,
-            task_id,
-        )
-        assert task.validate_failures == 1
-        append_fact(
-            db, TaskPlanAccepted(task_id=task_id, commit_sha="abc"), project_id, task_id
-        )
-        assert task.validate_failures == 0
+        start_step(db, router, project_id, task_id=task_id)
         router.submit(db, TaskCompleteRequested(task_id=task_id), MANAGER)
         assert task.state == "done"
         completed = db.scalars(

@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal
 
 from sqlalchemy import select
 
@@ -21,6 +21,7 @@ from core.work import (
     ProjectAbandonRequested,
     ProjectCompleted,
     ProjectRow,
+    StepAccepted,
     StepDone,
     StepFailed,
     StepInterrupted,
@@ -30,7 +31,6 @@ from core.work import (
     TaskAbandonRequested,
     TaskBlockRequested,
     TaskCompleted,
-    TaskPlanAccepted,
     TaskRow,
     TaskUnblockRequested,
 )
@@ -45,7 +45,6 @@ if TYPE_CHECKING:
     from core.registry import Manifest
     from core.route import Request
     from core.services import Services
-    from core.work import StepKind
     from development.app import DevelopmentConfig
 
 OWNER = "owner"
@@ -130,7 +129,7 @@ class Manager:
     def start_step(
         self,
         db: Session,
-        kind: StepKind,
+        kind: str,
         project_id: int,
         task_id: int | None,
         inp: StepInput,
@@ -154,9 +153,7 @@ class Manager:
 
     def rerun_step(self, db: Session, step: StepRow, inp: StepInput) -> None:
         """Start another Step of `step`'s kind, for the same Task or Project."""
-        self.start_step(
-            db, cast("StepKind", step.kind), step.project_id, step.task_id, inp
-        )
+        self.start_step(db, step.kind, step.project_id, step.task_id, inp)
 
     def note(self, db: Session, req: NoteRaiseRequested) -> None:
         """Raise a Note."""
@@ -292,7 +289,7 @@ class Manager:
         task = schedule.next_task(db, project_id)
         if task is None:
             return
-        kind = cast("StepKind", self.manifest.task_types[task.task_type].steps[0])
+        kind = self.manifest.task_types[task.task_type].steps[0]
         self.start_step(db, kind, project_id, task.id, StepInput())
 
 
@@ -331,7 +328,7 @@ REACTIONS: dict[type[FactPayload], Reaction] = {
     RequestAllowed: gates.request_allowed,
     RequestApproved: gates.request_approved,
     RequestDeclined: gates.request_declined,
-    TaskPlanAccepted: tasks.task_plan_accepted,
+    StepAccepted: tasks.step_accepted,
     TaskCompleted: tasks.task_completed,
     PrMerged: tasks.pr_merged,
     PrMergeFailed: tasks.merge_failed,

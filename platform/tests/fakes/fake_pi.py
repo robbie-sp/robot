@@ -3,7 +3,7 @@
 Run as `[sys.executable, this file]`. Standalone: stdlib, `git`, and the `gh` on
 `PATH` (the fake gh in tests). `FAKE_PI_SCENARIO` names a JSON file
 `{"<kind-key>": [entry, ...]}`; the kind key is `project-plan` for a Project
-Step (empty `DEV_TASK_ID`), else `DEV_STEP_KIND`. Each prompt consumes the next
+Step (empty `ROBOT_TASK_ID`), else `ROBOT_STEP_KIND`. Each prompt consumes the next
 entry of its kind; the counters, and the PR opened on each branch, live in
 `<scenario>.state` under the lock `<scenario>.lock`.
 
@@ -67,9 +67,9 @@ def locked_state():
 
 
 def kind_key():
-    if os.environ["DEV_TASK_ID"] == "":
+    if os.environ["ROBOT_TASK_ID"] == "":
         return "project-plan"
-    return os.environ["DEV_STEP_KIND"]
+    return os.environ["ROBOT_STEP_KIND"]
 
 
 def take_entry(key):
@@ -171,7 +171,7 @@ def prompt(command):
     if behaviour == "hang":
         return
     act(entry, key)
-    outcome_path = Path(os.environ["DEV_OUTCOME_PATH"])
+    outcome_path = Path(os.environ["ROBOT_OUTCOME_PATH"])
     if behaviour == "normal":
         outcome = resolve(entry.get("outcome", DEFAULT_OUTCOME))
         outcome_path.write_text(json.dumps(outcome))
@@ -187,7 +187,9 @@ def main():
             "type": "fake_pi_started",
             "argv": sys.argv[1:],
             "cwd": str(Path.cwd()),
-            "dev_env": {k: v for k, v in os.environ.items() if k.startswith("DEV_")},
+            "robot_env": {
+                k: v for k, v in os.environ.items() if k.startswith("ROBOT_")
+            },
         }
     )
     while (command := read_command()) is not None:

@@ -9,6 +9,7 @@ from core.route import (
 )
 from core.work.projects.models import ProjectRow, touch_activity
 from core.work.steps.facts import (
+    StepAccepted,
     StepActivated,
     StepCreated,
     StepDone,
@@ -49,23 +50,13 @@ def _step_activated(db: Session, row: FactRow, payload: StepActivated) -> None:
 
 
 def _step_done(db: Session, row: FactRow, payload: StepDone) -> None:
+    """Store the result, which only the Step's app interprets."""
     step = _step(db, row, payload.step_id, "done")
     step.result = payload.result
     if step.task_id is None:
         db.get_one(ProjectRow, step.project_id).consecutive_failures = 0
         return
-    task = db.get_one(TaskRow, step.task_id)
-    task.consecutive_failures = 0
-    # Only a done validate has a verdict; needs_input and failed outcomes have none.
-    if step.kind == "validate" and payload.result["status"] == "done":
-        match payload.result["verdict"]:
-            case "fail":
-                task.validate_failures += 1
-            case "pass":
-                task.validate_failures = 0
-            case verdict:
-                msg = f"unknown validate verdict: {verdict!r}"
-                raise ValueError(msg)
+    db.get_one(TaskRow, step.task_id).consecutive_failures = 0
 
 
 def _step_failed(db: Session, row: FactRow, payload: StepFailed) -> None:
@@ -74,6 +65,10 @@ def _step_failed(db: Session, row: FactRow, payload: StepFailed) -> None:
         db.get_one(ProjectRow, step.project_id).consecutive_failures += 1
     else:
         db.get_one(TaskRow, step.task_id).consecutive_failures += 1
+
+
+def _step_accepted(db: Session, row: FactRow, payload: StepAccepted) -> None:
+    touch_activity(db, db.get_one(StepRow, payload.step_id).project_id, row.at)
 
 
 def _step_interrupted(db: Session, row: FactRow, payload: StepInterrupted) -> None:
@@ -99,6 +94,7 @@ register_projector(StepActivated, _step_activated)
 register_projector(StepDone, _step_done)
 register_projector(StepFailed, _step_failed)
 register_projector(StepInterrupted, _step_interrupted)
+register_projector(StepAccepted, _step_accepted)
 register_projector(RequestHeld, _held)
 register_projector(RequestApproved, _decided)
 register_projector(RequestDeclined, _decided)

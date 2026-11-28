@@ -16,8 +16,8 @@ from core.tools.github import PrMergeRequested
 from core.work import (
     ProjectPlanChangeRequested,
     ProjectRow,
+    StepAcceptRequested,
     StepRow,
-    TaskPlanAcceptRequested,
     TaskRow,
 )
 from development.manager import schedule
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from core.inbox import NoteRaiseRequested
     from development.manager.manager import Manager
 
-type TaskGated = TaskPlanAcceptRequested | PrMergeRequested
+type TaskGated = StepAcceptRequested | PrMergeRequested
 
 
 def _request(db: Session, request_id: int) -> tuple[FactRow, Request]:
@@ -49,7 +49,7 @@ def _request(db: Session, request_id: int) -> tuple[FactRow, Request]:
 
 
 def _task_gated(request: Request) -> TaskGated:
-    if not isinstance(request, TaskPlanAcceptRequested | PrMergeRequested):
+    if not isinstance(request, StepAcceptRequested | PrMergeRequested):
         msg = f"{type(request).__name__} is not held at a Task gate"
         raise TypeError(msg)
     return request
@@ -71,9 +71,10 @@ def _review_note(db: Session, request_id: int, request: Request) -> NoteRaiseReq
                 db.scalars(select(TaskRow).where(TaskRow.project_id == project.id))
             )
             return project_plan_note(project, tasks, request_id, request)
-        case TaskPlanAcceptRequested():
-            task = db.get_one(TaskRow, request.task_id)
-            return task_plan_note(task, request_id, request)
+        case StepAcceptRequested():
+            step = db.get_one(StepRow, request.step_id)
+            task = db.get_one(TaskRow, step.task_id)
+            return task_plan_note(task, step, request_id, request)
         case PrMergeRequested():
             task = db.get_one(TaskRow, _gated_task_id(db.get_one(FactRow, request_id)))
             return pr_note(task, db.get_one(DevTaskRow, task.id), request_id, request)
@@ -116,7 +117,7 @@ def _reported_note(
     task = db.get_one(TaskRow, _gated_task_id(row))
     title = (
         f"Task plan accepted: {task.title}"
-        if isinstance(gated, TaskPlanAcceptRequested)
+        if isinstance(gated, StepAcceptRequested)
         else f"Merging: {task.title}"
     )
     return info_note(

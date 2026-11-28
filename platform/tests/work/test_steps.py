@@ -9,39 +9,66 @@ from work_support import (
 )
 
 from core.db import transaction
-from core.history import FactRow
+from core.history import FactContext, FactRow, payload_of
 from core.policy import seed
 from core.work import (
+    ProjectCreateRequested,
     ProjectRow,
     SessionEnded,
     SessionFailed,
     SessionInterrupted,
     SessionRow,
     SessionStarted,
+    StepAccepted,
+    StepAcceptRequested,
     StepActivated,
     StepDone,
     StepFailed,
     StepInterrupted,
+    StepKindInvalid,
     StepRow,
-    TaskPlanAcceptRequested,
+    StepStartRequested,
+    TaskActivated,
+    TaskCreated,
     TaskRow,
 )
 
-
-def test_step_start_names_branch_of_untitled_slug_after_task(engine, router):
-    with transaction(engine) as db:
-        project_id = create_project(db, router, slug="attended")
-        (task_id,) = add_tasks(db, router, project_id, "コンソール")
-        start_step(db, router, project_id, task_id=task_id, kind="plan")
-        assert db.get_one(TaskRow, task_id).branch == f"dev/attended/1-task-{task_id}"
+# A done Task plan Step's result, as the Development app accepts it.
+PLAN_RESULT = {"status": "done", "summary": "s", "commit_sha": "abc123"}
+ECHO = FactContext(principal="manager:echo", app="echo")
 
 
-def test_step_start_activates_ready_task_with_branch(engine, router):
+def echo_chore(db, router):
+    """An echo Project with one `chore` Task; returns (project id, task id)."""
+    router.submit(
+        db,
+        ProjectCreateRequested(
+            repo="robbie-sp/robot",
+            base_branch="main",
+            title="Echoes",
+            goal="Echo",
+            slug="echoes",
+            owner_note_id=None,
+        ),
+        ECHO,
+    )
+    project_id = db.scalars(select(ProjectRow.id)).one()
+    chore = TaskCreated(
+        project_id=project_id,
+        task_type="chore",
+        title="Echo",
+        description="Echo.",
+        position=1,
+    )
+    return project_id, append_fact(db, chore, project_id).id
+
+
+def test_step_start_activates_ready_task(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router, slug="attended")
         (task_id,) = add_tasks(db, router, project_id, "Session console")
         task = db.get_one(TaskRow, task_id)
-        assert (task.state, task.position, task.branch) == ("ready", 1, None)
+        assert (task.state, task.position) == ("ready", 1)
         step_id = start_step(
             db, router, project_id, task_id=task_id, kind="plan", feedback="more"
         )
@@ -54,10 +81,11 @@ def test_step_start_activates_ready_task_with_branch(engine, router):
         )
         assert step.input == {"feedback": "more"}
         assert step.result is None
-        assert (task.state, task.branch) == (
-            "active",
-            "dev/attended/1-session-console",
-        )
+        assert task.state == "active"
+        activated = db.scalars(
+            select(FactRow).where(FactRow.type == "TaskActivated")
+        ).one()
+        assert payload_of(activated) == TaskActivated(task_id=task_id)
         created = db.scalars(
             select(FactRow)
             .where(FactRow.type == "StepCreated")
@@ -72,7 +100,7 @@ def test_step_start_activates_ready_task_with_branch(engine, router):
         assert db.get_one(FactRow, step_id).type == "StepStartRequested"
 
 
-def test_step_start_on_active_task_keeps_branch(engine, router):
+def test_step_start_on_active_task_activates_once(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
@@ -134,7 +162,7 @@ def test_held_gate_marks_step_held_and_approve_done(engine, router):
         step_id = start_step(db, router, project_id, task_id=task_id)
         append_fact(
             db,
-            StepDone(step_id=step_id, result={}),
+            StepDone(step_id=step_id, result=PLAN_RESULT),
             project_id,
             task_id=task_id,
             step_id=step_id,
@@ -145,13 +173,7 @@ def test_held_gate_marks_step_held_and_approve_done(engine, router):
         )
         outcome = router.submit(
             db,
-            TaskPlanAcceptRequested(
-                task_id=task_id,
-                step_id=step_id,
-                commit_sha="abc123",
-                section_md="# plan",
-                summary="s",
-            ),
+            StepAcceptRequested(step_id=step_id, summary="s"),
             context,
         )
         assert outcome == "held"
@@ -171,13 +193,7 @@ def test_declined_or_withdrawn_gate_marks_step_done(engine, router, decision):
         step_id = start_step(db, router, project_id, task_id=task_id)
         router.submit(
             db,
-            TaskPlanAcceptRequested(
-                task_id=task_id,
-                step_id=step_id,
-                commit_sha="abc123",
-                section_md="# plan",
-                summary="s",
-            ),
+            StepAcceptRequested(step_id=step_id, summary="s"),
             MANAGER.model_copy(update={"step_id": step_id}),
         )
         request_id = db.scalars(
@@ -237,84 +253,22 @@ def test_project_step_failure_counters_are_the_projects(engine, router):
         assert project.consecutive_failures == 0
 
 
-def test_validate_failures_counter(engine, router):
+def test_step_done_stores_result_uninterpreted(engine, router):
     with transaction(engine) as db:
-        project_id = create_project(db, router)
-        (task_id,) = add_tasks(db, router, project_id, "One")
-        task = db.get_one(TaskRow, task_id)
-
-        def validate(verdict):
-            step_id = start_step(
-                db, router, project_id, task_id=task_id, kind="validate"
-            )
-            append_fact(
-                db,
-                StepDone(
-                    step_id=step_id, result={"status": "done", "verdict": verdict}
-                ),
-                project_id,
-                task_id,
-            )
-
-        validate("fail")
-        validate("fail")
-        assert task.validate_failures == 2
-        validate("pass")
-        assert task.validate_failures == 0
-        validate("fail")
-        assert task.validate_failures == 1
-        with pytest.raises(ValueError, match="unknown validate verdict"):
-            validate("maybe")
-
-
-@pytest.mark.parametrize(
-    "result",
-    [
-        {"status": "needs_input", "summary": "Stuck", "question": "Which?"},
-        {"status": "failed", "summary": "Stopped", "error": "tests hung"},
-    ],
-)
-def test_validate_without_verdict_leaves_validate_failures(engine, router, result):
-    with transaction(engine) as db:
-        project_id = create_project(db, router)
-        (task_id,) = add_tasks(db, router, project_id, "One")
-        task = db.get_one(TaskRow, task_id)
-        failed = start_step(db, router, project_id, task_id=task_id, kind="validate")
-        append_fact(
+        project_id, chore_id = echo_chore(db, router)
+        router.submit(
             db,
-            StepDone(step_id=failed, result={"status": "done", "verdict": "fail"}),
-            project_id,
-            task_id,
-        )
-        step_id = start_step(db, router, project_id, task_id=task_id, kind="validate")
-        append_fact(db, StepDone(step_id=step_id, result=result), project_id, task_id)
-        assert db.get_one(StepRow, step_id).state == "done"
-        assert task.validate_failures == 1
-
-
-def test_non_validate_done_leaves_validate_failures(engine, router):
-    with transaction(engine) as db:
-        project_id = create_project(db, router)
-        (task_id,) = add_tasks(db, router, project_id, "One")
-        task = db.get_one(TaskRow, task_id)
-        validate_step = start_step(
-            db, router, project_id, task_id=task_id, kind="validate"
-        )
-        append_fact(
-            db,
-            StepDone(
-                step_id=validate_step, result={"status": "done", "verdict": "fail"}
+            StepStartRequested(
+                kind="work", project_id=project_id, task_id=chore_id, input={}
             ),
-            project_id,
-            task_id,
+            ECHO,
         )
-        execute_step = start_step(
-            db, router, project_id, task_id=task_id, kind="execute"
-        )
-        append_fact(
-            db, StepDone(step_id=execute_step, result={"pr": 1}), project_id, task_id
-        )
-        assert task.validate_failures == 1
+        step_id = db.scalars(
+            select(StepRow.id).where(StepRow.task_id == chore_id)
+        ).one()
+        result = {"status": "done", "verdict": "maybe"}
+        append_fact(db, StepDone(step_id=step_id, result=result), project_id, chore_id)
+        assert db.get_one(StepRow, step_id).result == result
 
 
 def test_session_lifecycle(engine, router):
@@ -375,3 +329,66 @@ def test_session_lifecycle(engine, router):
             step_id=step_id,
         )
         assert db.get_one(SessionRow, interrupted.id).state == "interrupted"
+
+
+def test_step_kind_must_be_declared(engine, router):
+    with transaction(engine) as db:
+        project_id, chore_id = echo_chore(db, router)
+
+        def start(kind):
+            router.submit(
+                db,
+                StepStartRequested(
+                    kind=kind, project_id=project_id, task_id=chore_id, input={}
+                ),
+                ECHO,
+            )
+
+        with pytest.raises(StepKindInvalid):
+            start("plan")
+        start("work")
+        step = db.scalars(select(StepRow).where(StepRow.task_id == chore_id)).one()
+        assert step.kind == "work"
+        with pytest.raises(StepKindInvalid):
+            router.submit(
+                db,
+                StepStartRequested(
+                    kind="plan", project_id=project_id, task_id=None, input={}
+                ),
+                ECHO,
+            )
+
+
+def test_step_accept_gate_comes_from_manifest(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        seed(db, "development", {"accept_task_plan": "always_ask"})
+        step_id = start_step(db, router, project_id, task_id=task_id)
+        append_fact(
+            db,
+            StepDone(step_id=step_id, result=PLAN_RESULT),
+            project_id,
+            task_id=task_id,
+            step_id=step_id,
+        )
+        outcome = router.submit(
+            db,
+            StepAcceptRequested(step_id=step_id, summary="s", gate_name="nope"),
+            MANAGER.model_copy(
+                update={
+                    "project_id": project_id,
+                    "task_id": task_id,
+                    "step_id": step_id,
+                }
+            ),
+        )
+        assert outcome == "held"
+        held = db.scalars(select(FactRow).where(FactRow.type == "RequestHeld")).one()
+        assert held.payload["gate"] == "accept_task_plan"
+        router.approve(db, held.request_id)
+        accepted = db.scalars(
+            select(FactRow).where(FactRow.type == "StepAccepted")
+        ).one()
+        assert payload_of(accepted) == StepAccepted(step_id=step_id)
+        assert (accepted.task_id, accepted.step_id) == (task_id, step_id)

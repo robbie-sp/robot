@@ -173,8 +173,6 @@ def upgrade() -> None:
         sa.Column("blocked_on", sa.String(), nullable=True),
         sa.Column("blocked_reason", sa.String(), nullable=True),
         sa.Column("consecutive_failures", sa.Integer(), nullable=False),
-        sa.Column("validate_failures", sa.Integer(), nullable=False),
-        sa.Column("branch", sa.String(), nullable=True),
         sa.PrimaryKeyConstraint("id"),
     )
 

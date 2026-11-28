@@ -572,8 +572,6 @@ export interface components {
             /** Tokens */
             tokens: number | null;
         };
-        /** @enum {string} */
-        StepKind: "plan" | "execute" | "validate";
         /**
          * StepOut
          * @description A Step with its Sessions.
@@ -585,7 +583,8 @@ export interface components {
             input: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
-            kind: components["schemas"]["StepKind"];
+            /** Kind */
+            kind: string;
             /** Project Id */
             project_id: number;
             /** Result */
@@ -610,7 +609,8 @@ export interface components {
             blocked_on: string | null;
             /** Blocked Reason */
             blocked_reason: string | null;
-            current_step_kind?: components["schemas"]["StepKind"] | null;
+            /** Current Step Kind */
+            current_step_kind?: string | null;
             /** Current Step State */
             current_step_state?: string | null;
             /** Description */
@@ -654,7 +654,8 @@ export interface components {
             blocked_on: string | null;
             /** Blocked Reason */
             blocked_reason: string | null;
-            current_step_kind?: components["schemas"]["StepKind"] | null;
+            /** Current Step Kind */
+            current_step_kind?: string | null;
             /** Current Step State */
             current_step_state?: string | null;
             /** Description */

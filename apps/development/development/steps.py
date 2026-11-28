@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Self
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from sqlalchemy import select
 
+from core.db import transaction
 from core.tools.github import GitHubError
 from core.work import (
     ProjectRow,
@@ -11,7 +12,12 @@ from core.work import (
     TaskRow,
     plan_change_errors,
 )
-from core.work.sessions.app import BaseOutcome, OutcomeInvalid, SessionSpec
+from core.work.sessions.app import (
+    BaseOutcome,
+    OutcomeInvalid,
+    SessionSpec,
+    WorkdirFailed,
+)
 from development.context import design_doc_path, render_context
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import ExecuteOutcome, ProjectPlanOutcome, outcome_model
@@ -19,6 +25,7 @@ from development.outcomes import ExecuteOutcome, ProjectPlanOutcome, outcome_mod
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from core.services import Services
     from core.tools.github import GitHubTool
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
@@ -92,12 +99,37 @@ class DevelopmentSessions:
     def __init__(self, github: GitHubTool | None = None) -> None:
         self.github = github
 
+    def prepare_workdir(self, services: Services, step_id: int) -> Path:
+        """Make the Step's worktree: the Task's branch, or detached for a Project.
+
+        A Task's worktree is `worktrees/<task id>`, a Project's
+        `worktrees/project-<project id>`. A GitHub failure is `WorkdirFailed`.
+        """
+        with transaction(services.engine) as db:
+            step = db.get_one(StepRow, step_id)
+            project = db.get_one(DevProjectRow, step.project_id)
+            repo, base_branch = project.repo, project.base_branch
+            if step.task_id is None:
+                name, branch = f"project-{step.project_id}", None
+            else:
+                branch = db.get_one(DevTaskRow, step.task_id).branch
+                if branch is None:
+                    msg = f"task {step.task_id} has a Step but no branch"
+                    raise ValueError(msg)
+                name = str(step.task_id)
+        path = services.config.runtime_dir / "worktrees" / name
+        try:
+            services.github.ensure_worktree(repo, path, branch, base_branch)
+        except GitHubError as exc:
+            raise WorkdirFailed(str(exc)) from exc
+        return path
+
     def spec(
         self,
         db: Session,
         step: StepRow,
         workdir: Path,
-        outcome_path: Path,  # noqa: ARG002 (the agent gets it as $DEV_OUTCOME_PATH)
+        outcome_path: Path,  # noqa: ARG002 (the agent gets it as $ROBOT_OUTCOME_PATH)
     ) -> SessionSpec:
         """Build the Session for `step`, working in `workdir`."""
         project = db.get_one(ProjectRow, step.project_id)

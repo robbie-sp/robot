@@ -26,8 +26,6 @@ from core.work import (
 )
 from core.work.sessions.harness import HarnessResult
 
-REPO = "robbie-sp/robot"
-
 
 def begin(db, step_id):
     """Start a Session on a Step as the runner does; return the Session id."""
@@ -132,10 +130,10 @@ async def test_exit_without_settled_fails_step(tmp_path, runner_env):
             StepFailed(step_id=step_id, error=error),
         ]
     runtime = runner_env.services.config.runtime_dir
-    assert (runtime / "worktrees" / f"project-{project_id}" / "README.md").exists()
+    assert (runtime / "workdirs" / str(step_id)).is_dir()
 
 
-async def test_run_session_opens_a_pr(runner_env, fake_github):
+async def test_run_session_ends_the_step_done(runner_env):
     router = runner_env.services.router
     with runner_env.services.transaction() as db:
         project_id = create_project(db, router)
@@ -146,11 +144,7 @@ async def test_run_session_opens_a_pr(runner_env, fake_github):
             "execute": [
                 {
                     "edits": {"src/one.txt": "one\n"},
-                    "commit": True,
-                    "push": True,
-                    "open_pr": True,
-                    "comment": "<!-- robot-agent --> opened",
-                    "outcome": {"status": "done", "summary": "s", "pr_number": "$PR"},
+                    "outcome": {"status": "done", "summary": "s"},
                 }
             ],
         }
@@ -159,7 +153,6 @@ async def test_run_session_opens_a_pr(runner_env, fake_github):
     await runner_env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
 
     with runner_env.services.transaction() as db:
-        task = db.get_one(TaskRow, task_id)
         session = db.scalars(
             select(SessionRow).where(SessionRow.step_id == step_id)
         ).one()
@@ -171,11 +164,7 @@ async def test_run_session_opens_a_pr(runner_env, fake_github):
             "summary": "s",
             "question": None,
             "error": None,
-            "pr_number": 1,
         }
-    pr = fake_github.pr(REPO, 1)
-    assert pr["head"] == task.branch
-    assert [c["body"] for c in pr["comments"]] == ["<!-- robot-agent --> opened"]
     artifacts = (
         runner_env.services.config.runtime_dir
         / "artifacts"
@@ -183,15 +172,16 @@ async def test_run_session_opens_a_pr(runner_env, fake_github):
         / str(session.id)
     )
     started = json.loads((artifacts / "events.jsonl").read_bytes().split(b"\n")[0])
-    assert started["dev_env"] == {
-        "DEV_OUTCOME_PATH": str(artifacts / "outcome.json"),
-        "DEV_TASK_ID": str(task_id),
-        "DEV_STEP_ID": str(step_id),
-        "DEV_STEP_KIND": "execute",
-        "DEV_SESSION_ID": str(session.id),
+    assert started["robot_env"] == {
+        "ROBOT_OUTCOME_PATH": str(artifacts / "outcome.json"),
+        "ROBOT_TASK_ID": str(task_id),
+        "ROBOT_STEP_ID": str(step_id),
+        "ROBOT_STEP_KIND": "execute",
+        "ROBOT_SESSION_ID": str(session.id),
     }
-    worktree = runner_env.services.config.runtime_dir / "worktrees" / str(task_id)
-    assert started["cwd"] == str(worktree)
+    workdir = runner_env.services.config.runtime_dir / "workdirs" / str(step_id)
+    assert started["cwd"] == str(workdir)
+    assert (workdir / "src" / "one.txt").read_text() == "one\n"
 
 
 def test_invalid_outcome_fails_step(runner_env):
@@ -250,7 +240,7 @@ def test_failed_outcome_ends_session_and_fails_step(runner_env):
         assert facts_of(db, "SessionEnded", "SessionFailed", "StepFailed") == [
             SessionEnded(
                 session_id=session_id,
-                outcome={**outcome, "question": None, "pr_number": None},
+                outcome={**outcome, "question": None},
                 tokens=100,
                 cost_usd=0.25,
             ),
@@ -268,7 +258,6 @@ def test_done_outcome_ends_session_and_step(runner_env):
         "summary": "s",
         "question": None,
         "error": None,
-        "pr_number": None,
     }
     with runner_env.services.transaction() as db:
         assert facts_of(db, "SessionEnded", "StepDone", "StepFailed") == [
@@ -346,16 +335,18 @@ async def test_project_abandoned_before_activation_gets_no_session(runner_env):
         project_id = create_project(db, services.router)
         step_id = start_step(db, services.router, project_id)
         (step,) = runner.startable(db)
-    prepare = runner._prepare_workdir
+    prepare = runner_env.app.prepare_workdir
 
-    def abandon_then_prepare(project, task):
+    def abandon_then_prepare(services, step_id):
         with services.transaction() as db:
             services.router.submit(
                 db, ProjectAbandonRequested(project_id=project_id, reason="x"), MANAGER
             )
-        return prepare(project, task)
+        return prepare(services, step_id)
 
-    runner_env.monkeypatch.setattr(runner, "_prepare_workdir", abandon_then_prepare)
+    runner_env.monkeypatch.setattr(
+        runner_env.app, "prepare_workdir", abandon_then_prepare
+    )
 
     async with asyncio.TaskGroup() as sessions:
         await runner._start(sessions, step)
@@ -365,13 +356,14 @@ async def test_project_abandoned_before_activation_gets_no_session(runner_env):
         assert db.get_one(StepRow, step_id).state == "pending"
 
 
-async def test_workdir_failure_fails_step_not_runner(runner_env):
+async def test_workdir_failure_fails_the_step(runner_env):
     services = runner_env.services
     with services.transaction() as db:
-        broken = create_project(db, services.router, slug="broken", repo="nobody/gone")
+        broken = create_project(db, services.router, slug="broken")
         broken_step = start_step(db, services.router, broken)
         healthy = create_project(db, services.router, slug="healthy")
         healthy_step = start_step(db, services.router, healthy)
+    runner_env.app.failing_steps.add(broken_step)
     runner_env.scenario({"project-plan": [{"behaviour": "crash"}]})
 
     await runner_env.run_until(
@@ -387,12 +379,36 @@ async def test_workdir_failure_fails_step_not_runner(runner_env):
             for fact in facts_of(db, "StepFailed")
             if isinstance(fact, StepFailed) and fact.step_id == broken_step
         ]
-        assert len(failures) == 1
-        assert failures[0].error.startswith("workdir preparation failed: ")
-        assert "nobody/gone" in failures[0].error
+        assert failures == [
+            StepFailed(
+                step_id=broken_step,
+                error=f"workdir preparation failed: no workdir for step {broken_step}",
+            )
+        ]
         assert facts_of(db, "StepActivated")[0] == StepActivated(step_id=broken_step)
         sessions = db.scalars(select(SessionRow)).all()
         assert [session.step_id for session in sessions] == [healthy_step]
+
+
+def test_env_names_are_robot(runner_env):
+    with runner_env.services.transaction() as db:
+        project_id = create_project(db, runner_env.services.router)
+        step_id = start_step(db, runner_env.services.router, project_id)
+    workdir = runner_env.app.prepare_workdir(runner_env.services, step_id)
+
+    started = runner_env.runner._record_start(step_id, "development", workdir)
+
+    assert started is not None
+    session_id, spec, artifacts_dir, _ = started
+    assert spec.env == {
+        "ECHO_APP": "1",
+        "ROBOT_OUTCOME_PATH": str(artifacts_dir / "outcome.json"),
+        "ROBOT_TASK_ID": "",
+        "ROBOT_STEP_ID": str(step_id),
+        "ROBOT_STEP_KIND": "plan",
+        "ROBOT_SESSION_ID": str(session_id),
+    }
+    assert not [name for name in spec.env if name.startswith("DEV_")]
 
 
 async def test_runner_keeps_database_work_off_the_event_loop(runner_env):

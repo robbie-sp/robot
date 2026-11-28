@@ -1,5 +1,6 @@
 import pytest
 from manager_support import REPO, Dev
+from work_support import installed_apps
 
 from core.config import Config
 from core.policy import Policy
@@ -11,7 +12,7 @@ from core.work import register
 @pytest.fixture
 def router():
     router = Router(Policy())
-    register(router)
+    register(router, installed_apps())
     return router
 
 

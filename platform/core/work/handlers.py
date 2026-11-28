@@ -294,9 +294,12 @@ def abandon_task(db: Session, row: FactRow, request: Request) -> None:
 
 
 def complete_task(db: Session, row: FactRow, request: Request) -> None:
-    """Record a Task's completion."""
+    """Record the completion of an open Task."""
     complete = _expect(request, TaskCompleteRequested)
     task = db.get_one(TaskRow, complete.task_id)
+    if task.state not in OPEN_TASK_STATES:
+        msg = f"task {task.id} is {task.state}, not open"
+        raise TaskNotOpen(msg)
     append(
         db,
         TaskCompleted(task_id=task.id),

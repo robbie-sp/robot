@@ -18,6 +18,7 @@ from core.work import (
     TaskCompleteRequested,
     TaskRow,
 )
+from development.manager import schedule
 from development.manager.notes import github_failure_note, info_note, restart_note
 from development.models import DevProjectRow, DevTaskRow
 from development.steps import CommentRef, StepInput
@@ -164,13 +165,18 @@ def _comment_arrived(manager: Manager, db: Session, task: TaskRow) -> None:
 def complete_merged(
     manager: Manager, db: Session, task: TaskRow, number: int, *, touched_core: bool
 ) -> None:
-    """Complete a Task whose PR merged; report it, and offer a restart for Core."""
-    manager.submit(
-        db,
-        TaskCompleteRequested(task_id=task.id),
-        project_id=task.project_id,
-        task_id=task.id,
-    )
+    """Complete a Task whose PR merged; report it, and offer a restart for Core.
+
+    A Task the owner abandoned while its merge was in flight stays abandoned,
+    but the PR did merge, so the Notes are still raised.
+    """
+    if task.state not in schedule.CLOSED_TASK_STATES:
+        manager.submit(
+            db,
+            TaskCompleteRequested(task_id=task.id),
+            project_id=task.project_id,
+            task_id=task.id,
+        )
     manager.note(
         db,
         info_note(

@@ -239,6 +239,20 @@ def test_completed_info_restart_and_replan(dev):
     assert dev.cleanup_task(t.project_id).state == "ready"
 
 
+def test_task_abandoned_before_its_merge_completes_stays_abandoned(dev):
+    t = dev.task_at_merge_gate({"apps/development/x.py": "x = 1\n"})
+
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
+    dev.owner(TaskAbandonRequested(task_id=t.id, reason="Changed my mind"))
+    dev.drive()
+
+    assert dev.task(t.id).state == "abandoned"
+    assert dev.payloads("TaskCompleted") == []
+    assert len(dev.payloads("ProjectCompleteRequested")) <= 1
+    restart = dev.open_note(kind="decide")
+    assert restart.title.startswith("Core changed")
+
+
 def test_completed_without_core_change_has_no_restart_note(dev):
     t = dev.task_at_merge_gate({"docs/one.md": "one\n"})
 

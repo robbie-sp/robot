@@ -140,6 +140,18 @@ def test_abandon_requires_open_task(engine, router):
             )
 
 
+def test_complete_requires_open_task(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        router.submit(
+            db, TaskAbandonRequested(task_id=task_id, reason="no longer"), OWNER
+        )
+        with pytest.raises(TaskNotOpen):
+            router.submit(db, TaskCompleteRequested(task_id=task_id), MANAGER)
+        assert db.get_one(TaskRow, task_id).state == "abandoned"
+
+
 def test_project_abandon_abandons_open_tasks(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)

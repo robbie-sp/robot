@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from core.history import FactRow
     from core.registry import Detail, InstalledApp, Manifest, NoteField
     from core.services import Services
+    from core.sources import Reader
     from core.work.steps.models import StepRow
 
 
@@ -58,7 +59,7 @@ class EchoApp:
     def __init__(self, config: BaseModel) -> None:
         self.config = config
         self.sessions = EchoSessions()
-        self.readers: list[object] = []
+        self.readers: list[Reader] = []
 
     def manager(self, services: Services, manifest: Manifest) -> EchoManager:
         return EchoManager()

@@ -11,6 +11,7 @@ import development.models
 import development.projectors  # noqa: F401
 from core.inbox import InvalidOwnerNote
 from core.registry import Detail, NoteField
+from development.github_reader import GitHubReader
 from development.manager import Manager
 from development.models import DevProjectRow, DevTaskRow
 from development.steps import DevelopmentSessions
@@ -22,6 +23,7 @@ if TYPE_CHECKING:
 
     from core.registry import InstalledApp, Manifest
     from core.services import Services
+    from core.sources import Reader
 
 
 class DevelopmentConfig(BaseModel):
@@ -35,17 +37,21 @@ class DevelopmentConfig(BaseModel):
 
 
 class Development:
-    """The Development app's runtime: its Manager, Sessions and owner Notes."""
+    """The Development app's runtime: its Manager, Sessions, reader and owner Notes."""
 
     config_model: ClassVar[type[BaseModel]] = DevelopmentConfig
 
     def __init__(self, config: DevelopmentConfig) -> None:
         self.config = config
         self.sessions = DevelopmentSessions()
-        self.readers: list[object] = []
+        self.readers: list[Reader] = [GitHubReader()]
 
     def manager(self, services: Services, manifest: Manifest) -> Manager:
-        """Build the Development Manager on this app's config."""
+        """Build the Development Manager on this app's config.
+
+        Its Sessions get Core's GitHub Tool here, to check the PRs they report.
+        """
+        self.sessions.github = services.github
         return Manager(services, manifest, self.config)
 
     def owner_note_fields(

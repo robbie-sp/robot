@@ -33,18 +33,16 @@ class TaskUnblockRequested(Request):
 
 
 class TaskAbandonRequested(Request):
-    """Abandon a Task, closing its open PR."""
+    """Abandon an open Task."""
 
     task_id: int
     reason: str
 
 
 class TaskCompleteRequested(Request):
-    """Complete a Task whose PR merged."""
+    """Complete a Task."""
 
     task_id: int
-    pr_number: int
-    touched_core: bool
 
 
 class TaskCreated(FactPayload):
@@ -108,17 +106,7 @@ class TaskPlanAccepted(FactPayload):
     commit_sha: str
 
 
-class TaskPrRecorded(FactPayload):
-    """The Task's pull request was opened."""
-
-    task_id: int
-    pr_number: int
-    pr_url: str
-
-
 class TaskCompleted(FactPayload):
-    """The Task's pull request merged."""
+    """The Task is done."""
 
     task_id: int
-    pr_number: int
-    touched_core: bool

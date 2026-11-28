@@ -1,4 +1,3 @@
-import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -16,7 +15,7 @@ from core.route import (
     RequestWithdrawRequested,
 )
 from core.sources import ItemArrived
-from core.tools.github import GitHubError, PrMergeFailed
+from core.tools.github import PrCloseFailed, PrMerged, PrMergeFailed
 from core.work import (
     ProjectAbandoned,
     ProjectAbandonRequested,
@@ -37,7 +36,6 @@ from core.work import (
 )
 from core.work.sessions.app import BaseOutcome
 from development.manager import failures, gates, github, projects, schedule, tasks
-from development.manager.notes import info_note
 from development.steps import StepInput
 
 if TYPE_CHECKING:
@@ -49,8 +47,6 @@ if TYPE_CHECKING:
     from core.services import Services
     from core.work import StepKind
     from development.app import DevelopmentConfig
-
-logger = logging.getLogger(__name__)
 
 OWNER = "owner"
 
@@ -175,57 +171,24 @@ class Manager:
         task = db.get_one(TaskRow, task_id)
         if task.state in schedule.CLOSED_TASK_STATES:
             return False
-        return self._abandon(
+        self.submit(
             db,
             TaskAbandonRequested(task_id=task.id, reason=reason),
-            task.title,
             project_id=task.project_id,
             task_id=task.id,
         )
+        return True
 
     def abandon_project(self, db: Session, project_id: int, reason: str) -> None:
         """Abandon a Project that is still active."""
         project = db.get_one(ProjectRow, project_id)
         if project.state != "active":
             return
-        self._abandon(
+        self.submit(
             db,
             ProjectAbandonRequested(project_id=project.id, reason=reason),
-            project.title,
             project_id=project.id,
         )
-
-    def _abandon(
-        self,
-        db: Session,
-        request: TaskAbandonRequested | ProjectAbandonRequested,
-        title: str,
-        *,
-        project_id: int,
-        task_id: int | None = None,
-    ) -> bool:
-        """Submit an abandonment, which closes PRs on GitHub; return if it went.
-
-        If GitHub fails, the abandonment is rolled back to a savepoint and an
-        Info Note tells the owner, who can abandon again from the client.
-        """
-        try:
-            with db.begin_nested():
-                self.submit(db, request, project_id=project_id, task_id=task_id)
-        except GitHubError as error:
-            logger.warning("abandoning %s failed: %s", title, error)
-            self.note(
-                db,
-                info_note(
-                    f"Abandoning failed: {title}",
-                    "Closing a PR on GitHub failed, so nothing was abandoned:\n\n"
-                    f"{error}\n\nAbandon it again from the client.",
-                    project_id=project_id,
-                    task_id=task_id,
-                ),
-            )
-            return False
-        return True
 
     def block(self, db: Session, task: TaskRow, reason: str) -> None:
         """Block a Task on the owner."""
@@ -370,8 +333,10 @@ REACTIONS: dict[type[FactPayload], Reaction] = {
     RequestDeclined: gates.request_declined,
     TaskPlanAccepted: tasks.task_plan_accepted,
     TaskCompleted: tasks.task_completed,
+    PrMerged: tasks.pr_merged,
     PrMergeFailed: tasks.merge_failed,
     TaskAbandoned: tasks.task_abandoned,
+    PrCloseFailed: github.close_failed,
     ProjectAbandoned: projects.project_abandoned,
     ProjectCompleted: projects.project_completed,
     ItemArrived: github.item_arrived,

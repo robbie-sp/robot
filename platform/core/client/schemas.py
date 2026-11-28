@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 
 from core.inbox import Kind, NoteResponse  # noqa: TC001
 from core.registry import Detail  # noqa: TC001
-from core.sources import ItemKind, TrustLevel  # noqa: TC001
+from core.sources import TrustLevel  # noqa: TC001
 from core.work import StepKind  # noqa: TC001
 
 
@@ -143,7 +143,7 @@ class ItemOut(Out):
     originator: str
     verified: bool
     trust_level: TrustLevel
-    kind: ItemKind
+    kind: str
     body: str
     url: str
     path: str | None

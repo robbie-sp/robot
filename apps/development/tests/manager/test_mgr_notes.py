@@ -118,7 +118,6 @@ def test_task_plan_and_pr_notes():
         DevTaskRow(task_id=2, pr_url="https://github.com/o/r/pull/2"),
         12,
         PrMergeRequested(
-            task_id=2,
             repo="o/r",
             pr_number=2,
             touches_platform=True,

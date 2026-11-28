@@ -18,8 +18,8 @@ class ItemRow(Base):
     verified: Mapped[bool]
     trust_level: Mapped[TrustLevel] = mapped_column(String)
     kind: Mapped[str] = mapped_column(String)
-    project_id: Mapped[int]
-    task_id: Mapped[int]
+    project_id: Mapped[int | None]
+    task_id: Mapped[int | None]
     body: Mapped[str] = mapped_column(String)
     url: Mapped[str] = mapped_column(String)
     path: Mapped[str | None] = mapped_column(String)

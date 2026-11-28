@@ -3,15 +3,18 @@ from core.route import Request
 
 
 class PrMergeRequested(Request):
-    """Ask to merge a Task's pull request, held at the gate for its repo."""
+    """Ask to merge a pull request, held at the gate its files call for.
 
-    task_id: int
+    The route's validator sets both `touches_*` flags from the PR's files,
+    whatever the requester sent.
+    """
+
     repo: str
     pr_number: int
-    touches_platform: bool
-    touches_core: bool
     summary: str
     findings: list[str]
+    touches_platform: bool = False
+    touches_core: bool = False
 
     def gate(self) -> str:
         """Return the gate this Request is held at."""
@@ -19,15 +22,38 @@ class PrMergeRequested(Request):
 
 
 class PrMerged(FactPayload):
-    """A Task's pull request was merged."""
+    """A pull request was merged; `touched_core` if its files changed Core."""
 
-    task_id: int
+    repo: str
     pr_number: int
+    touched_core: bool
 
 
 class PrMergeFailed(FactPayload):
-    """Merging a Task's pull request failed."""
+    """Merging a pull request failed."""
 
-    task_id: int
+    repo: str
+    pr_number: int
+    error: str
+
+
+class PrCloseRequested(Request):
+    """Close a pull request: an ungated Tool call."""
+
+    repo: str
+    pr_number: int
+
+
+class PrClosed(FactPayload):
+    """A pull request was closed without merging."""
+
+    repo: str
+    pr_number: int
+
+
+class PrCloseFailed(FactPayload):
+    """Closing a pull request failed."""
+
+    repo: str
     pr_number: int
     error: str

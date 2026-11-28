@@ -20,7 +20,6 @@ import core.work.projects.projectors
 import core.work.steps.projectors
 import core.work.tasks.projectors  # noqa: F401
 from core.work.handlers import (
-    GitHubCloser,
     PlanChangeInvalid,
     TaskNotBlocked,
     TaskNotOpen,
@@ -79,7 +78,6 @@ from core.work.tasks.facts import (
     TaskMoved,
     TaskPlanAccepted,
     TaskPlanAcceptRequested,
-    TaskPrRecorded,
     TaskUnblocked,
     TaskUnblockRequested,
 )
@@ -89,7 +87,6 @@ __all__ = [
     "AbandonOp",
     "CreateOp",
     "EditOp",
-    "GitHubCloser",
     "MoveOp",
     "PlanChange",
     "PlanChangeInvalid",
@@ -132,7 +129,6 @@ __all__ = [
     "TaskNotOpen",
     "TaskPlanAcceptRequested",
     "TaskPlanAccepted",
-    "TaskPrRecorded",
     "TaskRow",
     "TaskUnblockRequested",
     "TaskUnblocked",

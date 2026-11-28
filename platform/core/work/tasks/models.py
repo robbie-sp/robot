@@ -22,5 +22,3 @@ class TaskRow(Base):
     consecutive_failures: Mapped[int]
     validate_failures: Mapped[int]
     branch: Mapped[str | None] = mapped_column(String)
-    pr_number: Mapped[int | None]
-    pr_url: Mapped[str | None] = mapped_column(String)

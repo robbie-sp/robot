@@ -83,7 +83,7 @@ async def test_full_project(start_core):
         ]
         await cut.answer(pr_note.id, "approve")
         await cut.wait_for(lambda db: task(db, "Task one").state == "done")
-        one_pr = await cut.read(lambda db: task(db, "Task one").pr_number)
+        one_pr = await cut.pr_number("Task one")
         assert cut.github.pr(REPO, one_pr)["state"] == "merged"
         assert (
             file_on_main(cut.github, "src/one.py") == "ONE = 1  # covered by test_one\n"
@@ -98,7 +98,7 @@ async def test_full_project(start_core):
         # 4. Task two: a comment while it waits at merge_pr clears the Note;
         # execute and validate run again, then a new Review Note, then merge.
         held = await cut.open_note(title_contains="PR ready: Task two")
-        two_pr = await cut.read(lambda db: task(db, "Task two").pr_number)
+        two_pr = await cut.pr_number("Task two")
         cut.github.add_comment(REPO, two_pr, "robbie-sp", "please rename TWO")
         await cut.sweep()
         await cut.wait_for(lambda db: note(db, held.id).state == "cleared")

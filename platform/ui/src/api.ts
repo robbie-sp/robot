@@ -325,8 +325,6 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** @enum {string} */
-        ItemKind: "pr_comment" | "review_comment" | "review" | "pr_merged" | "pr_closed";
         /**
          * ItemOut
          * @description An item that arrived about the Task.
@@ -342,7 +340,8 @@ export interface components {
             handled: boolean;
             /** Id */
             id: number;
-            kind: components["schemas"]["ItemKind"];
+            /** Kind */
+            kind: string;
             /** Line */
             line: number | null;
             /** Originator */

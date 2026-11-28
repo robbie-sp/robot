@@ -5,30 +5,41 @@ from typing import TYPE_CHECKING
 from core.db import transaction
 from core.history import FactContext
 from core.sources.facts import SweepRequested
-from core.sources.sweep import SOURCES_PRINCIPAL, open_pr_tasks
+from core.sources.sweep import SOURCES_PRINCIPAL
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy import Engine
     from sqlalchemy.orm import Session
 
     from core.history import Bus
     from core.route import Router
+    from core.sources.readers import Reader
 
 logger = logging.getLogger(__name__)
 
 
 class SweepSchedule:
-    """Submits `SweepRequested` every `minutes`, only while a Task has an open PR."""
+    """Submits `SweepRequested` every `minutes`, only while a reader is due."""
 
-    def __init__(self, engine: Engine, bus: Bus, router: Router, minutes: int) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        bus: Bus,
+        router: Router,
+        minutes: int,
+        readers: Sequence[Reader],
+    ) -> None:
         self._engine = engine
         self._bus = bus
         self._router = router
         self._minutes = minutes
+        self._readers = readers
 
     def tick(self, db: Session) -> bool:
-        """Submit a sweep if any Task has an open PR; return whether it did."""
-        if not open_pr_tasks(db):
+        """Submit a sweep if any reader is due; return whether it did."""
+        if not any(reader.due(db) for reader in self._readers):
             return False
         self._router.submit(
             db, SweepRequested(), FactContext(principal=SOURCES_PRINCIPAL)
@@ -38,7 +49,7 @@ class SweepSchedule:
     def _tick_in_transaction(self) -> None:
         """Tick in a transaction of its own; a failure is logged, not raised.
 
-        The next tick retries, so no GitHub or database error stops Core.
+        The next tick retries, so no channel or database error stops Core.
         """
         try:
             with transaction(self._engine, self._bus) as db:

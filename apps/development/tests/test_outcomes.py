@@ -1,4 +1,6 @@
 import pytest
+from github_support import open_pr
+from manager_support import REPO
 from work_support import add_tasks, create_project, start_step
 
 from core.db import transaction
@@ -13,6 +15,7 @@ from core.work import (
     plan_change_errors,
 )
 from core.work.sessions.app import OutcomeInvalid
+from development.models import DevTaskRow
 from development.outcomes import (
     ExecuteOutcome,
     ProjectPlanOutcome,
@@ -115,8 +118,35 @@ def test_parse_outcome_rejects_invalid_shape(engine, router):
         )
         with pytest.raises(OutcomeInvalid, match="pr_number"):
             DevelopmentSessions().parse_outcome(db, step, done())
-        parsed = DevelopmentSessions().parse_outcome(db, step, done(pr_number=3))
-        assert parsed.pr_number == 3
+
+
+def test_execute_outcome_pr_must_be_open_on_branch(dev):
+    task_id = dev.task_executing()
+    step = dev.latest_step(task_id)
+    branch = dev.get(DevTaskRow, task_id).branch
+    number = dev.open_pr(task_id, {"a.txt": "a"})
+    other = open_pr(
+        dev.github,
+        dev.services.github,
+        REPO,
+        dev.tmp_path / "other",
+        "other",
+        {"b.txt": "b"},
+    )
+    sessions = dev.services.apps["development"].runtime.sessions
+
+    with dev.tx() as db:
+        parsed = sessions.parse_outcome(db, step, done(pr_number=number))
+        assert isinstance(parsed, ExecuteOutcome)
+        assert parsed.pr_url == f"https://github.com/{REPO}/pull/{number}"
+        for reported in (other, 99):
+            with pytest.raises(
+                OutcomeInvalid, match=f"PR #{reported} not found on branch {branch}"
+            ):
+                sessions.parse_outcome(db, step, done(pr_number=reported))
+    dev.github.close_on_github(REPO, number)
+    with dev.tx() as db, pytest.raises(OutcomeInvalid, match="is closed"):
+        sessions.parse_outcome(db, step, done(pr_number=number))
 
 
 def test_invalid_plan_change_is_invalid_outcome(engine, router):

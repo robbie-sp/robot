@@ -172,6 +172,14 @@ class CoreUnderTest:
         answered.raise_for_status()
         return NoteOut.model_validate(answered.json())
 
+    async def pr_number(self, title: str) -> int:
+        """The number of the PR the client shows on the Task titled `title`."""
+        response = await self.api.get("/api/tasks")
+        response.raise_for_status()
+        (shown,) = [t for t in response.json() if t["title"] == title]
+        (pr,) = [d for d in shown["details"] if d["label"] == "PR"]
+        return int(pr["value"].removeprefix("#"))
+
     async def sweep(self) -> None:
         """Check GitHub now, as the owner can from the client."""
         swept = await self.api.post("/api/sources/github/sweep")

@@ -4,7 +4,6 @@ import threading
 from dataclasses import replace
 
 import pytest
-from github_support import open_pr
 from session_support import facts_of
 from sqlalchemy import event, select
 from work_support import MANAGER, add_tasks, append_fact, create_project, start_step
@@ -23,7 +22,6 @@ from core.work import (
     StepInterrupted,
     StepRow,
     TaskAbandonRequested,
-    TaskPrRecorded,
     TaskRow,
 )
 from core.work.sessions.harness import HarnessResult
@@ -137,7 +135,7 @@ async def test_exit_without_settled_fails_step(tmp_path, runner_env):
     assert (runtime / "worktrees" / f"project-{project_id}" / "README.md").exists()
 
 
-async def test_run_session_opens_and_records_pr(runner_env, fake_github):
+async def test_run_session_opens_a_pr(runner_env, fake_github):
     router = runner_env.services.router
     with runner_env.services.transaction() as db:
         project_id = create_project(db, router)
@@ -165,8 +163,6 @@ async def test_run_session_opens_and_records_pr(runner_env, fake_github):
         session = db.scalars(
             select(SessionRow).where(SessionRow.step_id == step_id)
         ).one()
-        assert task.pr_number == 1
-        assert task.pr_url == f"https://github.com/{REPO}/pull/1"
         assert session.state == "ended"
         assert session.tokens == 1234
         assert session.cost_usd == 0.5
@@ -177,9 +173,6 @@ async def test_run_session_opens_and_records_pr(runner_env, fake_github):
             "error": None,
             "pr_number": 1,
         }
-        assert TaskPrRecorded(
-            task_id=task_id, pr_number=1, pr_url=task.pr_url
-        ) in facts_of(db, "TaskPrRecorded")
     pr = fake_github.pr(REPO, 1)
     assert pr["head"] == task.branch
     assert [c["body"] for c in pr["comments"]] == ["<!-- robot-agent --> opened"]
@@ -285,62 +278,6 @@ def test_done_outcome_ends_session_and_step(runner_env):
             StepDone(step_id=step_id, result=expected),
         ]
         assert db.get_one(SessionRow, session_id).state == "ended"
-
-
-def test_pr_number_verified_and_recorded(runner_env, fake_github):
-    tool = runner_env.services.github
-    step_id, session_id, task_id = task_step(runner_env)
-    with runner_env.services.transaction() as db:
-        branch = db.get_one(TaskRow, task_id).branch
-        project_id = db.get_one(TaskRow, task_id).project_id
-    number = open_pr(
-        fake_github, tool, REPO, runner_env.tmp_path / "wt", branch, {"a.txt": "a"}
-    )
-    done = {"status": "done", "summary": "s", "pr_number": number}
-
-    finish(runner_env, step_id, session_id, done)
-
-    url = f"https://github.com/{REPO}/pull/{number}"
-    with runner_env.services.transaction() as db:
-        assert facts_of(db, "TaskPrRecorded") == [
-            TaskPrRecorded(task_id=task_id, pr_number=number, pr_url=url)
-        ]
-        assert db.get_one(StepRow, step_id).state == "done"
-        assert db.get_one(TaskRow, task_id).pr_number == number
-        # A later Step pushing to the same PR records nothing new.
-        again = start_step(
-            db, runner_env.services.router, project_id, task_id, kind="execute"
-        )
-        again_session = begin(db, again)
-    finish(runner_env, again, again_session, done)
-    with runner_env.services.transaction() as db:
-        assert len(facts_of(db, "TaskPrRecorded")) == 1
-        assert db.get_one(StepRow, again).state == "done"
-
-    other = open_pr(
-        fake_github, tool, REPO, runner_env.tmp_path / "wt2", "other", {"b.txt": "b"}
-    )
-    for reported in (other, 99):
-        with runner_env.services.transaction() as db:
-            wrong = start_step(
-                db, runner_env.services.router, project_id, task_id, kind="execute"
-            )
-            wrong_session = begin(db, wrong)
-        finish(
-            runner_env,
-            wrong,
-            wrong_session,
-            {"status": "done", "summary": "s", "pr_number": reported},
-        )
-        with runner_env.services.transaction() as db:
-            step_failed = facts_of(db, "StepFailed")[-1]
-            assert isinstance(step_failed, StepFailed)
-            assert step_failed.step_id == wrong
-            assert step_failed.error.startswith(
-                f"PR #{reported} not found on branch {branch}"
-            )
-            assert db.get_one(SessionRow, wrong_session).state == "ended"
-            assert len(facts_of(db, "TaskPrRecorded")) == 1
 
 
 def test_runner_respects_limits(runner_env):

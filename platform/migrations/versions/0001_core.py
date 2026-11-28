@@ -72,8 +72,8 @@ def upgrade() -> None:
         sa.Column("verified", sa.Boolean(), nullable=False),
         sa.Column("trust_level", sa.String(), nullable=False),
         sa.Column("kind", sa.String(), nullable=False),
-        sa.Column("project_id", sa.Integer(), nullable=False),
-        sa.Column("task_id", sa.Integer(), nullable=False),
+        sa.Column("project_id", sa.Integer(), nullable=True),
+        sa.Column("task_id", sa.Integer(), nullable=True),
         sa.Column("body", sa.String(), nullable=False),
         sa.Column("url", sa.String(), nullable=False),
         sa.Column("path", sa.String(), nullable=True),
@@ -175,8 +175,6 @@ def upgrade() -> None:
         sa.Column("consecutive_failures", sa.Integer(), nullable=False),
         sa.Column("validate_failures", sa.Integer(), nullable=False),
         sa.Column("branch", sa.String(), nullable=True),
-        sa.Column("pr_number", sa.Integer(), nullable=True),
-        sa.Column("pr_url", sa.String(), nullable=True),
         sa.PrimaryKeyConstraint("id"),
     )
 

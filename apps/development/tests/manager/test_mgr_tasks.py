@@ -116,7 +116,6 @@ def test_validate_pass_requests_merge(dev):
 
     row, request, request_row = dev.last_request("PrMergeRequested")
     assert request == PrMergeRequested(
-        task_id=t.id,
         repo=REPO,
         pr_number=t.pr_number,
         touches_platform=False,
@@ -228,8 +227,9 @@ def test_completed_info_restart_and_replan(dev):
     dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
     dev.drive()
 
-    (completed,) = dev.payloads("TaskCompleted")
-    assert completed.touched_core
+    (merged_fact,) = dev.payloads("PrMerged")
+    assert merged_fact.touched_core
+    assert len(dev.payloads("TaskCompleted")) == 1
     merged = [n for n in dev.notes(kind="info") if n.title == "Merged: One"]
     assert len(merged) == 1
     restart = dev.open_note(kind="decide")

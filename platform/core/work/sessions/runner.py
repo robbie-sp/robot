@@ -21,7 +21,6 @@ from core.work.sessions.harness import run_pi
 from core.work.sessions.models import SessionRow
 from core.work.steps.facts import StepActivated, StepDone, StepFailed, StepInterrupted
 from core.work.steps.models import StepRow
-from core.work.tasks.facts import TaskPrRecorded
 from core.work.tasks.models import TaskRow
 
 if TYPE_CHECKING:
@@ -274,11 +273,6 @@ class SessionRunner:
             error = cast("str", outcome.error)
             append(db, StepFailed(step_id=step.id, error=error), ctx)
             return
-        if outcome.pr_number is not None and step.task_id is not None:
-            pr_error = self._record_pr(db, ctx, step.task_id, outcome.pr_number)
-            if pr_error is not None:
-                append(db, StepFailed(step_id=step.id, error=pr_error), ctx)
-                return
         append(
             db, StepDone(step_id=step.id, result=outcome.model_dump(mode="json")), ctx
         )
@@ -300,30 +294,6 @@ class SessionRunner:
             return self._apps[app].parse_outcome(db, step, data)
         except OutcomeInvalid as exc:
             return f"invalid outcome: {exc}"
-
-    def _record_pr(
-        self, db: Session, ctx: FactContext, task_id: int, number: int
-    ) -> str | None:
-        """Check the reported PR is open on the Task's branch; record it if new.
-
-        Return the error that fails the Step, or None.
-        """
-        task = db.get_one(TaskRow, task_id)
-        repo = db.get_one(ProjectRow, task.project_id).repo
-        not_found = f"PR #{number} not found on branch {task.branch}"
-        try:
-            pr = self._services.github.pr_view(repo, number)
-        except GitHubError as exc:
-            return f"{not_found}: {exc}"
-        if pr.state != "open" or pr.head_ref != task.branch:
-            return f"{not_found} (#{number} is {pr.state}, on {pr.head_ref})"
-        if task.pr_number != number:
-            append(
-                db,
-                TaskPrRecorded(task_id=task_id, pr_number=number, pr_url=pr.url),
-                ctx,
-            )
-        return None
 
     def recover(self, db: Session) -> None:
         """At startup, mark every still-running Session and its Step interrupted."""

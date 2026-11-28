@@ -1,8 +1,8 @@
 import sqlite3
 
-from github_support import FailingPrTool, open_pr
+from reader_support import RaisingReader, StubReader, batch, raw
 from sqlalchemy import select
-from work_support import MANAGER, add_tasks, append_fact, create_project, start_step
+from work_support import MANAGER
 
 from core import sources
 from core.db import transaction
@@ -15,12 +15,11 @@ from core.sources import (
     ItemRow,
     ItemsHandled,
     ItemsMarkHandledRequested,
+    SweepRequested,
     seed_owner,
     sweep,
 )
-from core.work import ProjectRow, TaskPrRecorded
 
-REPO = "robbie-sp/robot"
 SOURCES = FactContext(principal="core:sources")
 
 
@@ -33,29 +32,32 @@ def arrived(db):
     ]
 
 
-def test_open_pr_tasks(engine, pr_task):
-    _, task_id, _ = pr_task
-    with transaction(engine) as db:
-        assert [task.id for task in sources.open_pr_tasks(db)] == [task_id]
+def routed(services, *readers):
+    router = Router(Policy())
+    sources.register(router, readers, services)
+    return router
 
 
-def test_sweep_creates_items_with_trust(engine, pr_task, tool, fake_github):
-    project_id, task_id, number = pr_task
-    fake_github.add_comment(REPO, number, "robbie-sp", "owner says")
-    fake_github.add_comment(
-        REPO, number, "stranger", "stranger says", "review_comment", path="x", line=2
+def test_sweep_creates_items_with_trust(engine, services):
+    reader = StubReader(
+        [
+            batch(
+                raw("c1", "owner says", "robbie-sp"),
+                raw("c2", "stranger says", "stranger", path="x", line=2),
+            )
+        ]
     )
     with transaction(engine) as db:
         seed_owner(db, "robbie-sp")
 
-        assert sweep(db, tool) == 2
+        assert sweep(db, [reader], services) == 2
 
         (owner_fact, owner), (stranger_fact, stranger) = arrived(db)
         assert isinstance(owner, ItemArrived)
         assert isinstance(stranger, ItemArrived)
         assert (owner.channel, owner.kind, owner.originator) == (
             "github",
-            "pr_comment",
+            "comment",
             "robbie-sp",
         )
         assert (owner.trust_level, owner.verified, owner.handled) == (
@@ -63,114 +65,64 @@ def test_sweep_creates_items_with_trust(engine, pr_task, tool, fake_github):
             True,
             False,
         )
-        assert (owner.project_id, owner.task_id) == (project_id, task_id)
+        assert (owner.project_id, owner.task_id) == (5, 6)
         assert (stranger.trust_level, stranger.path, stranger.line) == (
             "unknown",
             "x",
             2,
         )
-        assert (owner_fact.principal, owner_fact.project_id, owner_fact.task_id) == (
-            "core:sources",
-            project_id,
-            task_id,
-        )
-        assert owner_fact.app == "development"
+        assert (owner_fact.principal, owner_fact.app) == ("core:sources", "stub")
+        assert (owner_fact.project_id, owner_fact.task_id) == (5, 6)
         item = db.get_one(ItemRow, owner_fact.id)
         assert (item.body, item.trust_level, item.handled, item.task_id) == (
             "owner says",
             "internal",
             False,
-            task_id,
+            6,
         )
-        assert item.external_id == owner.external_id
+        assert item.external_id == "c1"
         assert db.get_one(ItemRow, stranger_fact.id).path == "x"
 
 
-def test_sweep_dedupes_items(engine, pr_task, tool, fake_github):
-    _, _, number = pr_task
-    fake_github.add_comment(REPO, number, "alice", "one")
-    fake_github.add_comment(REPO, number, "alice", "two")
+def test_item_without_project_or_task(engine, services):
+    reader = StubReader([batch(raw("c1"), project_id=None, task_id=None)])
     with transaction(engine) as db:
-        assert sweep(db, tool) == 2
-        assert sweep(db, tool) == 0
+        assert sweep(db, [reader], services) == 1
+
+        ((fact, item),) = arrived(db)
+        assert isinstance(item, ItemArrived)
+        assert (item.project_id, item.task_id) == (None, None)
+        assert (fact.project_id, fact.task_id) == (None, None)
+
+
+def test_sweep_dedupes_items(engine, services):
+    reader = StubReader([batch(raw("c1"), raw("c2"))])
+    with transaction(engine) as db:
+        assert sweep(db, [reader], services) == 2
+        assert sweep(db, [reader], services) == 0
         assert len(arrived(db)) == 2
-    fake_github.add_comment(REPO, number, "alice", "three")
+    reader.batches = [batch(raw("c1"), raw("c2"), raw("c3"))]
     with transaction(engine) as db:
-        assert sweep(db, tool) == 1
+        assert sweep(db, [reader], services) == 1
         assert len(arrived(db)) == 3
 
 
-def test_sweep_merged_state_item(engine, pr_task, tool, fake_github):
-    _, _, number = pr_task
-    fake_github.merge_on_github(REPO, number, "robbie-sp")
+def test_item_channel_is_its_readers(engine, services):
+    reader = StubReader([batch(raw("m1"))], channel="mail")
     with transaction(engine) as db:
-        seed_owner(db, "robbie-sp")
-
-        assert sweep(db, tool) == 1
+        sweep(db, [reader], services)
 
         ((_, item),) = arrived(db)
         assert isinstance(item, ItemArrived)
-        assert (item.kind, item.trust_level, item.external_id) == (
-            "pr_merged",
-            "internal",
-            f"{REPO}#{number}:merged",
-        )
+        assert (item.channel, item.trust_level) == ("mail", "unknown")
 
 
-def test_sweep_keeps_same_pr_number_in_two_repos(
-    engine, router, tool, fake_github, tmp_path
-):
-    other_repo = "robbie-sp/other"
-    fake_github.create_repo(other_repo, {"README.md": "hello\n"})
-    numbers = {}
+def test_self_echo_marked_handled(engine, services):
+    reader = StubReader(
+        [batch(raw("c1", f"{SELF_ECHO_MARKER} done"), raw("c2", "real"))]
+    )
     with transaction(engine) as db:
-        for repo, slug in ((REPO, "first"), (other_repo, "second")):
-            project_id = create_project(db, router, slug)
-            db.get_one(ProjectRow, project_id).repo = repo
-            (task_id,) = add_tasks(db, router, project_id, "One")
-            start_step(db, router, project_id, task_id=task_id)
-            numbers[repo] = open_pr(
-                fake_github, tool, repo, tmp_path / slug, "dev/p/1-one", {"x": "x"}
-            )
-            append_fact(
-                db,
-                TaskPrRecorded(task_id=task_id, pr_number=numbers[repo], pr_url="u"),
-                project_id,
-                task_id,
-            )
-            fake_github.merge_on_github(repo, numbers[repo], "robbie-sp")
-    assert numbers[REPO] == numbers[other_repo]
-    with transaction(engine) as db:
-        assert sweep(db, tool) == 2
-
-        assert sorted(
-            item.external_id for item in db.scalars(select(ItemRow))
-        ) == sorted(f"{repo}#{numbers[repo]}:merged" for repo in numbers)
-
-
-def test_unverified_closed_item_is_unknown(engine, pr_task, tool, fake_github):
-    _, _, number = pr_task
-    fake_github.close_on_github(REPO, number)
-    with transaction(engine) as db:
-        seed_owner(db, "robbie-sp")
-
-        sweep(db, tool)
-
-        ((_, item),) = arrived(db)
-        assert isinstance(item, ItemArrived)
-        assert (item.kind, item.verified, item.trust_level) == (
-            "pr_closed",
-            False,
-            "unknown",
-        )
-
-
-def test_self_echo_marked_handled(engine, pr_task, tool, fake_github):
-    _, _, number = pr_task
-    fake_github.add_comment(REPO, number, "robbie-sp", f"{SELF_ECHO_MARKER} done")
-    fake_github.add_comment(REPO, number, "robbie-sp", "real")
-    with transaction(engine) as db:
-        sweep(db, tool)
+        sweep(db, [reader], services)
 
         echo, real = db.scalars(select(ItemRow).order_by(ItemRow.id))
         assert (echo.handled, real.handled) == (True, False)
@@ -179,63 +131,34 @@ def test_self_echo_marked_handled(engine, pr_task, tool, fake_github):
         assert fact.handled
 
 
-def test_sweep_ignores_tasks_without_open_pr(engine, router, tool, fake_github):
+def test_failing_reader_does_not_stop_others(engine, services):
+    ok = StubReader([batch(raw("c1", "arrives"))])
+    router = routed(services, RaisingReader(), ok)
     with transaction(engine) as db:
-        assert sweep(db, tool) == 0
-
-
-def test_sweep_request_handler(engine, router, pr_task, fake_github):
-    _, _, number = pr_task
-    fake_github.add_comment(REPO, number, "alice", "hi")
-    with transaction(engine) as db:
-        outcome = router.submit(db, sources.SweepRequested(), SOURCES)
-        assert outcome == "allowed"
-        assert db.scalars(select(ItemRow)).one().body == "hi"
-
-
-def test_mark_handled(engine, router, pr_task, tool, fake_github):
-    _, _, number = pr_task
-    fake_github.add_comment(REPO, number, "alice", "one")
-    fake_github.add_comment(REPO, number, "alice", "two")
-    with transaction(engine) as db:
-        sweep(db, tool)
-        first, second = db.scalars(select(ItemRow).order_by(ItemRow.id))
-
-        router.submit(db, ItemsMarkHandledRequested(item_ids=[first.id]), MANAGER)
-
-        assert (first.handled, second.handled) == (True, False)
-        handled = db.scalars(
-            select(FactRow).where(FactRow.type == "ItemsHandled")
-        ).one()
-        assert payload_of(handled) == ItemsHandled(item_ids=[first.id])
-
-
-def test_sweep_skips_a_pr_whose_read_fails(engine, two_pr_tasks, tool, fake_github):
-    (failing_task, failing), (ok_task, ok) = two_pr_tasks
-    fake_github.add_comment(REPO, failing, "alice", "lost for now")
-    fake_github.add_comment(REPO, ok, "alice", "arrives")
-    with transaction(engine) as db:
-        assert sweep(db, FailingPrTool(tool, {failing})) == 1
+        assert router.submit(db, SweepRequested(), SOURCES) == "allowed"
 
         ((_, item),) = arrived(db)
         assert isinstance(item, ItemArrived)
-        assert (item.task_id, item.body) == (ok_task, "arrives")
+        assert item.body == "arrives"
+
+
+def test_sweep_request_reads_every_reader(engine, services):
+    first = StubReader([batch(raw("c1", "one"))])
+    second = StubReader([batch(raw("m1", "two"))], channel="mail")
+    router = routed(services, first, second)
     with transaction(engine) as db:
-        assert sweep(db, tool) == 1
-        _, late = arrived(db)[-1]
-        assert isinstance(late, ItemArrived)
-        assert late.task_id == failing_task
+        assert router.submit(db, SweepRequested(), SOURCES) == "allowed"
+
+        assert [item.body for item in db.scalars(select(ItemRow))] == ["one", "two"]
 
 
-def test_sweep_reads_github_before_writing(engine, pr_task, tool, fake_github):
-    """Reading GitHub holds no write lock: another writer gets in meanwhile."""
-    _, _, number = pr_task
-    fake_github.add_comment(REPO, number, "alice", "hi")
+def test_sweep_reads_before_writing(engine, services):
+    """Reading holds no write lock: another writer gets in meanwhile."""
     db_path = engine.url.database
     writes_during_read = []
 
-    class WriteProbingTool(FailingPrTool):
-        def pr_comments(self, repo, number):
+    class WriteProbingReader(StubReader):
+        def read(self, db, services):
             other = sqlite3.connect(db_path, timeout=0)
             try:
                 other.execute("BEGIN IMMEDIATE")
@@ -245,30 +168,26 @@ def test_sweep_reads_github_before_writing(engine, pr_task, tool, fake_github):
                 writes_during_read.append(False)
             finally:
                 other.close()
-            return super().pr_comments(repo, number)
+            return super().read(db, services)
 
-    router = Router(Policy())
-    sources.register(router, WriteProbingTool(tool, set()))
+    router = routed(services, WriteProbingReader([batch(raw("c1"))]))
     with transaction(engine) as db:
-        router.submit(db, sources.SweepRequested(), SOURCES)
+        router.submit(db, SweepRequested(), SOURCES)
 
         assert db.scalars(select(ItemRow)).one().body == "hi"
     assert writes_during_read == [True]
 
 
-def test_sweep_records_a_merge_without_merger_as_unknown(
-    engine, pr_task, tool, fake_github
-):
-    _, _, number = pr_task
-    fake_github.merge_on_github(REPO, number, None)
+def test_mark_handled(engine, services):
+    router = routed(services)
     with transaction(engine) as db:
-        assert sweep(db, tool) == 1
+        sweep(db, [StubReader([batch(raw("c1"), raw("c2"))])], services)
+        first, second = db.scalars(select(ItemRow).order_by(ItemRow.id))
 
-        ((_, item),) = arrived(db)
-        assert isinstance(item, ItemArrived)
-        assert (item.kind, item.originator, item.verified, item.trust_level) == (
-            "pr_merged",
-            "unknown",
-            False,
-            "unknown",
-        )
+        router.submit(db, ItemsMarkHandledRequested(item_ids=[first.id]), MANAGER)
+
+        assert (first.handled, second.handled) == (True, False)
+        handled = db.scalars(
+            select(FactRow).where(FactRow.type == "ItemsHandled")
+        ).one()
+        assert payload_of(handled) == ItemsHandled(item_ids=[first.id])

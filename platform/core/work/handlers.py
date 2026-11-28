@@ -1,9 +1,9 @@
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
 from core.history import FactContext, FactRow, append, ctx_of
-from core.route import Handler, Request
+from core.route import Request
 from core.work.plan_change import (
     AbandonOp,
     CreateOp,
@@ -49,14 +49,6 @@ if TYPE_CHECKING:
 WORK_PRINCIPAL = "core:work"
 CLEANUP_TITLE = "Clean up design documents"
 OPEN_TASK_STATES = ("ready", "active", "blocked")
-
-
-class GitHubCloser(Protocol):
-    """Closes a pull request on GitHub."""
-
-    def pr_close(self, repo: str, number: int) -> None:
-        """Close pull request `number` of `repo`."""
-        ...
 
 
 class PlanChangeInvalid(ValueError):  # noqa: N818
@@ -284,14 +276,10 @@ def unblock_task(db: Session, row: FactRow, request: Request) -> None:
     )
 
 
-def _abandon_task(
-    db: Session, row: FactRow, github: GitHubCloser, task: TaskRow, reason: str
-) -> None:
+def _abandon_task(db: Session, row: FactRow, task: TaskRow, reason: str) -> None:
     if task.state not in OPEN_TASK_STATES:
         msg = f"task {task.id} is {task.state}, not open"
         raise TaskNotOpen(msg)
-    if task.pr_number is not None:
-        github.pr_close(db.get_one(ProjectRow, task.project_id).repo, task.pr_number)
     append(
         db,
         TaskAbandoned(task_id=task.id, reason=reason, by=row.principal),
@@ -299,15 +287,10 @@ def _abandon_task(
     )
 
 
-def make_abandon_task_handler(github: GitHubCloser) -> Handler:
-    """Build the TaskAbandonRequested handler, closing an open PR through `github`."""
-
-    def abandon_task(db: Session, row: FactRow, request: Request) -> None:
-        abandon = _expect(request, TaskAbandonRequested)
-        task = db.get_one(TaskRow, abandon.task_id)
-        _abandon_task(db, row, github, task, abandon.reason)
-
-    return abandon_task
+def abandon_task(db: Session, row: FactRow, request: Request) -> None:
+    """Abandon an open Task."""
+    abandon = _expect(request, TaskAbandonRequested)
+    _abandon_task(db, row, db.get_one(TaskRow, abandon.task_id), abandon.reason)
 
 
 def complete_task(db: Session, row: FactRow, request: Request) -> None:
@@ -316,37 +299,29 @@ def complete_task(db: Session, row: FactRow, request: Request) -> None:
     task = db.get_one(TaskRow, complete.task_id)
     append(
         db,
-        TaskCompleted(
-            task_id=task.id,
-            pr_number=complete.pr_number,
-            touched_core=complete.touched_core,
-        ),
+        TaskCompleted(task_id=task.id),
         _ctx(row, project_id=task.project_id, task_id=task.id),
     )
 
 
-def make_abandon_project_handler(github: GitHubCloser) -> Handler:
-    """Build the ProjectAbandonRequested handler, closing PRs through `github`."""
-
-    def abandon_project(db: Session, row: FactRow, request: Request) -> None:
-        abandon = _expect(request, ProjectAbandonRequested)
-        open_tasks = db.scalars(
-            select(TaskRow)
-            .where(
-                TaskRow.project_id == abandon.project_id,
-                TaskRow.state.in_(OPEN_TASK_STATES),
-            )
-            .order_by(TaskRow.position)
-        ).all()
-        for task in open_tasks:
-            _abandon_task(db, row, github, task, abandon.reason)
-        append(
-            db,
-            ProjectAbandoned(project_id=abandon.project_id, reason=abandon.reason),
-            _ctx(row, project_id=abandon.project_id),
+def abandon_project(db: Session, row: FactRow, request: Request) -> None:
+    """Abandon a Project and each of its open Tasks."""
+    abandon = _expect(request, ProjectAbandonRequested)
+    open_tasks = db.scalars(
+        select(TaskRow)
+        .where(
+            TaskRow.project_id == abandon.project_id,
+            TaskRow.state.in_(OPEN_TASK_STATES),
         )
-
-    return abandon_project
+        .order_by(TaskRow.position)
+    ).all()
+    for task in open_tasks:
+        _abandon_task(db, row, task, abandon.reason)
+    append(
+        db,
+        ProjectAbandoned(project_id=abandon.project_id, reason=abandon.reason),
+        _ctx(row, project_id=abandon.project_id),
+    )
 
 
 def complete_project(db: Session, row: FactRow, request: Request) -> None:

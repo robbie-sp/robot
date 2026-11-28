@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
-from work_support import append_fact
+from work_support import append_fact, start_step
 
 from core.client import restart
 from core.client.app import HELLO, create_app
@@ -14,7 +14,7 @@ from core.history import FactContext, FactRow
 from core.inbox import NoteClearRequested, NoteRaiseRequested, NoteResponse, NoteRow
 from core.route import RequestNotHeld
 from core.tools.github import GitHubError
-from core.work import PlanChangeInvalid, TaskPrRecorded
+from core.work import PlanChangeInvalid, StepDone
 
 BASE_URL = "http://127.0.0.1:8765"
 WS_URL = "ws://127.0.0.1:8765/api/ws"
@@ -232,12 +232,14 @@ async def test_task_details_carry_the_pr_link(api, core, dev_state):
     branch = {"label": "Branch", "value": "dev/attended/1-one", "url": None}
     before = (await api.get(f"/api/tasks/{task_id}")).json()
     assert before["details"] == [branch]
+    project_id = dev_state["project_id"]
     with core.services.transaction() as db:
+        execute = start_step(
+            db, core.services.router, project_id, task_id, kind="execute"
+        )
+        result = {"status": "done", "summary": "s", "pr_number": 1, "pr_url": url}
         append_fact(
-            db,
-            TaskPrRecorded(task_id=task_id, pr_number=1, pr_url=url),
-            dev_state["project_id"],
-            task_id,
+            db, StepDone(step_id=execute, result=result), project_id, task_id, execute
         )
 
     detail = (await api.get(f"/api/tasks/{task_id}")).json()

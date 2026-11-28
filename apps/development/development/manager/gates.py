@@ -55,6 +55,14 @@ def _task_gated(request: Request) -> TaskGated:
     return request
 
 
+def _gated_task_id(row: FactRow) -> int:
+    """Return the Task a Task-gated Request is about, named by its context."""
+    if row.task_id is None:
+        msg = f"Request {row.id} names no Task"
+        raise ValueError(msg)
+    return row.task_id
+
+
 def _review_note(db: Session, request_id: int, request: Request) -> NoteRaiseRequested:
     match request:
         case ProjectPlanChangeRequested():
@@ -67,7 +75,7 @@ def _review_note(db: Session, request_id: int, request: Request) -> NoteRaiseReq
             task = db.get_one(TaskRow, request.task_id)
             return task_plan_note(task, request_id, request)
         case PrMergeRequested():
-            task = db.get_one(TaskRow, request.task_id)
+            task = db.get_one(TaskRow, _gated_task_id(db.get_one(FactRow, request_id)))
             return pr_note(task, db.get_one(DevTaskRow, task.id), request_id, request)
         case _:
             msg = f"no Review Note for {type(request).__name__}"
@@ -88,11 +96,14 @@ def request_held(
     manager.note(db, _review_note(db, held.request_id, request))
     if isinstance(request, ProjectPlanChangeRequested):
         return
-    task = db.get_one(TaskRow, _task_gated(request).task_id)
+    _task_gated(request)
+    task = db.get_one(TaskRow, _gated_task_id(row))
     manager.block(db, task, f"awaiting approval: {held.gate}")
 
 
-def _reported_note(db: Session, request: Request, gate: str) -> NoteRaiseRequested:
+def _reported_note(
+    db: Session, row: FactRow, request: Request, gate: str
+) -> NoteRaiseRequested:
     footer = f"\n\nDone without asking: `{gate}` is at act and report."
     if isinstance(request, ProjectPlanChangeRequested):
         project = db.get_one(ProjectRow, request.project_id)
@@ -102,7 +113,7 @@ def _reported_note(db: Session, request: Request, gate: str) -> NoteRaiseRequest
             project_id=project.id,
         )
     gated = _task_gated(request)
-    task = db.get_one(TaskRow, gated.task_id)
+    task = db.get_one(TaskRow, _gated_task_id(row))
     title = (
         f"Task plan accepted: {task.title}"
         if isinstance(gated, TaskPlanAcceptRequested)
@@ -119,21 +130,23 @@ def request_allowed(
     """Tell the owner a gate at `act_and_report` let a Request through."""
     if allowed.level != "act_and_report" or allowed.gate is None:
         return
-    _, request = _request(db, allowed.request_id)
-    manager.note(db, _reported_note(db, request, allowed.gate))
+    row, request = _request(db, allowed.request_id)
+    manager.note(db, _reported_note(db, row, request, allowed.gate))
 
 
 def request_approved(
     manager: Manager, db: Session, _fact: FactRow, approved: RequestApproved
 ) -> None:
-    """Unblock a Task held at its gate, if the approval left it blocked.
+    """Unblock a Task held at its plan gate.
 
-    An approved merge has already completed the Task by now, so it stays done.
+    An approved merge leaves its Task blocked: `PrMerged` completes it, and
+    `PrMergeFailed` unblocks it to execute again.
     """
-    _, request = _request(db, approved.request_id)
-    if isinstance(request, ProjectPlanChangeRequested):
+    row, request = _request(db, approved.request_id)
+    if isinstance(request, ProjectPlanChangeRequested | PrMergeRequested):
         return
-    manager.unblock_if_blocked(db, _task_gated(request).task_id)
+    _task_gated(request)
+    manager.unblock_if_blocked(db, _gated_task_id(row))
 
 
 def _request_changes(
@@ -145,7 +158,7 @@ def _request_changes(
     keeping that Step's input.
     """
     if isinstance(request, PrMergeRequested):
-        task = db.get_one(TaskRow, request.task_id)
+        task = db.get_one(TaskRow, _gated_task_id(row))
         manager.unblock_if_blocked(db, task.id)
         manager.start_step(
             db, "execute", task.project_id, task.id, StepInput(feedback=feedback)
@@ -174,7 +187,7 @@ def request_declined(
         case "abandon_task":
             gated = _task_gated(request)
             manager.abandon_task(
-                db, gated.task_id, f"Owner abandoned the Task at {gated.gate()}"
+                db, _gated_task_id(row), f"Owner abandoned the Task at {gated.gate()}"
             )
         case "abandon_project":
             if row.project_id is None:

@@ -44,24 +44,8 @@ def test_merged_on_github_when_files_fail_still_completes(dev, monkeypatch):
     dev.drive()
 
     assert dev.task(t.id).state == "done"
-    (request,) = dev.payloads("TaskCompleteRequested")
-    assert request.touched_core  # unknown files in Core's repo: offer a restart
-
-
-def test_abandon_when_github_fails_tells_the_owner(dev, monkeypatch):
-    t = dev.task_at_merge_gate()
-    review = dev.open_note(kind="review", task_id=t.id)
-    monkeypatch.setattr(dev.services.github, "pr_close", github_down)
-
-    dev.answer(review.id, "abandon_task")
-    dev.drive()
-
-    assert dev.runner.stopped == {}
-    assert dev.task(t.id).state != "abandoned"
-    assert dev.payloads("TaskAbandonRequested") == []
-    info = dev.open_note(kind="info", task_id=t.id)
-    assert info.title == "Abandoning failed: One"
-    assert "HTTP 502" in info.body_md
+    # Unknown files in Core's repo: offer a restart.
+    assert dev.open_note(kind="decide").title.startswith("Core changed")
 
 
 def test_abandon_answer_after_owner_abandoned_the_task(dev):

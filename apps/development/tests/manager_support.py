@@ -17,7 +17,6 @@ from core.work import (
     StepInterrupted,
     StepRow,
     TaskAbandonRequested,
-    TaskPrRecorded,
     TaskRow,
 )
 from development.app import Development
@@ -58,7 +57,12 @@ def task_plan_done(sha="abc123", section="## One\n\n### Plan\nDo it."):
 
 
 def execute_done(pr_number):
-    return ExecuteOutcome(status="done", summary="Executed", pr_number=pr_number)
+    return ExecuteOutcome(
+        status="done",
+        summary="Executed",
+        pr_number=pr_number,
+        pr_url=f"https://github.com/{REPO}/pull/{pr_number}",
+    )
 
 
 def validate_done(verdict, findings=()):
@@ -169,8 +173,8 @@ class Dev:
             append(db, StepInterrupted(step_id=step_id), self._worker(db, step_id))
 
     def open_pr(self, task_id, files):
-        task = self.task(task_id)
-        number = open_pr(
+        """Open a PR on the Task's branch, as an execute Session would."""
+        return open_pr(
             self.github,
             self.services.github,
             REPO,
@@ -178,22 +182,6 @@ class Dev:
             self.get(DevTaskRow, task_id).branch,
             files,
         )
-        with self.tx() as db:
-            append(
-                db,
-                TaskPrRecorded(
-                    task_id=task_id,
-                    pr_number=number,
-                    pr_url=f"https://github.com/{REPO}/pull/{number}",
-                ),
-                FactContext(
-                    principal="core:work",
-                    app="development",
-                    project_id=task.project_id,
-                    task_id=task_id,
-                ),
-            )
-        return number
 
     # Reads
 

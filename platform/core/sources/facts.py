@@ -4,32 +4,31 @@ from pydantic import PrivateAttr
 
 from core.history import FactPayload
 from core.route import Request
-from core.sources.readers.github import PrRead  # noqa: TC001 (private attr type)
+from core.sources.readers import ItemBatch
 
 type TrustLevel = Literal["internal", "trusted", "unknown"]
-type ItemKind = Literal[
-    "pr_comment", "review_comment", "review", "pr_merged", "pr_closed"
-]
+type ChannelBatch = tuple[str, ItemBatch]
 
 
 class SweepRequested(Request):
-    """Read every open pull request for new items.
+    """Read every installed app's readers for new items.
 
-    The route's validator reads GitHub before the transaction writes and keeps
-    what it read on this object, unlogged: the `ItemArrived` Facts record it.
+    The route's validator reads the channels before the transaction writes and
+    keeps what it read on this object, unlogged: the `ItemArrived` Facts record
+    it. Each batch is paired with the channel its reader reads.
     """
 
-    _reads: list[PrRead] | None = PrivateAttr(default=None)
+    _reads: list[ChannelBatch] | None = PrivateAttr(default=None)
 
-    def with_reads(self, reads: list[PrRead]) -> Self:
-        """Return a copy carrying what the open pull requests held."""
+    def with_reads(self, reads: list[ChannelBatch]) -> Self:
+        """Return a copy carrying what the readers found."""
         copy = self.model_copy()
         copy._reads = reads  # noqa: SLF001 (a copy of this class)
         return copy
 
     @property
-    def reads(self) -> list[PrRead] | None:
-        """What the open pull requests held, if read before routing."""
+    def reads(self) -> list[ChannelBatch] | None:
+        """What the readers found, if read before routing."""
         return self._reads
 
 
@@ -43,10 +42,10 @@ class ItemArrived(FactPayload):
     """An item arrived; its id is this Fact's id, so the payload omits it."""
 
     channel: str
-    kind: ItemKind
+    kind: str
     external_id: str
-    project_id: int
-    task_id: int
+    project_id: int | None
+    task_id: int | None
     originator: str
     verified: bool
     trust_level: TrustLevel

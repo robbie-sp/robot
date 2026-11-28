@@ -79,14 +79,14 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
         )
     router = Router(Policy())
     inbox.register(router, apps, front_door, work.project_is_active)
-    work.register(router, github)
+    work.register(router)
     github_tool.register(router, github, config.merge_method, config.core_repo)
-    sources.register(router, github)
     register_route(router)
 
     services = Services(
         config, make_engine(db_path), Bus(), router, github, apps, front_door
     )
+    sources.register(router, sources.installed_readers(apps), services)
     router.register(CoreRestartRequested, _restart_core_handler(services))
     with services.transaction() as db:
         for installed in apps.values():
@@ -131,6 +131,7 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
             services.bus,
             services.router,
             config.github_sweep_minutes,
+            sources.installed_readers(services.apps),
         ),
         notifier=notifier,
         app=create_app(services, notifier, subscribers.stopped),

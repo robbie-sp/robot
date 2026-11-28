@@ -43,15 +43,16 @@ def test_project_and_task_rows_follow_the_log(dev):
     assert dev_task_fields(dev, task_id) == accepted
 
     number = dev.open_pr(task_id, {"docs/one.md": "one\n"})
+    assert dev_task_fields(dev, task_id) == accepted
+
+    dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
+    dev.drive()
     pr_open = accepted | {
         "pr_number": number,
         "pr_url": f"https://github.com/{REPO}/pull/{number}",
         "pr_state": "open",
     }
     assert dev_task_fields(dev, task_id) == pr_open
-
-    dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
-    dev.drive()
     dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["bad"]))
     dev.drive()
     assert dev_task_fields(dev, task_id) == pr_open | {"validate_failures": 1}

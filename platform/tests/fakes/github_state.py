@@ -120,6 +120,13 @@ class FakeGitHub:
         with self._locked() as state:
             state["repos"][repo]["prs"][str(number)]["state"] = "closed"
 
+    def report_rename(self, repo: str, number: int, old: str, new: str) -> None:
+        """Make a pull request's file list report only `old` renamed to `new`."""
+        with self._locked() as state:
+            state["repos"][repo]["prs"][str(number)]["files"] = [
+                {"filename": new, "previous_filename": old}
+            ]
+
     def refuse_next_merge(self, error: str) -> None:
         """Make the next `gh pr merge` fail with `error`, leaving the PR open."""
         with self._locked() as state:

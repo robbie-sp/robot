@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Self
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from sqlalchemy import select
 
+from core.tools.github import GitHubError
 from core.work import (
     ProjectRow,
     StepRow,
@@ -13,10 +14,12 @@ from core.work import (
 from core.work.sessions.app import BaseOutcome, OutcomeInvalid, SessionSpec
 from development.context import design_doc_path, render_context
 from development.models import DevProjectRow, DevTaskRow
-from development.outcomes import ProjectPlanOutcome, outcome_model
+from development.outcomes import ExecuteOutcome, ProjectPlanOutcome, outcome_model
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+    from core.tools.github import GitHubTool
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 
@@ -80,7 +83,14 @@ def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
 
 
 class DevelopmentSessions:
-    """The Development app's Sessions: prompts, context and outcome models."""
+    """The Development app's Sessions: prompts, context and outcome models.
+
+    `github` checks the PR an execute Step reports. Core builds the app's
+    Manager, which sets it (`Development.manager`), before any Session runs.
+    """
+
+    def __init__(self, github: GitHubTool | None = None) -> None:
+        self.github = github
 
     def spec(
         self,
@@ -148,4 +158,32 @@ class DevelopmentSessions:
             errors = plan_change_errors(db, step.project_id, outcome.plan_change)
             if errors:
                 raise OutcomeInvalid("; ".join(errors))
+        if (
+            isinstance(outcome, ExecuteOutcome)
+            and outcome.status != "failed"
+            and outcome.pr_number is not None
+        ):
+            outcome.pr_url = self._open_pr_url(db, step, outcome.pr_number)
         return outcome
+
+    def _open_pr_url(self, db: Session, step: StepRow, number: int) -> str:
+        """Return the URL of PR `number`, if it is open on the Step's Task branch.
+
+        Raise `OutcomeInvalid` if it is not, or if GitHub fails to say.
+        """
+        if self.github is None:
+            msg = "Development's Sessions have no GitHub Tool: no Manager was built"
+            raise RuntimeError(msg)
+        task = db.get_one(TaskRow, step.task_id)
+        branch = db.get_one(DevTaskRow, task.id).branch
+        repo = db.get_one(DevProjectRow, task.project_id).repo
+        not_found = f"PR #{number} not found on branch {branch}"
+        try:
+            pr = self.github.pr_view(repo, number)
+        except GitHubError as exc:
+            msg = f"{not_found}: {exc}"
+            raise OutcomeInvalid(msg) from exc
+        if pr.state != "open" or pr.head_ref != branch:
+            msg = f"{not_found} (#{number} is {pr.state}, on {pr.head_ref})"
+            raise OutcomeInvalid(msg)
+        return pr.url

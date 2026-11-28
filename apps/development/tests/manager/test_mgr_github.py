@@ -2,7 +2,13 @@ from manager_support import REPO, plan_done
 
 from core.history import FactContext, append
 from core.sources import ItemArrived
-from core.work import TaskAbandonRequested, TaskCompleteRequested
+from core.tools.github import GitHubError, PrCloseFailed, PrCloseRequested
+from core.work import (
+    ProjectAbandonRequested,
+    TaskAbandonRequested,
+    TaskCompleteRequested,
+)
+from development.models import DevTaskRow
 from development.steps import StepInput
 
 
@@ -68,9 +74,11 @@ def test_merged_on_github_completes_task(dev):
     assert dev.note(note.id).state == "cleared"
     assert dev.task(t.id).state == "done"
     (request,) = dev.payloads("TaskCompleteRequested")
-    assert request == TaskCompleteRequested(
-        task_id=t.id, pr_number=t.pr_number, touched_core=True
-    )
+    assert request == TaskCompleteRequested(task_id=t.id)
+    (merged,) = [n for n in dev.notes(kind="info") if n.title == "Merged: One"]
+    assert f"PR #{t.pr_number} was merged." in merged.body_md
+    restart = dev.open_note(kind="decide")
+    assert restart.title.startswith("Core changed")
 
 
 def test_merged_item_after_core_merge_ignored(dev):
@@ -78,6 +86,7 @@ def test_merged_item_after_core_merge_ignored(dev):
     dev.answer(dev.open_note(task_id=t.id, kind="review").id, "approve")
     dev.drive()
     assert dev.task(t.id).state == "done"
+    completions = len(dev.payloads("TaskCompleteRequested"))
     before = dev.last_fact_id()
 
     with dev.tx() as db:
@@ -107,7 +116,7 @@ def test_merged_item_after_core_merge_ignored(dev):
         )
     dev.drive()
 
-    assert dev.payloads("TaskCompleteRequested") == []
+    assert len(dev.payloads("TaskCompleteRequested")) == completions
     assert dev.last_fact_id() == before + 1
 
 
@@ -149,3 +158,58 @@ def test_comment_during_project_plan_step_reruns_execute(dev):
     assert (step.kind, step.state) == ("execute", "pending")
     (comment,) = StepInput.from_json(step.input).comments
     assert comment.body == "rename foo"
+
+
+def test_abandoning_a_task_with_open_pr_closes_it(dev):
+    t = dev.task_at_merge_gate()
+
+    dev.answer(dev.open_note(task_id=t.id, kind="review").id, "abandon_task")
+    dev.drive()
+
+    assert dev.task(t.id).state == "abandoned"
+    ((row, request),) = dev.facts("PrCloseRequested")
+    assert request == PrCloseRequested(repo=REPO, pr_number=t.pr_number)
+    assert (row.project_id, row.task_id) == (t.project_id, t.id)
+    assert dev.github.pr(REPO, t.pr_number)["state"] == "closed"
+    assert dev.get(DevTaskRow, t.id).pr_state == "closed"
+
+
+def test_abandoning_by_plan_change_or_project_closes_prs(dev):
+    t = dev.task_at_merge_gate()
+
+    dev.owner(ProjectAbandonRequested(project_id=t.project_id, reason="stop"))
+    dev.drive()
+
+    (request,) = dev.payloads("PrCloseRequested")
+    assert request == PrCloseRequested(repo=REPO, pr_number=t.pr_number)
+    assert dev.github.pr(REPO, t.pr_number)["state"] == "closed"
+
+
+def test_abandoning_a_task_without_pr_closes_nothing(dev):
+    project_id = dev.project_with_tasks("One")
+    (one,) = dev.build_tasks(project_id)
+
+    dev.owner(TaskAbandonRequested(task_id=one.id, reason="Not needed"))
+    dev.drive()
+
+    assert dev.payloads("PrCloseRequested") == []
+
+
+def test_close_failure_raises_info_note(dev, monkeypatch):
+    t = dev.task_at_merge_gate()
+
+    def github_down(*_args):
+        msg = "gh: HTTP 502 Bad Gateway"
+        raise GitHubError(msg)
+
+    monkeypatch.setattr(dev.services.github, "pr_close", github_down)
+    dev.answer(dev.open_note(task_id=t.id, kind="review").id, "abandon_task")
+    dev.drive()
+
+    assert dev.runner.stopped == {}
+    assert dev.task(t.id).state == "abandoned"
+    (failed,) = dev.payloads("PrCloseFailed")
+    assert isinstance(failed, PrCloseFailed)
+    info = dev.open_note(kind="info", task_id=t.id)
+    assert info.title == f"Closing PR #{t.pr_number} failed"
+    assert "HTTP 502" in info.body_md

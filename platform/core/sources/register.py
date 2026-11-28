@@ -2,18 +2,17 @@ from typing import TYPE_CHECKING
 
 from core.history import append, ctx_of
 from core.sources.facts import ItemsHandled, ItemsMarkHandledRequested, SweepRequested
-from core.sources.sweep import (
-    SOURCES_PRINCIPAL,
-    read_open_prs,
-    record_items,
-)
+from core.sources.sweep import SOURCES_PRINCIPAL, read_all, record_items
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.orm import Session
 
     from core.history import FactRow
     from core.route import Request, Router, Validator
-    from core.tools.github import GitHubTool
+    from core.services import Services
+    from core.sources.readers import Reader
 
 
 def _sweep_request(request: Request) -> SweepRequested:
@@ -23,11 +22,13 @@ def _sweep_request(request: Request) -> SweepRequested:
     return request
 
 
-def _make_read_before_writing(tool: GitHubTool) -> Validator:
-    """Read GitHub while the transaction has not yet written: no lock is held."""
+def _make_read_before_writing(
+    readers: Sequence[Reader], services: Services
+) -> Validator:
+    """Read every reader while the transaction has not yet written: no lock is held."""
 
     def read(db: Session, request: Request) -> Request:
-        return _sweep_request(request).with_reads(read_open_prs(db, tool))
+        return _sweep_request(request).with_reads(read_all(db, readers, services))
 
     return read
 
@@ -51,11 +52,11 @@ def _mark_handled(db: Session, row: FactRow, request: Request) -> None:
     )
 
 
-def register(router: Router, tool: GitHubTool) -> None:
-    """Register the handlers that sweep GitHub and mark items handled."""
+def register(router: Router, readers: Sequence[Reader], services: Services) -> None:
+    """Register the handlers that sweep `readers` and mark items handled."""
     router.register(
         SweepRequested,
         _record_sweep,
-        validate=_make_read_before_writing(tool),
+        validate=_make_read_before_writing(readers, services),
     )
     router.register(ItemsMarkHandledRequested, _mark_handled)

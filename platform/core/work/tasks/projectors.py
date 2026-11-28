@@ -13,7 +13,6 @@ from core.work.tasks.facts import (
     TaskEdited,
     TaskMoved,
     TaskPlanAccepted,
-    TaskPrRecorded,
     TaskUnblocked,
 )
 from core.work.tasks.models import TaskRow
@@ -52,8 +51,6 @@ def _task_created(db: Session, row: FactRow, payload: TaskCreated) -> None:
             consecutive_failures=0,
             validate_failures=0,
             branch=None,
-            pr_number=None,
-            pr_url=None,
         )
     )
     touch_activity(db, payload.project_id, row.at)
@@ -112,12 +109,6 @@ def _task_plan_accepted(db: Session, row: FactRow, payload: TaskPlanAccepted) ->
     _task(db, row, payload.task_id).validate_failures = 0
 
 
-def _task_pr_recorded(db: Session, row: FactRow, payload: TaskPrRecorded) -> None:
-    task = _task(db, row, payload.task_id)
-    task.pr_number = payload.pr_number
-    task.pr_url = payload.pr_url
-
-
 def _task_completed(db: Session, row: FactRow, payload: TaskCompleted) -> None:
     _task(db, row, payload.task_id).state = "done"
 
@@ -130,5 +121,4 @@ register_projector(TaskActivated, _task_activated)
 register_projector(TaskBlocked, _task_blocked)
 register_projector(TaskUnblocked, _task_unblocked)
 register_projector(TaskPlanAccepted, _task_plan_accepted)
-register_projector(TaskPrRecorded, _task_pr_recorded)
 register_projector(TaskCompleted, _task_completed)

@@ -8,15 +8,10 @@ from core.wiring import build_services
 from core.work import register
 
 
-class NoGitHub:
-    def pr_close(self, repo, number):
-        pytest.fail("no PR is closed in these tests")
-
-
 @pytest.fixture
 def router():
     router = Router(Policy())
-    register(router, NoGitHub())
+    register(router)
     return router
 
 

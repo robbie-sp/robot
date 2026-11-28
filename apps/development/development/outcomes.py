@@ -43,7 +43,12 @@ class TaskPlanOutcome(BaseOutcome):
 
 
 class ExecuteOutcome(BaseOutcome):
-    """An execute Step's outcome: the open PR."""
+    """An execute Step's outcome: the open PR.
+
+    `pr_url` is not the agent's to write: `parse_outcome` sets it from GitHub.
+    """
+
+    pr_url: str | None = None
 
     @model_validator(mode="after")
     def _done_fields(self) -> Self:

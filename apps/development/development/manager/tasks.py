@@ -17,7 +17,7 @@ from core.work import (
     TaskRow,
 )
 from development.manager import github, schedule
-from development.manager.notes import info_note, restart_note
+from development.manager.notes import info_note
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow
@@ -27,7 +27,7 @@ from development.steps import StepInput
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from core.tools.github import PrMergeFailed
+    from core.tools.github import PrMerged, PrMergeFailed
     from development.manager.manager import Manager
 
 TASK_COMPLETED = "Task completed"
@@ -138,13 +138,22 @@ def _complete_or_replan(manager: Manager, db: Session, project_id: int) -> None:
         start_project_plan(manager, db, project_id)
 
 
-def task_completed(
-    manager: Manager, db: Session, _fact: FactRow, completed: TaskCompleted
-) -> None:
-    """Tidy up; report the merge; offer a restart; complete or revisit the Project.
+def pr_merged(manager: Manager, db: Session, fact: FactRow, merged: PrMerged) -> None:
+    """Complete the Task whose PR Core merged."""
+    task = db.get_one(TaskRow, fact.task_id)
+    github.complete_merged(
+        manager, db, task, merged.pr_number, touched_core=merged.touched_core
+    )
 
-    Only the Task's review, steer and decide Notes are cleared: Info Notes, such
-    as the act_and_report "Merging" Note, stay open.
+
+def task_completed(
+    manager: Manager, db: Session, fact: FactRow, completed: TaskCompleted
+) -> None:
+    """Tidy up, then complete or revisit the Project.
+
+    Only the Task's review, steer and decide Notes raised before it completed
+    are cleared: the "Merged" and restart Notes raised with its completion, and
+    Info Notes such as the act_and_report "Merging" Note, stay open.
     """
     task = db.get_one(TaskRow, completed.task_id)
     manager.withdraw_held(db, TASK_COMPLETED, task_id=task.id)
@@ -153,27 +162,17 @@ def task_completed(
         TASK_COMPLETED,
         project_id=task.project_id,
         task_id=task.id,
+        raised_before=fact.id,
         kinds=("review", *AWAITING_ANSWER_KINDS),
     )
-    manager.note(
-        db,
-        info_note(
-            f"Merged: {task.title}",
-            f"PR #{completed.pr_number} was merged.",
-            project_id=task.project_id,
-            task_id=task.id,
-        ),
-    )
-    if completed.touched_core:
-        manager.note(db, restart_note(task))
     _complete_or_replan(manager, db, task.project_id)
 
 
 def merge_failed(
-    manager: Manager, db: Session, _fact: FactRow, failed: PrMergeFailed
+    manager: Manager, db: Session, fact: FactRow, failed: PrMergeFailed
 ) -> None:
     """Execute again, with the error, after a failed merge."""
-    task = db.get_one(TaskRow, failed.task_id)
+    task = db.get_one(TaskRow, fact.task_id)
     manager.unblock_if_blocked(db, task.id)
     manager.start_step(
         db, "execute", task.project_id, task.id, StepInput(merge_error=failed.error)
@@ -183,15 +182,17 @@ def merge_failed(
 def task_abandoned(
     manager: Manager, db: Session, fact: FactRow, abandoned: TaskAbandoned
 ) -> None:
-    """Tidy up after an abandoned Task; revisit the plan or complete the Project.
+    """Close the Task's open PR; tidy up; revisit the plan or complete the Project.
 
-    Only a `TaskAbandonRequested` counts: Tasks abandoned by a plan change or
-    with their Project are covered by those Facts' own reactions. Notes raised
-    after the abandonment (such as "PR closed on GitHub") stay open.
+    Every abandonment closes the PR. Only a `TaskAbandonRequested` counts for
+    the rest: Tasks abandoned by a plan change or with their Project are
+    covered by those Facts' own reactions. Notes raised after the abandonment
+    (such as "PR closed on GitHub") stay open.
     """
+    task = db.get_one(TaskRow, abandoned.task_id)
+    github.close_open_pr(manager, db, task)
     if db.get_one(FactRow, fact.request_id).type != TaskAbandonRequested.__name__:
         return
-    task = db.get_one(TaskRow, abandoned.task_id)
     manager.withdraw_held(db, TASK_ABANDONED, task_id=task.id)
     manager.clear_open_notes(
         db,

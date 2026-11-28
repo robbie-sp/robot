@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from core.registry.apps import InstalledApp
     from core.registry.manifest import Manifest
     from core.services import Services
+    from core.sources import Reader
     from core.work.sessions.app import SessionApp
 
 
@@ -40,7 +41,7 @@ class AppRuntime(Protocol):
 
     config_model: ClassVar[type[BaseModel]]
     sessions: SessionApp
-    readers: Sequence[object]
+    readers: Sequence[Reader]
 
     def __init__(self, config: BaseModel) -> None:
         """Build the runtime from the app's validated config."""

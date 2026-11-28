@@ -17,6 +17,6 @@ def tool(tmp_path, fake_github):
 @pytest.fixture
 def router(tool):
     router = Router(Policy())
-    work.register(router, tool)
+    work.register(router)
     github.register(router, tool, "squash", REPO)
     return router

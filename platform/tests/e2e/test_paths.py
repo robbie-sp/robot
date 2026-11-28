@@ -163,7 +163,7 @@ async def test_restart_recovery(start_core):
 async def test_pr_closed_on_github(start_core):
     async with start_core(one_task_scenario()) as cut:
         pr_note = await reach_pr_note(cut)
-        number = await cut.read(lambda db: task(db, "Task one").pr_number)
+        number = await cut.pr_number("Task one")
         cut.github.close_on_github(REPO, number)
         await cut.sweep()
         await cut.wait_for(lambda db: task(db, "Task one").state == "abandoned")

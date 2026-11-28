@@ -60,7 +60,7 @@ class GitHubTool(Protocol):
         ...
 
     def pr_files(self, repo: str, number: int) -> list[str]:
-        """Return the paths pull request `number` changes."""
+        """Return the paths pull request `number` changes, renames' old paths too."""
         ...
 
     def pr_merge(self, repo: str, number: int, method: str) -> None:

@@ -5,6 +5,7 @@ import signal
 import sys
 import time
 from pathlib import Path
+from typing import Any, cast
 
 from session_support import FAKE_PI, write_scenario
 
@@ -273,3 +274,43 @@ async def test_shutdown_kills_grandchild_holding_stdout(tmp_path, monkeypatch):
     assert result.settled
     assert result.error is None
     assert gone
+
+
+class ScriptedPi:
+    """Stands in for pi's protocol: replays `records`, keeps what was sent."""
+
+    def __init__(self, records):
+        self.records = asyncio.Queue()
+        for record in records:
+            self.records.put_nowait(record)
+        self.sent = []
+
+    async def send(self, command):
+        self.sent.append(command)
+
+
+async def test_unexpected_stats_shape_leaves_stats_unknown():
+    """pi's stats may change shape; that must not fail the Session or Core."""
+    shapes = [
+        {"tokens": 5, "cost": "?"},
+        {},
+        {"tokens": {"total": "many"}, "cost": None},
+        [1, 2],
+    ]
+    for data in shapes:
+        pi = ScriptedPi(
+            [
+                {"type": "agent_settled", "aborted": False},
+                {"type": "response", "id": "s1", "success": True, "data": data},
+            ]
+        )
+        progress = pi_harness._Progress()
+
+        await pi_harness._converse(cast("Any", pi), "go", progress)
+
+        assert (progress.settled, progress.tokens, progress.cost_usd) == (
+            True,
+            None,
+            None,
+        )
+        assert progress.error is None

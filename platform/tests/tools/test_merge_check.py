@@ -3,11 +3,17 @@
 import pytest
 from github_support import open_pr
 from sqlalchemy import select
-from work_support import MANAGER, add_tasks, append_fact, create_project, start_step
+from work_support import (
+    MANAGER,
+    add_tasks,
+    append_fact,
+    create_project,
+    seed_levels,
+    start_step,
+)
 
 from core.db import transaction
 from core.history import FactRow
-from core.policy import seed
 from core.route import RequestRow
 from core.tools.github import GitHubError, MergeRequestMismatch, PrMergeRequested
 from core.work import TaskPrRecorded
@@ -36,7 +42,7 @@ def pr_task(tmp_path, engine, router, tool, fake_github):
             project_id,
             task_id,
         )
-        seed(
+        seed_levels(
             db,
             "development",
             {"merge_pr": "act_silently", "merge_platform_pr": "always_ask"},

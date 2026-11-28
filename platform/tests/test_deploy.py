@@ -26,7 +26,7 @@ def test_unit_restarts_always_and_runs_core() -> None:
     assert service["Restart"] == "always"
     assert service["RestartSec"] == "2"
     assert "python -m core" in service["ExecStart"]
-    assert service["ExecStart"] == "%h/.local/bin/uv run python -m core"
+    assert service["ExecStart"] == "%h/.local/bin/uv run --frozen python -m core"
     assert "--project" not in service["ExecStart"]
     assert service["WorkingDirectory"] == "%h/robot-core"
     assert service["Environment"] == (
@@ -79,17 +79,18 @@ def test_install_script_writes_loadable_default_config() -> None:
 
 def test_install_script_syncs_exactly_as_restart_does() -> None:
     restart_source = (REPO_ROOT / "platform/core/client/restart.py").read_text()
-    assert 'subprocess.run(["uv", "sync"], cwd=checkout_dir, check=True)' in (
-        restart_source
+    assert (
+        'subprocess.run(["uv", "sync", "--frozen"], cwd=checkout_dir, check=True)'
+        in restart_source
     )
-    assert "\nuv sync\n" in INSTALL_SCRIPT.read_text()
+    assert "\nuv sync --frozen\n" in INSTALL_SCRIPT.read_text()
 
 
 def test_install_script_covers_every_install_step() -> None:
     script = INSTALL_SCRIPT.read_text()
     for expected in (
         "https://github.com/robbie-sp/robot.git",
-        "uv sync",
+        "uv sync --frozen",
         "npm ci",
         "npm run build",
         "systemctl --user daemon-reload",
@@ -129,4 +130,7 @@ def test_install_script_sed_renders_discovered_uv_path() -> None:
     rendered = configparser.ConfigParser(interpolation=None, strict=False)
     rendered.optionxform = str  # type: ignore[assignment,method-assign]
     rendered.read_string(result.stdout)
-    assert rendered["Service"]["ExecStart"] == "/opt/tools/bin/uv run python -m core"
+    assert (
+        rendered["Service"]["ExecStart"]
+        == "/opt/tools/bin/uv run --frozen python -m core"
+    )

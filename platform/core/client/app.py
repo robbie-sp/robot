@@ -40,8 +40,11 @@ from core.inbox import (
     NoteRow,
 )
 from core.policy import ScopeDenied
+from core.route import RequestNotHeld
 from core.sources import SweepRequested
+from core.tools.github import GitHubError
 from core.work import (
+    PlanChangeInvalid,
     ProjectAbandonRequested,
     ProjectRow,
     TaskAbandonRequested,
@@ -72,6 +75,9 @@ ERROR_STATUS: dict[type[Exception], int] = {
     ScopeDenied: 403,
     NoteNotOpen: 409,
     TaskNotOpen: 409,
+    PlanChangeInvalid: 409,
+    RequestNotHeld: 409,
+    GitHubError: 502,
 }
 
 

@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
 from core.history import FactContext, append
-from core.policy import seed
+from core.policy import AutonomyRow
 from core.work import (
     CreateOp,
     PlanChange,
@@ -48,9 +48,20 @@ def start_step(
     return db.scalars(select(StepRow.id).order_by(StepRow.id.desc())).first()
 
 
+def seed_levels(db, app, levels):
+    """Insert rows for the gates without one, at any level, past Policy's floor.
+
+    Like `seed`, a gate that already has a row keeps its level.
+    """
+    for gate, level in levels.items():
+        if db.get(AutonomyRow, (app, gate)) is None:
+            db.add(AutonomyRow(app=app, gate=gate, level=level, pinned=False))
+    db.flush()
+
+
 def apply_plan(db, router, project_id, change):
     """Apply a plan change at act_silently, under a fresh Project plan Step."""
-    seed(db, "development", {"change_project_plan": "act_silently"})
+    seed_levels(db, "development", {"change_project_plan": "act_silently"})
     step_id = start_step(db, router, project_id)
     router.submit(
         db,

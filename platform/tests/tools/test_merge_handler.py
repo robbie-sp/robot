@@ -5,12 +5,12 @@ from work_support import (
     add_tasks,
     append_fact,
     create_project,
+    seed_levels,
     start_step,
 )
 
 from core.db import transaction
 from core.history import FactRow, payload_of
-from core.policy import seed
 from core.tools.github import (
     PrMerged,
     PrMergeFailed,
@@ -75,7 +75,7 @@ def test_merge_handler_success(tmp_path, engine, router, tool, fake_github):
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
         start_step(db, router, project_id, task_id=task_id)
-        seed(db, "development", {"merge_pr": "act_silently"})
+        seed_levels(db, "development", {"merge_pr": "act_silently"})
         number = record_pr(
             db, fake_github, tool, tmp_path, task_id, {"apps/x.py": "x = 1\n"}
         )
@@ -106,7 +106,7 @@ def test_merge_handler_failure(tmp_path, engine, router, tool, fake_github):
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
         start_step(db, router, project_id, task_id=task_id)
-        seed(db, "development", {"merge_pr": "act_silently"})
+        seed_levels(db, "development", {"merge_pr": "act_silently"})
         number = record_pr(db, fake_github, tool, tmp_path, task_id, {"x.txt": "x"})
         fake_github.refuse_next_merge("merge conflict in x.txt")
 
@@ -136,7 +136,7 @@ def test_merge_request_resets_validate_failures(
         )
         task = db.get_one(TaskRow, task_id)
         assert task.validate_failures == 1
-        seed(db, "development", {"merge_pr": "always_ask"})
+        seed_levels(db, "development", {"merge_pr": "always_ask"})
 
         outcome = router.submit(db, request(task_id, number), MANAGER)
 

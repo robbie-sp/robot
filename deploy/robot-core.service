@@ -5,7 +5,7 @@ Wants=network-online.target
 
 [Service]
 WorkingDirectory=%h/robot-core
-ExecStart=%h/.local/bin/uv run python -m core
+ExecStart=%h/.local/bin/uv run --frozen python -m core
 Restart=always
 RestartSec=2
 EnvironmentFile=-%h/.config/robot/env

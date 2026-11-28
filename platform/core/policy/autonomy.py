@@ -24,17 +24,22 @@ def has_verification_set(app: str, gate: str) -> bool:  # noqa: ARG001
 
 
 def seed(db: Session, app: str, defaults: Mapping[str, Level]) -> None:
-    """Insert the missing autonomy rows; a pinned gate is forced to `always_ask`."""
+    """Insert the missing autonomy rows; existing rows are left as they are.
+
+    A pinned gate, or one without a verification set, is seeded at
+    `always_ask` whatever its default.
+    """
     existing = set(db.scalars(select(AutonomyRow.gate).where(AutonomyRow.app == app)))
     for gate, default in defaults.items():
         if gate in existing:
             continue
         pinned = gate in PINNED_GATES
+        floored = pinned or not has_verification_set(app, gate)
         db.add(
             AutonomyRow(
                 app=app,
                 gate=gate,
-                level="always_ask" if pinned else default,
+                level="always_ask" if floored else default,
                 pinned=pinned,
             )
         )

@@ -11,6 +11,9 @@ from core.client.app import HELLO, create_app
 from core.client.openapi import schema_json
 from core.history import FactContext, FactRow
 from core.inbox import NoteClearRequested, NoteRaiseRequested, NoteResponse, NoteRow
+from core.route import RequestNotHeld
+from core.tools.github import GitHubError
+from core.work import PlanChangeInvalid
 
 BASE_URL = "http://127.0.0.1:8765"
 WS_URL = "ws://127.0.0.1:8765/api/ws"
@@ -161,6 +164,25 @@ async def test_core_restart_endpoint(api, core, monkeypatch):
     assert r.status_code == 200
     assert len(calls) == 1
     assert "CoreRestartRequested" in fact_types(core)
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [(PlanChangeInvalid, 409), (RequestNotHeld, 409), (GitHubError, 502)],
+)
+async def test_owner_facing_errors_have_a_status_and_message(
+    api, core, monkeypatch, error, status
+):
+    def refuse(*_args):
+        msg = f"{error.__name__} says why"
+        raise error(msg)
+
+    monkeypatch.setattr(core.services.router, "submit", refuse)
+
+    response = await api.post("/api/sources/github/sweep")
+
+    assert response.status_code == status
+    assert response.json() == {"detail": f"{error.__name__} says why"}
 
 
 async def test_health_reports_stopped_subscribers(api, core):

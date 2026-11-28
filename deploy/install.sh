@@ -24,7 +24,7 @@ else
 fi
 
 cd "$CHECKOUT"
-uv sync
+uv sync --frozen
 (cd platform/ui && npm ci && npm run build)
 
 if [ ! -f "$CONFIG_FILE" ]; then

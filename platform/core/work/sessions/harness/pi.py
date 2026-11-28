@@ -97,6 +97,25 @@ class _Progress:
     error: str | None = None
 
 
+def _session_stats(data: object) -> tuple[int | None, float | None]:
+    """Read tokens and cost from `get_session_stats` data; None where unexpected.
+
+    The stats are informational, so a change in pi's shape must not fail the
+    Session.
+    """
+    if not isinstance(data, dict):
+        return None, None
+    tokens = data.get("tokens")
+    total = tokens.get("total") if isinstance(tokens, dict) else None
+    cost = data.get("cost")
+    return (
+        total if isinstance(total, int) and not isinstance(total, bool) else None,
+        float(cost)
+        if isinstance(cost, int | float) and not isinstance(cost, bool)
+        else None,
+    )
+
+
 async def _converse(pi: _Protocol, prompt: str, progress: _Progress) -> None:
     """Send the prompt and follow the run until settled and stats are read."""
     await pi.send({"id": "p1", "type": "prompt", "message": prompt})
@@ -113,8 +132,7 @@ async def _converse(pi: _Protocol, prompt: str, progress: _Progress) -> None:
                 progress.aborted = aborted
                 await pi.send({"id": "s1", "type": "get_session_stats"})
             case {"type": "response", "id": "s1", "success": True, "data": data}:
-                progress.tokens = data["tokens"]["total"]
-                progress.cost_usd = data["cost"]
+                progress.tokens, progress.cost_usd = _session_stats(data)
                 return
             case {"type": "response", "id": "s1"}:
                 return

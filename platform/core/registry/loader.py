@@ -25,7 +25,11 @@ def load_manifests(apps_dir: Path) -> list[Manifest]:
 
 
 def install(db: Session, manifest: Manifest) -> None:
-    """Record the app and seed its policy on first install; later only the hash."""
+    """Record the app, or update its hash; seed policy for any gate without a row.
+
+    Rows already seeded keep their level, so a gate added to the manifest later
+    gets its row and the owner's settings stay.
+    """
     manifest_hash = hashlib.sha256(
         manifest.model_dump_json().encode(),
     ).hexdigest()
@@ -34,9 +38,9 @@ def install(db: Session, manifest: Manifest) -> None:
         db.add(
             AppRow(name=manifest.name, lifecycle="live", manifest_hash=manifest_hash)
         )
-        policy.seed(db, manifest.name, manifest.policy_defaults)
     else:
         app.manifest_hash = manifest_hash
+    policy.seed(db, manifest.name, manifest.policy_defaults)
     db.flush()
 
 

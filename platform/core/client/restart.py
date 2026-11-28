@@ -46,7 +46,7 @@ def _build_ui(ui_dir: Path) -> None:
 def update(checkout_dir: Path) -> None:
     """Pull Core's checkout, sync its dependencies and build the UI."""
     subprocess.run(["git", "pull", "--ff-only"], cwd=checkout_dir, check=True)
-    subprocess.run(["uv", "sync"], cwd=checkout_dir, check=True)
+    subprocess.run(["uv", "sync", "--frozen"], cwd=checkout_dir, check=True)
     ui_dir = checkout_dir / "platform" / "ui"
     subprocess.run(["npm", "ci"], cwd=ui_dir, check=True)
     _build_ui(ui_dir)

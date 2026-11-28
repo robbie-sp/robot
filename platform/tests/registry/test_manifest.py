@@ -122,3 +122,17 @@ def test_platform_gate_pinned_after_install(engine):
         assert row.level == "always_ask"
         with pytest.raises(PolicyRefused):
             set_level(db, "development", "merge_platform_pr", "act_silently")
+
+
+def test_install_seeds_gates_added_to_the_manifest_later(engine):
+    m = development()
+    with transaction(engine) as db:
+        install(db, m)
+        db.get_one(AutonomyRow, ("development", "merge_pr")).level = "act_silently"
+    data = manifest_data()
+    data["gates"].append("deploy_docs")
+    data["policy_defaults"]["deploy_docs"] = "always_ask"
+    with transaction(engine) as db:
+        install(db, Manifest.model_validate(data))
+        assert level(db, "development", "deploy_docs") == "always_ask"
+        assert level(db, "development", "merge_pr") == "act_silently"

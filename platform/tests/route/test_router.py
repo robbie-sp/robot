@@ -1,5 +1,6 @@
 import pytest
 from sqlalchemy import select
+from work_support import seed_levels
 
 from core.db import transaction
 from core.history import FactContext, FactPayload, FactRow, append, ctx_of, payload_of
@@ -144,7 +145,7 @@ def test_decline_and_withdraw_require_held(engine, router):
 
 def test_act_and_report_allowed_with_level(engine, router):
     with transaction(engine) as db:
-        seed(db, "development", {"merge_pr": "act_and_report"})
+        seed_levels(db, "development", {"merge_pr": "act_and_report"})
         assert router.submit(db, GatedRequested(), MANAGER) == "allowed"
         allowed = db.scalars(
             select(FactRow).where(FactRow.type == "RequestAllowed")
@@ -241,7 +242,7 @@ def test_validator_normalises_before_policy_decides(engine, router, monkeypatch)
 
     router.register(ChosenGateRequested, handle, validate=validate)
     with transaction(engine) as db:
-        seed(
+        seed_levels(
             db,
             "development",
             {"merge_pr": "act_silently", "merge_platform_pr": "always_ask"},

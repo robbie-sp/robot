@@ -43,7 +43,7 @@ def test_update_pulls_syncs_and_builds_the_ui_into_a_temp_dir(tmp_path, monkeypa
     *before_build, (build, build_cwd) = calls
     assert before_build == [
         (["git", "pull", "--ff-only"], tmp_path),
-        (["uv", "sync"], tmp_path),
+        (["uv", "sync", "--frozen"], tmp_path),
         (["npm", "ci"], ui),
     ]
     assert build[:4] == ["npm", "run", "build", "--"]

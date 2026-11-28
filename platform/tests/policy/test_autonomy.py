@@ -70,3 +70,17 @@ def test_decide(engine):
         assert owner.outcome == "allow"
         with pytest.raises(ScopeDenied):
             policy.decide(db, "owner", "development", "NoteClearRequested", None)
+
+
+def test_seed_clamps_defaults_above_the_floor(engine):
+    """A manifest cannot seed a gate above always_ask without a verification set."""
+    with transaction(engine) as db:
+        seed(db, "development", {"merge_pr": "act_silently"})
+        assert level(db, "development", "merge_pr") == "always_ask"
+
+
+def test_seed_keeps_defaults_with_a_verification_set(engine, monkeypatch):
+    monkeypatch.setattr("core.policy.autonomy.has_verification_set", lambda *_: True)
+    with transaction(engine) as db:
+        seed(db, "development", {"merge_pr": "act_and_report"})
+        assert level(db, "development", "merge_pr") == "act_and_report"

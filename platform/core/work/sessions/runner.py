@@ -2,6 +2,7 @@ import asyncio
 import json
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
+from uuid import uuid4
 
 from sqlalchemy import or_, select
 
@@ -136,13 +137,13 @@ class SessionRunner:
             if not self._still_startable(db, step):
                 return None
             ctx = self._context(step)
-            session_id = append(db, SessionStarted(step_id=step.id), ctx).id
+            run_id = uuid4().hex
+            session_id = append(
+                db, SessionStarted(step_id=step.id, run_id=run_id), ctx
+            ).id
             append(db, StepActivated(step_id=step.id), ctx)
             artifacts_dir = (
-                self._services.config.runtime_dir
-                / "artifacts"
-                / "sessions"
-                / str(session_id)
+                self._services.config.runtime_dir / "artifacts" / "sessions" / run_id
             )
             artifacts_dir.mkdir(parents=True)
             outcome_path = artifacts_dir / "outcome.json"
@@ -200,8 +201,7 @@ class SessionRunner:
             spec,
             artifacts_dir,
             config.session_timeout_minutes * 60,
-            config.pi_command,
-            config.pi_args,
+            config,
         )
         await asyncio.to_thread(
             self._finish_in_transaction, step_id, session_id, result, outcome_path

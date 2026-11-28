@@ -138,7 +138,7 @@ def hanging_in_plan(runtime_dir):
         sessions = sessions_of(db, steps[0])
         if [s.state for s in sessions] != ["running"]:
             return False
-        events = runtime_dir / "artifacts" / "sessions" / str(sessions[0].id)
+        events = runtime_dir / "artifacts" / "sessions" / sessions[0].run_id
         log = events / "events.jsonl"
         return log.exists() and "agent_start" in log.read_text()
 

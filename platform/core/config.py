@@ -31,7 +31,8 @@ class Config(BaseModel):
     github_sweep_minutes: int = 10
     session_timeout_minutes: int = 120
     merge_method: str = "squash"
-    pi_args: list[str] = []
+    pi_args: list[str] = ["--no-extensions", "--no-skills", "--no-prompt-templates"]
+    pi_model: str | None = None
     core_repo: str = "robbie-sp/robot"
     pi_command: list[str] = ["pi"]
     gh_bin: str = "gh"

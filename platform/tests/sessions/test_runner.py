@@ -2,6 +2,7 @@ import asyncio
 import json
 import threading
 from dataclasses import replace
+from uuid import uuid4
 
 import pytest
 from session_support import facts_of
@@ -39,7 +40,11 @@ def begin(db, step_id):
     """Start a Session on a Step as the runner does; return the Session id."""
     step = db.get_one(StepRow, step_id)
     row = append_fact(
-        db, SessionStarted(step_id=step_id), step.project_id, step.task_id, step_id
+        db,
+        SessionStarted(step_id=step_id, run_id=uuid4().hex),
+        step.project_id,
+        step.task_id,
+        step_id,
     )
     append_fact(
         db, StepActivated(step_id=step_id), step.project_id, step.task_id, step_id
@@ -130,7 +135,7 @@ async def test_exit_without_settled_fails_step(tmp_path, runner_env):
         assert facts_of(
             db, "SessionStarted", "StepActivated", "SessionFailed", "StepFailed"
         ) == [
-            SessionStarted(step_id=step_id),
+            SessionStarted(step_id=step_id, run_id=session.run_id),
             StepActivated(step_id=step_id),
             SessionFailed(
                 session_id=session.id, error=error, tokens=None, cost_usd=None
@@ -177,7 +182,7 @@ async def test_run_session_ends_the_step_done(runner_env):
         runner_env.services.config.runtime_dir
         / "artifacts"
         / "sessions"
-        / str(session.id)
+        / session.run_id
     )
     started = json.loads((artifacts / "events.jsonl").read_bytes().split(b"\n")[0])
     assert started["robot_env"] == {
@@ -396,6 +401,20 @@ async def test_workdir_failure_fails_the_step(runner_env):
         assert facts_of(db, "StepActivated")[0] == StepActivated(step_id=broken_step)
         sessions = db.scalars(select(SessionRow)).all()
         assert [session.step_id for session in sessions] == [healthy_step]
+
+
+async def test_reused_session_id_starts(runner_env):
+    with runner_env.services.transaction() as db:
+        project_id = create_project(db, runner_env.services.router)
+        step_id = start_step(db, runner_env.services.router, project_id)
+        next_fact_id = db.scalars(
+            select(FactRow.id).order_by(FactRow.id.desc())
+        ).first()
+    sessions_dir = runner_env.services.config.runtime_dir / "artifacts" / "sessions"
+    (sessions_dir / str(next_fact_id + 1)).mkdir(parents=True)
+    runner_env.scenario({"project-plan": [{"behaviour": "normal"}]})
+
+    await runner_env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
 
 
 def test_env_names_are_robot(runner_env):

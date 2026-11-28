@@ -7,7 +7,8 @@ its insert and no counter exists:
   id of its `StepStartRequested` Fact;
 - a Task's id is the id of its `TaskCreated` Fact and a Session's the id of its
   `SessionStarted` Fact. Neither Fact carries the id in its payload (the id is
-  its own Fact id), and neither Fact's context can name its own Task.
+  its own Fact id), and neither Fact's context can name its own Task. A Session's
+  artifacts are keyed by the `run_id` in its `SessionStarted` instead.
 
 Positions number all of a Project's Tasks, abandoned and done ones included.
 They are dense from 1 with the closing Task, if any, last: `TaskCreated` shifts

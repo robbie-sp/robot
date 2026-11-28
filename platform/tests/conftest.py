@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 from sqlalchemy import select
 from work_support import MANAGER, add_tasks, append_fact, create_project
@@ -41,5 +43,11 @@ def dev_state(core):
             MANAGER.model_copy(update={"project_id": project_id, "task_id": task_id}),
         )
         step_id = db.scalars(select(StepRow.id).order_by(StepRow.id.desc())).first()
-        append_fact(db, SessionStarted(step_id=step_id), project_id, task_id, step_id)
+        append_fact(
+            db,
+            SessionStarted(step_id=step_id, run_id=uuid4().hex),
+            project_id,
+            task_id,
+            step_id,
+        )
     return {"project_id": project_id, "task_id": task_id, "step_id": step_id}

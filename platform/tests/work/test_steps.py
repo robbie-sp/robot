@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -347,7 +349,10 @@ def test_session_lifecycle(engine, router):
         project_id = create_project(db, router)
         step_id = start_step(db, router, project_id)
         started = append_fact(
-            db, SessionStarted(step_id=step_id), project_id, step_id=step_id
+            db,
+            SessionStarted(step_id=step_id, run_id=uuid4().hex),
+            project_id,
+            step_id=step_id,
         )
         session = db.get_one(SessionRow, started.id)
         assert (session.step_id, session.mode, session.state) == (
@@ -377,7 +382,10 @@ def test_session_lifecycle(engine, router):
         assert session.ended_at == ended.at
 
         failed = append_fact(
-            db, SessionStarted(step_id=step_id), project_id, step_id=step_id
+            db,
+            SessionStarted(step_id=step_id, run_id=uuid4().hex),
+            project_id,
+            step_id=step_id,
         )
         append_fact(
             db,
@@ -391,7 +399,10 @@ def test_session_lifecycle(engine, router):
         assert (failed_session.state, failed_session.error) == ("failed", "timeout")
 
         interrupted = append_fact(
-            db, SessionStarted(step_id=step_id), project_id, step_id=step_id
+            db,
+            SessionStarted(step_id=step_id, run_id=uuid4().hex),
+            project_id,
+            step_id=step_id,
         )
         append_fact(
             db,

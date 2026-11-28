@@ -24,6 +24,7 @@ class SessionRow(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     step_id: Mapped[int]
+    run_id: Mapped[str] = mapped_column(String)
     mode: Mapped[str] = mapped_column(String)
     state: Mapped[str] = mapped_column(String)
     started_at: Mapped[datetime] = mapped_column(UtcDateTime)
@@ -39,6 +40,7 @@ def _session_started(db: Session, row: FactRow, payload: SessionStarted) -> None
         SessionRow(
             id=row.id,
             step_id=payload.step_id,
+            run_id=payload.run_id,
             mode="unattended",
             state="running",
             started_at=row.at,

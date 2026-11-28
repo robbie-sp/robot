@@ -11,6 +11,7 @@ from typing import IO, TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from core.config import Config
     from core.work.sessions.app import SessionSpec
 
 SHUTDOWN_GRACE_S = 30
@@ -198,13 +199,17 @@ async def run_pi(
     spec: SessionSpec,
     artifacts_dir: Path,
     timeout_s: float,
-    pi_command: list[str],
-    pi_args: list[str],
+    config: Config,
 ) -> HarnessResult:
-    """Run one pi Session over RPC, logging to `artifacts_dir`, within `timeout_s`."""
+    """Run one pi Session over RPC, logging to `artifacts_dir`, within `timeout_s`.
+
+    `config` says how to launch pi: its command, extra arguments and model.
+
+    A pi that cannot be started is an error result, not an exception.
+    """
     await asyncio.to_thread(artifacts_dir.mkdir, parents=True, exist_ok=True)
     command = [
-        *pi_command,
+        *config.pi_command,
         "--mode",
         "rpc",
         "--session-dir",
@@ -217,21 +222,33 @@ async def run_pi(
             for path in spec.system_prompt_files
             for arg in ("--append-system-prompt", str(path))
         ),
-        *pi_args,
+        *config.pi_args,
+        *(("--model", config.pi_model) if config.pi_model is not None else ()),
     ]
     with (
         (artifacts_dir / "events.jsonl").open("ab") as events,
         (artifacts_dir / "stderr.log").open("ab") as stderr,
     ):
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            cwd=spec.cwd,
-            env=os.environ | spec.env,
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=stderr,
-            start_new_session=True,
-        )
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                cwd=spec.cwd,
+                env=os.environ | spec.env,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=stderr,
+                start_new_session=True,
+            )
+        except OSError as exc:
+            return HarnessResult(
+                settled=False,
+                aborted=False,
+                timed_out=False,
+                exit_code=None,
+                tokens=None,
+                cost_usd=None,
+                error=f"could not start pi: {exc}",
+            )
         pi = _Protocol(process, events)
         reader = asyncio.create_task(pi.read())
         progress = _Progress()

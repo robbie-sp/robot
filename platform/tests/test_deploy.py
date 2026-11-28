@@ -70,7 +70,6 @@ def test_install_script_writes_loadable_default_config() -> None:
         "github_sweep_minutes": 10,
         "session_timeout_minutes": 120,
         "merge_method": "squash",
-        "pi_args": [],
     }
     Config.model_validate(parsed)
 

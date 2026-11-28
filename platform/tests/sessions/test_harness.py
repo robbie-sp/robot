@@ -9,11 +9,13 @@ from typing import Any, cast
 
 from session_support import FAKE_PI, write_scenario
 
+from core.config import Config
 from core.work.sessions.app import SessionSpec
 from core.work.sessions.harness import pi as pi_harness
 from core.work.sessions.harness import run_pi
 
 PI_COMMAND = [sys.executable, str(FAKE_PI)]
+PI_CONFIG = Config(pi_command=PI_COMMAND, pi_args=[])
 
 
 def make_spec(tmp_path, *, system_prompt_files=()):
@@ -48,7 +50,7 @@ async def test_harness_normal_session(tmp_path, monkeypatch):
     spec = make_spec(tmp_path, system_prompt_files=[common, kind])
     artifacts = tmp_path / "artifacts"
 
-    result = await run_pi(spec, artifacts, 20, PI_COMMAND, ["--model", "m"])
+    result = await run_pi(spec, artifacts, 20, PI_CONFIG)
 
     assert result.settled
     assert not result.aborted
@@ -73,8 +75,6 @@ async def test_harness_normal_session(tmp_path, monkeypatch):
         str(common),
         "--append-system-prompt",
         str(kind),
-        "--model",
-        "m",
     ]
     assert started["cwd"] == str(spec.cwd)
     assert started["robot_env"] == {
@@ -90,6 +90,41 @@ async def test_harness_normal_session(tmp_path, monkeypatch):
     assert (artifacts / "stderr.log").exists()
 
 
+async def test_command_line_has_profile_flags_and_model(tmp_path, monkeypatch):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
+    )
+    artifacts = tmp_path / "artifacts"
+    profile = ["--no-extensions", "--no-skills", "--no-prompt-templates"]
+    config = Config(pi_command=PI_COMMAND, pi_args=profile, pi_model="some-model")
+
+    result = await run_pi(make_spec(tmp_path), artifacts, 20, config)
+
+    assert result.error is None
+    argv = records(artifacts)[0]["argv"]
+    assert argv[argv.index("--no-extensions") :] == [
+        *profile,
+        "--model",
+        "some-model",
+    ]
+
+
+async def test_missing_pi_is_an_error_result(tmp_path):
+    result = await run_pi(
+        make_spec(tmp_path),
+        tmp_path / "artifacts",
+        20,
+        Config(pi_command=["/nonexistent"]),
+    )
+
+    assert result.error is not None
+    assert result.error.startswith("could not start pi: ")
+    assert not result.settled
+    assert result.exit_code is None
+
+
 async def test_framing_unicode_separator(tmp_path, monkeypatch):
     hostile = '{"type":"message_update","x":"a\u2028b\u2029c"}'
     write_scenario(
@@ -99,7 +134,7 @@ async def test_framing_unicode_separator(tmp_path, monkeypatch):
     )
     artifacts = tmp_path / "artifacts"
 
-    result = await run_pi(make_spec(tmp_path), artifacts, 20, PI_COMMAND, [])
+    result = await run_pi(make_spec(tmp_path), artifacts, 20, PI_CONFIG)
 
     assert result.settled
     assert {"type": "message_update", "x": "a\u2028b\u2029c"} in records(artifacts)
@@ -113,7 +148,7 @@ async def test_non_json_record_fails_session(tmp_path, monkeypatch):
     )
     artifacts = tmp_path / "artifacts"
 
-    result = await run_pi(make_spec(tmp_path), artifacts, 20, PI_COMMAND, [])
+    result = await run_pi(make_spec(tmp_path), artifacts, 20, PI_CONFIG)
 
     assert not result.settled
     assert result.error is not None
@@ -128,7 +163,7 @@ async def test_crash_is_not_settled(tmp_path, monkeypatch):
         {"execute": [{"behaviour": "crash"}]},
     )
 
-    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_COMMAND, [])
+    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
 
     assert not result.settled
     assert result.exit_code == 1
@@ -145,7 +180,7 @@ async def test_timeout_aborts(tmp_path, monkeypatch):
     artifacts = tmp_path / "artifacts"
     started = time.monotonic()
 
-    result = await run_pi(make_spec(tmp_path), artifacts, 1, PI_COMMAND, [])
+    result = await run_pi(make_spec(tmp_path), artifacts, 1, PI_CONFIG)
 
     assert time.monotonic() - started < 15
     assert result.timed_out
@@ -181,7 +216,7 @@ async def test_extension_ui_cancelled(tmp_path, monkeypatch):
         },
     )
 
-    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_COMMAND, [])
+    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
 
     # The fake pi exits without settling unless the confirm, and only the
     # confirm, is answered with a cancellation.
@@ -197,7 +232,7 @@ async def test_handled_prompt_ends_session(tmp_path, monkeypatch):
     )
     started = time.monotonic()
 
-    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_COMMAND, [])
+    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
 
     assert time.monotonic() - started < 10
     assert not result.settled
@@ -221,7 +256,7 @@ async def test_shutdown_bounds_reader(tmp_path, monkeypatch):
     monkeypatch.setattr(pi_harness._Protocol, "read", read_then_hang)
 
     async with asyncio.timeout(10):
-        result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_COMMAND, [])
+        result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
 
     assert result.settled
     assert result.error is None
@@ -261,9 +296,7 @@ async def test_shutdown_kills_grandchild_holding_stdout(tmp_path, monkeypatch):
 
     try:
         async with asyncio.timeout(10):
-            result = await run_pi(
-                make_spec(tmp_path), tmp_path / "a", 20, PI_COMMAND, []
-            )
+            result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
     finally:
         grandchild = int(pid_file.read_text())
         # Whatever the harness did, don't leave the sleep behind.

@@ -28,7 +28,8 @@ def test_implementation_defaults(tmp_path):
     assert c.owner_github_login == "robbie-sp"
     assert c.apps == {}
     assert c.session_timeout_minutes == 120
-    assert c.pi_args == []
+    assert c.pi_args == ["--no-extensions", "--no-skills", "--no-prompt-templates"]
+    assert c.pi_model is None
     assert c.core_repo == "robbie-sp/robot"
     assert c.pi_command == ["pi"]
     assert c.gh_bin == "gh"

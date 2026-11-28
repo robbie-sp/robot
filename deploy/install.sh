@@ -37,7 +37,6 @@ max_sessions = 2
 github_sweep_minutes = 10
 session_timeout_minutes = 120
 merge_method = "squash"
-pi_args = []
 CONFIG_EOF
 fi
 

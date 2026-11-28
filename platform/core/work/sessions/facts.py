@@ -4,9 +4,14 @@ from core.history import FactPayload
 
 
 class SessionStarted(FactPayload):
-    """A Session began on a Step; its id is the id of this Fact."""
+    """A Session began on a Step; its id is the id of this Fact.
+
+    `run_id` names the Session's artifacts directory, which is never keyed by
+    the Fact id.
+    """
 
     step_id: int
+    run_id: str
 
 
 class SessionEnded(FactPayload):

@@ -22,7 +22,7 @@ from core.inbox import (
 from core.route import RequestNotHeld
 from core.tools.github import GitHubError
 from core.wiring import build_core
-from core.work import PlanChangeInvalid, StepDone
+from core.work import PlanChangeInvalid, SessionRow, StepDone
 
 BASE_URL = "http://127.0.0.1:8765"
 WS_URL = "ws://127.0.0.1:8765/api/ws"
@@ -343,8 +343,23 @@ async def test_session_log_404_without_session(api):
     assert (await api.get("/api/sessions/9999/log")).status_code == 404
 
 
-async def test_session_log_condensed(api, core):
-    session_dir = core.services.config.runtime_dir / "artifacts" / "sessions" / "7"
+def session_dir_of(core, dev_state):
+    """Return the artifacts directory of the Step's Session, and the Session's id."""
+    with core.services.transaction() as db:
+        session = db.scalars(
+            select(SessionRow).where(SessionRow.step_id == dev_state["step_id"])
+        ).one()
+        return (
+            core.services.config.runtime_dir
+            / "artifacts"
+            / "sessions"
+            / session.run_id,
+            session.id,
+        )
+
+
+async def test_session_log_condensed(api, core, dev_state):
+    session_dir, session_id = session_dir_of(core, dev_state)
     session_dir.mkdir(parents=True)
     events = [
         {
@@ -358,7 +373,7 @@ async def test_session_log_condensed(api, core):
     (session_dir / "events.jsonl").write_text(
         "\n".join(json.dumps(e) for e in events) + "\n"
     )
-    r = await api.get("/api/sessions/7/log")
+    r = await api.get(f"/api/sessions/{session_id}/log")
     assert r.json() == [{"kind": "text", "text": "Hi", "tool": None}]
 
 
@@ -444,15 +459,15 @@ async def test_forbidden_origin_submits_nothing(api, core):
     assert "SweepRequested" not in fact_types(core)
 
 
-async def test_session_log_skips_partial_last_line(api, core):
-    session_dir = core.services.config.runtime_dir / "artifacts" / "sessions" / "8"
+async def test_session_log_skips_partial_last_line(api, core, dev_state):
+    session_dir, session_id = session_dir_of(core, dev_state)
     session_dir.mkdir(parents=True)
     done = {
         "type": "message_end",
         "message": {"role": "assistant", "content": [{"type": "text", "text": "Hi"}]},
     }
     (session_dir / "events.jsonl").write_text(json.dumps(done) + '\n{"type": "mess')
-    r = await api.get("/api/sessions/8/log")
+    r = await api.get(f"/api/sessions/{session_id}/log")
     assert r.status_code == 200
     assert r.json() == [{"kind": "text", "text": "Hi", "tool": None}]
 

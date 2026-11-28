@@ -47,6 +47,7 @@ from core.work import (
     PlanChangeInvalid,
     ProjectAbandonRequested,
     ProjectRow,
+    SessionRow,
     TaskAbandonRequested,
     TaskNotOpen,
     TaskRow,
@@ -259,11 +260,16 @@ def _task_routes(app: FastAPI, services: Services) -> None:
 
     @app.get("/api/sessions/{session_id}/log")
     def get_session_log(session_id: int) -> list[SessionLogEntry]:
+        with services.transaction() as db:
+            session = db.get(SessionRow, session_id)
+            if session is None:
+                _not_found("Session log", session_id)
+            run_id = session.run_id
         events = (
             services.config.runtime_dir
             / "artifacts"
             / "sessions"
-            / str(session_id)
+            / run_id
             / "events.jsonl"
         )
         if not events.exists():

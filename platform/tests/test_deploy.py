@@ -34,6 +34,11 @@ def test_unit_restarts_always_and_runs_core() -> None:
     )
 
 
+def test_unit_reads_optional_env_file() -> None:
+    service = _parse_unit(UNIT_PATH)["Service"]
+    assert service["EnvironmentFile"] == "-%h/.config/robot/env"
+
+
 def test_unit_installs_into_default_target() -> None:
     assert _parse_unit(UNIT_PATH)["Install"]["WantedBy"] == "default.target"
 
@@ -88,7 +93,40 @@ def test_install_script_covers_every_install_step() -> None:
         "npm ci",
         "npm run build",
         "systemctl --user daemon-reload",
-        "systemctl --user enable --now robot-core",
+        "systemctl --user enable robot-core",
         "loginctl enable-linger",
     ):
         assert expected in script
+
+
+def test_install_script_checks_credentials_and_restarts_on_rerun() -> None:
+    script = INSTALL_SCRIPT.read_text()
+    for expected in (
+        "gh auth status",
+        "gh auth setup-git",
+        '"$HOME/.pi"',
+        "run pi once to log in",
+        "pull --ff-only",
+        "systemctl --user restart robot-core",
+        "systemd-run --user --wait --pipe --quiet gh auth status",
+        "GH_TOKEN=<token>",
+    ):
+        assert expected in script
+    assert "enable --now" not in script
+
+
+def test_install_script_sed_renders_discovered_uv_path() -> None:
+    script = INSTALL_SCRIPT.read_text()
+    match = re.search(r'sed "(s\|\^ExecStart=[^"]*)"', script)
+    assert match, "install.sh has no ExecStart sed expression"
+    expression = match.group(1).replace("$uv_bin", "/opt/tools/bin/uv")
+    result = subprocess.run(
+        ["sed", expression, str(UNIT_PATH)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    rendered = configparser.ConfigParser(interpolation=None, strict=False)
+    rendered.optionxform = str  # type: ignore[assignment,method-assign]
+    rendered.read_string(result.stdout)
+    assert rendered["Service"]["ExecStart"] == "/opt/tools/bin/uv run python -m core"

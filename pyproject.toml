@@ -8,6 +8,7 @@ dev = [
     "ruff",
     "pyrefly",
     "httpx",
+    "types-PyYAML",
 ]
 
 [tool.pytest.ini_options]

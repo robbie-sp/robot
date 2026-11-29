@@ -283,3 +283,25 @@ Testing: a review pass. Check that relative links resolve, every Client UI item 
 - **Order.** HTTPS over `tailscale serve` comes first in Lane A because WebAuthn and Web Push need a stable origin. Rich Note bodies come first in Lane B because they stand alone. Views replace Development's detail panels only after the renderer and read queries exist, as the proof.
 - **Boundaries.** View content belongs to each app's project; this one delivers the catalog, renderer and query mechanism. Android verification belongs to the Android brief.
 - **Open for the owner:** WebAuthn recovery, the read-query access rule, what steering an Attended Session means, and whether the prototype or the implementation is the reference where they differ.
+
+## Task 7: Roadmap brief: Client UI — Android
+
+### Plan
+
+1. Conform to `docs/roadmap/TEMPLATE.md` (unchanged).
+2. Write `docs/roadmap/client-ui-android.md`. The brief is the single home of the content: Outcome, Scope, Depends on, Parallelism, 9 proposed Tasks, Done when, Risks. This section does not repeat it.
+3. Check it against platform architecture §13, §20, §23 and §24, the specification's Notes and Authorise gates, the Client UI PWA brief it depends on, and its Task numbers.
+4. Only that file and this design document change.
+
+Testing: a review pass. Check that relative links resolve, that every Android item in §13, §20 and §23 maps to a Task or an Out line, that each Task is one PR, and that cross-references to the PWA brief's Task numbers are correct. `rg` for vocabulary conflicts.
+
+### Design
+
+- **Verify, don't rebuild.** The PWA project builds the shell, push, WebAuthn and Views; this project proves them on Android, fixes what is Android-only, and adds phone layouts. Server-side items stay with the PWA brief.
+- **Design first, in parallel.** The phone design (Task 1) and the shell criteria are documents that can start now, so layout work is not blocked on the PWA landing.
+- **Order.** Design, install and tailnet setup, phone test harness, then layouts (Inbox and Notes, then Views and the console), then the device-bound checks (push, fingerprint, OAuth), and the native shell decision last because it needs evidence from use.
+- **Native shell is a decision, not a build.** §20 says a shell wraps the PWA unchanged, so the project ends in a decision record; a build would be a new project.
+- **Real-device checks** cannot be done by an unattended agent; the owner performs a manual checklist.
+- **As built:** the brief has 9 Tasks as planned; Task 8 turns the real-device checklist into a routine the owner runs before the native shell decision.
+- **Open for the owner:** whether the OAuth providers accept a tailnet redirect (otherwise a specification change on exposure), always-on VPN as the expected setup, and the passkey recovery route shared with the PWA brief.
+

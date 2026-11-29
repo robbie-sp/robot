@@ -1,0 +1,127 @@
+# Knowledge, Evals, Ratchet and Learnings
+
+## Outcome
+
+Robot learns, and the owner can see that it does. A failure or a correction becomes an eval case, and a case is what lets a gate earn trust. The pieces:
+
+- **Evals** hold a verification set per app, in one fixture format, run on demand and on change, with results in `core.db` and recorded as Facts.
+- **The Ratchet** promotes a gate after a run of sound outcomes and demotes it on a bad one. It never promotes a gate no case covers (Invariant 3) and never evaluates the platform (Invariant 2). Today every gate sits at the floor because `has_verification_set` returns false.
+- **Knowledge** is a separate private repo of markdown. The Knowledge component commits changes with provenance, keeps a search index, and mounts only the in-scope pages read-only into a Session.
+- **The Learnings app** consumes Facts through ordinary Triggers. It proposes Knowledge corrections, Skill changes and new eval cases, and finds issues that repeat across Sessions.
+- **Development's verification set** exists, so Development's gates (except `merge_platform_pr`) can ratchet.
+
+This delivers specification Principle 1 ("the system heals and learns") and Principle 2 (earned autonomy), as a mechanism and not an aspiration. Progress is the growth and pass rate of the verification set.
+
+## Scope
+
+**In** (platform architecture §9, §14, §16, §19, §20, §24; Development architecture §8):
+- **Eval fixture format** (left to planning, §21; Development architecture §9). One case is a directory beside its app, naming what it covers (a gate, a Skill or a Step), its input, its expected checks, and its origin (the Fact or Note it came from).
+- **Evals store:** results in `core.db`; running a set records an eval-result Fact.
+- **Two kinds of case.**
+  - Deterministic cases need no model: a gate's decision, the shape of an outcome, a Skill's required sections.
+  - Session cases run a Session on fixture input and grade the result by assertions.
+- **The coverage rule:** `has_verification_set(app, gate)` becomes real. A gate is covered when at least one case names it and the latest run passes.
+- **Outcome recording at gates:** every change applied, corrected or declined at a gate records an outcome as a Fact, so the Ratchet and Learnings read one signal.
+- **The Ratchet:**
+  - Promotion after a configured run of sound outcomes, demotion on one bad outcome.
+  - Never above the floor without coverage (Invariant 3), and never for pinned gates (Invariant 2).
+  - Every change of level is a Fact, and promotion raises an Info Note through the app's Manager.
+- **Knowledge repo and component:**
+  - Page layout by scope (platform, app, project, subject) and front-matter (scope, provenance, last confirmed, status active, archived or declined).
+  - Handling of Knowledge-change Requests, commits with provenance, a search index, and scoped read-only mounts.
+  - Knowledge changes staged as Deliverables and reviewed in the Inbox.
+  - Both repos pushed to private remotes (the Knowledge side).
+- **The Learnings app:** manifest, Policy grant of Facts from every app, Triggers, and a Manager role.
+  - Proposes Knowledge corrections, Skill changes and eval cases.
+  - Finds repeated issues across Sessions.
+- **Development's verification set:** cases for its checking and planning, seeded from known failures, then grown by Learnings (Development architecture §8).
+- **Measures** for Monitoring: verification-set size and pass rate per app, Knowledge proposals accepted and declined, Knowledge past its freshness, the Notes' ignored rate.
+- **Open Session capture** of a Knowledge change, using the same Knowledge Request path.
+
+**Out** (with the project that owns each item):
+- Monitoring's measure framework and the platform Manager role that raises the Notes: Operations. This brief registers measures on it (§20: "a platform Trigger and a Monitoring measure").
+- The automated restore drill, a deferred item (§20) that reuses the Evals runner: Operations, after this project.
+- The container, broker and Session profile that mount Knowledge, and Triggers as data: Core completion. This brief supplies the Knowledge component behind the mount.
+- The Skills themselves and any eval of them beyond Development's: Standards and Skills foundation. This brief provides the runner, and each Skill's cases arrive with the owning project.
+- Development's gates, Steps and agent Manager: Development app. This brief covers only their cases and ratchet.
+- Rendering Knowledge pages and proposal Notes richly (A2UI, diffs): Client UI briefs.
+- Domain verification sets for scheduler, kid-admin and fitness: Migrating existing robot domains. Each domain app arrives with its set (specification: Evals).
+- Resolving the ratchet's signal for silent work, and the meaning of *propose then act*: still open in the specification.
+- Narrowing Invariant 2's reach beyond `platform/`: owner decision (§23).
+
+## Depends on
+
+- **Standards and Skills foundation** (its Task 4, Skill layout): a case can name a Skill and the Learnings app can propose a change to one. Eval fixtures follow the standards' document rules.
+- **Development app**, for Tasks that read its outcomes:
+  - its Task 1 (outcome schema, flags and verdict) so cases can assert on the validate verdict;
+  - its Task 2 (check results read), which sharpens a merge outcome's soundness;
+  - its Task 12 (`apps/` merge pin) so the Ratchet knows which Development gates may rise.
+  
+  Evals and the Ratchet's first Tasks do not need them and can start on today's gates.
+- **Core completion**, for some Tasks only:
+  - container with read-only Knowledge mount (its Task 5), for the Knowledge component's mounts;
+  - model gateway (its Task 4), so Session cases are costed in the Ledger;
+  - Triggers as data (its Task 8) for Learnings Triggers;
+  - per-app state files (its Task 14) for Learnings' own State, which can start in `core.db`.
+- **Operations** (its Tasks 1–2), for registering measures and raising Notes. Measure Tasks wait; the rest does not.
+
+## Can run in parallel with
+
+- **Development app** and **Core completion**, with the dependencies above. Evals and the Ratchet touch `platform/core/policy/` and `work/`'s outcome recording, a small overlap with Core's engine Tasks.
+- **Operations**, from the start. The measures here wait for its framework.
+- **Client UI briefs.** A Knowledge proposal and an eval-case pull request are ordinary Notes.
+- Inside this project, two lanes are independent after Task 2: Ratchet (A) and Knowledge (B). Learnings (C) needs both.
+
+## Proposed Tasks
+
+Each one pull request, in order within a lane. Lane A is Evals and Ratchet, B is Knowledge, C is Learnings. Core completion and Operations Tasks are marked as needed.
+
+**Lane A: Evals and Ratchet.** First, because gates cannot rise without it and Knowledge and Learnings need cases to land.
+
+1. **Eval fixture format and deterministic runner.** Define the case directory, its fields and its origin link, and run deterministic cases from the check script. Writes a set to `apps/development/evals/` for one gate as the proof. It sits first because every later Task writes cases.
+2. **Evals store and eval-result Facts.** Results in `core.db` by app, case and run, and a Fact on every run. A `core eval` command runs a set. Needs Task 1.
+3. **Coverage rule.** `has_verification_set` reads the store: a gate is covered if a passing case names it. Seeding keeps uncovered gates at the floor. Needs Task 2. This closes Invariant 3.
+4. **Outcome recording at gates.** Each gate decision records its outcome (applied, corrected, declined, with the owner's correction text) as a Fact. It reads the existing hold and answer path and changes no autonomy. Independent of Tasks 1–3 and may be built beside them.
+5. **The Ratchet.** Promote after N sound outcomes, demote on one bad one, per app and gate. N and the definition of sound are configuration. Pinned gates and uncovered gates are excluded, and every change is a Fact. Needs Tasks 3 and 4. Promotion arrives as an Info Note, once Operations' platform Manager role exists.
+6. **Session cases.** A runner starts a Session on fixture input and grades its result against assertions, through the model gateway when it lands, otherwise through the existing runner. Triggered on demand and by a change to a Skill or prompt, not on every pull request. Needs Task 2.
+7. **Development's verification set, first cut.** Cases for each gate the app declares, seeded from the owner's known corrections (for example, a validate pass the owner overruled), and enough to cover `merge_pr` and the plan gates. Development's gates can then be considered by the Ratchet, which does not evaluate `merge_platform_pr`. Needs Tasks 3 and 6, and the Development app's Task 1 for verdict-based cases.
+
+**Lane B: Knowledge.** Can start with Task 2 of Lane A.
+
+8. **Knowledge repo layout and page format.** Create the private repo, the scope folders, the front-matter and a validator, with a short document standard in `AGENTS.md`'s manner. A command lints pages. No Core change.
+9. **Knowledge component: Requests and commits.** Handles *change Knowledge* Requests: validates, commits with provenance, and records a Fact. A Knowledge change is a staged Deliverable at its own gate (always ask). Needs Task 8.
+10. **Search index and scoped mounts.** An index over the pages, a search Tool, and the read-only mount of in-scope pages for a Session. The mount is empty until it is needed. **[Core]** needs the container (Core Task 5), with the Session profile reading the scope from the manifest. Needs Task 9.
+11. **Archive, decline and freshness.** Archived and declined statuses, "last confirmed", and a measure of pages past their freshness. A declined proposal is not proposed again. Needs Tasks 9 and 10.
+12. **Open Session capture for Knowledge, and off-site.** The capture path's Knowledge option uses the Request from Task 9. The Knowledge repo is pushed to a private remote. Needs Task 9.
+
+**Lane C: Learnings.** Needs Lanes A and B.
+
+13. **Learnings app skeleton.** Manifest, State, Policy granting its Facts from every app, and a Trigger on outcome, failure and decline Facts. It records what it sees and proposes nothing. Needs Tasks 4 and 9, and **[Core]** Triggers as data (Core Task 8), or a code Trigger meanwhile.
+14. **Eval-case proposals.** From a declined or corrected outcome, or a failure, the Learnings Manager proposes a new case as a pull request to the owning app, reviewed as a change to that app. Needs Tasks 1, 7 and 13.
+15. **Knowledge proposals.** From a correction or capture, it proposes a Knowledge change as a staged Deliverable in the Inbox, with provenance. Needs Tasks 9, 11 and 13.
+16. **Repeated-issue detection and Skill proposals.** Groups failures across Sessions and proposes a Skill change as a pull request, with the case that would have caught it. Needs Tasks 14 and 15.
+17. **Learning-loop measures.** Verification-set size and pass rate per app, proposals accepted and declined, Knowledge past freshness, Notes ignored, registered with Monitoring. Needs **[Operations]** Tasks 1–2 and Tasks 3, 11 and 15.
+
+## Done when
+
+- A gate with no case cannot be promoted, and covered gates can; a test shows the Ratchet refusing both an uncovered gate and `merge_platform_pr`.
+- Development's verification set exists and passes, and one of its gates has been promoted by the Ratchet from real outcomes, with the change in History.
+- A failing change to a Skill or prompt shows a failing case before it merges.
+- A Session on a task reads a Knowledge page through the mount, a page outside its scope is absent, and a Knowledge change reaches the Knowledge repo only through an Inbox gate, with provenance.
+- A declined Knowledge proposal is not proposed again.
+- An owner correction at a gate leads, with no manual work, to a proposed eval-case pull request, and a repeated failure to a Skill-change pull request.
+- Monitoring shows verification-set size and pass rate per app, and a regression raises a Note.
+- The "Not yet built" items Ratchet, Knowledge and Evals can be removed from platform architecture §24, and the eval fixture format from §21.
+
+## Risks and open questions
+
+- **Sound outcomes are subjective.** Whether a run is sound (merged without edit, owner approved, not corrected later) needs a definition, and silent work has no owner signal (specification open question). Mitigation: start with owner-visible gates only, keep the thresholds conservative, and make demotion immediate.
+- **Cases may cover little.** A one-case set satisfies Invariant 3 in letter, not in spirit. Mitigation: coverage is a floor; the Ratchet's run length and the measure of cases per gate are the real bar, and the owner reviews every case as a pull request.
+- **Model-graded cases are noisy and costly.** Mitigation: prefer deterministic assertions, run Session cases only on change or on request, record their cost in the Ledger and set a spend expectation in Monitoring.
+- **Learnings runs away.** Too many proposals break Principle 4, and an agent learning from unreviewed text is a poisoning route (trust, Invariant 4). Mitigation: it reads Facts, never raw material above its trust threshold, proposals pass an ordinary gate that starts at always-ask, and declined ones are remembered.
+- **Learnings' own gates.** Its proposals are not platform changes, so they could ratchet; but it needs a verification set itself before that. Decide with the first Learnings cases that it stays at the floor until it has one.
+- **Invariant 2's reach.** The Ratchet, Policy and the Evals store are governing parts, so merges here are always-ask. The Skill and prompt changes the Learnings app proposes sit under `apps/`, and the Development app's Task 12 decides whether those are pinned. Both owner decisions must land before Task 16.
+- **Knowledge growth and search.** Small repos need no index at first. Mitigation: ship Task 10 with plain text search, and add semantic search only on evidence.
+- **Personal data in Knowledge.** Pages are personal and Sessions read them. Scope is enforced by what is mounted, so the scope declaration in each manifest needs review. The remote and its encryption are the owner's decision (see Operations' off-site choice).
+- **Fixture format lock-in.** Cases will accumulate. Mitigation: a short format, a version field, and a migration command in Task 1.
+- **Where Knowledge lives on rob-mini.** The component needs a checkout outside the worktrees and the monorepo, owned by Core's user. Decide in Task 8.

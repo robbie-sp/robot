@@ -243,3 +243,25 @@ Testing: a review pass. `rg` for vocabulary conflicts, check that relative links
 - **Dependencies on Core are light.** The Ledger can start from the usage already read per Session and move to the gateway later. Backup enumerates the files and works before and after the state-file move.
 - **Open for the owner:** the off-site store, the check-in service, the key's home, and where the deploy gate reads green (CI status or a local run of the check).
 
+## Task 5: Roadmap brief: Knowledge, Evals, Ratchet and Learnings
+
+### Plan
+
+1. Conform to `docs/roadmap/TEMPLATE.md` (unchanged).
+2. Write `docs/roadmap/knowledge-evals-ratchet-learnings.md`. The brief is the single home of the content: Outcome, Scope, Depends on, Parallelism, 17 Proposed Tasks in three lanes, Done when, Risks. This section does not repeat it.
+3. Check the brief against platform architecture §9, §14, §16, §19, §20, §21, §23 and §24, Development architecture §8, the specification's Evals, Ratchet and Invariants, the earlier briefs' cross-references (Core Tasks 4, 5, 8 and 14; Development Tasks 1, 2 and 12; Operations Tasks 1 and 2; Standards Task 4), and the Policy code (`has_verification_set` is the stub the coverage rule replaces).
+4. Only the brief and this design document change.
+
+Testing: a review pass. `rg` for vocabulary conflicts, check that relative links resolve, and confirm each Task is one PR with its dependencies stated.
+
+### Design
+
+**Staging.** Evals and the Ratchet come first (lane A), because Invariant 3 means no gate rises without cases, and every later piece produces cases or outcomes. Knowledge (lane B) is independent of lane A after the fixture format, so the two run in parallel. Learnings (lane C) comes last as it consumes outcomes (A) and proposes Knowledge changes (B); it is an ordinary app and not Core machinery (§16).
+
+**Key decisions.**
+- Outcome recording at gates (Task 4) is a separate PR from the Ratchet, so one Fact is the signal for both the Ratchet and Learnings.
+- Deterministic cases come before Session cases: they run in the check script at no cost; model-graded cases run on change or on request.
+- The coverage rule replaces the existing `has_verification_set` stub, so Invariant 3 is enforced in code before any gate can rise.
+- Development's verification set (Task 7) is seeded from known owner corrections, then grown by Learnings.
+- Measures are registered on Operations' framework and not built here; Core's mounts are used, not rebuilt.
+

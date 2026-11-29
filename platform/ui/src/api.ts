@@ -158,6 +158,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/revise": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revise Project */
+        post: operations["revise_project_api_projects__project_id__revise_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions/{session_id}/log": {
         parameters: {
             query?: never;
@@ -540,6 +557,16 @@ export interface components {
             state: string;
             /** Title */
             title: string;
+        };
+        /**
+         * ProjectReviseIn
+         * @description The owner changes a Project's title and goal; a missing field is kept.
+         */
+        ProjectReviseIn: {
+            /** Goal */
+            goal?: string | null;
+            /** Title */
+            title?: string | null;
         };
         /**
          * RaiseNoteIn
@@ -1066,6 +1093,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AbandonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revise_project_api_projects__project_id__revise_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectReviseIn"];
             };
         };
         responses: {

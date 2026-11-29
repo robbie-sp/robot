@@ -44,7 +44,7 @@ The owner uses **one web app (PWA) served by Core**, installed on Linux, Windows
 
 ## 2. Engineering principles
 
-These govern the code as much as the architecture. Code follows Development's standards ([`development/specification.md`](development/specification.md) §7); these add what is particular to the platform.
+These govern the code as much as the architecture. Code follows Development's `code-standards` Skill; these add what is particular to the platform.
 
 1. **Failures are Facts.** A failure is recorded as a Fact and handled by the declared rule for that kind of work; Monitoring makes it visible. If Core crashes, systemd restarts it.
 2. **Typed contracts in one repo.** Contracts are typed (Pydantic models, generated TypeScript types), everything lives in one repo, and tests catch a contract change, so nothing inside the system guards against bad data.

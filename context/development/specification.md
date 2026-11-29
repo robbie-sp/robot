@@ -75,51 +75,18 @@ The way from one to the other is the ratchet, gate by gate (platform §5). Devel
 
 ## 6. Judgement
 
-```mermaid
-flowchart TD
-    N[A decision arises in a Step] --> Q1{Within the Step's scope?}
-    Q1 -->|yes| D[Decide; a departure from the design<br/>is stated in the change]
-    Q1 -->|no| Q2{Can the Step finish without it?}
-    Q2 -->|yes| F[Flag it and carry on]
-    Q2 -->|no| S[Stop, saying what is needed]
-    F --> M[Manager decides]
-    S --> M
-```
+An agent in a Step decides within its scope, flags what lies beyond it and carries on, and stops only when it cannot finish without an answer. The `judgement` Skill holds how.
 
-- **Within scope, the agent decides.** Departing from the Task design is allowed when the trade-off favours it.
-- **Outside scope, the agent flags and carries on.** A **flag** is a finding beyond the Step's scope, reported with its outcome: what was found, why it matters, and what it suggests — a new Task, a revisit of the Project design, or something the owner should know. If the Task is a rename, every use is aligned within it; if the agent merely notices a concept named two ways, it flags it.
-- **The agent stops** only when it cannot finish without an answer, and says exactly what it needs. Agents do not escalate; Managers do (platform §7).
 - **The Manager decides** what each flag and stop becomes. Absorption is deferred (platform §7), so for now every flag reaches the owner as a Note.
 - A Project is not validated while any of its flags is unanswered.
 
 ## 7. Standards
 
-### Visual first
+The standards are held in Skills, each loaded when its work arises:
 
-Designs and change descriptions explain through visuals wherever a visual is clearer than prose: diagrams for structure, flow, state and sequence; mockups for anything the owner will see; short code excerpts only for key interfaces. A change whose behaviour is visible shows it before and after. Prose carries the reasoning the visuals cannot.
-
-### Documents and comments
-
-- **Few documents.** A repository's specification and architecture, where it needs them, explain what code cannot. Everything else is code with plain docstrings.
-- **Altitude.** Long-lived documents are high level: concepts, architecture, how to build and check. Implementation detail lives in the code.
-- **Tense.** Documents and comments describe the current state or the target state, never a change between states.
-- **One home per fact**, referenced from elsewhere.
-- **Brevity.** A comment or docstring says what its element is, or why it is unusual. It does not explain how the element fits the larger picture; the code and the long-lived documents make that clear.
-- **Agent files are light.** A repository's `AGENTS.md` routes to its README, which says how to build and check it, and to its long-lived documents. Ways of working live in Skills.
-
-### Code
-
-- **Plain and readable.** A clever construction only where nothing simpler will do, with a line saying why.
-- **Single responsibility, at every level.** Components, modules, classes and functions each do one thing.
-- **Fail loudly, where it goes wrong.** Outside input is validated where it enters, and trusted after. No look-before-you-leap checks scattered through the code, and no fallbacks or defaults for missing or malformed input.
-- **One name per concept.** Each concept has one name and one meaning everywhere — code, tests, documents, interface. A repository's specification, where it has one, is the source of its names. A rename is never avoided because of how far it reaches.
-- **Absent only where it can be.** An optional value is used only where something can genuinely be absent — not as a placeholder, a default or a signal.
-- **Tests specify behaviour.** Written first, they test what the code does, not how. A test that pins old behaviour changes with the behaviour.
-- **Tools first.** Linters, formatter, type checker and tests pass before work is handed on. Whatever a tool can enforce is enforced by the tool; these standards cover what tools cannot.
-
-### Changes
-
-A change is delivered as one pull request per Task. Its description is visual first, states any departures from the Task design and why, and stays current as the change evolves. Every review comment and failing check on it is either addressed or answered with a reason.
+- `visual-design`: designs and change descriptions explain through visuals first.
+- `document-standards`: documents, comments and agent files.
+- `code-standards`: code, tests and the pull request that delivers a change.
 
 ## 8. Skills
 

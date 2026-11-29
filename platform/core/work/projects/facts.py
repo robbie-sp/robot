@@ -24,6 +24,14 @@ class ProjectAbandonRequested(Request):
     reason: str
 
 
+class ProjectReviseRequested(Request):
+    """The owner changes an active Project's title and goal."""
+
+    project_id: int
+    title: str
+    goal: str
+
+
 class ProjectCompleteRequested(Request):
     """Complete a Project."""
 
@@ -40,7 +48,7 @@ class ProjectCreated(FactPayload):
 
 
 class ProjectRevised(FactPayload):
-    """A plan change revised the Project's title and goal."""
+    """A plan change or the owner revised the Project's title and goal."""
 
     project_id: int
     title: str

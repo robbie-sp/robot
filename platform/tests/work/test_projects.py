@@ -9,6 +9,8 @@ from core.work import (
     ProjectAbandonRequested,
     ProjectCompleteRequested,
     ProjectCreateRequested,
+    ProjectReviseInvalid,
+    ProjectReviseRequested,
     ProjectRow,
     TaskRow,
     active_project_app,
@@ -92,3 +94,89 @@ def test_activity_follows_facts(engine, router):
         add_tasks(db, router, project_id, "One")
         start_step(db, router, project_id)
         assert db.get_one(ProjectRow, project_id).last_activity_at > created_at
+
+
+def revise(db, router, project_id, title, goal, **context):
+    who = context.get("who", OWNER)
+    router.submit(
+        db,
+        ProjectReviseRequested(project_id=project_id, title=title, goal=goal),
+        who,
+    )
+
+
+def revised_facts(db):
+    return db.scalars(select(FactRow).where(FactRow.type == "ProjectRevised")).all()
+
+
+def test_revise_emits_revised_and_projects_it(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        before = db.get_one(ProjectRow, project_id).last_activity_at
+        revise(db, router, project_id, "New title", "New goal")
+        (fact,) = revised_facts(db)
+        assert fact.payload == {
+            "project_id": project_id,
+            "title": "New title",
+            "goal": "New goal",
+        }
+        project = db.get_one(ProjectRow, project_id)
+        assert (project.title, project.goal) == ("New title", "New goal")
+        assert project.last_activity_at > before
+
+
+def test_revise_changes_one_field(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        goal = db.get_one(ProjectRow, project_id).goal
+        revise(db, router, project_id, "Only title", goal)
+        project = db.get_one(ProjectRow, project_id)
+        assert (project.title, project.goal) == ("Only title", goal)
+
+
+def test_revise_trims_whitespace(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        revise(db, router, project_id, "  T  ", "\n G \n")
+        project = db.get_one(ProjectRow, project_id)
+        assert (project.title, project.goal) == ("T", "G")
+
+
+@pytest.mark.parametrize(("title", "goal"), [("  ", "g"), ("t", ""), ("", " ")])
+def test_revise_rejects_empty_values(engine, router, title, goal):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        with pytest.raises(ProjectReviseInvalid):
+            revise(db, router, project_id, title, goal)
+
+
+def test_revise_rejects_missing_project(engine, router):
+    with transaction(engine) as db, pytest.raises(ProjectReviseInvalid):
+        revise(db, router, 9999, "t", "g")
+
+
+def test_revise_rejects_non_active_project(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        router.submit(
+            db, ProjectAbandonRequested(project_id=project_id, reason="no"), OWNER
+        )
+        with pytest.raises(ProjectReviseInvalid):
+            revise(db, router, project_id, "t", "g")
+
+
+def test_revise_unchanged_emits_nothing(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        project = db.get_one(ProjectRow, project_id)
+        title, goal, at = project.title, project.goal, project.last_activity_at
+        revise(db, router, project_id, f" {title} ", goal)
+        assert revised_facts(db) == []
+        assert db.get_one(ProjectRow, project_id).last_activity_at == at
+
+
+def test_revise_is_out_of_scope_for_managers(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        with pytest.raises(ScopeDenied):
+            revise(db, router, project_id, "t", "g", who=MANAGER)

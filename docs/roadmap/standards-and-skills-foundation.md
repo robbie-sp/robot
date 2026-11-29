@@ -17,7 +17,7 @@ This project lands before any other. Every later project is built by Development
 - `AGENTS.md` replaces `CLAUDE.md`; a root README says how to build and check (implementation decisions §5).
 - `docs/superpowers/` is removed after its desktop-UI design notes move beside `design/desktop-ui.html` or into platform architecture §13, and §13's link follows.
 - Discipline Skills, trimmed from superpowers and rewritten to the specification (decisions §2): test-driven development, debugging, verification, giving review (the core of `validate`), receiving review, writing plans, writing Skills.
-- New discipline Skills for visual design, judgement (specification §6), code standards, document standards, and pull-request management (the yolo `git-*` skills as starting points).
+- New discipline Skills for visual design, judgement, code standards, document standards, and pull-request management (the yolo `git-*` skills as starting points).
 - Step Skills `project-design`, `project-plan`, `task-design`, `task-plan`, `execute`, `validate` and `cleanup` in `apps/development/`. They call discipline Skills and do not restate them.
 - Retiring the superpowers package from the owner's pi setup once its useful parts are copied (decisions §2). It is not a repository file: it sits in the owner's user-level pi settings, so the owner removes it.
 - Thin Step prompts (decisions §1) are not built here: see Task 11.
@@ -49,7 +49,7 @@ Each one pull request, in order.
 2. **Retire `docs/superpowers/`.** Move the desktop-UI design notes, remove the folder, fix platform architecture §13's link.
 3. **CI and test gate.** Run `platform/check` on pull requests; a failing check blocks a passing status. Includes the UI check, since `platform/ui` exists.
 4. **Skill layout and loading.** `apps/development/skills/<name>/SKILL.md`; pi settings in the repo so owner sessions find them; proof that a fresh session lists them. This is the seam Core's Session profile later reuses, and it precedes every Skill so each is written once.
-5. **Standards Skills.** Code standards, document standards, judgement and visual design. They reference specification §6 and §7 and do not copy them.
+5. **Standards Skills.** Code standards, document standards, judgement and visual design. The Skills hold the standards; the specification refers to them.
 6. **Process discipline Skills.** Test-driven development, debugging, verification, writing plans, writing Skills.
 7. **Review Skills.** Giving review and receiving review.
 8. **Pull-request management Skill.** Creating and updating a pull request, reading checks and feedback, responding, rebasing a stacked branch.

@@ -132,3 +132,102 @@ Built as planned. `owner_direction` in `tasks.py` returns a `StepInput` with the
 ### As built
 
 As planned, except that the helper is `note_outs(db, rows)` (with `note_out` for a single Note) and it uses two queries for the Task fallback and the titles. `get_note`, `raise_note`, `answer_note` and the Task detail's Notes also use it. The chip is a `.tag.proj` with an ellipsis. Tests: `test_notes_carry_their_project_title` and `Inbox.test.tsx`.
+
+
+## Task 5: Back, forward and history buttons for moving between pages
+
+### Plan
+
+1. Add `platform/ui/src/lib/route.ts`: move `parseRoute` and the `Route` type out of `App.tsx` so modules and tests can import them.
+2. Add `platform/ui/src/lib/history.ts`, a pure module with no DOM access:
+   - `type Nav = { entries: string[]; index: number }` (entries are location hashes, e.g. `#/tasks/12`).
+   - `visit(nav, hash)`: if `hash` equals `entries[index]`, return `nav` unchanged. Otherwise drop the entries after `index`, append `hash` and move to it. The list is capped at 50 entries, dropping the oldest.
+   - `jump(nav, i)`: move `index` to `i`, clamped to the list.
+   - `canBack(nav)`, `canForward(nav)`, and `recent(nav, n)`, which returns the entries newest-first with their index, for the history list.
+   - `label(hash)`, giving a page name such as "Inbox", "Projects", "Task 12", "Project 3", "Note 7", using `parseRoute`.
+   - `load()` and `save()`, which read and write `Nav` as JSON in `sessionStorage`, tolerating missing or corrupt data and an unavailable `sessionStorage`.
+3. Add `useNav()` in `App.tsx`, on top of the existing hash listener. It holds a `Nav` in state, seeded from `load()` and the current hash. On `hashchange` it applies `visit` (so ordinary in-app links record a new page) and saves. It returns `{ nav, back, forward, go(index) }`. Each of these applies `jump` and then calls `location.replace(entries[target])`, so the in-app stack moves and the browser's own history is neither used nor grown. The resulting `hashchange` finds the hash equal to the current entry, and `visit` does nothing.
+4. Add `platform/ui/src/components/HistoryNav.tsx`, rendered at the top of the rail under the logo. These are controls inside the app's own UI:
+   - `‹` Back and `›` Forward buttons, with `title` and `aria-label`, `disabled` at the ends of history.
+   - A `▾` History button opening a popover with the most recent 10 pages (newest first) and the current page marked. Clicking an entry calls `go`. The button is disabled when there is one entry or none. The popover closes on selection, on Escape, and on an outside click.
+   - Props are `nav`, `onBack`, `onForward` and `onGo`, so it renders statically.
+5. Keyboard: `Alt+←` and `Alt+→` call back and forward, registered in `useNav` and ignored while focus is in an input, textarea or select.
+6. Styles in `styles.css`: a `.hnav` row using the existing `.ri` button look, a `.hmenu` popover, and `button:disabled` dimmed with `cursor: default`.
+7. Tests (vitest, as in `Inbox.test.tsx` and `RaiseNote.test.tsx`; there is no DOM environment, so behaviour is tested on the pure module and with `renderToStaticMarkup`):
+   - `history.test.ts`:
+     - A first visit gives one entry, with back and forward both disabled.
+     - Visiting A, B, C gives `canBack` true and `canForward` false.
+     - `jump` back to B enables both.
+     - `jump` to A disables back and leaves forward enabled.
+     - Visiting a new page from B drops C.
+     - Revisiting the current hash adds nothing.
+     - A jump followed by `visit` of the same hash is a no-op.
+     - The 50-entry cap holds.
+     - `recent` is newest-first and capped.
+     - `label` covers each page and id.
+     - `load` returns a fresh `Nav` on corrupt JSON.
+   - `HistoryNav.test.tsx`:
+     - At the start, Back and Forward both render `disabled`.
+     - In the middle, both are enabled.
+     - At the end, Forward is disabled and Back enabled.
+     - A one-entry history disables the History button.
+     - The open menu lists labels newest-first and marks the current one.
+   - `route.test.ts`: unknown pages go to inbox, and ids parse.
+8. Run `platform/check` (it includes `npm run check`: type-check, vitest, build).
+
+### Design
+
+- **Buttons live in the single-page app.** The owner wants controls inside the app, not the browser's own back and forward. So the app owns the navigation stack and the buttons act on it. The browser buttons are not part of the feature. Back, forward and history selection use `location.replace`, so they do not touch or depend on the browser's history. If the owner does press the browser's buttons, the hash changes and is recorded as an ordinary new visit. Nothing breaks, but those buttons are unsupported.
+- **Build on the hash routing.** The UI routes with `location.hash` and a `hashchange` listener, with no router library. Adding one would be heavy and would change every link. Keeping the hash means existing links and reloads keep working, and the stack is a record of what the hash has shown.
+- **No direction inference.** Because the buttons set the index themselves before changing the hash, `hashchange` only ever means "a new page was opened" or "the hash matches where we already are". This keeps `visit` simple and removes the ambiguity of guessing back from forward when a page appears twice.
+- **Persist in `sessionStorage`.** A reload (including the PWA refreshing on a Core deploy) keeps the list, and a new tab starts empty. Nothing is sent to Core, since this is view state and not a Fact or State.
+- **Placement.** The desktop reference prototype (`design/desktop-ui.html`) has a top bar with logo, search and avatar, and no history controls. The real UI has no top bar and puts navigation in the rail, so the controls go at the top of the rail under the logo, using the prototype's `.ri` button, colour and radius tokens. No new visual language is added. If a top bar arrives later, `HistoryNav` moves into it unchanged.
+- **Granularity.** Entries are whole hashes, so `#/tasks/12` and `#/tasks` are different pages. State that isn't in the hash (an open popover, `RaiseNote`) is not recorded.
+- **Out of scope.** Search, labels resolving to a Task's or Project's name (labels use the page and id, since resolving needs API data), and syncing history across devices.
+
+### As built
+
+Built as planned. Small additions: `fresh()` in `history.ts` makes a one-entry `Nav`; `load(hash)` also visits the current hash so a reload on a new page is recorded; `HistoryNav` takes an optional `initialOpen` prop so the open menu can be tested statically. The old `useRoute` was replaced by `useNav`, and the route is derived from the current entry. Alt+←/→ is in `useNav`. `platform/check` passes.
+
+## Task 6: Let the owner rename a Project and edit its description
+
+### Plan
+
+1. **Request.** In `platform/core/work/projects/facts.py` add `ProjectReviseRequested(Request)` with `project_id`, `title`, `goal`. Export it from `core/work/__init__.py`.
+2. **Handler.** In `core/work/handlers.py` add `revise_project`, registered in `core/work/register.py`. It strips both fields and rejects an empty title or goal. It rejects an unknown Project, and a Project that is not `active`. If neither value changes, it emits nothing. Otherwise it appends `ProjectRevised` with the new title and goal.
+3. **Policy.** In `core/policy/scope.py` add `"ProjectReviseRequested": frozenset({"owner"})`. Managers keep revising through plan changes.
+4. **Projector.** `_project_revised` already sets title and goal and touches activity. Change nothing unless a test shows a gap.
+5. **Client API.** In `core/client/schemas.py` add `ProjectReviseIn` (`title`, `goal`, both optional, each defaulting to the current value). In `client/app.py` add `POST /api/projects/{id}/revise`. It mirrors `abandon_project`: 404 for an unknown Project, submit as `OWNER`, return `ProjectDetailOut`. A handler rejection returns 422 with a message. Regenerate `platform/ui/src/api.ts` with the repo's openapi generator (`client/openapi.py`), not by hand.
+6. **UI.** In `platform/ui/src/pages/Projects.tsx` add an Edit button beside the title and goal for an active Project. It swaps them for a title input and a goal textarea, with Save and Cancel. Save posts to `/revise` and refreshes the Project. Errors show in the existing `.err` block. It reuses the existing `.btn` and `.prose` styles.
+7. **Development app.** Check that `context.py` ("Project goal"), `manager/notes.py` and `plan_render.py` read title and goal from the Project row on each use, so no change is needed. Fix any place that caches them.
+8. **Tests.**
+   - `platform/tests/work/`:
+     - The handler emits `ProjectRevised` for a changed title or goal.
+     - It trims whitespace.
+     - It rejects an empty title or goal.
+     - It rejects a missing Project and a non-active Project.
+     - It emits nothing when the values are unchanged.
+     - The projector updates `ProjectRow` and its activity time.
+   - `platform/tests/policy/`: the owner may submit it and a manager may not.
+   - `platform/tests/client/`: `POST /revise` returns the new values, and `GET` shows them. It returns 404 and 422 where expected.
+   - `apps/development/tests/`: after a revise, the context and plan rendering use the new title and goal.
+   - `platform/ui`: a vitest test for the Project page edit flow (edit, save, new values shown, cancel restores).
+9. Run `platform/check`.
+
+### Design
+
+- **Reuse `ProjectRevised`.** It already means "title and goal changed", and its projector is correct. The owner path only adds a new Request that produces the same Fact. Nothing downstream has to learn a new Fact. The history shows it as it does for plan changes, and the Request carries the owner as principal.
+- **Full replacement, not a patch.** The Fact holds both title and goal, so the handler fills the missing one from the current row and always emits both. The API takes optional fields so the UI may send only what changed.
+- **Owner only.** The task is about the owner changing things directly. Managers have the plan-change path, and policy scope enforces the split.
+- **Active Projects only.** Renaming an abandoned or completed Project has no use and would blur the record, so the handler refuses it. This is easy to relax later.
+- **No-op emits nothing.** A save with unchanged values stays out of the history and does not move the Project's last-activity time.
+- **Development app needs no new wiring.** Development reads the Project row when it builds context and plans, so the projector update reaches it. Step 7 and its test confirm this. Plan Steps already running keep the context they were given.
+- **Out of scope.** Editing the Project's `subject` (its repo), and editing Task titles. Renaming does not rename branches or design document paths, which derive from the slug fixed at creation.
+
+### As built
+
+Built as planned, with these details:
+
+- The handler's rejections (empty value, unknown or non-active Project) share one error, `ProjectReviseInvalid`, which the API maps to 422. `POST /revise` checks for an unknown Project first and returns 404.
+- The projector needed no change. Development needed no change: `context.py` and `notes.py` read the Project row on each use, and a test confirms it. There is no `plan_render.py` dependency on title or goal.
+- UI: the Edit button is labelled "Edit title and goal". The UI has no DOM test library, so the vitest tests cover the pure `revisionOf` helper (sends only changed fields; posts nothing when unchanged) and the server-rendered `ProjectEditForm`, not a click-through.

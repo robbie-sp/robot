@@ -23,6 +23,7 @@ from core.client.schemas import (
     NoteOut,
     ProjectDetailOut,
     ProjectOut,
+    ProjectReviseIn,
     RaiseNoteIn,
     SessionLogEntry,
     SkipIn,
@@ -50,6 +51,8 @@ from core.tools.github import GitHubError
 from core.work import (
     PlanChangeInvalid,
     ProjectAbandonRequested,
+    ProjectReviseInvalid,
+    ProjectReviseRequested,
     ProjectRow,
     SessionRow,
     TaskAbandonRequested,
@@ -87,6 +90,7 @@ ERROR_STATUS: dict[type[Exception], int] = {
     NoteNotOpen: 409,
     TaskNotOpen: 409,
     PlanChangeInvalid: 409,
+    ProjectReviseInvalid: 422,
     RequestNotHeld: 409,
     SubscriberNotStoppedAt: 409,
     GitHubError: 502,
@@ -254,6 +258,23 @@ def _project_routes(app: FastAPI, services: Services) -> None:
                 db,
                 ProjectAbandonRequested(
                     project_id=project_id, reason=body.reason or ABANDONED_BY_OWNER
+                ),
+                FactContext(principal=OWNER, app=project.app, project_id=project_id),
+            )
+            return _project(db, services.apps, project_id)
+
+    @app.post("/api/projects/{project_id}/revise")
+    def revise_project(project_id: int, body: ProjectReviseIn) -> ProjectDetailOut:
+        with services.transaction() as db:
+            project = db.get(ProjectRow, project_id)
+            if project is None:
+                _not_found("Project", project_id)
+            router.submit(
+                db,
+                ProjectReviseRequested(
+                    project_id=project_id,
+                    title=project.title if body.title is None else body.title,
+                    goal=project.goal if body.goal is None else body.goal,
                 ),
                 FactContext(principal=OWNER, app=project.app, project_id=project_id),
             )

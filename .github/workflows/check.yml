@@ -1,0 +1,105 @@
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+# Where an official action exists (ruff, pyrefly, gitleaks) the job uses it; the rest call
+# `platform/check <part>`, which stays the local definition of that part.
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # Ruff version is read from uv.lock; config from pyproject.toml.
+      - uses: astral-sh/ruff-action@v4.1.0
+      - uses: astral-sh/ruff-action@v4.1.0
+        with:
+          args: format --check
+
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked
+      # Pyrefly version matches uv.lock; the project venv lets it resolve third-party imports.
+      - uses: pyrefly-org/pyrefly@1.5.0
+        with:
+          version: "1.5.0"
+          args: --python-interpreter-path .venv/bin/python
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked
+      - run: platform/check tests
+
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      # The UI check regenerates API types from Core's OpenAPI schema (gen-api.sh), so it needs uv.
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --locked
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: platform/ui/package-lock.json
+      - run: platform/check ui
+
+  secrets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read # the action lists the PR's commits via the API
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Personal-account repo: no licence key needed. Comments off so the token stays read-only.
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
+
+  # Single required status: branch protection requires only this job, so adding or renaming
+  # jobs above never needs a settings change. `if: always()` makes a skipped/cancelled/failed
+  # dependency fail it rather than leave it pending.
+  gate:
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [lint, types, tests, ui, secrets]
+    steps:
+      - name: All checks passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "A required job did not succeed: $RESULTS"; exit 1; }
+          done

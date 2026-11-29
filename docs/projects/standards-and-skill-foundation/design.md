@@ -58,3 +58,50 @@ Testing: there is no code, so the tests are the grep for dangling references, th
 ### As built
 
 Done as planned: moved with `git mv`, §13 link fixed, the moved file needed no edits, and the remaining `docs/superpowers` hits are prose about the retirement. `docs/superpowers/` is also listed in `.gitignore` (PR review comment), so superpowers output cannot return. `platform/check` passes. (`test_harness_normal_session` fails only when `ROBOT_SESSION_ID`/`ROBOT_STEP_ID` leak in from a running Session, so it was run with them unset.)
+
+## Task 3: CI and test gate
+
+### Plan
+
+1. **Probe first.** On a clean clone, with `ROBOT_SESSION_ID`/`ROBOT_STEP_ID` unset and no `~/.config`/Core state, run `platform/check` and note anything that needs the host (installed CLIs, a git identity, network, ports). Fix tests that assume the host only if the fix is small; otherwise list the dependency in the relevant job's setup.
+2. **Split `platform/check` into parts.** Give the script an optional argument: `platform/check python` (ruff check, ruff format --check, `pyrefly check`, pytest, migrations-check), `platform/check ui` (`npm ci` and `npm run check`), and no argument or `all` runs both, as today. An unknown argument exits non-zero. The commands themselves do not change, so the local single check stays one command. Pyrefly is already a dev dependency, configured under `[tool.pyrefly]`, and run by the script; the plan keeps it in the `python` part and the probe confirms it passes on a clean clone. If the owner meant a stricter configuration, that is a separate change.
+3. Add `.github/workflows/check.yml`:
+   - Triggers: `pull_request` and `push` to `main`. Top-level `permissions: contents: read`; `concurrency` cancels superseded runs per ref.
+   - Three parallel jobs on `ubuntu-latest`, each with `timeout-minutes: 15`:
+     - `python`: `actions/checkout`; `astral-sh/setup-uv` with cache keyed on `uv.lock`; `uv sync --locked`; `git config --global user.name/user.email` only if step 1 shows the tests commit; `platform/check python`.
+     - `ui`: `actions/checkout`; `actions/setup-node` with the Node major from `platform/ui/package.json` engines (add `.nvmrc` only if none exists) and `cache: npm` on `platform/ui/package-lock.json`; `platform/check ui`. The job needs `uv` only if the script's `ui` path calls it, which it must not.
+     - `secrets`: `actions/checkout` with `fetch-depth: 0`; run gitleaks over the pull request's commits (or the pushed range) and fail on any finding. See Design.
+   - Pin third-party actions to a major version tag (gitleaks binary to an explicit version).
+   - The workflow only calls `platform/check <part>` plus the secrets scan, with no check logic in YAML.
+4. Add `.gitleaks.toml` only if the first scan flags known false positives (for example test fixtures); each allowlist entry gets a comment saying why. Otherwise no config file.
+5. Make the failing checks block: a failing job gives a failing status by itself. Requiring them to merge is a repository setting (branch protection or a ruleset requiring `python`, `ui` and `secrets` on `main`). The agent cannot and must not change settings, so the Task's PR description tells the owner to enable these three required checks. `README.md` (Checking section) gets one sentence: CI runs `platform/check` parts and a secrets scan on every pull request; `platform/check` locally runs the same code checks.
+6. Prove the gate: push the branch and open the PR; confirm all three jobs are green. Push throwaway commits that (a) break a test, (b) introduce a pyrefly type error, (c) introduce a UI type error, and (d) add a fake token-shaped string, to confirm each affects only its own job and turns it red; then revert them. Keep these runs in the PR history.
+7. Run `platform/check` (all parts) locally to confirm the branch is clean.
+
+**Testing.** The workflow is the test: green on the PR, and one red run per deliberate failure above. Locally, `actionlint` if available (otherwise YAML parse) on the workflow, and `platform/check python`, `ui` and a bad argument are each run once.
+
+### Design
+
+**Decision: GitHub Actions, not a runner on rob-mini.** The repo is on GitHub (`robbie-sp/robot`), the checks need only `uv`, Node and a gitleaks binary, and hosted runners give a clean machine on every run, which is what a gate needs. A self-hosted runner on rob-mini would execute pull-request code on the machine that holds Core, the stores and credentials, would need maintaining, and shares state with the running platform, so results could depend on it. It would only be needed if the tests required the host. Step 1 tests that assumption; if the tests do need host things, the preferred fix is to install or fake them in CI, and rob-mini is the fallback only if that is not possible. Cost: Actions minutes, and a private repo's free quota is ample for a few short jobs per PR.
+
+**Separate jobs, still one script.** Per feedback, Python, UI and secrets run as separate jobs: a failure names its cause in the PR status list, the jobs run in parallel, and each needs only its own toolchain (no Node in the Python job, no uv in the UI job). The cost is that "passing" is now defined by three names. To keep one source of truth, the parts live in `platform/check` (the script remains the definition of each part, and bare `platform/check` is their union, so local runs and AGENTS.md/README stay unchanged). The YAML never repeats commands. The secrets scan is the exception: it is not in `platform/check` because it needs the git range and a binary that a developer machine may not have; it is a CI-only gate and is documented as such.
+
+**Type checking.** Pyrefly is already the project's Python type checker (dependency, `[tool.pyrefly]` config, and a line in `platform/check`). The `python` job therefore gates on it with no new tooling. The planned deliberate type-error commit proves it blocks.
+
+**Token check.** Use gitleaks, run as the pinned release binary rather than `gitleaks/gitleaks-action`, whose licence key requirement applies to organisation repos and would add a secret to manage. It scans the commits introduced by the PR (`base..head`) and, on `push` to `main`, the pushed range, so old history is not re-judged on every run. If an existing historical finding appears, it is reported to the owner instead of being silently allowlisted. The scan needs full history, hence `fetch-depth: 0`. This job is detection, not prevention: a token that reaches a pushed branch should still be treated as leaked and rotated.
+
+**Reproducibility.** `uv sync --locked` fails if `uv.lock` is stale; `npm ci` (in the script) does likewise for the UI. Python version comes from `pyproject.toml`, not the workflow. Caches are keyed on lockfiles.
+
+**Safety.** Read-only token, no secrets, no `pull_request_target`, so fork or agent branches cannot reach credentials. Development Sessions open PRs from same-repo branches, so `pull_request` covers them; `push` to `main` catches a bad merge.
+
+**Out of scope.** Branch-protection settings (owner), the Playwright visual record (Task 12, which may add a job to this workflow), a stricter pyrefly configuration, and any process Skill text (Tasks 4-10).
+
+### As built
+
+- Revised after owner review of PR #20 ("why a script instead of the recommended actions; are the versions latest; is there a gitleaks action; use the pyrefly and ruff actions; add an all-pass job"). This supersedes the plan's "workflow only calls `platform/check`" and "gitleaks binary" decisions: official actions are preferred where they exist, since they give inline annotations and are maintained by the tool owners.
+- `platform/check [all|python|lint|types|tests|ui]`: `lint` (ruff check and format), `types` (pyrefly), `tests` (pytest, migrations-check), `python` is their union, bare/`all` adds `ui`. Unknown argument exits 2. The script stays the local definition; CI duplicates the ruff and pyrefly invocations through their actions (accepted cost, same config in `pyproject.toml`, same versions from `uv.lock`).
+- `.github/workflows/check.yml` jobs: `lint` (`astral-sh/ruff-action@v4`, version read from `uv.lock`), `types` (`pyrefly-org/pyrefly@1.5.0` pinned to the locked version, pointed at the `uv sync` venv so imports resolve), `tests` and `ui` (`platform/check`), `secrets` (`gitleaks/gitleaks-action@v3`; no licence needed for a personal-account repo; PR comments disabled so the token stays read-only), and `gate`, which `needs` all five with `if: always()` and fails unless each succeeded.
+- Action versions checked against latest releases: checkout v7, setup-node v7, gitleaks-action v3 (floating major tags); `astral-sh/setup-uv` and `ruff-action` publish no floating major tag, so they are pinned to exact `v10.4.0` and `v4.1.0`. The `secrets` job gets `pull-requests: read` because the gitleaks action lists the PR's commits through the API. Pyrefly's action is pinned to the release tag rather than the documented `@main`, for reproducibility.
+- The `ui` job also installs uv and syncs, because `npm run check` runs `gen-api.sh`, which calls `uv run`. Node version comes from `.nvmrc` (24); `package.json` has no engines.
+- Probe: `platform/check` passes locally with `ROBOT_SESSION_ID`/`ROBOT_STEP_ID` unset; no git identity setup needed so far.
+- Owner action: require only the `gate` check on `main` (it covers the rest). Not done by the agent: the deliberate-failure runs (step 6).

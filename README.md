@@ -40,6 +40,8 @@ platform/check
 
 It runs, in order, and stops at the first failure: `ruff check`, `ruff format --check`, `pyrefly check`, `pytest`, `python -m core migrations-check`, and the UI check (`npm ci` then `npm run check` in `platform/ui`: API types, `tsc`, `vitest`, `vite build`).
 
+`platform/check` also takes `python`, `lint`, `types`, `tests` or `ui` to run one part. CI runs the same checks as separate jobs (using the official ruff, pyrefly and gitleaks actions where they exist, and `platform/check tests` / `ui` otherwise), plus a CI-only secrets scan and a `gate` job that succeeds only if all the others do.
+
 ## Layout
 
 | Path | Contents |

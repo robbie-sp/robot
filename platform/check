@@ -1,17 +1,43 @@
 #!/usr/bin/env bash
 # The one check script. Exits non-zero on the first failure.
+# Usage: platform/check [all|python|lint|types|tests|ui]   (no argument = all)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-uv run ruff check .
-uv run ruff format --check .
-uv run pyrefly check
-uv run pytest -q
+check_lint() {
+    uv run ruff check .
+    uv run ruff format --check .
+}
 
-uv run python -m core migrations-check
+check_types() {
+    uv run pyrefly check
+}
 
-if [ -d platform/ui ]; then
-    (cd platform/ui && npm ci --silent && npm run check)
-else
-    echo "UI check: skipped (platform/ui does not exist yet)"
-fi
+check_tests() {
+    uv run pytest -q
+    uv run python -m core migrations-check
+}
+
+check_python() {
+    check_lint
+    check_types
+    check_tests
+}
+
+check_ui() {
+    if [ -d platform/ui ]; then
+        (cd platform/ui && npm ci --silent && npm run check)
+    else
+        echo "UI check: skipped (platform/ui does not exist yet)"
+    fi
+}
+
+case "${1:-all}" in
+    python) check_python ;;
+    lint) check_lint ;;
+    types) check_types ;;
+    tests) check_tests ;;
+    ui) check_ui ;;
+    all) check_python; check_ui ;;
+    *) echo "usage: platform/check [all|python|lint|types|tests|ui]" >&2; exit 2 ;;
+esac

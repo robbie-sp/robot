@@ -470,3 +470,9 @@ I will draw the graph and a Task-level hard-edge table: Standards 4 â†’ Core 1 â
 The rule: each project's last Task updates its rows, which makes the context update part of that project's done-when and not a separate Task, avoiding a dangling update. The Cleanup Task (Task 11 here, for this Project's own documents) is separate.
 
 **Scope limits.** Only `docs/roadmap/README.md`, small edits to the briefs, and this document change. No code, no Project is created, and no brief is rewritten.
+
+### As built
+
+- `docs/roadmap/README.md` written in the planned order, plus a "Reconciliations made in the briefs" table.
+- Reconciliations as designed, with these choices: Standards 11 is marked moved to Development 11 (numbers kept); Standards 12 adds a minimal Playwright harness under `platform/ui` and PWA 1 extends it; the `apps/shared/` vocabulary became new Development Task 14 (numbered last so earlier numbers hold); Platform 1 creates `apps/platform/` before Operations 2; Knowledge 12 now depends on PWA 13; Operations/Platform cross-linked; Invariant 2 reach is Decision 1.
+- Departures: the owner decisions list has twelve entries (passkey recovery and the capacity assumptions were added); `mmdc` is not installed, so the mermaid was checked by reading; no off-by-one Task citations were found.

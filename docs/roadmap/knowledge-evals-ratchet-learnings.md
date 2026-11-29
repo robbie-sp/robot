@@ -92,7 +92,7 @@ Each one pull request, in order within a lane. Lane A is Evals and Ratchet, B is
 9. **Knowledge component: Requests and commits.** Handles *change Knowledge* Requests: validates, commits with provenance, and records a Fact. A Knowledge change is a staged Deliverable at its own gate (always ask). Needs Task 8.
 10. **Search index and scoped mounts.** An index over the pages, a search Tool, and the read-only mount of in-scope pages for a Session. The mount is empty until it is needed. **[Core]** needs the container (Core Task 5), with the Session profile reading the scope from the manifest. Needs Task 9.
 11. **Archive, decline and freshness.** Archived and declined statuses, "last confirmed", and a measure of pages past their freshness. A declined proposal is not proposed again. Needs Tasks 9 and 10.
-12. **Open Session capture for Knowledge, and off-site.** The capture path's Knowledge option uses the Request from Task 9. The Knowledge repo is pushed to a private remote. Needs Task 9.
+12. **Open Session capture for Knowledge, and off-site.** The capture path's Knowledge option uses the Request from Task 9, and the capture path itself is [Client UI: PWA](client-ui-pwa-views-linux.md) Task 13 (Open Sessions). The Knowledge repo is pushed to a private remote. Needs Task 9 and the PWA's Task 13; the push can go ahead alone.
 
 **Lane C: Learnings.** Needs Lanes A and B.
 
@@ -120,7 +120,7 @@ Each one pull request, in order within a lane. Lane A is Evals and Ratchet, B is
 - **Model-graded cases are noisy and costly.** Mitigation: prefer deterministic assertions, run Session cases only on change or on request, record their cost in the Ledger and set a spend expectation in Monitoring.
 - **Learnings runs away.** Too many proposals break Principle 4, and an agent learning from unreviewed text is a poisoning route (trust, Invariant 4). Mitigation: it reads Facts, never raw material above its trust threshold, proposals pass an ordinary gate that starts at always-ask, and declined ones are remembered.
 - **Learnings' own gates.** Its proposals are not platform changes, so they could ratchet; but it needs a verification set itself before that. Decide with the first Learnings cases that it stays at the floor until it has one.
-- **Invariant 2's reach.** The Ratchet, Policy and the Evals store are governing parts, so merges here are always-ask. The Skill and prompt changes the Learnings app proposes sit under `apps/`, and the Development app's Task 12 decides whether those are pinned. Both owner decisions must land before Task 16.
+- **Invariant 2's reach.** The Ratchet, Policy and the Evals store are governing parts, so merges here are always-ask. The Skill and prompt changes the Learnings app proposes sit under `apps/`, and the Development app's Task 12 decides whether those are pinned. Both owner decisions must land before Task 16 (see the [roadmap overview](README.md#decisions-for-the-owner)).
 - **Knowledge growth and search.** Small repos need no index at first. Mitigation: ship Task 10 with plain text search, and add semantic search only on evidence.
 - **Personal data in Knowledge.** Pages are personal and Sessions read them. Scope is enforced by what is mounted, so the scope declaration in each manifest needs review. The remote and its encryption are the owner's decision (see Operations' off-site choice).
 - **Fixture format lock-in.** Cases will accumulate. Mitigation: a short format, a version field, and a migration command in Task 1.

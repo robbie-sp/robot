@@ -35,6 +35,7 @@ Robot tells the owner when it is unwell, and the owner can recover it when it is
   - model gateway (its Task 4) for the cost-by-model Ledger;
   - Triggers as data (its Task 8) so Monitoring Triggers are not rebuilt in code;
   - per-app state files (its Task 14) so backup and restore cover every file. Operations backup must be written to enumerate the files, so it works before and after.
+- **Platform app and front door**, its Task 1 only: it creates `apps/platform/`, where Task 2 here puts the fixed-code role.
 - Nothing from the Development app project.
 
 ## Can run in parallel with
@@ -42,7 +43,7 @@ Robot tells the owner when it is unwell, and the owner can recover it when it is
 - **Development app**, from the start: no shared files beyond `platform/core/` modules that Core completion also orders.
 - **Core completion**, with care: Operations Tasks touch the Fact log reader, health view and deploy scripts, not Sessions or Sources. Avoid the same week as Core's state-file move.
 - **Client UI projects:** the Monitoring Note is an ordinary Note, so they need not wait.
-- Within this project, the backup lane (Tasks 7–8), the deploy lane (9–11) and the monitoring lane (1–6) are independent.
+- Within this project, the backup lane (Tasks 7–8), the deploy and recovery lane (9–12) and the monitoring lane (1–6) are independent.
 
 ## Proposed Tasks
 
@@ -51,7 +52,7 @@ Each one pull request. Lane A is monitoring, B is backup, C is deploy and recove
 **Lane A: Monitoring**
 
 1. **Measure framework and first health measures.** Monitoring subscribes to Facts and reads the Stores to compute named measures with thresholds. A breach is recorded as a Fact. First measures: Triggers firing, log subscribers stuck or lagging, authorisations nearing expiry, channels read. It sits first because every later Task adds a measure to it.
-2. **Platform Manager role: Monitoring Notes.** A platform-app Trigger on breach Facts hands them to the fixed-code Manager role, which raises the Note (deduplicated while open, closed when the measure recovers). Needs Task 1.
+2. **Platform Manager role: Monitoring Notes.** Builds on `apps/platform/`, which [Platform app and front door](platform-app-and-front-door.md) Task 1 creates first (that Task is a refactor of the noticeboard's forwarding and lands early in phase 1). A platform-app Trigger on breach Facts hands them to the fixed-code Manager role, which raises the Note (deduplicated while open, closed when the measure recovers). Needs Task 1.
 3. **Replace the red banner.** A stopped log subscriber becomes a Monitoring Note carrying the skip-the-Fact option; the banner goes. The health view keeps sweep status, running Sessions and the pending restart. Needs Task 2.
 4. **Ledger by app, task type and model.** Record each model call's app, task type, model and cost tier against its Session. The Ledger's History stays a projection. If Core's gateway has not landed, record from the pi usage the Session runner already reads, and move later. Independent of Tasks 1–3.
 5. **Activity and cost measures, with the spend measure.** Sessions run, Notes raised, answered and ignored, failures; spend by app against a configured expectation, raising a Note when running hot. Needs Tasks 1 and 4.
@@ -81,7 +82,7 @@ Each one pull request. Lane A is monitoring, B is backup, C is deploy and recove
 
 ## Risks and open questions
 
-- **The platform Manager role is shared.** The platform app and front door project owns the agent Manager; this brief builds the fixed-code part. The fixed code must stay independent of any agent, so the liveness Note holds (Invariant 6). Make the split explicit in Task 2.
+- **The platform Manager role is shared.** The platform app and front door project owns the agent Manager; this brief builds the fixed-code part. The fixed code must stay independent of any agent, so the liveness Note holds (Invariant 6). Make the split explicit in Task 2. [Platform app and front door](platform-app-and-front-door.md) states the same split from its side and owns the agent part.
 - **Platform changes never ratchet.** Monitoring, the Ledger and deploy are governing or platform parts (Invariant 2), so each PR is an always-ask merge. That is correct but means this project is owner-review bound.
 - **Measures depend on Core's data.** Some health measures (Tools usable, containers) have nothing to read until Core completion lands. Mitigation: ship the framework with the measures that exist and add the rest as Core lands, each a small PR.
 - **Alert noise.** Too many Notes break Principle 4. Mitigation: deduplicate while open, and fix thresholds conservatively; the Notes' ignored rate is itself a measure (arrives with Learnings).

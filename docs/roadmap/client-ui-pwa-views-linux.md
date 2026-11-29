@@ -41,7 +41,7 @@ The owner uses robot from the Linux desktop through one installed PWA, reached o
 
 ## Depends on
 
-- **Standards and Skills foundation** (its CI Task): the check that runs UI tests, and the Skills that record the visual evidence. The Playwright suite can start before it, but its CI job needs it.
+- **Standards and Skills foundation**: its CI Task 3, which runs the UI tests, and its Task 12, the minimal Playwright harness and visual-record convention that Task 1 here extends.
 - **Core completion**, for some Tasks only:
   - Attended and Open Session support in the runner and broker, for the Session console Tasks;
   - Tasks without Projects, which the redesigned lists should show.
@@ -59,7 +59,7 @@ Each one pull request.
 
 **Foundations**
 
-1. **UI test harness.** A Playwright suite that drives the built UI against a Core with fixture apps, recording steps and traces, with screenshot capture for pull requests, wired into `platform/check`. First because every later UI Task is reviewed through it.
+1. **UI test harness.** Extends the minimal Playwright harness from [Standards and Skills](standards-and-skills-foundation.md) Task 12 (same config and storage convention; it does not start a second one). A Playwright suite that drives the built UI against a Core with fixture apps, recording steps and traces, with screenshot capture for pull requests, wired into `platform/check`. First because every later UI Task is reviewed through it.
 
 **Lane A: shell, transport and auth**
 

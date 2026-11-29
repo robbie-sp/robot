@@ -416,3 +416,7 @@ flowchart LR
 ```
 
 **Out of scope.** Step Skills (Tasks 9–10); the screenshot convention (Task 12); Core's own pull-request handling and merge (Development app project); CI changes (Task 3 is done); the shipping and babysitting loops.
+
+### As built
+
+`apps/development/skills/pull-request/SKILL.md` written as planned (eight sections); `receiving-review` step 5 now points to it. Yolo `git-*` Skills were not available in this worktree, so the Skill was written from the plan and `gh` knowledge. Verified: layout test, `pi -a -p` listing shows `pull-request`, and the `--onto` rebase with `--force-with-lease` on a scratch bare remote (the stacked branch carried only its own commit atop the moved base). `gh` commands were not exercised except `gh pr create` for this Task's PR; the rest are unrun against GitHub.

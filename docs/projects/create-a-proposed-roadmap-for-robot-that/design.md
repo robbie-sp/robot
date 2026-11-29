@@ -63,7 +63,7 @@ Landing standards and Skills first means the later work is built to the standard
 *Proposed Tasks* (each one PR), in order:
 1. `AGENTS.md` replacing `CLAUDE.md`, plus a root README with build and check. Repo-wide references to `CLAUDE.md` are updated.
 2. Move the desktop-UI design notes, remove `docs/superpowers/`, and fix platform architecture §13's link.
-3. CI on pull requests running `platform/check`, with the test gate: a failing check blocks a green status. Includes the UI step when `platform/ui` exists.
+3. CI on pull requests running `platform/check`, with the test gate: a failing check blocks a green status. Includes the UI check (`platform/ui` exists).
 4. Skill layout and loading convention: `apps/development/skills/<name>/SKILL.md`, how pi sessions find them (pi settings in the repo), and a proof that an owner session lists them. This is the seam Core's Session profile later reuses.
 5. Standards Skills: code standards, document standards, judgement, and visual design. Spec §7 and §6 are the source, and the Skills reference them rather than copy them.
 6. Process discipline Skills, copied and rewritten: test-driven development, debugging, verification, writing plans, writing Skills.

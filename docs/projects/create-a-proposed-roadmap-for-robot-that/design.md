@@ -265,3 +265,65 @@ Testing: a review pass. `rg` for vocabulary conflicts, check that relative links
 - Development's verification set (Task 7) is seeded from known owner corrections, then grown by Learnings.
 - Measures are registered on Operations' framework and not built here; Core's mounts are used, not rebuilt.
 
+## Task 6: Roadmap brief: Client UI — PWA, A2UI Views and Linux desktop
+
+### Plan
+
+1. Conform to `docs/roadmap/TEMPLATE.md` (unchanged).
+2. Write `docs/roadmap/client-ui-pwa-views-linux.md`. The brief is the single home of the content: Outcome, Scope, Depends on, Parallelism, 14 proposed Tasks in three lanes plus a test harness first and an alignment Task last, Done when, Risks. This section does not repeat it.
+3. Check it against platform architecture §12, §13, §20, §21, §23 and §24, the specification's Sessions, implementation-decisions §4 and §5, the other briefs' hand-offs to Client UI, and the existing `platform/ui` and `platform/core/client` (OpenAPI types and a WebSocket already exist).
+4. Only that file and this design document change.
+
+Testing: a review pass. Check that relative links resolve, every Client UI item in §24 and §20 maps to a Task or an Out line, and every Task is one PR. `rg` for vocabulary conflicts.
+
+### Design
+
+- **Three lanes.** Shell, transport and auth (Tasks 2–6) is independent of A2UI Views (7–10); both need only the test harness (Task 1). Sessions (11–13) follows the protocol work and Core completion.
+- **Build on what exists.** The generated REST types, the WebSocket and browser notifications are already in place, so the Tasks extend them instead of starting over.
+- **Order.** HTTPS over `tailscale serve` comes first in Lane A because WebAuthn and Web Push need a stable origin. Rich Note bodies come first in Lane B because they stand alone. Views replace Development's detail panels only after the renderer and read queries exist, as the proof.
+- **Boundaries.** View content belongs to each app's project; this one delivers the catalog, renderer and query mechanism. Android verification belongs to the Android brief.
+- **Open for the owner:** WebAuthn recovery, the read-query access rule, what steering an Attended Session means, and whether the prototype or the implementation is the reference where they differ.
+
+## Task 7: Roadmap brief: Client UI — Android
+
+### Plan
+
+1. Conform to `docs/roadmap/TEMPLATE.md` (unchanged).
+2. Write `docs/roadmap/client-ui-android.md`. The brief is the single home of the content: Outcome, Scope, Depends on, Parallelism, 9 proposed Tasks, Done when, Risks. This section does not repeat it.
+3. Check it against platform architecture §13, §20, §23 and §24, the specification's Notes and Authorise gates, the Client UI PWA brief it depends on, and its Task numbers.
+4. Only that file and this design document change.
+
+Testing: a review pass. Check that relative links resolve, that every Android item in §13, §20 and §23 maps to a Task or an Out line, that each Task is one PR, and that cross-references to the PWA brief's Task numbers are correct. `rg` for vocabulary conflicts.
+
+### Design
+
+- **Verify, don't rebuild.** The PWA project builds the shell, push, WebAuthn and Views; this project proves them on Android, fixes what is Android-only, and adds phone layouts. Server-side items stay with the PWA brief.
+- **Design first, in parallel.** The phone design (Task 1) and the shell criteria are documents that can start now, so layout work is not blocked on the PWA landing.
+- **Order.** Design, install and tailnet setup, phone test harness, then layouts (Inbox and Notes, then Views and the console), then the device-bound checks (push, fingerprint, OAuth), and the native shell decision last because it needs evidence from use.
+- **Native shell is a decision, not a build.** §20 says a shell wraps the PWA unchanged, so the project ends in a decision record; a build would be a new project.
+- **Real-device checks** cannot be done by an unattended agent; the owner performs a manual checklist.
+- **As built:** the brief has 9 Tasks as planned; Task 8 turns the real-device checklist into a routine the owner runs before the native shell decision.
+- **Open for the owner:** whether the OAuth providers accept a tailnet redirect (otherwise a specification change on exposure), always-on VPN as the expected setup, and the passkey recovery route shared with the PWA brief.
+
+## Task 8: Roadmap brief: Platform app and front door
+
+### Plan
+
+1. Conform to `docs/roadmap/TEMPLATE.md`.
+2. Write `docs/roadmap/platform-app-and-front-door.md`, the single home of the content: Outcome, Scope, Depends on, Parallelism, 11 proposed Tasks, Done when, Risks.
+3. Check it against platform architecture §7, §12, §15, §16, §20, §23 and §24, the specification's Managers section, the Operations and Knowledge briefs it shares a role with, and `apps/noticeboard/`.
+4. Only that file and this design document change.
+
+Testing: a review pass. Check that relative links and cross-references to other briefs' Task numbers are correct, that each Task is one PR, and that each item in the Task description (routing, Monitoring/Learnings Notes, liveness, triage, one-matter question) maps to a Task.
+
+### Design
+
+- **Evolve the noticeboard into the platform app.** The noticeboard is already the `front_door` app. Task 1 is a behaviour-neutral move to `apps/platform/`, so Operations has a home for its fixed-code role and the agent can be added behind a setting.
+- **Fixed code and agent stay separate.** Liveness and Monitoring Notes are fixed code (Invariant 6); the agent Manager handles only owner-raised Notes, triage and arbitration. Task 8 is a test that holds the line.
+- **The route directory comes from manifests.** The Session reads it and no routing table is kept elsewhere (no duplication).
+- **Cut-over is gated by evals and keeps a fallback.** The forwarder remains for agent failure; the noticeboard is deleted only after a trial.
+- **Triage is last among the agent work.** It reads untrusted content and so waits for Core's trust tracking. It uses the §20 seam as written.
+- **The one-matter question is a decision first.** Specification says tuning follows observation, so Task 10 is a record with the owner and a build only if chosen; it sits after the first migrated domains supply cross-app evidence.
+- **Order.** Shell, directory, Skill and Manager come first; the Monitoring/Learnings table (5) is independent; evals (6) precede cut-over (7).
+- **Open for the owner:** who creates `apps/platform/` first, the trial length before cut-over, and the one-matter choice.
+- **As built:** 11 Tasks as planned; the Parallelism cross-references to Task numbers were corrected.

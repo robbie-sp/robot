@@ -3,6 +3,7 @@
 from typing import TYPE_CHECKING
 
 from pydantic import JsonValue  # noqa: TC002 (annotation of a runtime signature)
+from sqlalchemy import select
 
 from core.history import FactRow
 from core.work import (
@@ -22,7 +23,7 @@ from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
 from development.outcomes import TaskPlanOutcome, ValidateOutcome
-from development.steps import StepInput
+from development.steps import CommentRef, StepInput
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -51,6 +52,41 @@ def _task_plan_done(
         project_id=task.project_id,
         task_id=task.id,
         step_id=step.id,
+    )
+
+
+def owner_direction(db: Session, task: TaskRow) -> StepInput:
+    """Return the owner's feedback and comments the Task's execute Steps answered.
+
+    Only Steps after the latest passing validate count: a pass closes the
+    window, since the owner's earlier words were judged by it. Findings,
+    `merge_error`, `guidance` and `qa` are not the owner's direction.
+    """
+    steps = list(
+        db.scalars(
+            select(StepRow).where(StepRow.task_id == task.id).order_by(StepRow.id)
+        )
+    )
+    start = 0
+    for i, step in enumerate(steps):
+        if (
+            step.kind == "validate"
+            and step.state == "done"
+            and (step.result or {}).get("verdict") == "pass"
+        ):
+            start = i + 1
+    feedback: list[str] = []
+    comments: dict[str, CommentRef] = {}
+    for step in steps[start:]:
+        if step.kind != "execute":
+            continue
+        inp = StepInput.from_json(step.input)
+        if inp.feedback:
+            feedback.append(inp.feedback)
+        for comment in inp.comments:
+            comments.setdefault(comment.item_id, comment)
+    return StepInput(
+        feedback="\n\n".join(feedback) or None, comments=list(comments.values())
     )
 
 
@@ -93,7 +129,7 @@ def task_step_done(
             _task_plan_done(manager, db, step, task, result)
         case "execute":
             manager.start_step(
-                db, "validate", project_id_of(task), task.id, StepInput()
+                db, "validate", project_id_of(task), task.id, owner_direction(db, task)
             )
         case "validate":
             _validate_done(manager, db, step, task, result)

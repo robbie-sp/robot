@@ -195,7 +195,7 @@ def _note_routes(app: FastAPI, services: Services) -> None:
             note = db.get(NoteRow, note_id)
             if note is None:
                 _not_found("Note", note_id)
-            return NoteOut.model_validate(note)
+            return queries.note_out(db, note)
 
     @app.post("/api/notes")
     def raise_note(body: RaiseNoteIn) -> NoteOut:
@@ -214,7 +214,7 @@ def _note_routes(app: FastAPI, services: Services) -> None:
                 ),
                 FactContext(principal=OWNER),
             )
-            return NoteOut.model_validate(db.get_one(NoteRow, _raised_note_id(db)))
+            return queries.note_out(db, db.get_one(NoteRow, _raised_note_id(db)))
 
     @app.post("/api/notes/{note_id}/answer")
     def answer_note(note_id: int, body: AnswerNoteIn) -> NoteOut:
@@ -228,7 +228,7 @@ def _note_routes(app: FastAPI, services: Services) -> None:
                 ),
                 FactContext(principal=OWNER),
             )
-            return NoteOut.model_validate(db.get_one(NoteRow, note_id))
+            return queries.note_out(db, db.get_one(NoteRow, note_id))
 
 
 def _project_routes(app: FastAPI, services: Services) -> None:

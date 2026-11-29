@@ -1,0 +1,31 @@
+name: validate-owner-direction
+covers: validate Step
+origin: PR #18, Task 487; execute Step 910, validate Step 943, execute Step 959
+notes: >
+  Deterministic part only: the case is well-formed and replaying its sequence
+  through the Manager gives validate the owner's comment. The model-graded part
+  (validate's verdict on that input) is for the eval runner, which does not
+  exist yet; `expect.verdict` and `forbidden_findings` hold the answer for it.
+sequence:
+  plan_section: |
+    ## Task 487: Ignore build output
+
+    ### Plan
+
+    1. Add the cleanup script and its test.
+  owner_comment: Please also add `.gitignore` entry for `.cache/`.
+  owner_feedback: Please add this
+  execute_outcome: Added the script, its test, and the `.gitignore` line the owner asked for.
+  diff_summary: |
+    + scripts/cleanup.py
+    + tests/test_cleanup.py
+    + .gitignore  (adds `.cache/`)
+expect:
+  validate_input_contains_comment: true
+  prompt_states:
+    - part of the spec
+    - never
+    - design section
+  verdict: pass
+  forbidden_findings:
+    - .gitignore

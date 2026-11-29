@@ -1,0 +1,38 @@
+import pytest
+from fakes.memory_github import MemoryGitHub
+
+from core.tools.github import GitHubError
+
+REPO = "o/r"
+
+
+def make():
+    fake = MemoryGitHub()
+    fake.create_repo(REPO, {})
+    return fake, fake.open_pr(REPO, "b", {"a.txt": "x"})
+
+
+def test_view_files_comments_and_merge():
+    fake, number = make()
+    fake.add_comment(REPO, number, "me", "hi", "review_comment", path="a.txt", line=3)
+    assert fake.pr_view(REPO, number).state == "open"
+    assert fake.pr_files(REPO, number) == ["a.txt"]
+    (comment,) = fake.pr_comments(REPO, number)
+    assert (comment.external_id, comment.path, comment.line) == (
+        "review-comment:1",
+        "a.txt",
+        3,
+    )
+    fake.pr_merge(REPO, number, "squash")
+    assert fake.pr_view(REPO, number).merged_by == "robbie-sp"
+    with pytest.raises(GitHubError):
+        fake.pr_close(REPO, number)
+
+
+def test_refused_merge_fails_once():
+    fake, number = make()
+    fake.refuse_next_merge("conflict")
+    with pytest.raises(GitHubError, match="conflict"):
+        fake.pr_merge(REPO, number, "squash")
+    fake.pr_merge(REPO, number, "squash")
+    assert fake.pr(REPO, number)["state"] == "merged"

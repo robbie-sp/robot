@@ -1,4 +1,5 @@
 import pytest
+from fakes.memory_github import MemoryGitHub
 from manager_support import REPO, Dev
 from work_support import installed_apps
 
@@ -16,8 +17,20 @@ def router():
     return router
 
 
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "real_git: use the fake `gh` script and bare repos, not the in-process fake",
+    )
+
+
 @pytest.fixture
-def dev(tmp_path, fake_github):
+def dev(request, tmp_path):
+    """A Dev over an in-process GitHub; `real_git` selects real git and `gh`."""
+    if request.node.get_closest_marker("real_git"):
+        fake_github = request.getfixturevalue("fake_github")
+    else:
+        fake_github = MemoryGitHub()
     fake_github.create_repo(REPO, {"README.md": "hello\n"})
     runtime = tmp_path / "runtime"
     config = Config(

@@ -5,6 +5,7 @@ from core.work.sessions.app import WorkdirFailed
 from development.models import DevProjectRow, DevTaskRow
 
 
+@pytest.mark.real_git
 def test_task_step_works_on_its_task_branch(dev):
     task_id = dev.task_executing()
     step = dev.latest_step(task_id)
@@ -19,6 +20,7 @@ def test_task_step_works_on_its_task_branch(dev):
     assert (workdir / "README.md").read_text() == "hello\n"
 
 
+@pytest.mark.real_git
 def test_project_step_works_detached_at_the_base(dev):
     project_id = dev.new_project()
     step = dev.latest_project_step(project_id)
@@ -33,6 +35,7 @@ def test_project_step_works_detached_at_the_base(dev):
     assert (workdir / "README.md").exists()
 
 
+@pytest.mark.real_git
 def test_github_failure_is_workdir_failed(dev):
     project_id = dev.new_project()
     step = dev.latest_project_step(project_id)

@@ -294,6 +294,7 @@ def test_open_pr_url_without_github_is_a_runtime_error(dev):
 # prepare_workdir
 
 
+@pytest.mark.real_git
 def test_prepare_workdir_for_a_project_step(dev):
     project_id = dev.new_project()
     step = dev.latest_project_step(project_id)
@@ -304,6 +305,7 @@ def test_prepare_workdir_for_a_project_step(dev):
     assert (path / "README.md").read_text() == "hello\n"
 
 
+@pytest.mark.real_git
 def test_prepare_workdir_for_a_task_step(dev):
     task_id = dev.task_executing()
     step = dev.latest_step(task_id)

@@ -1,6 +1,8 @@
 import subprocess
 from typing import TYPE_CHECKING
 
+from fakes.memory_github import MemoryGitHub
+
 from core.tools.github import GitHubError
 
 if TYPE_CHECKING:
@@ -24,7 +26,7 @@ def git(path: Path, *args: str) -> str:
 
 
 def open_pr(  # noqa: PLR0913, PLR0917
-    fake: FakeGitHub,
+    fake: FakeGitHub | MemoryGitHub,
     tool: GitHubTool,
     repo: str,
     worktree: Path,
@@ -32,6 +34,8 @@ def open_pr(  # noqa: PLR0913, PLR0917
     files: dict[str, str],
 ) -> int:
     """Commit `files` on a new branch in a worktree, push it and open a PR."""
+    if isinstance(fake, MemoryGitHub):
+        return fake.open_pr(repo, branch, files)
     tool.ensure_worktree(repo, worktree, branch, "main")
     for name, content in files.items():
         file = worktree / name

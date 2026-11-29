@@ -364,3 +364,10 @@ Testing: a review pass. Every Skill, Routine, Drive file and connector in the cu
 - **Known platform bug disappears.** The Routine subagent-MCP problem in `robot/ARCHITECTURE.md` is a reason for the move: Sessions inherit Tools through the broker, not through Routine config. The brief records this and does not carry the workaround across.
 - **Depends on** Standards/Skills (Skill layout, manifests), Core completion (Sources, Triggers as data, Sessions in containers and the capability broker, gates), Knowledge and Learnings, Operations (Monitoring, Ledger, backup) and the platform app, plus the Client UI for Notes and approvals. Development is needed for the ratchet over migrated apps. Fitness and kid-admin cannot go live before Sources trust tracking exists.
 - **Open for the owner:** whether the migration waits for the Android client, who approves the pilot cut-over trial length, whether Telegram stays as a fallback push, what to do with `whatsapp.md` and `whatsapp-skill/` (proposed: delete), and whether the Hevy/Garmin unofficial APIs stay.
+
+### As built
+
+- Written as `docs/roadmap/migrating-existing-domains.md` with the eleven Tasks as planned, plus a "Recommended order" table and per-domain mapping tables (scheduler, kid-admin, fitness, robot-level).
+- Departure: State lands in `state/<app>.db`, not `core.db` as the Design above says, because the Core completion brief (its Task 14) moves app tables there first, and the migration depends on it.
+- Also mapped: the `evals/` folders under `kid-admin-email-scan` and `r-messenger` (the first moves to the app's eval cases), `.claude/hooks/session-start.sh`, `requirements.txt` and `whapi-messages-list-bug.md`.
+- Added dependency: Web Push (Client UI Task 6) before the morning brief is cut over, and off-site backup (Operations Tasks 7–8) before any domain goes live.

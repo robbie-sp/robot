@@ -286,4 +286,5 @@ Built as planned: `verification`, `test-first`, `debugging`, `plan-writing` and 
 
 - The layout test gained `check_rule_problems`: no `SKILL.md` outside `verification` may show `platform/check` piped or chained inside inline code or on a fenced line (with a bad-example test). The planned regex over the whole line also matched prose in `code-standards`, so it is limited to code spans and lines that start with the command.
 - `pi -a -p` with the listing prompt, run from the worktree root, listed all five new Skills with their descriptions next to the three standards Skills and `visual-design`.
+- Review feedback asked whether a separate design Skill is needed. No: a Task's design and plan are written together into one document, so `plan-writing` now covers both (`### Design` decisions with reasons, then `### Plan`) and its description says so. Project-level design (brainstorming/`project-design`) stays a later Task.
 - The two manual tries with a fresh model session (seeded bug; confirm a change passes) were not run: the session was unattended and the check takes about 90s. They remain for the owner.

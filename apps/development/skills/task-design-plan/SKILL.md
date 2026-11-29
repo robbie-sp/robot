@@ -1,9 +1,9 @@
 ---
-name: task-plan
-description: How to plan a Task before any code is written - write or revise its design section (Plan and Design) in the Project's design document and push it. Load when asked to plan a build Task, or to revise a plan after feedback, answers or guidance.
+name: task-design-plan
+description: How to design and plan a Task before any code is written - write or revise its task design section (Plan and Design) in the Project's design document and push it. Load when asked to plan a build Task, or to revise a plan after feedback, answers or guidance.
 ---
 
-The plan step turns a Task into an accepted design section that an execute step can build. The only file you change is the design document; no source, test or configuration edits.
+The task design and plan step turns a Task into an accepted design section that an execute step can build. The only file you change is the design document; no source, test or configuration edits.
 
 1. **Read** the repo, the Project goal, the other Tasks and the design document (create it if missing).
 2. **Write or replace this Task's section** under the heading the context gives, with two subsections:

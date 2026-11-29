@@ -18,7 +18,7 @@ This project lands before any other. Every later project is built by Development
 - `docs/superpowers/` is removed after its desktop-UI design notes move beside `design/desktop-ui.html` or into platform architecture §13, and §13's link follows.
 - Discipline Skills, trimmed from superpowers and rewritten to the specification (decisions §2): test-driven development, debugging, verification, giving review (the core of `validate`), receiving review, writing plans, writing Skills.
 - New discipline Skills for visual design, judgement, code standards, document standards, and pull-request management (the yolo `git-*` skills as starting points).
-- Step Skills `project-design`, `project-plan`, `task-design`, `task-plan`, `execute` and `validate` in `apps/development/`. They call discipline Skills and do not restate them.
+- Step Skills `project-design`, `project-design-plan`, `task-design`, `task-design-plan`, `execute` and `validate` in `apps/development/`. They call discipline Skills and do not restate them.
 - Retiring the superpowers package from the owner's pi setup once its useful parts are copied (decisions §2). It is not a repository file: it sits in the owner's user-level pi settings, so the owner removes it.
 - Thin Step prompts (decisions §1) are not built here: see Task 11.
 - The owner's pi sessions load the same Skills from `apps/development/` (decisions §3).
@@ -53,7 +53,7 @@ Each one pull request, in order.
 6. **Process discipline Skills.** Test-driven development, debugging, verification, writing plans, writing Skills.
 7. **Review Skills.** Giving review and receiving review.
 8. **Pull-request management Skill.** Creating and updating a pull request, reading checks and feedback, responding, rebasing a stacked branch.
-9. **Step Skills for today's layers.** `task-plan`, `execute`, `validate`, `project-plan`. They follow 5–8 because they call them. Tasks 5–8 are independent and may be done in any order or stacked.
+9. **Step Skills for today's layers.** `task-design-plan`, `execute`, `validate`, `project-design-plan`. They follow 5–8 because they call them. Tasks 5–8 are independent and may be done in any order or stacked.
 10. **Step Skills for layers not yet in the manifest.** `project-design`, `task-design`, and Project validate as a mode of `validate`. The owner uses them in pi at once.
 11. **Moved to Development app Task 11.** Thin Step prompts need Sessions to load Skills, which is Core completion Task 1 (the Session profile). One project owns the wiring and the cut: [Development app](development-app.md) Task 11. The number stays so references hold; nothing is built here.
 12. **Playwright visual record.** A minimal harness under `platform/ui` (one config, one fixture-app test, screenshot capture), the screenshot storage convention, and the before-and-after pattern added to the pull-request Skill. First exercised on the existing `platform/ui`. Last because it needs the pull-request Skill. [Client UI: PWA](client-ui-pwa-views-linux.md) Task 1 extends this harness with fixture apps, traces and the `platform/check` wiring and does not replace it.

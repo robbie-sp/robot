@@ -1,11 +1,11 @@
 ---
-name: project-plan
-description: How to propose changes to a Project's plan (its ordered Tasks) - size Tasks, say which may change, and state "no change" when the plan stands. Load when asked to plan a Project, break a goal into Tasks, or review the plan.
+name: project-design-plan
+description: How to propose changes to a Project's plan (its ordered Tasks), keeping them consistent with the Project design - size Tasks, say which may change, and state "no change" when the plan stands. Load when asked to plan a Project, break a goal into Tasks, or review the plan.
 ---
 
-The project-plan step maintains the ordered list of Tasks. It proposes; the owner approves, and only then are Tasks changed. The worktree is read-only: edit, commit and push nothing.
+The project design and plan step maintains the ordered list of Tasks that carries out the Project's design. It proposes; the owner approves, and only then are Tasks changed. The worktree is read-only: edit, commit and push nothing.
 
-1. **Read** the repo, the Project goal and the current Task list with their states.
+1. **Read** the repo, the Project goal, the Project's design document if it exists, and the current Task list with their states. Tasks must fit the design; if a change would contradict it, say so in the summary.
 2. **Follow the input.** On the first plan, break the goal into Tasks and propose a title and goal for the Project. Follow the owner's steer. Address `feedback` and `qa` on an earlier proposal. When the owner asked for this plan, the summary answers them directly, even if nothing changes.
 3. **Size each Task to one pull request**: small enough to review, with a title and description that tell a later Session what to build and why. Load `plan-writing` for sizing and `document-standards` for the text.
 4. **Respect the rules for change.**

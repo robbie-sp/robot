@@ -24,6 +24,7 @@ from core.work.handlers import (
     ClosingTaskExists,
     ClosingTaskWithoutProject,
     PlanChangeInvalid,
+    ProjectReviseInvalid,
     StepKindInvalid,
     StepNotDone,
     TaskNotBlocked,
@@ -50,6 +51,7 @@ from core.work.projects.facts import (
     ProjectCreateRequested,
     ProjectPlanChanged,
     ProjectRevised,
+    ProjectReviseRequested,
 )
 from core.work.projects.models import ProjectRow, active_project_app
 from core.work.register import register
@@ -106,6 +108,8 @@ __all__ = [
     "ProjectCreated",
     "ProjectPlanChangeRequested",
     "ProjectPlanChanged",
+    "ProjectReviseInvalid",
+    "ProjectReviseRequested",
     "ProjectRevised",
     "ProjectRevision",
     "ProjectRow",

@@ -21,6 +21,7 @@ from core.work.projects.facts import (
     ProjectCreateRequested,
     ProjectPlanChanged,
     ProjectRevised,
+    ProjectReviseRequested,
 )
 from core.work.projects.models import ProjectRow
 from core.work.steps.facts import (
@@ -81,6 +82,10 @@ class ClosingTaskExists(ValueError):  # noqa: N818
 
 class ClosingTaskWithoutProject(ValueError):  # noqa: N818
     """A Task with no Project cannot be a closing Task."""
+
+
+class ProjectReviseInvalid(ValueError):  # noqa: N818
+    """The revision is empty, or its Project is missing or not active."""
 
 
 class TaskNotBlocked(Exception):  # noqa: N818
@@ -504,6 +509,29 @@ def abandon_project(db: Session, row: FactRow, request: Request) -> None:
         db,
         ProjectAbandoned(project_id=abandon.project_id, reason=abandon.reason),
         _ctx(row, project_id=abandon.project_id),
+    )
+
+
+def revise_project(db: Session, row: FactRow, request: Request) -> None:
+    """Change an active Project's title and goal; emit nothing if unchanged."""
+    revise = _expect(request, ProjectReviseRequested)
+    title, goal = revise.title.strip(), revise.goal.strip()
+    if not title or not goal:
+        msg = "a Project needs a title and a goal"
+        raise ProjectReviseInvalid(msg)
+    project = db.get(ProjectRow, revise.project_id)
+    if project is None:
+        msg = f"project {revise.project_id} does not exist"
+        raise ProjectReviseInvalid(msg)
+    if project.state != "active":
+        msg = f"project {project.id} is {project.state}, not active"
+        raise ProjectReviseInvalid(msg)
+    if (title, goal) == (project.title, project.goal):
+        return
+    append(
+        db,
+        ProjectRevised(project_id=project.id, title=title, goal=goal),
+        _ctx(row, project_id=project.id),
     )
 
 

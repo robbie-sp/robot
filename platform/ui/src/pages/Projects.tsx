@@ -8,10 +8,65 @@ function when(iso: string): string {
   return new Date(iso).toLocaleString();
 }
 
+/** The fields of a revision that differ from the Project; empty when nothing changed. */
+export function revisionOf(
+  project: { title: string; goal: string },
+  title: string,
+  goal: string,
+): { title?: string; goal?: string } {
+  const revision: { title?: string; goal?: string } = {};
+  if (title.trim() !== project.title) {
+    revision.title = title;
+  }
+  if (goal.trim() !== project.goal) {
+    revision.goal = goal;
+  }
+  return revision;
+}
+
+/** The title and goal as inputs, with Save and Cancel. */
+export function ProjectEditForm({
+  title,
+  goal,
+  onTitle,
+  onGoal,
+  onSave,
+  onCancel,
+}: {
+  title: string;
+  goal: string;
+  onTitle: (value: string) => void;
+  onGoal: (value: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="edit">
+      <input className="input" aria-label="Title" value={title} onChange={(event) => onTitle(event.target.value)} />
+      <textarea
+        className="input"
+        aria-label="Goal"
+        rows={6}
+        value={goal}
+        onChange={(event) => onGoal(event.target.value)}
+      />
+      <div className="acts">
+        <button className="btn p" onClick={onSave}>
+          Save
+        </button>
+        <button className="btn" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function ProjectDetail({ id }: { id: number }) {
   const { data: project, error } = useLiveQuery<ProjectDetailOut>(`/api/projects/${id}`);
   const [raising, setRaising] = useState(false);
   const [abandonError, setAbandonError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ title: string; goal: string } | null>(null);
 
   if (project === undefined) {
     return <div className="det empty">{error ?? "Loading…"}</div>;
@@ -28,6 +83,22 @@ function ProjectDetail({ id }: { id: number }) {
     }
   }
 
+  async function save() {
+    if (draft === null || project === undefined) {
+      return;
+    }
+    const revision = revisionOf(project, draft.title, draft.goal);
+    try {
+      if (Object.keys(revision).length > 0) {
+        await post(`/api/projects/${id}/revise`, revision);
+      }
+      setDraft(null);
+      setAbandonError(null);
+    } catch (caught) {
+      setAbandonError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
+
   return (
     <div className="det">
       <div className="meta">
@@ -35,8 +106,24 @@ function ProjectDetail({ id }: { id: number }) {
         <Details details={project.details} />
         <span>last activity {when(project.last_activity_at)}</span>
       </div>
-      <h1>{project.title}</h1>
-      <div className="prose">{project.goal}</div>
+      {draft === null ? (
+        <>
+          <h1>{project.title}</h1>
+          <div className="prose">{project.goal}</div>
+        </>
+      ) : (
+        <ProjectEditForm
+          title={draft.title}
+          goal={draft.goal}
+          onTitle={(title) => setDraft({ ...draft, title })}
+          onGoal={(goal) => setDraft({ ...draft, goal })}
+          onSave={() => void save()}
+          onCancel={() => {
+            setDraft(null);
+            setAbandonError(null);
+          }}
+        />
+      )}
 
       <h3>Tasks</h3>
       <table className="t">
@@ -78,6 +165,11 @@ function ProjectDetail({ id }: { id: number }) {
 
       {project.state === "active" && (
         <div className="acts">
+          {draft === null && (
+            <button className="btn" onClick={() => setDraft({ title: project.title, goal: project.goal })}>
+              Edit title and goal
+            </button>
+          )}
           <button className="btn" onClick={() => setRaising(true)}>
             Raise a note about this Project
           </button>

@@ -188,3 +188,46 @@ As planned, except that the helper is `note_outs(db, rows)` (with `note_out` for
 ### As built
 
 Built as planned. Small additions: `fresh()` in `history.ts` makes a one-entry `Nav`; `load(hash)` also visits the current hash so a reload on a new page is recorded; `HistoryNav` takes an optional `initialOpen` prop so the open menu can be tested statically. The old `useRoute` was replaced by `useNav`, and the route is derived from the current entry. Alt+←/→ is in `useNav`. `platform/check` passes.
+
+## Task 6: Let the owner rename a Project and edit its description
+
+### Plan
+
+1. **Request.** In `platform/core/work/projects/facts.py` add `ProjectReviseRequested(Request)` with `project_id`, `title`, `goal`. Export it from `core/work/__init__.py`.
+2. **Handler.** In `core/work/handlers.py` add `revise_project`, registered in `core/work/register.py`. It strips both fields and rejects an empty title or goal. It rejects an unknown Project, and a Project that is not `active`. If neither value changes, it emits nothing. Otherwise it appends `ProjectRevised` with the new title and goal.
+3. **Policy.** In `core/policy/scope.py` add `"ProjectReviseRequested": frozenset({"owner"})`. Managers keep revising through plan changes.
+4. **Projector.** `_project_revised` already sets title and goal and touches activity. Change nothing unless a test shows a gap.
+5. **Client API.** In `core/client/schemas.py` add `ProjectReviseIn` (`title`, `goal`, both optional, each defaulting to the current value). In `client/app.py` add `POST /api/projects/{id}/revise`. It mirrors `abandon_project`: 404 for an unknown Project, submit as `OWNER`, return `ProjectDetailOut`. A handler rejection returns 422 with a message. Regenerate `platform/ui/src/api.ts` with the repo's openapi generator (`client/openapi.py`), not by hand.
+6. **UI.** In `platform/ui/src/pages/Projects.tsx` add an Edit button beside the title and goal for an active Project. It swaps them for a title input and a goal textarea, with Save and Cancel. Save posts to `/revise` and refreshes the Project. Errors show in the existing `.err` block. It reuses the existing `.btn` and `.prose` styles.
+7. **Development app.** Check that `context.py` ("Project goal"), `manager/notes.py` and `plan_render.py` read title and goal from the Project row on each use, so no change is needed. Fix any place that caches them.
+8. **Tests.**
+   - `platform/tests/work/`:
+     - The handler emits `ProjectRevised` for a changed title or goal.
+     - It trims whitespace.
+     - It rejects an empty title or goal.
+     - It rejects a missing Project and a non-active Project.
+     - It emits nothing when the values are unchanged.
+     - The projector updates `ProjectRow` and its activity time.
+   - `platform/tests/policy/`: the owner may submit it and a manager may not.
+   - `platform/tests/client/`: `POST /revise` returns the new values, and `GET` shows them. It returns 404 and 422 where expected.
+   - `apps/development/tests/`: after a revise, the context and plan rendering use the new title and goal.
+   - `platform/ui`: a vitest test for the Project page edit flow (edit, save, new values shown, cancel restores).
+9. Run `platform/check`.
+
+### Design
+
+- **Reuse `ProjectRevised`.** It already means "title and goal changed", and its projector is correct. The owner path only adds a new Request that produces the same Fact. Nothing downstream has to learn a new Fact. The history shows it as it does for plan changes, and the Request carries the owner as principal.
+- **Full replacement, not a patch.** The Fact holds both title and goal, so the handler fills the missing one from the current row and always emits both. The API takes optional fields so the UI may send only what changed.
+- **Owner only.** The task is about the owner changing things directly. Managers have the plan-change path, and policy scope enforces the split.
+- **Active Projects only.** Renaming an abandoned or completed Project has no use and would blur the record, so the handler refuses it. This is easy to relax later.
+- **No-op emits nothing.** A save with unchanged values stays out of the history and does not move the Project's last-activity time.
+- **Development app needs no new wiring.** Development reads the Project row when it builds context and plans, so the projector update reaches it. Step 7 and its test confirm this. Plan Steps already running keep the context they were given.
+- **Out of scope.** Editing the Project's `subject` (its repo), and editing Task titles. Renaming does not rename branches or design document paths, which derive from the slug fixed at creation.
+
+### As built
+
+Built as planned, with these details:
+
+- The handler's rejections (empty value, unknown or non-active Project) share one error, `ProjectReviseInvalid`, which the API maps to 422. `POST /revise` checks for an unknown Project first and returns 404.
+- The projector needed no change. Development needed no change: `context.py` and `notes.py` read the Project row on each use, and a test confirms it. There is no `plan_render.py` dependency on title or goal.
+- UI: the Edit button is labelled "Edit title and goal". The UI has no DOM test library, so the vitest tests cover the pure `revisionOf` helper (sends only changed fields; posts nothing when unchanged) and the server-rendered `ProjectEditForm`, not a click-through.

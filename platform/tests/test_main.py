@@ -79,6 +79,7 @@ def test_build_core_wires_manager(core):
     assert [s.name for s in core.subscribers.subscribers] == [
         "manager:development",
         "manager:noticeboard",
+        "core:sequencer",
     ]
 
 

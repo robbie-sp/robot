@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 
+from core.work import Settled
 from core.work.sessions.app import BaseOutcome, OutcomeInvalid, SessionSpec
 
 if TYPE_CHECKING:
@@ -16,7 +17,9 @@ if TYPE_CHECKING:
     from core.registry import Detail, InstalledApp, Manifest, NoteField
     from core.services import Services
     from core.sources import Reader
+    from core.work import Judgement
     from core.work.steps.models import StepRow
+    from core.work.tasks.models import TaskRow
 
 
 class EchoConfig(BaseModel):
@@ -30,6 +33,14 @@ class EchoManager:
 
     def handle(self, db: Session, fact: FactRow) -> None:
         pass
+
+    def judge(
+        self, db: Session, step: StepRow, result: dict[str, JsonValue]
+    ) -> Judgement:
+        return Settled()
+
+    def input_for(self, db: Session, task: TaskRow, kind: str) -> dict[str, JsonValue]:
+        return {}
 
 
 class EchoSessions:

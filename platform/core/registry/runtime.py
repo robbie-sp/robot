@@ -8,11 +8,11 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
     from sqlalchemy.orm import Session
 
-    from core.history import Subscriber
     from core.registry.apps import InstalledApp
     from core.registry.manifest import Manifest
     from core.services import Services
     from core.sources import Reader
+    from core.work import SequencedManager
     from core.work.sessions.app import SessionApp
 
 
@@ -47,7 +47,7 @@ class AppRuntime(Protocol):
         """Build the runtime from the app's validated config."""
         ...
 
-    def manager(self, services: Services, manifest: Manifest) -> Subscriber:
+    def manager(self, services: Services, manifest: Manifest) -> SequencedManager:
         """Build the app's Manager."""
         ...
 

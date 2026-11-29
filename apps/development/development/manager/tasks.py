@@ -7,10 +7,12 @@ from sqlalchemy import select
 
 from core.history import FactRow
 from core.work import (
+    Advance,
+    Judgement,
     ProjectCompleteRequested,
     ProjectRow,
-    StepAccepted,
-    StepAcceptRequested,
+    Rerun,
+    Settled,
     StepRow,
     TaskAbandoned,
     TaskAbandonRequested,
@@ -35,24 +37,12 @@ TASK_COMPLETED = "Task completed"
 TASK_ABANDONED = "Task abandoned"
 
 
-def _task_plan_done(
-    manager: Manager,
-    db: Session,
-    step: StepRow,
-    task: TaskRow,
-    result: dict[str, JsonValue],
-) -> None:
+def _task_plan_done(step: StepRow, result: dict[str, JsonValue]) -> Judgement:
     outcome = TaskPlanOutcome.model_validate(result)
     if outcome.commit_sha is None or outcome.section_md is None:
         msg = f"done Task plan Step {step.id} lacks commit_sha or section_md"
         raise ValueError(msg)
-    manager.submit(
-        db,
-        StepAcceptRequested(step_id=step.id, summary=outcome.summary),
-        project_id=task.project_id,
-        task_id=task.id,
-        step_id=step.id,
-    )
+    return Advance(StepInput().to_json())
 
 
 def owner_direction(db: Session, task: TaskRow) -> StepInput:
@@ -96,7 +86,7 @@ def _validate_done(
     step: StepRow,
     task: TaskRow,
     result: dict[str, JsonValue],
-) -> None:
+) -> Judgement:
     """Rerun execute on a failed verdict; else address comments, else merge.
 
     `validate_failures` already counts this Step's verdict, so execute reruns
@@ -106,44 +96,27 @@ def _validate_done(
     rounds = manager.config.validate_max_rounds
     failures = db.get_one(DevTaskRow, task.id).validate_failures
     if outcome.verdict == "fail" and failures <= rounds:
-        manager.start_step(
-            db,
-            "execute",
-            project_id_of(task),
-            task.id,
-            StepInput(findings=outcome.findings),
+        return Rerun("execute", StepInput(findings=outcome.findings).to_json())
+    if not github.execute_with_comments(manager, db, task):
+        github.request_merge(
+            manager, db, task, step.id, outcome.summary, outcome.findings
         )
-        return
-    if github.execute_with_comments(manager, db, task):
-        return
-    github.request_merge(manager, db, task, step.id, outcome.summary, outcome.findings)
+    return Settled()
 
 
-def task_step_done(
+def judge(
     manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
-) -> None:
-    """Take a Task's next move after one of its Steps finished."""
+) -> Judgement:
+    """Judge what a done Task Step's outcome leads to; Core sequences the Steps."""
     task = db.get_one(TaskRow, step.task_id)
-    match step.kind:
-        case "plan":
-            _task_plan_done(manager, db, step, task, result)
-        case "execute":
-            manager.start_step(
-                db, "validate", project_id_of(task), task.id, owner_direction(db, task)
-            )
-        case "validate":
-            _validate_done(manager, db, step, task, result)
-        case kind:
-            msg = f"unknown Step kind {kind!r}"
-            raise ValueError(msg)
-
-
-def step_accepted(
-    manager: Manager, db: Session, _fact: FactRow, accepted: StepAccepted
-) -> None:
-    """Execute a Task whose plan Step was accepted."""
-    task = db.get_one(TaskRow, db.get_one(StepRow, accepted.step_id).task_id)
-    manager.start_step(db, "execute", project_id_of(task), task.id, StepInput())
+    if step.kind == "validate":
+        return _validate_done(manager, db, step, task, result)
+    if step.kind == "plan":
+        return _task_plan_done(step, result)
+    if step.kind == "execute":
+        return Advance(owner_direction(db, task).to_json())
+    msg = f"unknown Step kind {step.kind!r}"
+    raise ValueError(msg)
 
 
 def _complete_project(manager: Manager, db: Session, project_id: int) -> None:

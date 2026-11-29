@@ -143,3 +143,14 @@ def input_for(self, db, task, kind) -> dict: ...   # input after an accepted gat
 **Out of scope.** New Step kinds, Project-level sequencing (`project_steps` stays a list; Project plan is started by the Manager, which Development Tasks 6 and 10 revisit), per-type failure policies, Triggers, and the front-door app.
 
 **Open question, assumed:** whether Core may submit Step starts and accepts as its own principal `core:sequencer`. Assumed yes; if the router limits those Requests to Managers, the principal is added to Core's list rather than having the Manager forward them. Checked first in the Plan.
+
+### As built
+
+- `core/work/sequencer.py`: `Advance`, `Rerun`, `Settled`, `first_step` and the `Sequencer` subscriber, registered in `build_core` beside the Managers (`SequencedManager` protocol: `judge`, `input_for`). `AppRuntime.manager` returns it.
+- Departure: scope. `StepStartRequested` and `StepAcceptRequested` now allow principal `core:sequencer` as well as Managers (`core/policy/scope.py`); the sequencer's Requests therefore carry that principal, not `manager:development`. One Development test asserted the old principal and was updated.
+- Departure: the sequencer is a separate subscriber, so it is not ordered against the Manager. The Manager's `pump` is still safe: a Task stays active until it completes, so `project_busy` holds between a Step and the next.
+- Development: `tasks.judge` replaces `task_step_done`/`step_accepted`; `Manager.judge` and `input_for` wrap it; the `StepAccepted` reaction and `steps[0]` are gone (`pump` uses `first_step`). The noticeboard Manager and the echo fixture implement the two methods (noticeboard raises: it has no Tasks).
+- `Manifest._check` rejects empty `steps`, repeated kinds and gates on kinds outside `steps`.
+- Tests: `tests/work/test_sequencer.py` over a new fixture app in `tests/fixture_seq_apps/seq` (a separate directory, as `tests/fixture_apps` is asserted to hold only `echo`); manifest tests; `apps/development/tests/manager/test_mgr_sequence.py` compares the Fact type sequence of a full flow with the one recorded on the old code, and checks the Manager holds no sequencing.
+- Docs: `platform-architecture.md` §24 line removed; Manager rule added to §7. `development/architecture.md` already described the Manager as judging; unchanged.
+

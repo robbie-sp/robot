@@ -143,3 +143,31 @@ def test_noticeboard_manifest_valid():
     assert m.project_steps == []
     assert m.gates == []
     assert m.policy_defaults == {}
+
+
+def with_build(**fields) -> dict:
+    data = manifest_data()
+    data["task_types"]["build"] |= fields
+    return data
+
+
+@pytest.mark.parametrize(
+    ("fields", "message"),
+    [
+        ({"steps": []}, "has no steps"),
+        ({"steps": ["plan", "execute", "plan"]}, "repeats steps"),
+        ({"gates": {"review": "accept_task_plan"}}, "gates kinds not in its steps"),
+    ],
+)
+def test_manifest_rejects_inconsistent_steps_and_gates(fields, message):
+    with pytest.raises(ValidationError, match=message):
+        Manifest.model_validate(with_build(**fields))
+
+
+def test_every_installed_manifest_has_consistent_steps_and_gates():
+    manifests = load_manifests(REPO / "apps")
+    assert {m.name for m in manifests} >= {"development", "noticeboard"}
+    for manifest in manifests:
+        for spec in manifest.task_types.values():
+            assert spec.steps
+            assert set(spec.gates) <= set(spec.steps)

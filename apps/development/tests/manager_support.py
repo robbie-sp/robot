@@ -10,6 +10,7 @@ from core.route import RequestRow
 from core.sources import ItemRow, SweepRequested
 from core.work import (
     ProjectRow,
+    Sequencer,
     StepActivated,
     StepDone,
     StepFailed,
@@ -97,7 +98,15 @@ class Dev:
         assert isinstance(installed.runtime, Development)
         self.manager = installed.runtime.manager(services, installed.manifest)
         board = services.apps["noticeboard"]
-        self.managers = [self.manager, board.runtime.manager(services, board.manifest)]
+        board_manager = board.runtime.manager(services, board.manifest)
+        self.managers = [
+            self.manager,
+            board_manager,
+            Sequencer(
+                services,
+                {"development": self.manager, "noticeboard": board_manager},
+            ),
+        ]
         self.runner = SubscriberRunner(services.engine, services.bus, self.managers)
 
     # Driving

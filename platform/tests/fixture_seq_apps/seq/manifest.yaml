@@ -1,0 +1,19 @@
+name: seq
+subject: >
+  A fixture app for the sequencer's tests: a Task type of three Steps, gated on the second.
+runtime: fixture_seq:SeqApp
+project_steps: []
+task_types:
+  chain:
+    steps: [a, b, c]
+    gates: {b: accept_b}
+    deliverable: a chain
+    verification_cost: low
+    on_failure: retry_once_then_block
+gates: [accept_b]
+policy_defaults:
+  accept_b: always_ask
+capabilities:
+  consumed:
+    tools: []
+    channels: []

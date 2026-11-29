@@ -38,7 +38,7 @@ def test_task_plan_requests_accept(dev):
         step_id=step.id, summary="Task plan summary", gate_name="accept_task_plan"
     )
     assert (row.principal, row.task_id, row.step_id) == (
-        "manager:development",
+        "core:sequencer",
         task.id,
         step.id,
     )

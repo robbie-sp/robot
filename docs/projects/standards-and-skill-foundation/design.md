@@ -159,3 +159,62 @@ NONE
 ```
 
 Without `-a` at the root, the probe was also not listed (`NONE`). Not probed: the `+path` forms and a missing directory.
+
+## Task 5: Standards Skills
+
+### Plan
+
+1. **Check names first.** List the owner's user-level pi Skills (superpowers) and confirm none is called `code-standards`, `document-standards`, `judgement` or `visual-design`, since a collision keeps only the first and warns (Task 4 design).
+2. **Write four Skills**, each `apps/development/skills/<name>/SKILL.md`, in this order, each kept to about one screen:
+   - `judgement`: applying [specification §6](../../../context/development/specification.md) when a decision arises in a Step.
+   - `code-standards`: applying the Code and Changes parts of §7 while writing or reviewing code.
+   - `document-standards`: applying "Documents and comments" and "Agent files are light" of §7 while writing or editing a document, comment or docstring.
+   - `visual-design`: applying "Visual first" of §7 to a design, a plan or a change description.
+3. **Each Skill has the same shape**: frontmatter (`name`, a `description` saying what it does and when to load it), a first line linking the section of the specification it applies, then only the *procedure* the specification lacks: when to load it, the order of checks, how to find what to check, and what to report. No standard is restated; it is named by the section heading and the reader follows the link.
+4. **Content of each**, all procedure:
+   - `judgement`: the question order of §6's flowchart is *not* repeated. The Skill gives the practical steps: state the decision and its scope in one sentence before choosing; where departing from the Task design, write the departure and reason where the change description will pick it up; how to write a flag (found / why it matters / suggested next, one flag per finding) and a stop (exactly what is needed, and what has been done so far); the rename-versus-notice test in practice (search every use before deciding).
+   - `code-standards`: load before writing code and again before handing on; run the tools first (`platform/check`, named by `README.md`, not copied); then read the diff once per §7 Code heading and report each finding by that heading; for "One name per concept", grep the specification and the code for each new name; for tests, write the failing test first (details in the test-driven-development Skill, Task 6, referenced by name only once it exists). A line for the Changes part: the pull request description is made with the pull-request Skill (Task 8).
+   - `document-standards`: load for any `.md`, docstring or comment; before adding a document, search for its home (the "one home per fact" check: `rg` the key terms); choose altitude; rewrite change-language ("now", "no longer", "was") into current-state language; trim comments to what-it-is or why-unusual; for `AGENTS.md` and READMEs, route and do not explain.
+   - `visual-design`: choose the diagram kind by what is shown (structure, flow, state, sequence; mockup for anything the owner sees); prefer Mermaid in Markdown as the repository already uses it (specification §6 does); for a visible change, take before and after (Task 12 supplies the Playwright harness; until then screenshots by hand); write the prose only for the reasoning the visual cannot carry.
+5. **Cross-references.** Skills link to one another by name (`code-standards` → `judgement` for out-of-scope findings), never by copying. Where a named Skill does not exist yet (Tasks 6–8), the reference is deferred to that Task rather than written now, so no Skill points at a missing one.
+6. **Extend the layout test** in `apps/development/tests/test_skill_layout.py` with one case: every relative Markdown link in a `SKILL.md` resolves to an existing file, and every `../` link into `context/` names a heading that exists in its target. This keeps references from rotting when the specification is edited. Add a case with a bad link to prove it fails.
+7. **Prove loading.** From the worktree root, `pi -a -p` with the Task 4 listing prompt must list all four Skills with their descriptions (record the output in "As built"). Then give a fresh session a small bait, for example a code snippet with a swallowed exception and a default for a missing input, and confirm `code-standards` is chosen and its findings follow §7 headings (one manual try per Skill, recorded; they are not automated).
+8. **No-duplication check.** For each Skill, compare against §6 and §7 and confirm no bullet's wording is reproduced (`rg` for distinctive phrases such as "look-before-you-leap" and "Altitude" in `apps/development/skills/` must return nothing). Run `platform/check` with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset; confirm CI's `gate` is green.
+
+**Testing.** The layout test (names, frontmatter, links and anchors, with bad cases); the fresh-session listing; the manual bait tries; the phrase search for duplication; `platform/check`.
+
+### Design
+
+**Decision: four Skills, one per standard, not one "standards" Skill.** Specification §8 names them as separate discipline Skills, and implementation decisions §1 rejects one large document loaded whole. Each has a distinct trigger (writing code, writing a document, facing a decision, drawing), so a Session loads only what applies. The cost is four descriptions competing for attention; the descriptions state the trigger precisely to keep that cheap.
+
+**Decision: a Skill states procedure, the specification states the standard.** The roadmap's done criterion is that no standard is stated in two places. §6 and §7 are the home of the standards (and are also the vocabulary source); a Skill that restated them would drift. So each Skill is the *how to apply* layer: when to load, order of checks, how to find what to check, how to report. It links to the section and says "apply every point under it". The reader's cost is one link to follow, which a model does with a file read. The alternative of repeating the bullets in compact form would make the Skill self-contained but would be a second home, and was rejected.
+
+**Why those procedures.** Standards that a tool cannot enforce are the ones agents skip, so the Skills spend their words there: finding every use of a name, searching for an existing home before writing a document, and turning a noticed problem into a well-formed flag. "Tools first" is honoured by telling the reader to run `platform/check`, which `README.md` defines, so the command is not copied either.
+
+**Decision: judgement, not escalation, is the Skill's subject.** The specification gives the flow; what an unattended agent lacks is the habit of writing the departure and the flag so the Manager can use them. `judgement` therefore also defines the shape of a flag and a stop, which Step prompts and the outcome contract will reference when thinned in Task 11. It does not define outcome JSON, which belongs to the prompts' contract.
+
+**Decision: references to later Skills are deferred.** Test-driven development, review and pull-request Skills arrive in Tasks 6–8. Linking to them now would fail the link test and mislead a session; those Tasks add one line to the relevant standards Skill when they land. This respects "Tasks 5–8 are independent".
+
+**Decision: test links and anchors.** A Skill's only structural dependency on the repository is its links into the specification. The test catches renamed or moved headings, within the repository's rule that whatever a tool can enforce, a tool enforces. It uses the same parser as the Task 4 layout test and adds no dependency. Heading anchors follow GitHub's slug rule (lowercase, punctuation removed, spaces to hyphens).
+
+**Structure.**
+
+```mermaid
+flowchart LR
+    S[Step Skills, Tasks 9-10] --> C[code-standards]
+    S --> D[document-standards]
+    S --> V[visual-design]
+    S --> J[judgement]
+    C -.links.-> SP[specification §6 and §7]
+    D -.links.-> SP
+    V -.links.-> SP
+    J -.links.-> SP
+    C --> J
+    D --> V
+```
+
+**Out of scope.** Rewording §6 or §7; process discipline, review and pull-request Skills (Tasks 6–8); Step Skills (Tasks 9–10); evals for Skill quality (later project; owner review of the PR is the check now); the Playwright harness (Task 12).
+
+### As built
+
+Four Skills (`judgement`, `code-standards`, `document-standards`, `visual-design`), each a short procedure. **Departure from the plan, on owner feedback:** the Skills do not link into `context/`. They hold the standards themselves, so a reader needs nothing else, and the specification now refers to the Skills: §6 keeps the Manager's side and points to `judgement`; §7 is a list of the three standards Skills. `platform-architecture.md` and the roadmap brief refer to the Skills instead of §7. This replaces the plan's "reference, do not copy": the Skills are the one home, and the specification is the referrer. The layout test still checks that any relative link in a Skill resolves. No name collides with the owner's user-level Skills. A fresh `pi -a -p` listing showed all four with their descriptions in the earlier version; descriptions are unchanged in kind. Per-Skill bait tries were not run (unattended); owner review of the PR is the quality check. `code-standards` has one numbered pass per Code heading and is loaded before reviewing as well as writing; `document-standards` extends an existing home where the fact fits; `document-standards` also says to trim a specification, roadmap or design document as code delivers it (owner comment); `types-pyyaml` is a dev dependency so Pyrefly types the `yaml` import.

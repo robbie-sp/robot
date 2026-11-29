@@ -82,3 +82,51 @@ def test_checker_rejects_bad_skills(tmp_path):
     assert any("right-name: name" in p for p in problems)
     assert any("no-desc: description missing" in p for p in problems)
     assert any("empty: no SKILL.md" in p for p in problems)
+
+
+LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
+
+
+def slug(heading: str) -> str:
+    text = re.sub(r"[^\w\s-]", "", heading.strip().lower())
+    return text.replace(" ", "-")
+
+
+def anchors(path: Path) -> set[str]:
+    return {
+        slug(m.group(1))
+        for m in re.finditer(r"^#+\s+(.*)$", path.read_text(), re.MULTILINE)
+    }
+
+
+def link_problems(skills_dir: Path) -> list[str]:
+    problems: list[str] = []
+    for skill_file in sorted(skills_dir.glob("*/SKILL.md")):
+        for target in LINK.findall(skill_file.read_text()):
+            if re.match(r"^[a-z]+:", target):
+                continue
+            file_part, _, anchor = target.partition("#")
+            resolved = (skill_file.parent / file_part).resolve()
+            label = f"{skill_file.parent.name}: {target}"
+            if not resolved.is_file():
+                problems.append(f"{label}: file missing")
+            elif anchor and anchor not in anchors(resolved):
+                problems.append(f"{label}: heading missing")
+    return problems
+
+
+def test_skill_links_resolve():
+    assert link_problems(SKILLS) == []
+
+
+def test_link_checker_rejects_bad_links(tmp_path):
+    skill = tmp_path / "bad"
+    skill.mkdir()
+    (skill / "doc.md").write_text("# Real heading\n")
+    (skill / "SKILL.md").write_text(
+        "[a](gone.md) [b](doc.md#nope) [c](doc.md#real-heading)\n"
+    )
+    problems = link_problems(tmp_path)
+    assert len(problems) == 2
+    assert any("gone.md: file missing" in p for p in problems)
+    assert any("doc.md#nope: heading missing" in p for p in problems)

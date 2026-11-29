@@ -363,3 +363,56 @@ Built as planned: `giving-review` and `receiving-review` under `apps/development
 - No-duplication: the owner-direction rules are in `giving-review` only in the Skills; `validate.md` keeps its copy until Task 11 thins it, as planned.
 - The two manual tries with a fresh model session (seeded defect plus owner-requested change; findings list with one wrong item) were not run: the session was unattended. They remain for the owner.
 - Revised after owner comment on PR #41 ("an owner can be wrong; push back and open a discussion"). This supersedes the decision "owner requests are not argued with" for `receiving-review`: an owner's request is checked like any item; on disagreement the receiver states the objection with evidence, does a harmless reversible request as asked and records the objection, and stops with `needs_input` when doing it would break something. `giving-review` is unchanged: the reviewer says so in the summary and still passes.
+
+## Task 8: Pull-request management Skill
+
+### Plan
+
+1. **Read the sources.** The yolo `git-create-pr`, `git-address-pr-issues`, `git-monitor-pr`, `git-babysit`, `git-commit`, `git-push` and `git-ship` Skills (from the owner's checkout; the execute Step lists which it could read and says so if any is unavailable), [implementation decisions §2 and §4](../../../context/development/implementation-decisions.md), [specification §7](../../../context/development/specification.md) (`code-standards` covers "the pull request that delivers a change"), `receiving-review` (it defers GitHub answers to this Skill) and the existing Skills for shape. Run `gh pr --help` and `gh api` calls on a scratch branch to confirm the commands used.
+2. **Name.** `pull-request`. Confirm no collision with a user-level Skill name.
+3. **Write `apps/development/skills/pull-request/SKILL.md`.** One trigger: managing a pull request through its life. Sections, in order:
+   1. **Commit and push.** Small commits with a message saying why; stage named files, not `git add -A`; never `--no-verify`, never force-push except `--force-with-lease` after a rebase of one's own branch; never push to the base branch. Run the check before the push, as `verification` says.
+   2. **Create.** `gh pr create --base <base> --head <branch>`, the base being the Task's base branch (the previous Task's branch when stacked). Title is the Task title; body follows `code-standards`' pull-request rules (referred to, not copied) and links the design section. A UI change adds the before-and-after screenshots (placeholder line for Task 12 to fill in).
+   3. **Update.** Push to the same branch; edit the body with `gh pr edit` when the change's scope moved. The description stays true of the current diff.
+   4. **Read checks.** `gh pr checks`; for a failure, read the log (`gh run view --log-failed`) and reproduce locally with `platform/check` before fixing. Wait for pending checks with a bounded poll (`gh pr checks --watch` with a timeout), and never report green on pending.
+   5. **Read feedback.** Three sources, all read: reviews, inline review comments, and issue comments (`gh pr view --json reviews,comments`, `gh api repos/{owner}/{repo}/pulls/{n}/comments`). Skip comments that carry `<!-- robot-agent -->` (our own) and ones already answered. Hand the items to `receiving-review`.
+   6. **Respond.** Unattended Sessions do not comment on GitHub (the Session rules), so answers go in the pull-request description under a short "Review responses" heading and in the Step summary. If a comment is unavoidable, it carries the marker `<!-- robot-agent -->`. An owner at the keyboard may reply in threads. Each answer names the commit or says why not.
+   7. **Rebase a stacked branch.** When the base branch moved or its PR merged: `git fetch`, then `git rebase --onto <new-base> <old-base-tip> <branch>` (the old tip is recorded before the fetch, or found with `git merge-base`), resolve conflicts by intent (read both sides; never take one wholesale), re-run the check, `git push --force-with-lease`, then `gh pr edit --base <new-base>` if the base changed. Rebase upward one branch at a time. Do not rebase a branch someone else has pushed to.
+   8. **Never.** Merge or close a pull request, approve one, or mark it ready on the owner's behalf. Merging is the owner's (specification §5).
+4. **Cross-references.** `receiving-review` step 5 now says "in the pull request as `pull-request` says" instead of "in the change's summary until Task 8"; `code-standards` is named for pull-request content. `pull-request` names `receiving-review` at the feedback handoff and `verification` before push. No reference to Step Skills (Task 9).
+5. **Layout test.** `apps/development/tests/test_skill_layout.py` must pass for the new Skill; no new case unless a rule is added.
+6. **Prove it.** From the worktree root `pi -a -p` with the listing prompt lists `pull-request` with its description. On a scratch repository (a local bare remote, so no real GitHub is touched), run the rebase recipe on a two-branch stack after the lower branch gains a commit, and confirm the result and the `--force-with-lease` push. The `gh` commands cannot run against a bare remote, so they are checked against `gh` help output and the real PR for this Task; any not exercised is recorded in "As built".
+7. **No-duplication check.** `rg` shows the pull-request content rules only in `code-standards`, the owner-and-comment rules only in `receiving-review`, the unattended GitHub rules only referred to. Run `platform/check` bare with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset.
+
+**Testing.** The layout test; the listing; the scratch-repo rebase; phrase search; `platform/check`.
+
+### Design
+
+**Decision: one Skill, `pull-request`, for the whole life.** Creating, updating, reading checks and feedback, responding and rebasing share the same tools, state and prohibitions, and a Session meets them in sequence on one pull request. Splitting as yolo does (create, address, monitor, babysit, ship) gives seven triggers the model must choose among. Yolo's `git-ship` and `git-babysit` loops are dropped: Core's Manager owns when a Step re-runs and when to merge (decisions §2, which assigns pull requests and merges to Core and Development).
+
+**Decision: procedure, not Step.** Like `giving-review`, it is written against "the pull request" and "the branch", not Core's Step names or outcome JSON, so the owner's pi sessions use it too. The Step Skills (Task 9) name it.
+
+**Decision: no GitHub comments from unattended Sessions.** The Session rules forbid them (a marker is the only exception), so responses live in the description and the Step summary. This replaces yolo's reply-in-thread behaviour, which suits an attended owner and is kept only for that case. Our own comments are recognised by `<!-- robot-agent -->` so feedback reading never answers itself.
+
+**Decision: never merge, close or approve.** That is the owner's act (specification §5). Stating it as the last section keeps it from being lost among mechanics.
+
+**Decision: rebase with `--onto`.** A stack's lower PR is often squash-merged, so a plain rebase replays the lower branch's already-merged commits and conflicts. `--onto <new-base> <old-base-tip>` moves only this branch's own commits. `--force-with-lease`, not `--force`, so a rebase never overwrites a push it has not seen.
+
+**Decision: the check before push, and failures reproduced locally.** CI's `gate` runs `platform/check` (Task 3), so reproducing a failure locally is exact and cheaper than reading logs alone. Not reporting green on pending checks follows `verification`.
+
+**Decision: standards by reference.** What a pull-request description must contain is `code-standards`' (specification §7); the Skill only says where to put it and how to update it. How to judge and answer feedback is `receiving-review`'s. Nothing is stated twice.
+
+**Decision: the visual record is a stub here.** Task 12 adds the before-and-after pattern once the Playwright harness exists; this Skill leaves a single marked line for it, so Task 12 edits one place.
+
+**Structure.**
+
+```mermaid
+flowchart LR
+    P[pull-request] --> V[verification]
+    P --> C[code-standards]
+    P -->|feedback items| R[receiving-review]
+    P --> G[gh and git]
+    S[Step Skills, Task 9] --> P
+```
+
+**Out of scope.** Step Skills (Tasks 9–10); the screenshot convention (Task 12); Core's own pull-request handling and merge (Development app project); CI changes (Task 3 is done); the shipping and babysitting loops.

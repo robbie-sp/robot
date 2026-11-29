@@ -1,0 +1,16 @@
+---
+name: cleanup
+description: How to do a Project's last Task - move what must last from its working design documents to its one lasting home, delete the Project directory, and deliver a pull request. Load when asked to clean up a finished Project.
+---
+
+The cleanup step is the Project's last Task. It removes the working design documents and keeps what must last.
+
+1. **Collect the input items** (owner `feedback`, pull request `comments`, validation `findings`, a merge error). Load `receiving-review` and handle them as it says, as the execute step does. Skip none.
+2. **Read** `docs/projects/<slug>/` (the design document and anything beside it) and the merged Tasks' code.
+3. **Move each lasting fact to its one home** before deleting: rationale and constraints into docstrings and tests; changes to concepts or architecture into the long-lived documents. Apply `document-standards`: each fact lives in exactly one place, nothing is copied.
+4. **Delete** `docs/projects/<slug>/` completely.
+5. **Run the check** and read the result, as `verification` says.
+6. **Deliver.** Load `pull-request`: commit, push, open the pull request or update it.
+7. **Report** as the outcome contract in your context says: the pull request number.
+
+Never merge or close the pull request.

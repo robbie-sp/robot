@@ -479,3 +479,9 @@ flowchart LR
 ```
 
 **Out of scope.** `project-design`, `task-design` and Project validate (Task 10); thin prompts and loading Skills in Sessions (Task 11, Development app project); Core's manifest and outcome changes; evals of the Skills; removing superpowers (Task 13).
+
+### As built
+
+- Wrote the five Skills in `apps/development/skills/` (`task-plan`, `execute`, `validate`, `cleanup`, `project-plan`) as planned. The only user-level Skill is `machine-setup`, so no name collided and none was renamed.
+- Layout test passes unchanged; no case added. `pi -a -p` with the listing prompt lists all five with their descriptions.
+- `platform/check` passes. The manual model tries (`task-plan` on a scratch Task, `validate` on a seeded diff) were not run: no unattended model session was available for them.

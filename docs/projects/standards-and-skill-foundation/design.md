@@ -58,3 +58,32 @@ Testing: there is no code, so the tests are the grep for dangling references, th
 ### As built
 
 Done as planned: moved with `git mv`, §13 link fixed, the moved file needed no edits, and the remaining `docs/superpowers` hits are prose about the retirement. `docs/superpowers/` is also listed in `.gitignore` (PR review comment), so superpowers output cannot return. `platform/check` passes. (`test_harness_normal_session` fails only when `ROBOT_SESSION_ID`/`ROBOT_STEP_ID` leak in from a running Session, so it was run with them unset.)
+
+## Task 3: CI and test gate
+
+### Plan
+
+1. **Probe first.** On a clean clone of the branch, with `ROBOT_SESSION_ID`/`ROBOT_STEP_ID` unset and no `~/.config`/Core state, run `platform/check` and note anything that needs the host (installed CLIs, a git identity, network, ports). Fix tests that assume the host only if the fix is small; otherwise list the dependency in the workflow's setup step.
+2. Add `.github/workflows/check.yml`:
+   - Triggers: `pull_request` and `push` to `main`. Top-level `permissions: contents: read`; `concurrency` cancels superseded runs per ref.
+   - One job, `check`, on `ubuntu-latest`, `timeout-minutes: 15`.
+   - Steps: `actions/checkout`; `astral-sh/setup-uv` with caching keyed on `uv.lock`, then `uv sync --locked`; `actions/setup-node` with the Node major from `platform/ui/package.json` engines (add `.nvmrc` only if none exists) and `cache: npm` on `platform/ui/package-lock.json`; `git config --global user.name/user.email` if step 1 shows the tests commit; finally `platform/check`.
+   - Pin third-party actions to a major version tag.
+   - The workflow calls the script and nothing else, so CI and local checks cannot diverge (no check logic in YAML).
+3. Make the failing check block: a failing job gives a failing status by itself. Enforcing that merging needs it is a repository setting (branch protection or a ruleset requiring `check` on `main`). The agent cannot and must not change settings, so the Task's PR description tells the owner to enable "Require status checks: check". Record that in `README.md` (Checking section: "CI runs `platform/check` on every pull request").
+4. Prove the gate: push the branch and open the PR; confirm the run is green. Push a throwaway commit that breaks a test (and again a UI type error) to confirm the status goes red, then revert it. Keep both runs in the PR history.
+5. Run `platform/check` locally to confirm the branch is clean.
+
+**Testing.** The workflow itself is the test: a green run on the PR, and red runs for a deliberate Python failure and a deliberate UI failure. Locally, `actionlint` (if available; otherwise YAML parse) on the workflow file.
+
+### Design
+
+**Decision: GitHub Actions, not a runner on rob-mini.** The repo is on GitHub (`robbie-sp/robot`), `check` needs only `uv` and Node, both one-line setup actions, and hosted runners give a clean machine on every run, which is what a gate needs. A self-hosted runner on rob-mini would execute pull-request code on the machine that holds Core, the stores and credentials, would need maintaining, and shares state with the running platform, so results could depend on it. It would only be needed if the tests required the host. Step 1 tests that assumption; if the tests do need host things (a CLI, a port), the preferred fix is to install or fake them in CI, and rob-mini is the fallback only if that is not possible. Cost: Actions minutes. A private repo's free quota is ample for one short job per PR.
+
+**One job, one script.** Splitting Python and UI into parallel jobs would be faster, but the check script is the single definition of "passing" (AGENTS.md, README). Calling it keeps one source of truth and makes required-check configuration a single name. Revisit only if runtime passes a few minutes.
+
+**Reproducibility.** `uv sync --locked` fails if `uv.lock` is stale; `npm ci` (already in the script) does likewise for the UI. Python version comes from `pyproject.toml`, not hard-coded in the workflow. Caches are keyed on lockfiles.
+
+**Safety.** Read-only token, no secrets, no `pull_request_target`, so fork or agent branches cannot reach credentials. Development Sessions open PRs from branches in the same repo, so `pull_request` covers them; `push` to `main` catches a bad merge.
+
+**Out of scope.** Branch-protection settings (owner), the Playwright visual record (Task 12, which may later add a job or artefact to this workflow), and any process Skill text (Tasks 4–10). `README.md` gets one sentence only.

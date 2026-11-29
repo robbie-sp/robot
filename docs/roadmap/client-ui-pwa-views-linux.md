@@ -28,7 +28,7 @@ The owner uses robot from the Linux desktop through one installed PWA, reached o
   - The owner starts an Open Session and ends it by capturing its outcome into one of the four destinations (specification Open Sessions).
 - **Desktop-ui alignment.**
   - Bring the UI in line with `design/desktop-ui.html`.
-  - Move the design notes first, as implementation-decisions §5 says: `docs/superpowers/` is removed, its desktop UI notes go beside the prototype in `design/` (or into §13), and §13's link follows.
+  - The design notes move (implementation-decisions §5) is already done: they live in `design/desktop-ui.md`, §13 links to it and `docs/superpowers/` is gone.
 - **Visual and end-to-end testing** (implementation-decisions §4): a Playwright suite with recorded steps and traces, whose screenshots feed pull-request before-and-after images.
 
 **Out** (with the project that owns each item):
@@ -59,7 +59,7 @@ Each one pull request.
 
 **Foundations**
 
-1. **UI test harness and design notes.** A Playwright suite that drives the built UI against a Core with fixture apps, recording steps and traces, with screenshot capture for pull requests, wired into `platform/check`. Also moves the desktop UI design notes beside the prototype and fixes §13's link (implementation-decisions §5). First because every later UI Task is reviewed through it.
+1. **UI test harness.** A Playwright suite that drives the built UI against a Core with fixture apps, recording steps and traces, with screenshot capture for pull requests, wired into `platform/check`. First because every later UI Task is reviewed through it.
 
 **Lane A: shell, transport and auth**
 
@@ -96,7 +96,7 @@ Each one pull request.
 - Development's Project and Task details are A2UI Views over manifest read queries, with snapshot tests, and another app's View needs no client code.
 - The owner starts an Open Session, ends it with a captured outcome, and watches and steers an Attended Session, from the client.
 - The Playwright suite runs in `platform/check`; its traces and screenshots show each flow, and a UI pull request carries before and after images.
-- The client matches the reviewed `design/desktop-ui.html`, the desktop-ui notes live beside it, and `docs/superpowers/` has none left.
+- The client matches the reviewed `design/desktop-ui.html`, and `design/desktop-ui.md` is kept in step with it.
 
 ## Risks and open questions
 

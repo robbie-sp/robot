@@ -184,3 +184,7 @@ As planned, except that the helper is `note_outs(db, rows)` (with `note_out` for
 - **Placement.** The desktop reference prototype (`design/desktop-ui.html`) has a top bar with logo, search and avatar, and no history controls. The real UI has no top bar and puts navigation in the rail, so the controls go at the top of the rail under the logo, using the prototype's `.ri` button, colour and radius tokens. No new visual language is added. If a top bar arrives later, `HistoryNav` moves into it unchanged.
 - **Granularity.** Entries are whole hashes, so `#/tasks/12` and `#/tasks` are different pages. State that isn't in the hash (an open popover, `RaiseNote`) is not recorded.
 - **Out of scope.** Search, labels resolving to a Task's or Project's name (labels use the page and id, since resolving needs API data), and syncing history across devices.
+
+### As built
+
+Built as planned. Small additions: `fresh()` in `history.ts` makes a one-entry `Nav`; `load(hash)` also visits the current hash so a reload on a new page is recorded; `HistoryNav` takes an optional `initialOpen` prop so the open menu can be tested statically. The old `useRoute` was replaced by `useNav`, and the route is derived from the current entry. Alt+←/→ is in `useNav`. `platform/check` passes.

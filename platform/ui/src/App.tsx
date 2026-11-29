@@ -1,35 +1,69 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type HealthOut, type NoteOut, post, useLiveQuery } from "./client";
+import { HistoryNav } from "./components/HistoryNav";
 import { RaiseNote } from "./components/RaiseNote";
 import { drainingBanner, type StoppedSubscriber, stoppedSubscribers, sweepFailingBanner } from "./lib/health";
+import { jump, load, type Nav, save, visit } from "./lib/history";
+import { parseRoute, type Route } from "./lib/route";
 import { useNotifications } from "./notify";
 import { Inbox } from "./pages/Inbox";
 import { Projects } from "./pages/Projects";
 import { Task } from "./pages/Task";
 import { Tasks } from "./pages/Tasks";
 
-interface Route {
-  page: "inbox" | "projects" | "tasks";
-  id: number | undefined;
-}
-
-function parseRoute(hash: string): Route {
-  const [page, id] = hash.replace(/^#\/?/, "").split("/");
-  const known = page === "projects" || page === "tasks" ? page : "inbox";
-  return { page: known, id: id === undefined || id === "" ? undefined : Number(id) };
-}
-
-function useRoute(): Route {
-  const [hash, setHash] = useState(location.hash);
+function useNav() {
+  const [nav, setNav] = useState<Nav>(() => load(location.hash));
+  const navRef = useRef(nav);
+  const apply = useCallback((next: Nav) => {
+    navRef.current = next;
+    setNav(next);
+    save(next);
+  }, []);
   useEffect(() => {
-    const onChange = () => setHash(location.hash);
+    save(navRef.current);
+    const onChange = () => apply(visit(navRef.current, location.hash));
     window.addEventListener("hashchange", onChange);
     return () => window.removeEventListener("hashchange", onChange);
-  }, []);
-  return parseRoute(hash);
+  }, [apply]);
+
+  const go = useCallback(
+    (index: number) => {
+      const next = jump(navRef.current, index);
+      apply(next);
+      location.replace(next.entries[next.index] || "#/");
+    },
+    [apply],
+  );
+  const back = useCallback(() => go(navRef.current.index - 1), [go]);
+  const forward = useCallback(() => go(navRef.current.index + 1), [go]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      e.preventDefault();
+      if (e.key === "ArrowLeft") back();
+      else forward();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [back, forward]);
+
+  return { nav, back, forward, go };
 }
 
-function Rail({ route, openCount, onRaise }: { route: Route; openCount: number; onRaise: () => void }) {
+function Rail({
+  route,
+  openCount,
+  onRaise,
+  history,
+}: {
+  route: Route;
+  openCount: number;
+  onRaise: () => void;
+  history: ReturnType<typeof useNav>;
+}) {
   const [toast, setToast] = useState<string | null>(null);
   const item = (page: Route["page"], label: string, count?: number) => (
     <a className={`ri ${route.page === page ? "on" : ""}`} href={`#/${page}`}>
@@ -51,6 +85,7 @@ function Rail({ route, openCount, onRaise }: { route: Route; openCount: number; 
   return (
     <nav className="rail">
       <div className="logo">robot</div>
+      <HistoryNav nav={history.nav} onBack={history.back} onForward={history.forward} onGo={history.go} />
       {item("inbox", "Inbox", openCount)}
       {item("projects", "Projects")}
       {item("tasks", "Tasks")}
@@ -100,7 +135,8 @@ function HealthBanner({ health }: { health: HealthOut | undefined }) {
 }
 
 export function App() {
-  const route = useRoute();
+  const history = useNav();
+  const route = parseRoute(history.nav.entries[history.nav.index] ?? "");
   const [raising, setRaising] = useState(false);
   const { data: notes, error } = useLiveQuery<NoteOut[]>("/api/notes?state=all");
   const openNotes = useMemo(() => notes?.filter((n) => n.state === "open"), [notes]);
@@ -112,7 +148,7 @@ export function App() {
   return (
     <div className="app">
       <HealthBanner health={health} />
-      <Rail route={route} openCount={openCount} onRaise={() => setRaising(true)} />
+      <Rail route={route} openCount={openCount} onRaise={() => setRaising(true)} history={history} />
       {route.page === "inbox" &&
         (notes === undefined ? <div className="page empty">{error ?? "Loading…"}</div> : <Inbox notes={notes} id={route.id} />)}
       {route.page === "projects" && <Projects id={route.id} />}

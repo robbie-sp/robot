@@ -5,8 +5,17 @@ from sqlalchemy import select
 from work_support import add_tasks, closing_id, create_project, start_step
 
 from core.db import transaction
-from core.work import ProjectRow, StepRow, TaskRow
+from core.history import FactContext
+from core.work import (
+    PlanChange,
+    ProjectPlanChangeRequested,
+    ProjectReviseRequested,
+    ProjectRow,
+    StepRow,
+    TaskRow,
+)
 from development.context import render_context
+from development.manager import notes
 from development.models import DevProjectRow, DevTaskRow
 from development.steps import CommentRef, DevelopmentSessions, StepInput
 
@@ -330,3 +339,27 @@ def test_kind_prompts_carry_their_rules():
         text = (PROMPTS / name).read_text().lower()
         for phrase in phrases:
             assert phrase.lower() in text, (name, phrase)
+
+
+def test_revised_title_and_goal_reach_context_and_plan_note(engine, router):
+    with transaction(engine) as db:
+        project_id, _, step_id = setup(db, router)
+        router.submit(
+            db,
+            ProjectReviseRequested(
+                project_id=project_id, title="Renamed", goal="A fresh goal"
+            ),
+            FactContext(principal="owner"),
+        )
+        text = render(db, step_id, StepInput(feedback="x"))
+        project = db.get_one(ProjectRow, project_id)
+        change = ProjectPlanChangeRequested(
+            project_id=project_id,
+            step_id=step_id,
+            change=PlanChange(),
+            summary="s",
+            breakdown=False,
+        )
+        note = notes.project_plan_note(project, [], 1, change)
+    assert section(text, "Project goal").strip() == "A fresh goal"
+    assert note.title == "Plan for Renamed"

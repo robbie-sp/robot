@@ -239,6 +239,13 @@ class SkipIn(BaseModel):
     fact_id: int
 
 
+class ProjectReviseIn(BaseModel):
+    """The owner changes a Project's title and goal; a missing field is kept."""
+
+    title: str | None = None
+    goal: str | None = None
+
+
 class AbandonIn(BaseModel):
     """The owner abandons a Task or Project, optionally saying why."""
 

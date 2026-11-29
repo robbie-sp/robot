@@ -656,3 +656,34 @@ async def test_projectless_task_is_listed_and_shown(tmp_path):
     assert detail["project_id"] is None
     assert [(s["id"], s["project_id"]) for s in detail["steps"]] == [(step_id, None)]
     core.services.engine.dispose()
+
+
+async def test_revise_project(api, dev_state):
+    project_id = dev_state["project_id"]
+    r = await api.post(
+        f"/api/projects/{project_id}/revise", json={"title": "Renamed", "goal": "New"}
+    )
+    assert r.status_code == 200
+    assert (r.json()["title"], r.json()["goal"]) == ("Renamed", "New")
+    shown = (await api.get(f"/api/projects/{project_id}")).json()
+    assert (shown["title"], shown["goal"]) == ("Renamed", "New")
+
+
+async def test_revise_project_keeps_a_missing_field(api, dev_state):
+    project_id = dev_state["project_id"]
+    before = (await api.get(f"/api/projects/{project_id}")).json()
+    r = await api.post(f"/api/projects/{project_id}/revise", json={"goal": "Only"})
+    assert (r.json()["title"], r.json()["goal"]) == (before["title"], "Only")
+
+
+async def test_revise_project_rejections(api, dev_state):
+    project_id = dev_state["project_id"]
+    assert (
+        await api.post("/api/projects/9999/revise", json={"title": "t"})
+    ).status_code == 404
+    empty = await api.post(f"/api/projects/{project_id}/revise", json={"title": " "})
+    assert empty.status_code == 422
+    assert "title" in empty.json()["detail"]
+    await api.post(f"/api/projects/{project_id}/abandon", json={})
+    done = await api.post(f"/api/projects/{project_id}/revise", json={"title": "t"})
+    assert done.status_code == 422

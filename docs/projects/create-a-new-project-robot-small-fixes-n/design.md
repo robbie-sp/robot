@@ -223,3 +223,11 @@ Built as planned. Small additions: `fresh()` in `history.ts` makes a one-entry `
 - **No-op emits nothing.** A save with unchanged values stays out of the history and does not move the Project's last-activity time.
 - **Development app needs no new wiring.** Development reads the Project row when it builds context and plans, so the projector update reaches it. Step 7 and its test confirm this. Plan Steps already running keep the context they were given.
 - **Out of scope.** Editing the Project's `subject` (its repo), and editing Task titles. Renaming does not rename branches or design document paths, which derive from the slug fixed at creation.
+
+### As built
+
+Built as planned, with these details:
+
+- The handler's rejections (empty value, unknown or non-active Project) share one error, `ProjectReviseInvalid`, which the API maps to 422. `POST /revise` checks for an unknown Project first and returns 404.
+- The projector needed no change. Development needed no change: `context.py` and `notes.py` read the Project row on each use, and a test confirms it. There is no `plan_render.py` dependency on title or goal.
+- UI: the Edit button is labelled "Edit title and goal". The UI has no DOM test library, so the vitest tests cover the pure `revisionOf` helper (sends only changed fields; posts nothing when unchanged) and the server-rendered `ProjectEditForm`, not a click-through.

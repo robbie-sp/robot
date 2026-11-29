@@ -1,0 +1,56 @@
+# Development Implementation Decisions
+
+> **Scope.** Decisions already taken about how the Development app and its Skills are built, and how this repository adopts the process, below the altitude of [`architecture.md`](architecture.md). Planning starts from them rather than reopening them. Each entry is removed once the code, Skill or document it shapes carries it.
+>
+> **Nothing here is permanent.** A later session is welcome to challenge any decision with a better one.
+
+---
+
+## 1. How the Skills are organised
+
+**Step Skills built from discipline Skills; prompts are thin.** Each Step's prompt carries only the rules for working unattended, the Step's context, its outcome contract and the name of its Step Skill. The procedure is in the Step Skill, which calls discipline Skills rather than restating them.
+
+Considered and not chosen:
+
+| Option | Why not |
+|---|---|
+| Discipline Skills composed by each Step's prompt | The flow lives in app prompts, so the owner's own work would have none |
+| One process Skill plus a standards document | One large document loaded whole; nothing reusable; Skills could not call one another |
+
+## 2. Superpowers and yolo as starting points
+
+[Superpowers](https://github.com/obra/superpowers) is not a dependency and is not loaded. The parts worth keeping are copied into Development's Skills as starting points and rewritten to the specification; nothing upstream reaches Development except by being copied in through review.
+
+| Superpowers skill | Becomes |
+|---|---|
+| test-driven-development, systematic-debugging, verification-before-completion | Discipline Skills, trimmed |
+| requesting-code-review | Giving review: the `validate` Step Skill's core |
+| receiving-code-review | Receiving review: how `execute` answers findings, comments and checks |
+| writing-plans | Writing plans: bite-sized steps, each with how it is tested, but no full code in every step |
+| brainstorming | The basis of `project-design`: visual first, writing to the Project's working folder, its questions going to the Manager |
+| writing-skills | Writing Skills, for maintaining Development's own |
+
+Not used:
+
+| Superpowers skill | Why |
+|---|---|
+| using-superpowers | Its rule of asking a person before anything conflicts with Sessions where nobody is present |
+| using-git-worktrees, finishing-a-development-branch | Core and Development own workspaces, pull requests and merges |
+| executing-plans, subagent-driven-development, dispatching-parallel-agents | They run a whole plan inside one Session with their own review loops, invisible to Core: no Facts, no gates, no Policy, no per-Step cost. Core runs the Steps (platform architecture §10) |
+| diagnosing-superpowers | Only about superpowers itself |
+
+The yolo project's git skills (`git-create-pr`, `git-address-pr-issues`, `git-monitor-pr`, `git-babysit`, `git-commit`, `git-push`, `git-ship`) are starting points for pull-request management in the same way.
+
+## 3. The owner's own Sessions
+
+Until the platform's Attended and Open Sessions exist, the owner works on this repository in pi directly. Those sessions load the same Development Skills from `apps/development/`, so the owner and Development follow one process now, not only once the platform client is built.
+
+## 4. Visual record for user interfaces
+
+A change to a user interface is covered by end-to-end tests whose recorded steps and traces show the behaviour, in the manner of the yolo project's Playwright suite. The before-and-after screenshots in a pull request come from them.
+
+## 5. This repository adopts the process
+
+- **`AGENTS.md` replaces `CLAUDE.md`**, kept light: what the repository is, routing to the README and to `context/`.
+- **A README at the root** says how to build and check the repository.
+- **`docs/superpowers/` is removed.** The desktop UI design notes it holds move first, beside the prototype in `design/` or into platform architecture §13, and §13's link follows them.

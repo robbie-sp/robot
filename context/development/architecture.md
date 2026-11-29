@@ -98,7 +98,7 @@ Development's verification set holds cases for its checking and planning, grown 
 
 ## 9. Left to planning
 
-How the Project design is versioned while it awaits its gate; the working folder's layout and names; the outcome and flag schemas; how a Session is limited to Development's Skills and how the owner's Sessions find them; container contents for screenshots and where screenshots are kept; the Manager's instructions; the eval fixture format. The Skills start from [superpowers](https://github.com/obra/superpowers) — test-driven-development, systematic-debugging, verification-before-completion, requesting- and receiving-code-review, writing-plans, brainstorming (for `project-design`) and writing-skills — and from the yolo project's git skills for pull-request management; the rest of superpowers does the Manager's or Core's job and is not used.
+How the Project design is versioned while it awaits its gate; the working folder's layout and names; the outcome and flag schemas; how a Session is limited to Development's Skills and how the owner's Sessions find them; container contents for screenshots and where screenshots are kept; the Manager's instructions; the eval fixture format. Decisions already taken below this document's altitude are in [`implementation-decisions.md`](implementation-decisions.md).
 
 ## 10. Open questions
 

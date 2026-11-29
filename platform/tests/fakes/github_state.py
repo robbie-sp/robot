@@ -73,7 +73,7 @@ class FakeGitHub:
         with tempfile.TemporaryDirectory() as seed:
             seed_dir = Path(seed)
             _git("init", "--initial-branch=main", str(seed_dir))
-            for name, content in files.items():
+            for name, content in ({"AGENTS.md": "rules\n"} | files).items():
                 file = seed_dir / name
                 file.parent.mkdir(parents=True, exist_ok=True)
                 file.write_text(content)

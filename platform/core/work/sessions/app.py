@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol, Self
 
 from pydantic import BaseModel, model_validator
@@ -14,13 +14,17 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class SessionSpec:
-    """What a Session runs: the prompt, system prompt files, cwd, env and name."""
+    """What a Session runs: the prompt, system prompt files, cwd, env and name.
+
+    `skills` are the Skill directories the Step names, already resolved by the app.
+    """
 
     prompt: str
     system_prompt_files: list[Path]
     cwd: Path
     env: dict[str, str]
     name: str
+    skills: list[Path] = field(default_factory=list)
 
 
 class WorkdirFailed(Exception):  # noqa: N818

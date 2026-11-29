@@ -135,6 +135,7 @@ def test_spec_for_a_project_step(dev, tmp_path):
         spec = sessions_of(dev).spec(db, step, workdir, tmp_path / "out.json")
         slug = db.get_one(DevProjectRow, project_id).slug
     assert spec.cwd == workdir
+    assert spec.skills == []
     assert spec.name == f"{slug}/project/plan-{step.id}"
     assert spec.system_prompt_files == [
         PROMPTS_DIR / "common.md",

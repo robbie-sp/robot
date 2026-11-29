@@ -39,7 +39,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # github_sweep_minutes = 10
 # session_timeout_minutes = 120
 # merge_method = "squash"
-# pi_args = ["--no-extensions", "--no-skills", "--no-prompt-templates"]
+# pi_args = ["--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files"]
 # pi_model = "<provider>/<model>"  # unset by default: pi uses its own default
 # core_repo = "robbie-sp/robot"
 # pi_command = ["pi"]

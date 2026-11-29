@@ -31,3 +31,11 @@
 **Structure.** `SessionSpec.skills` is the only new interface; `profile.py` is the only new module; `pi_args` in `Config` stays the single list of discovery-off flags, so a different harness (a deferred item) replaces `run_pi` and the profile builder together. The container Session (Core Task 13) will mount the same resolved paths, so the spec carries paths rather than names.
 
 **Out of scope.** Thin prompts and Step Skill text (Development Task 11), extensions and tools allowlists (the container Tasks), the Knowledge read-only mount, and any change to the `.pi/settings.json` used by the owner's interactive sessions.
+
+### As built
+
+- Built as planned. `SessionSpec.skills` (default empty); `harness/profile.py` has `skill_paths`, `check_skills` (the same check on already-resolved paths, which `run_pi` uses), `agents_file`, `ProfileError` and `SkillNotFound`. `run_pi` returns an error result (`could not build the Session profile: ...`) before starting pi when a Skill or `AGENTS.md` is missing.
+- Command order: existing flags, `--append-system-prompt <workdir>/AGENTS.md`, the app's prompt files, one `--skill` per spec Skill, then `config.pi_args`. Discovery-off flags live only in `pi_args`, whose default gains `--no-themes` and `--no-context-files` (`deploy/install.sh`'s commented example updated).
+- Development: `steps.py` has `SKILLS_DIR` (`apps/development/skills`, joined to the workdir) and an empty `STEP_SKILLS` per-kind map. It joins paths without checking, so a bad name fails in `run_pi`, not in `spec()`.
+- Test fixtures (fake GitHub repos, echo and test session apps) now write an `AGENTS.md` into the workdir, since it is required.
+- Probe/proof with real pi (via `run_pi`, workdir holding a copy of `AGENTS.md`): with a stub Skill the model listed only `stubskill` and only the repository `AGENTS.md`; with the real `apps/development/skills/judgement` it listed only `judgement`. No user-level Skills, packages or `~/.pi/agent/AGENTS.md` appeared, so `--no-skills` and `--no-context-files` do hold against the machine's settings and no `PI_CODING_AGENT_DIR` fallback was needed. Skill paths must be absolute (pi runs in the workdir); Development's are.

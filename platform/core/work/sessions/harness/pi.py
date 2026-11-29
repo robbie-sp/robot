@@ -8,6 +8,12 @@ import signal
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Any
 
+from core.work.sessions.harness.profile import (
+    ProfileError,
+    agents_file,
+    check_skills,
+)
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -208,6 +214,19 @@ async def run_pi(
     A pi that cannot be started is an error result, not an exception.
     """
     await asyncio.to_thread(artifacts_dir.mkdir, parents=True, exist_ok=True)
+    try:
+        agents = await asyncio.to_thread(agents_file, spec.cwd)
+        skills = await asyncio.to_thread(check_skills, spec.skills)
+    except ProfileError as exc:
+        return HarnessResult(
+            settled=False,
+            aborted=False,
+            timed_out=False,
+            exit_code=None,
+            tokens=None,
+            cost_usd=None,
+            error=f"could not build the Session profile: {exc}",
+        )
     command = [
         *config.pi_command,
         "--mode",
@@ -217,11 +236,14 @@ async def run_pi(
         "--name",
         spec.name,
         "--approve",
+        "--append-system-prompt",
+        str(agents),
         *(
             arg
             for path in spec.system_prompt_files
             for arg in ("--append-system-prompt", str(path))
         ),
+        *(arg for path in skills for arg in ("--skill", str(path))),
         *config.pi_args,
         *(("--model", config.pi_model) if config.pi_model is not None else ()),
     ]

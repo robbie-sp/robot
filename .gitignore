@@ -17,3 +17,4 @@ platform/ui/.dist-build-*
 # Tool caches
 .pytest_cache/
 .ruff_cache/
+docs/superpowers/

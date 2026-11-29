@@ -299,7 +299,7 @@ Policy defaults seed Policy only when an app is first installed. An approved cha
 
 **One PWA.** The Inbox, the Session console and app Views are a TypeScript web app served by Core and installed from the browser on each device (Chrome or Edge on desktop; Chrome on Android, which installs it as a home-screen app). It updates whenever Core deploys. Any browser on the tailnet works as a fallback.
 
-**Reference design.** [`design/desktop-ui.html`](../design/desktop-ui.html) is a clickable prototype of the desktop UI, using fake data. Its design notes are in [`docs/superpowers/specs/2026-11-22-desktop-ui-prototype-design.md`](../docs/superpowers/specs/2026-11-22-desktop-ui-prototype-design.md).
+**Reference design.** [`design/desktop-ui.html`](../design/desktop-ui.html) is a clickable prototype of the desktop UI, using fake data. Its design notes are in [`design/desktop-ui.md`](../design/desktop-ui.md).
 
 **Protocol.** HTTPS for commands, each becoming a Request, and for reads served directly from the Stores; one WebSocket carrying relevant Facts and Attended Session streams. Pydantic models in Core are the single source of truth; TypeScript types are generated from them, and a mismatch fails the build. On reconnect the client re-fetches; while offline it shows its last Inbox read-only.
 

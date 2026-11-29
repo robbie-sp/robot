@@ -11,8 +11,11 @@ An entry: `{"behaviour": "normal"|"crash"|"hang"|"no_outcome"|"bad_json"|
 "handled",
 "edits": {path: content}, "commit": bool, "push": bool, "open_pr": bool,
 "comment": str|null, "outcome": {...}, "emit": [raw lines],
-"grandchild_pid_file": path}`. `grandchild_pid_file` makes the fake leave a
-`sleep 300` behind that inherits its stdout, and write the sleep's pid there.
+"grandchild_pid_file": path, "broker_calls": [{"tool", "args"}],
+"broker_replies_file": path}`. `broker_calls` are made over `ROBOT_BROKER_SOCKET`
+and the raw JSON-RPC replies written to `broker_replies_file`. `grandchild_pid_file`
+makes the fake leave a `sleep 300` behind that inherits its stdout, and write the
+sleep's pid there.
 In the outcome, the value `"$PR"` becomes the branch's PR number, `"$SHA"` the
 HEAD commit, and `"$ANSWERS"` an answer per finding and comment the prompt
 lists, which a done execute outcome must carry.
@@ -26,6 +29,7 @@ import fcntl
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -118,6 +122,9 @@ def act(entry, key):
         run("git", "push", "-u", "origin", "HEAD")
     if entry.get("open_pr"):
         open_pr(key)
+    if "broker_calls" in entry:
+        replies = broker_calls(entry["broker_calls"])
+        Path(entry["broker_replies_file"]).write_text(json.dumps(replies))
     if entry.get("comment") is not None:
         run("gh", "pr", "comment", str(branch_pr()), "--body", entry["comment"])
 
@@ -149,6 +156,25 @@ def answers(message):
                 }
             )
     return found
+
+
+def broker_calls(calls):
+    """Make each `{"tool", "args"}` call over `ROBOT_BROKER_SOCKET`; return replies."""
+    sock = socket.socket(socket.AF_UNIX)
+    sock.connect(os.environ["ROBOT_BROKER_SOCKET"])
+    reader = sock.makefile("rb")
+    replies = []
+    for number, call in enumerate(calls, 1):
+        message = {
+            "jsonrpc": "2.0",
+            "id": number,
+            "method": "tools/call",
+            "params": {"name": call["tool"], "arguments": call.get("args", {})},
+        }
+        sock.sendall(json.dumps(message).encode() + b"\n")
+        replies.append(json.loads(reader.readline()))
+    sock.close()
+    return replies
 
 
 def resolve(value, message):

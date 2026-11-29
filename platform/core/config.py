@@ -29,6 +29,7 @@ class Config(BaseModel):
     runtime_dir: ExpandedPath = Path("~/.local/share/robot").expanduser()
     owner_github_login: str = "robbie-sp"
     max_sessions: int = 2
+    broker_enabled: bool = False
     github_sweep_minutes: int = 10
     session_timeout_minutes: int = 120
     merge_method: str = "squash"

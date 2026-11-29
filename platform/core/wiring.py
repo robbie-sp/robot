@@ -10,7 +10,9 @@ from alembic.runtime.migration import MigrationContext
 from fastapi import FastAPI  # noqa: TC002 (the dataclass field type)
 from sqlalchemy import event
 
+from core import broker as broker_package
 from core import inbox, sources, work
+from core.broker import Broker
 from core.client import restart
 from core.client.app import create_app
 from core.client.facts import CoreRestartFailed
@@ -130,6 +132,7 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
     inbox.register(router, apps, front_door, work.active_project_app)
     work.register(router, apps)
     github_tool.register(router, github, config.merge_method, config.core_repo)
+    broker_package.register(router, config.runtime_dir)
     register_route(router)
 
     def record_restart_failure(error: str) -> None:
@@ -172,6 +175,7 @@ class Core:
     sweeps: SweepSchedule
     notifier: Notifier
     app: FastAPI
+    broker: Broker | None = None
 
 
 def build_core(config: Config, github: GitHubTool | None = None) -> Core:
@@ -194,6 +198,7 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
     )
     skip.register(services.router, subscribers)
     services.router.assert_complete()
+    session_broker = Broker(services) if config.broker_enabled else None
     return Core(
         services=services,
         subscribers=subscribers,
@@ -203,6 +208,7 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
                 name: installed.runtime.sessions
                 for name, installed in services.apps.items()
             },
+            session_broker,
         ),
         sweeps=SweepSchedule(
             services.engine,
@@ -214,6 +220,7 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
         ),
         notifier=notifier,
         app=create_app(services, notifier, subscribers.stopped),
+        broker=session_broker,
     )
 
 
@@ -260,6 +267,8 @@ async def run_core(core: Core) -> None:
                 _once_serving(core, server),
             )
         ]
+        if core.broker is not None:
+            loops.append(group.create_task(core.broker.run()))
         await server.serve()
         for loop in loops:
             loop.cancel()

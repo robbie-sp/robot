@@ -36,6 +36,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # runtime_dir = "~/.local/share/robot"
 # owner_github_login = "robbie-sp"
 # max_sessions = 2
+# broker_enabled = false
 # github_sweep_minutes = 10
 # session_timeout_minutes = 120
 # merge_method = "squash"

@@ -1,11 +1,11 @@
 ---
 name: visual-design
-description: How to apply the visual-first standard to a design, plan or change description. Load when writing or reviewing a design document, a plan, or a pull request description.
+description: How to explain a design, plan or change visually first. Load when writing or reviewing a design document, a plan, or a pull request description.
 ---
 
-Standards: [Visual first](../../../../context/development/specification.md#visual-first).
+Explain through visuals wherever a visual is clearer than prose. Prose carries only the reasoning the visuals cannot. Short code excerpts only for key interfaces.
 
 1. **Choose the kind of diagram by what it shows**: structure, flow, state or sequence. Use a mockup for anything the owner will see.
-2. **Write Mermaid in Markdown**.
-3. **For a visible change**, capture before and after. Until the Playwright record exists, take screenshots by hand.
+2. **Write Mermaid in Markdown.**
+3. **A change whose behaviour is visible shows it before and after.** Until the Playwright record exists, take screenshots by hand.
 4. **Write prose only** for the reasoning the visual cannot carry.

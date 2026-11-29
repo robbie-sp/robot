@@ -1,17 +1,18 @@
 ---
 name: code-standards
-description: How to follow the repository's code standards and change rules while writing or reviewing code. Load before writing code, before reviewing code, and again before handing work on.
+description: The repository's code standards and change rules, and how to apply them while writing or reviewing code. Load before writing code, before reviewing code, and again before handing work on.
 ---
 
-Standards: [Code](../../../../context/development/specification.md#code) and [Changes](../../../../context/development/specification.md#changes). Every point under both headings holds.
+1. **Run the tools first**: `platform/check`, as `README.md` describes. Fix what it reports before reading further. Whatever a tool can enforce, the tool enforces; the rest of this list covers what tools cannot.
+2. **Tests specify behaviour.** Write the failing test before the code, run it and see it fail for the expected reason. It tests what the code does, not how. A test that pins old behaviour changes with the behaviour. For each changed behaviour, find the test that specifies it.
 
-1. **Run the tools first**: `platform/check`, as `README.md` describes. Fix what it reports before reading further.
-2. **Write the failing test before the code.** Run it and see it fail for the expected reason. It states the behaviour, not the implementation.
-3. **Read the diff once per heading under Code**, in the order the specification lists them, each pass looking for that one thing. Report each finding under its heading, with file and line. When reviewing, use the same passes on the reviewed diff.
-4. **Plain and single responsibility:** for each new function or module, say in one sentence what it does. An "and" means it is two things.
-5. **Fail loudly:** list every place outside input enters the change (arguments, files, network, environment, model output). Each is validated there and trusted afterwards. Search the diff for `try`/`except`, `getattr` with a default, `.get(` with a default, `or <value>` and `if x is None` guards, and justify or remove each.
-6. **One name per concept:** for each new name, `rg` the specification and the code for it and for its synonyms. Use the specification's name. If an existing name is wrong, rename every use.
-7. **Absent only where it can be:** for each optional value in the diff, name who can legitimately leave it absent. If nobody can, it is required.
-8. **Tests:** for each changed behaviour, find the test that specifies it. A test that pins old behaviour changes with the behaviour.
-9. **Findings outside the Step's scope** are flags: follow the `judgement` Skill.
-10. **Changes:** the pull request description follows the Changes section.
+Then read the diff once per pass, each looking for that one thing. Report each finding under its pass, with file and line. When reviewing, use the same passes on the reviewed diff.
+
+3. **Plain and readable.** A clever construction only where nothing simpler will do, with a line saying why.
+4. **Single responsibility, at every level.** Components, modules, classes and functions each do one thing. For each new function or module, say in one sentence what it does; an "and" means it is two things.
+5. **Fail loudly, where it goes wrong.** Outside input is validated where it enters, and trusted after. No look-before-you-leap checks scattered through the code, and no fallbacks or defaults for missing or malformed input. List every place outside input enters the change (arguments, files, network, environment, model output). Search the diff for `try`/`except`, `getattr` with a default, `.get(` with a default, `or <value>` and `if x is None` guards, and justify or remove each.
+6. **One name per concept.** Each concept has one name and one meaning everywhere: code, tests, documents, interface. A repository's specification, where it has one, is the source of its names. For each new name, `rg` the specification and the code for it and for its synonyms. If an existing name is wrong, rename every use; a rename is never avoided because of how far it reaches.
+7. **Absent only where it can be.** An optional value is used only where something can genuinely be absent, not as a placeholder, a default or a signal. For each optional value, name who can legitimately leave it absent. If nobody can, it is required.
+8. **Findings outside the Step's scope** are flags: follow the `judgement` Skill.
+
+**Changes.** A change is delivered as one pull request per Task. Its description is visual first, states any departures from the Task design and why, and stays current as the change evolves. Every review comment and failing check on it is either addressed or answered with a reason.

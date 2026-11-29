@@ -181,13 +181,16 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
     Every Request type in scope must have a handler, and every handler a scope.
     """
     services = build_services(config, github)
-    managers = [
-        installed.runtime.manager(services, installed.manifest)
-        for installed in services.apps.values()
-    ]
+    managers = {
+        name: installed.runtime.manager(services, installed.manifest)
+        for name, installed in services.apps.items()
+    }
     notifier = Notifier(services.engine, services.bus)
     subscribers = SubscriberRunner(
-        services.engine, services.bus, managers, on_stop=notifier.health_changed
+        services.engine,
+        services.bus,
+        [*managers.values(), work.Sequencer(services, managers)],
+        on_stop=notifier.health_changed,
     )
     skip.register(services.router, subscribers)
     services.router.assert_complete()

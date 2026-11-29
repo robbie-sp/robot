@@ -26,7 +26,6 @@ from core.work import (
     ProjectAbandonRequested,
     ProjectCompleted,
     ProjectRow,
-    StepAccepted,
     StepDone,
     StepFailed,
     StepInterrupted,
@@ -38,6 +37,7 @@ from core.work import (
     TaskCompleted,
     TaskRow,
     TaskUnblockRequested,
+    first_step,
 )
 from core.work.sessions.app import BaseOutcome
 from development.manager import failures, gates, github, projects, schedule, tasks
@@ -45,12 +45,14 @@ from development.models import project_id_of
 from development.steps import StepInput
 
 if TYPE_CHECKING:
+    from pydantic import JsonValue
     from sqlalchemy.orm import Session
 
     from core.inbox import NoteRaiseRequested
     from core.registry import Manifest
     from core.route import Request
     from core.services import Services
+    from core.work import Judgement
     from development.app import DevelopmentConfig
 
 OWNER = "owner"
@@ -164,6 +166,21 @@ class Manager:
     def rerun_step(self, db: Session, step: StepRow, inp: StepInput) -> None:
         """Start another Step of `step`'s kind, for the same Task or Project."""
         self.start_step(db, step.kind, project_id_of(step), step.task_id, inp)
+
+    def judge(
+        self, db: Session, step: StepRow, result: dict[str, JsonValue]
+    ) -> Judgement:
+        """Say what a done Task Step's outcome leads to (Core runs the Steps)."""
+        return tasks.judge(self, db, step, result)
+
+    def input_for(
+        self,
+        db: Session,  # noqa: ARG002
+        task: TaskRow,  # noqa: ARG002
+        kind: str,  # noqa: ARG002
+    ) -> dict[str, JsonValue]:
+        """Return the input of the Step started after an accepted gate."""
+        return StepInput().to_json()
 
     def note(self, db: Session, req: NoteRaiseRequested) -> None:
         """Raise a Note."""
@@ -299,7 +316,7 @@ class Manager:
         task = schedule.next_task(db, project_id)
         if task is None:
             return
-        kind = self.manifest.task_types[task.task_type].steps[0]
+        kind = first_step(self.manifest, task)
         self.start_step(db, kind, project_id, task.id, StepInput())
 
 
@@ -322,8 +339,7 @@ def _step_done(manager: Manager, db: Session, _fact: FactRow, done: StepDone) ->
         failures.needs_input(manager, db, step, outcome)
     elif step.task_id is None:
         projects.project_plan_done(manager, db, step, done.result)
-    else:
-        tasks.task_step_done(manager, db, step, done.result)
+    # A done Task Step is sequenced by Core, which calls `Manager.judge`.
 
 
 type Reaction = Callable[[Manager, Session, FactRow, Any], None]
@@ -339,7 +355,6 @@ REACTIONS: dict[type[FactPayload], Reaction] = {
     RequestAllowed: gates.request_allowed,
     RequestApproved: gates.request_approved,
     RequestDeclined: gates.request_declined,
-    StepAccepted: tasks.step_accepted,
     TaskCompleted: tasks.task_completed,
     PrMerged: tasks.pr_merged,
     PrMergeFailed: tasks.merge_failed,

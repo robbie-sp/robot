@@ -55,6 +55,17 @@ from core.work.projects.facts import (
 )
 from core.work.projects.models import ProjectRow, active_project_app
 from core.work.register import register
+from core.work.sequencer import (
+    SEQUENCER_PRINCIPAL,
+    Advance,
+    AdvanceInvalid,
+    Judgement,
+    Rerun,
+    SequencedManager,
+    Sequencer,
+    Settled,
+    first_step,
+)
 from core.work.sessions.facts import (
     SessionEnded,
     SessionFailed,
@@ -91,11 +102,15 @@ from core.work.tasks.facts import (
 from core.work.tasks.models import TaskRow
 
 __all__ = [
+    "SEQUENCER_PRINCIPAL",
     "AbandonOp",
+    "Advance",
+    "AdvanceInvalid",
     "ClosingTaskExists",
     "ClosingTaskWithoutProject",
     "CreateOp",
     "EditOp",
+    "Judgement",
     "MoveOp",
     "PlanChange",
     "PlanChangeInvalid",
@@ -113,11 +128,15 @@ __all__ = [
     "ProjectRevised",
     "ProjectRevision",
     "ProjectRow",
+    "Rerun",
+    "SequencedManager",
+    "Sequencer",
     "SessionEnded",
     "SessionFailed",
     "SessionInterrupted",
     "SessionRow",
     "SessionStarted",
+    "Settled",
     "StepAcceptRequested",
     "StepAccepted",
     "StepActivated",
@@ -147,6 +166,7 @@ __all__ = [
     "TaskUnblockRequested",
     "TaskUnblocked",
     "active_project_app",
+    "first_step",
     "plan_change_errors",
     "register",
 ]

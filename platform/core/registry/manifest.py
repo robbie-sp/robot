@@ -61,6 +61,19 @@ class Manifest(BaseModel):
             msg = "policy_defaults must name exactly the gates"
             raise ValueError(msg)
         for name, task_type in self.task_types.items():
+            if not task_type.steps:
+                msg = f"task type {name} has no steps"
+                raise ValueError(msg)
+            repeated = sorted(
+                {k for k in task_type.steps if task_type.steps.count(k) > 1}
+            )
+            if repeated:
+                msg = f"task type {name} repeats steps: {repeated}"
+                raise ValueError(msg)
+            ungated = sorted(set(task_type.gates) - set(task_type.steps))
+            if ungated:
+                msg = f"task type {name} gates kinds not in its steps: {ungated}"
+                raise ValueError(msg)
             undeclared = sorted(set(task_type.gates.values()) - set(self.gates))
             if undeclared:
                 msg = f"task type {name} names gates not in gates: {undeclared}"

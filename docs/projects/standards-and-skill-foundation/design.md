@@ -179,5 +179,5 @@ Testing: a review pass. Check that relative links and cross-references to other 
 - **Cut-over is gated by evals and keeps a fallback.** The forwarder remains for agent failure; the noticeboard is deleted only after a trial.
 - **Triage is last among the agent work.** It reads untrusted content and so waits for Core's trust tracking. It uses the §20 seam as written.
 - **The one-matter question is a decision first.** Specification says tuning follows observation, so Task 10 is a record with the owner and a build only if chosen; it sits after the first migrated domains supply cross-app evidence.
-- **Order.** Shell, directory, Skill and Manager come first; the Monitoring/Learnings table (6) is independent; evals (7) precede cut-over (5 is listed before 7 for reading order but needs 7: noted in the brief).
+- **Order.** Shell, directory, Skill and Manager come first; the Monitoring/Learnings table (6) is independent; evals (6) precede cut-over (7).
 - **Open for the owner:** who creates `apps/platform/` first, the trial length before cut-over, and the one-matter choice.

@@ -20,7 +20,7 @@ Anything the owner raises that is not addressed to a particular app is understoo
 **Out** (with the project that owns each item):
 - The measure framework, thresholds, the Facts for breaches, the fixed-code Note for a breach and the liveness delivery itself, and the dead-man's switch: Operations. This project builds the agent half and the mapping on top, and must not make those depend on it.
 - The Learnings app, Knowledge, Evals machinery and the Ratchet: Knowledge, Evals, Ratchet and Learnings. This project consumes their Facts.
-- Triggers held as data, Sources, the reader contract and trust assignment, the capability broker, Session containers: Core completion. The unclaimed-item Fact may need a small Core change, listed in Task 7.
+- Triggers held as data, Sources, the reader contract and trust assignment, the capability broker, Session containers: Core completion. The unclaimed-item Fact may need a small Core change, listed in Task 9.
 - The A2UI renderer, the Inbox and the Note renderer: the Client UI briefs.
 - Each domain's own Manager and its use of routed requests: Migrating existing robot domains.
 - Gathering every part of cross-app work into one Note by default, if the owner chooses not to (§20), and one lead per item when several apps react to it (§20, claims).
@@ -31,15 +31,15 @@ Anything the owner raises that is not addressed to a particular app is understoo
 - **Standards and Skills foundation**, for the Skill layout and the platform-tier vocabulary rules the routing Skill follows.
 - **Development app**, for the domain-request vocabulary shared in `apps/shared/` and the Task creation path that routed work uses, and for the Project-level review that Task 13 there may share with this project.
 - **Operations** (its Tasks 1–2 and 9), for the platform Manager role's fixed-code part, the measure Facts and the liveness delivery. Whichever project lands first creates `apps/platform/`; the other builds on it (see Risks).
-- **Knowledge, Evals, Ratchet and Learnings**, for the eval format (Task 7 here) and for the Learnings Facts (Task 6 here).
+- **Knowledge, Evals, Ratchet and Learnings**, for the eval format (Task 6 here) and for the Learnings Facts (Task 5 here).
 
 ## Can run in parallel with
 
 - **Client UI: PWA, A2UI Views and Linux desktop and Android**, throughout. The platform Views here (Task 9) follow the renderer; nothing else waits.
 - **Operations**, once `apps/platform/` exists. Task 1 here should be scheduled with or before its Task 2; after that they touch different files.
-- **Knowledge, Evals, Ratchet and Learnings**, apart from Tasks 6 and 7 here.
-- **Development app and Core completion**, as long as this project's Tasks 3–5 wait for Core's Triggers as data.
-- **Task 8 (the decision record)** can start any time as a document, though its evidence comes from running Task 5 for a while.
+- **Knowledge, Evals, Ratchet and Learnings**, apart from Tasks 5 and 6 here.
+- **Development app and Core completion**, as long as this project's Tasks 3, 4 and 7 wait for Core's Triggers as data.
+- **Task 8 (the decision record)** can start any time as a document, though its evidence comes from running Task 7 for a while.
 
 ## Proposed Tasks
 
@@ -49,9 +49,9 @@ Each one pull request, in order. All touch `apps/` and some `platform/`; `platfo
 2. **Route directory.** A named read query that returns each app's subject, task types, domain-request vocabulary and whether it accepts owner requests, derived from manifests. Needs Task 1. The Session reads this to choose; no routing table is kept anywhere else.
 3. **Front-door Skill and task type.** The routing Skill (`apps/platform/skills/`), the manifest's `front-door` task type with its Policy: it may read the directory, publish domain requests and create Tasks, and raise nothing. Includes the outcome shape: answered, routed (to which app) or needs the owner. Needs Tasks 1–2 and Standards.
 4. **Agent Manager for owner-raised Notes.** A Trigger (as data) on an owner-raised Note not addressed to an app starts the Session; the Manager reads its outcome and acts: publish the request or create the Tasks, raise the follow-up Note, or set the Task Blocked on the owner. Behind a setting that selects the agent or the fixed forwarder. Needs Tasks 1–3 and Core's Task 8.
-5. **Cut-over.** The agent becomes the default after Task 7's eval pass and a trial period set by the owner; the forwarder remains as a fallback when the agent fails or the Session limit is reached. Remove `apps/noticeboard/` and the §24 front-door item. After Tasks 4 and 7, because it removes the working path.
-6. **Notes for Monitoring and Learnings.** The table from Facts to Note kind, wording and deduplication for breaches and Learnings findings, as fixed code in the platform Manager role, with a quiet-hours and merge-while-open rule for repeats. Needs Operations' Tasks 1–2 and the Learnings app's Facts. Independent of Tasks 3–5.
-7. **Eval cases for routing and Notes.** Fixtures from real owner Notes (including ambiguous ones and ones that should be answered without routing) and from Monitoring and Learnings Facts; the cases name the Skill and the gate they cover. Needs the eval format from Knowledge, Evals, Ratchet and Learnings and Tasks 3 and 6. Before Task 5.
+5. **Notes for Monitoring and Learnings.** The table from Facts to Note kind, wording and deduplication for breaches and Learnings findings, as fixed code in the platform Manager role, with a quiet-hours and merge-while-open rule for repeats. Needs Operations' Tasks 1–2 and the Learnings app's Facts. Independent of Tasks 3 and 4.
+6. **Eval cases for routing and Notes.** Fixtures from real owner Notes (including ambiguous ones and ones that should be answered without routing) and from Monitoring and Learnings Facts; the cases name the Skill and the gate they cover. Needs the eval format from Knowledge, Evals, Ratchet and Learnings and Tasks 3 and 5. Before Task 7 (cut-over).
+7. **Cut-over.** The agent becomes the default after Task 6's eval pass and a trial period set by the owner; the forwarder remains as a fallback when the agent fails or the Session limit is reached. Remove `apps/noticeboard/` and the §24 front-door item. After Tasks 4 and 6, because it removes the working path.
 8. **Liveness independence test.** A test, in `platform/check`, that the liveness Note and Monitoring Notes are raised with the agent Manager disabled and with its Session failing. Needs Operations' Task 9 and Task 4. Small, and kept separate so it stays after any later refactor.
 9. **Unclaimed-item triage.** Core emits an unclaimed `ItemArrived` Fact when no app's filter matched (if it does not already); a Trigger starts a triage Session with the item's trust level and only read Tools; outcomes are ignore, Info Note or proposal. Needs Core's Tasks 3 and 10, and Task 4. Last of the agent work, because it handles untrusted content and needs the broker's trust handling.
 10. **Cross-app work: arbitration and the one-matter decision.** A decision record, with the owner: leave as separate Notes; have the leading app raise one Note that the publishing Task completes when its children finish (the §20 seam); or have the platform Manager raise a gathering Note. The change is built only if the owner picks one. Includes the arbitration path. Needs Task 4 and evidence from real use across at least two apps, so it follows Migrating existing robot domains' first domains.
@@ -71,9 +71,9 @@ Each one pull request, in order. All touch `apps/` and some `platform/`; `platfo
 ## Risks and open questions
 
 - **Who creates `apps/platform/`.** Operations' Task 2 also needs it. Proposed: Task 1 here lands first as a refactor. If Operations is first, Task 1 becomes a rename and the manifest additions. The owner decides in the overview's sequencing.
-- **A new failure point for the owner's Notes.** An agent that mis-routes, or fails, leaves the owner's Note unanswered. Mitigation: the fixed forwarder as fallback until Task 5, and a Note raised when a front-door Session fails, so a Note is never silently dropped.
+- **A new failure point for the owner's Notes.** An agent that mis-routes, or fails, leaves the owner's Note unanswered. Mitigation: the fixed forwarder as fallback until Task 7, and a Note raised when a front-door Session fails, so a Note is never silently dropped.
 - **Mis-routing and action beyond the owner's intent.** A routed domain request is subject to its own app's Policy and gates, so the front door cannot do more than the owner could ask for. The Skill should prefer asking over guessing; the eval cases measure this.
-- **Shared Manager role.** The same role holds fixed code (Operations, Task 6 here) and an agent part. Keep them as separate declarations in the manifest so changes to the agent part cannot affect liveness; changing the Manager declaration is always-ask (§7).
+- **Shared Manager role.** The same role holds fixed code (Operations, Task 5 here) and an agent part. Keep them as separate declarations in the manifest so changes to the agent part cannot affect liveness; changing the Manager declaration is always-ask (§7).
 - **Triage reads untrusted content.** Unknown-trust items can carry injection. The Session has only read Tools and no gate that sends, and relies on Core's trust tracking; triage waits for it. Open: whether the §20 tightening (content forwarded by a Trusted person treated as Unknown) is wanted first.
 - **One matter, several Notes** (§23). The owner has not chosen. Task 10 waits for evidence because tuning follows observation (specification: absorption deferred). The risk is Task 10 never getting evidence if few cross-app Tasks exist; if so, defer it and say so.
 - **Invariant 2's reach.** The platform app lives under `apps/`, which is not pinned (§24), but the Core changes in Tasks 4 and 9 are. Narrowing the pin (§23) would speed this project but is not made here.

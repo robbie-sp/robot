@@ -106,3 +106,29 @@ Testing: the checks in step 3 are the test. No test depends on the outside envir
 
 Built as planned. `owner_direction` in `tasks.py` returns a `StepInput` with the feedback and de-duplicated comments of execute Steps after the latest passing validate; `task_step_done` passes it to validate. `validate.md` and `execute.md` carry the rule. The case is `apps/development/evals/validate-owner-direction/case.yaml`, loaded by `tests/test_validate_owner_direction_case.py` (uses `pyyaml`, already a platform dependency). The four Manager tests are in `test_mgr_tasks.py`; `test_context.py` checks the prompt phrases (`revert` stands for the "never undo" rule).
 
+
+## Task 4: Inbox cards show the Project the note relates to
+
+### Plan
+
+1. In `platform/core/client/schemas.py`, add `project_title: str | None` to `NoteOut`.
+2. In `platform/core/client/queries.py`, add `note_out(db, row) -> NoteOut`. It validates the row and fills `project_title` from the Note's Project. Use it in `notes()` (resolving titles with one query for all Projects the Notes name, not one per Note) and in `core/client/app.py` at `get_note` and `raise_note`, the other places that build `NoteOut`.
+3. Regenerate the UI's API types (`npm run gen-api` in `platform/ui`) so `src/api.ts` carries `project_title`.
+4. In `platform/ui/src/pages/Inbox.tsx`, render the title in the card's `.s` line, after the app tag, as a second tag-style chip. Render nothing when `project_title` is null. Add a small style in `styles.css` only if the existing `.tag` look does not distinguish it enough (e.g. a `.proj` modifier with an ellipsis for long titles).
+5. Tests:
+   - API (`platform/tests/client/test_api.py`): an owner Note raised about a Project (`project_id` in the body) lists with `project_title` equal to that Project's title. A Note raised by a Manager for a Task shows the Task's Project title. A new-Project note and a plain Core Note have `project_title` null. `GET /api/notes/{id}` returns the same.
+   - UI (`platform/ui/src/pages/Inbox.test.tsx`, new, vitest + testing library as used by `RaiseNote.test.tsx`): render `Inbox` with Notes with and without `project_title`. The card shows the title when set and nothing extra when null.
+6. Run `platform/check`.
+
+### Design
+
+- **How Notes link to Projects.** `NoteRow` has `project_id` (set by Managers when raising for a Project), `task_id` and `target_project_id` (set on owner Notes raised about a Project). Notes carry no Project name. The UI could look one up in `/api/projects`, but Inbox does not load that list, and it only lists some Projects.
+- **Resolution order.** `project_id`, else `target_project_id`, else the Project of `task_id`'s Task, else none. Notes raised by a Manager for a Task may lack `project_id`, so the Task fallback keeps the card accurate. Both Project ids and the Task fallback are read from State, the same place `queries.py` already reads.
+- **Server-side, not client-side join.** Putting `project_title` on `NoteOut` leaves the UI as a pure render, uses one request, and keeps the join where the data is. Existing ids stay unchanged. The field is derived at read time rather than stored on `NoteRow`, so no migration or fact change is needed, and a later rename of a Project (Task 6) shows up in the Inbox with no extra work.
+- **Name = Project `title`.** `ProjectRow` has `title`, not `name`; the UI calls it the Project's title elsewhere, so the card uses that.
+- **Unknown Project.** If the id has no row (should not happen), `project_title` is null and nothing shows.
+- **Out of scope.** The Note detail pane (`NoteDetail`) is unchanged, and so is linking the chip to the Project page. Both are easy follow-ups.
+
+### As built
+
+As planned, except that the helper is `note_outs(db, rows)` (with `note_out` for a single Note) and it uses two queries for the Task fallback and the titles. `get_note`, `raise_note`, `answer_note` and the Task detail's Notes also use it. The chip is a `.tag.proj` with an ellipsis. Tests: `test_notes_carry_their_project_title` and `Inbox.test.tsx`.

@@ -55,7 +55,52 @@ def notes(db: Session, state: Literal["open", "all"]) -> list[NoteOut]:
     query = select(NoteRow).order_by(NoteRow.id.desc())
     if state == "open":
         query = query.where(NoteRow.state == "open")
-    return [NoteOut.model_validate(row) for row in db.scalars(query)]
+    return note_outs(db, list(db.scalars(query)))
+
+
+def note_out(db: Session, row: NoteRow) -> NoteOut:
+    """Return one Note with the title of the Project it relates to."""
+    return note_outs(db, [row])[0]
+
+
+def note_outs(db: Session, rows: Sequence[NoteRow]) -> list[NoteOut]:
+    """Return Notes with their Project titles, resolving all titles in two queries.
+
+    A Note's Project is its `project_id`, else its `target_project_id`, else the
+    Project of its Task.
+    """
+    task_ids = {
+        r.task_id
+        for r in rows
+        if r.project_id is None and r.target_project_id is None and r.task_id
+    }
+    task_projects: dict[int | None, int | None] = dict(
+        db.execute(
+            select(TaskRow.id, TaskRow.project_id).where(TaskRow.id.in_(task_ids))
+        ).all()  # type: ignore[arg-type]
+    )
+    project_ids = [
+        r.project_id or r.target_project_id or task_projects.get(r.task_id)
+        for r in rows
+    ]
+    titles: dict[int | None, str] = dict(
+        db.execute(
+            select(ProjectRow.id, ProjectRow.title).where(
+                ProjectRow.id.in_({p for p in project_ids if p is not None})
+            )
+        ).all()  # type: ignore[arg-type]
+    )
+    fields = [f for f in NoteOut.model_fields if f != "project_title"]
+    return [
+        NoteOut.model_validate(
+            {
+                **{f: getattr(row, f) for f in fields},
+                "project_title": titles.get(project_id),
+            },
+            from_attributes=True,
+        )
+        for row, project_id in zip(rows, project_ids, strict=True)
+    ]
 
 
 def _steps(db: Session, rows: Sequence[StepRow]) -> list[StepOut]:
@@ -186,11 +231,15 @@ def task_detail(
                 select(ItemRow).where(ItemRow.task_id == task_id).order_by(ItemRow.id)
             )
         ],
-        notes=[
-            NoteOut.model_validate(row)
-            for row in db.scalars(
-                select(NoteRow).where(NoteRow.task_id == task_id).order_by(NoteRow.id)
-            )
-        ],
+        notes=note_outs(
+            db,
+            list(
+                db.scalars(
+                    select(NoteRow)
+                    .where(NoteRow.task_id == task_id)
+                    .order_by(NoteRow.id)
+                )
+            ),
+        ),
         facts=[FactOut.model_validate(row) for row in fact_rows],
     )

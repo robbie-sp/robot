@@ -1,3 +1,6 @@
+# Named `test_development_steps.py`, not `test_steps.py`: test directories have no
+# `__init__.py`, so `platform/tests/work/test_steps.py` would share the basename
+# and pytest would fail collection with "import file mismatch".
 import pytest
 from manager_support import DEFAULT_TEXT
 from pydantic import ValidationError

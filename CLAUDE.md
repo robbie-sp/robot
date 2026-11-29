@@ -12,6 +12,8 @@ The platform this project is becoming is defined conceptually in [`context/speci
 
 How that platform is built at the highest level — what runs where, the major components, how the invariants are enforced, and how it is deployed — is in [`context/platform-architecture.md`](context/platform-architecture.md). Read it before planning any implementation work. (`robot/ARCHITECTURE.md` describes the system running today, which the platform replaces.)
 
+The Development app, and the way all software work is done, extends both in [`context/development/specification.md`](context/development/specification.md) and [`context/development/architecture.md`](context/development/architecture.md), with the implementation decisions already taken in [`context/development/implementation-decisions.md`](context/development/implementation-decisions.md).
+
 ## Layout
 
 ```

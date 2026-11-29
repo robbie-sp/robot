@@ -35,11 +35,11 @@ Anything the owner raises that is not addressed to a particular app is understoo
 
 ## Can run in parallel with
 
-- **Client UI: PWA, A2UI Views and Linux desktop and Android**, throughout. The platform Views here (Task 9) follow the renderer; nothing else waits.
+- **Client UI: PWA, A2UI Views and Linux desktop and Android**, throughout. The platform Views here (Task 11) follow the renderer; nothing else waits.
 - **Operations**, once `apps/platform/` exists. Task 1 here should be scheduled with or before its Task 2; after that they touch different files.
 - **Knowledge, Evals, Ratchet and Learnings**, apart from Tasks 5 and 6 here.
 - **Development app and Core completion**, as long as this project's Tasks 3, 4 and 7 wait for Core's Triggers as data.
-- **Task 8 (the decision record)** can start any time as a document, though its evidence comes from running Task 7 for a while.
+- **Task 10 (the decision record)** can start any time as a document, though its evidence comes from running Task 7 for a while.
 
 ## Proposed Tasks
 

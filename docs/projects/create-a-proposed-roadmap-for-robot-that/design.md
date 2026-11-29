@@ -371,3 +371,108 @@ Testing: a review pass. Every Skill, Routine, Drive file and connector in the cu
 - Departure: State lands in `state/<app>.db`, not `core.db` as the Design above says, because the Core completion brief (its Task 14) moves app tables there first, and the migration depends on it.
 - Also mapped: the `evals/` folders under `kid-admin-email-scan` and `r-messenger` (the first moves to the app's eval cases), `.claude/hooks/session-start.sh`, `requirements.txt` and `whapi-messages-list-bug.md`.
 - Added dependency: Web Push (Client UI Task 6) before the morning brief is cut over, and off-site backup (Operations Tasks 7–8) before any domain goes live.
+
+## Task 10: Roadmap overview: sequencing, dependencies and parallel lanes
+
+### Plan
+
+1. Re-read the nine briefs in `docs/roadmap/` against each other (Depends on, Can run in parallel with, Task numbers, risks) and list every overlap and inconsistency. Known ones are in Design below.
+2. Edit the briefs to remove each inconsistency, one fact in one place. Touch only the line concerned, and keep Task numbers stable so cross-references still hold.
+3. Write `docs/roadmap/README.md` in this order:
+   - **Purpose and how to read the roadmap.** What the briefs are, that they are proposals, and how to turn one into a Project.
+   - **Ordered projects.** A table: number, project (linked to its brief), one-line outcome, depends on, and lane.
+   - **Dependency graph.** A mermaid `flowchart` at project level, with the Task-level hard edges (for example Core 8 → Platform 4) listed in a table under it.
+   - **Parallel lanes.** Phases and lanes, with the review and rob-mini constraints stated as numbers (see Design).
+   - **Milestones.** Five or six points where robot is meaningfully better, each with the Tasks that complete it and what the owner will notice.
+   - **Context documents to update.** A table, per project, of the `context/` sections that change when it lands (`platform-architecture.md` §24 items to delete, §23 questions answered, the specification's open questions, Development docs, `robot/ARCHITECTURE.md`, `AGENTS.md`).
+   - **Cross-cutting risks.**
+   - **Decisions for the owner.** One consolidated list, each with the proposed answer and the project and Task that needs it first.
+4. Check, by script and by reading:
+   - every relative link in the README resolves;
+   - the Task numbers it cites exist in the target brief;
+   - every brief appears exactly once in the table and the graph;
+   - the mermaid parses (render it with `mmdc` if installed, otherwise read it carefully);
+   - each Open question that the README consolidates still appears in its brief, linked and not copied;
+   - no brief still contradicts the README (grep for the reconciled items).
+5. Commit and push. Run `platform/check` if it covers docs. No code changes.
+
+### Design
+
+**Project order.** Nine projects, numbered in the order they are proposed to start. "Start" is not "finish": later projects begin as soon as their named Tasks land.
+
+| # | Project | Phase |
+|---|---|---|
+| 1 | Standards and Skills foundation | 0 |
+| 2 | Core completion | 1 |
+| 3 | Development app to target state | 1 |
+| 4 | Operations | 1 |
+| 5 | Client UI: PWA, A2UI Views and Linux desktop | 2 |
+| 6 | Knowledge, Evals, Ratchet and Learnings | 2 |
+| 7 | Platform app and front door | 3 |
+| 8 | Client UI: Android | 3 |
+| 9 | Migrating existing robot domains | 4 |
+
+The order follows the goal: standards and Skills, then Core and Development, then the UI, operations and learning, then migration. Operations sits in phase 1 and not later because backup and the deploy gate guard every project after it, and because the migration cannot go live without them. The brief itself says it needs nothing from Development.
+
+**Parallel lanes and capacity.** The binding constraints are the owner's review (every platform PR is always-ask under Invariant 2, so review time is the real limit) and rob-mini's Session concurrency (Core Task 9 sets it; until then Sessions run on the host). The README states a working assumption for the owner to correct: **at most two projects in build at once, and at most one touching `platform/core/` heavily.** Proposed shape:
+- **Phase 0:** Standards alone. Its Tasks 1–4 are small. Design Tasks for Projects 2 and 4 may overlap with it.
+- **Phase 1:** three lanes. Lane Core (Project 2, with its five internal lanes serialised by the review rate, Lane D State alone); lane Development (Project 3, everything except **[Core]** Tasks); lane Operations (Project 4, its monitoring, backup and deploy lanes in turn). Core is the busiest in `platform/core/`, so Operations Tasks avoid the week of Core's state-file move (Core Task 14). Of the three, only two build at a time, which one pairing is the owner's choice (see Decisions).
+- **Phase 2:** PWA (Project 5) lanes A and B start once the harness lands, and its Lane C waits for Core's Session Tasks. Evals and Ratchet (Project 6 Lane A) can start in phase 1 beside Development, because they use today's gates; Knowledge (Lane B) is documents first.
+- **Phase 3:** Platform app (Project 7) needs Core Task 8 for its agent parts, but its Tasks 1–2 can go in phase 1. Android (Project 8) follows the PWA's Tasks 2, 5 and 6 and its design Tasks start any time.
+- **Phase 4:** Migration (Project 9). Its design and harness (Tasks 1–2) can start early, since they only read Drive. The pilot waits for the named Core, Operations, Knowledge and push Tasks.
+
+I will draw the graph and a Task-level hard-edge table: Standards 4 → Core 1 → Development 11; Core 7 → Development 6; Core 8 → Platform 4, Learnings 13, Migration 3; Core 5 → Knowledge 10; Core 3 and 10 → Core 11 → Migration 5; Operations 1–2 → Platform 5, Knowledge 17; Operations 7–8 → Migration go-live; PWA 5 and 6 → Android 6; PWA 6 → Migration 4; Knowledge 6 and Platform 3, 5 → Platform 7.
+
+**Milestones.** Where robot is better, in the owner's terms:
+1. *Process.* Development runs from Step Skills with a PR gate, and UI changes carry screenshots (Standards done).
+2. *Safe to leave alone.* A dead or stuck platform is noticed and a restore is proven (Operations Lanes B and C, Tasks 7–10).
+3. *Gates bind.* Agent Sessions run in containers with the broker (Core Lane A done).
+4. *Full Development process.* Design, plan, execute and validate at every layer, with flags (Development Tasks 1–7).
+5. *Phone and desktop.* The installed PWA with push and fingerprint (PWA Tasks 2, 5, 6), then Android checked.
+6. *It learns.* Eval-backed gates ratchet and Learnings proposes (Knowledge Lane A, Task 13 onwards).
+7. *One door.* Owner Notes are understood and routed (Platform Task 7).
+8. *Domains moved.* The Routines are gone (Migration Task 11).
+
+**Reconciliations to make in the briefs.** Found on reading; each is one edit and is recorded in the README's change list:
+- *Thin prompts and the Session profile are claimed three times* (Standards 11, Core 1, Development 11). Make it one: Core 1 builds the profile, Development 11 wires and cuts the prompts, and Standards 11 becomes the prompt text only, or is dropped and its Task numbers renumbered. Prefer to keep Standards' Task numbers and mark Task 11 as "moved to Development 11".
+- *Playwright is owned twice* (Standards 12 and PWA 1), and Standards leaves "Playwright's home" open. Decide: the harness and fixture-app wiring belong to PWA Task 1 under `platform/ui`; Standards 12 keeps the pull-request Skill pattern and the screenshot storage convention. Standards 12 then depends on PWA 1 or on a minimal harness; resolve the cycle by letting Standards 12 add the minimal harness and PWA 1 extend it.
+- *The domain-request vocabulary in `apps/shared/`* is named by the Platform brief as coming from Development, but no Development Task builds it, and Migration Task 1 says it adds entries to the specification. Assign: Development adds a small Task (or extends Task 8) to create `apps/shared/` and the vocabulary file, Migration adds entries to it. If the owner prefers, give it to Platform Task 2.
+- *Who creates `apps/platform/`.* Operations Task 2 and Platform Task 1. Decide: Platform Tasks 1–2 land first in phase 1, and Operations Task 2 builds on it. Edit both briefs and the Platform risk.
+- *Platform's depends on Development* is for `apps/shared/` and the Task path, but Operations says nothing is needed from Development. Not a conflict; the README records both.
+- *Knowledge Task 12 and Open Sessions.* It uses the capture path from PWA Task 13; add the dependency to the Knowledge brief.
+- *Fixed-code Manager role* appears in Operations and Platform with the same split; keep, and add a cross-link to each so one brief states it.
+- *Task numbering cross-checks.* Verify each cited Task number against its target (the Migration brief cites many); fix any off-by-one.
+- *Invariant 2 reach.* Development 12 and Knowledge's risk both need the owner's pin decision, which also constrains Platform 4 and 9. Record it once in the README as a decision made before Core's phase starts, and leave a link in each brief.
+
+**Cross-cutting risks for the README:** owner review capacity as the limit; rob-mini load (Sessions, Podman, CI, Playwright together); Core is the hub, so a slip there stalls Development 6 and 11, Platform, Knowledge and Migration (with the fallbacks each brief names); the Podman choice being unproven; the always-ask merges on platform code; the review trial times for migration; accumulated decisions (below); personal data in Knowledge and the backup key; dependence on unofficial APIs; and drift between Skills written before their Steps exist.
+
+**Decisions for the owner.** Collected from the briefs, each with a proposed answer, ordered by when it is first needed:
+1. The `apps/` pin (Development 12), before Core Lane A.
+2. CI host and the Playwright home (Standards 3 and 12).
+3. The `AGENTS.md` and `CLAUDE.md` symlink (Standards 1).
+4. Concurrency priority and limit (Core 9) and Podman.
+5. Atomicity across per-app state files (Core 14).
+6. Off-site store, backup key location and the check-in service (Operations).
+7. Branch per Project (Development 13).
+8. Who creates `apps/platform/`, the trial length for the front door, and one matter versus several Notes (Platform).
+9. Whether the migration waits for Android, the trial lengths, Telegram and WhatsApp removal, and the Hevy and Garmin APIs (Migration).
+10. Where Knowledge's checkout lives and its remote (Knowledge).
+
+**Context documents to update, per project** (a table in the README; it names sections and does not restate them). In outline:
+- Standards: `AGENTS.md`, root README, platform architecture §13 link, Development implementation-decisions §1–5.
+- Core: platform architecture §24 and §23 (concurrency, per-app files), §8, §9, §10, §14, §20.
+- Development: Development architecture §2, §3, §6, §7 and §10; §24 items; specification Tasks and Projects wording on standalone Tasks.
+- Operations: §14, §15, §17, §18, §24 banner/deploy/backups; specification open questions on cost.
+- PWA and Android: §13 and `design/desktop-ui.html` gaps; §24 client items; the native-shell decision record.
+- Knowledge: specification's Knowledge, Evals and Ratchet sections, §20, §24 (`has_verification_set`), Development decisions on evals.
+- Platform: §7, §12, §23 (one matter), §24 front door, and the `apps/noticeboard/` references.
+- Migration: `robot/ARCHITECTURE.md` (replaced by a pointer), `AGENTS.md` layout, README, and every mention of the orchestrator, `r-messenger` and Drive state.
+The rule: each project's last Task updates its rows, which makes the context update part of that project's done-when and not a separate Task, avoiding a dangling update. The Cleanup Task (Task 11 here, for this Project's own documents) is separate.
+
+**Scope limits.** Only `docs/roadmap/README.md`, small edits to the briefs, and this document change. No code, no Project is created, and no brief is rewritten.
+
+### As built
+
+- `docs/roadmap/README.md` written in the planned order, plus a "Reconciliations made in the briefs" table.
+- Reconciliations as designed, with these choices: Standards 11 is marked moved to Development 11 (numbers kept); Standards 12 adds a minimal Playwright harness under `platform/ui` and PWA 1 extends it; the `apps/shared/` vocabulary became new Development Task 14 (numbered last so earlier numbers hold); Platform 1 creates `apps/platform/` before Operations 2; Knowledge 12 now depends on PWA 13; Operations/Platform cross-linked; Invariant 2 reach is Decision 1.
+- Departures: the owner decisions list has twelve entries (passkey recovery and the capacity assumptions were added); `mmdc` is not installed, so the mermaid was checked by reading; no off-by-one Task citations were found.

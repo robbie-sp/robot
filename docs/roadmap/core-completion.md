@@ -19,7 +19,7 @@ This closes the Core shortcuts in [platform architecture §24](../../context/pla
 - Concurrency limit and prioritisation.
 
 **Out:**
-- Step Skills and thin-prompt text: Standards and Skills foundation. This brief supplies the Session profile.
+- Step Skills: Standards and Skills foundation. Thin-prompt text and wiring: Development app (its Task 11). This brief supplies the Session profile.
 - The agent Manager, the Step sequence declared by Development, and the `apps/` merge pin: Development app (its Tasks 6, 10, 11 and 12 name the Core work here; the pin is the owner's decision there).
 - Monitoring Notes, the Ledger beyond what the gateway records, off-site backup, deploy gating and `doctor`: Operations.
 - Knowledge component and the Ratchet: Knowledge, Evals, Ratchet and Learnings. This brief provides the read-only mount seam only.

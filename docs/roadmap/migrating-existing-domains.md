@@ -39,7 +39,7 @@ The move also ends a problem that the old design could not fix. `robot/ARCHITECT
 - **Platform app and front door**: Tasks 1–3 and 7 (shell, route directory, front-door Skill, cut-over) before Task 9 below retires the orchestrator.
 - **Operations**: Tasks 1–2 (Monitoring and its Notes) before the warning digest goes; Task 4 (Ledger by app) before `robot-log` goes; Tasks 7–8 (off-site backup and restore) before any domain goes live, because State will then exist only in `state/<app>.db`.
 - **Client UI (PWA, Views, Linux)**: Notes with typed responses and approvals exist today and are enough for the pilot. Web Push (its Task 6) is needed before cut-over of the morning brief, because the owner reads it on a phone.
-- **Development app**, for changes to the apps after cut-over, through the normal Policy for changing an app.
+- **Development app**, for the `apps/shared/` vocabulary file (its Task 14) before Task 1 adds entries, and for changes to the apps after cut-over, through the normal Policy for changing an app.
 
 ## Can run in parallel with
 
@@ -118,7 +118,7 @@ Each one pull request, in order. Cut-over Tasks name their parity check and roll
 
 **Foundation**
 
-1. **Inventory and mapping record.** For each domain, list its Skills, Routines, Drive files, connectors and credentials against the app contract (the tables above, made exact). Include a parity checklist for each cut-over (what "same behaviour" means: the same items found, the same format, the same time within a tolerance) and add the shared domain-request vocabulary entries to the specification's place for them. It comes first because it is a document and every later Task cites it.
+1. **Inventory and mapping record.** For each domain, list its Skills, Routines, Drive files, connectors and credentials against the app contract (the tables above, made exact). Include a parity checklist for each cut-over (what "same behaviour" means: the same items found, the same format, the same time within a tolerance) and add the domain-request vocabulary entries to the `apps/shared/` file that [Development app](development-app.md) Task 14 creates. It comes first because it is a document and every later Task cites it.
 2. **Migration harness.** A read-only import of Drive state into app State using `drive_client.py` as the reader, and a shadow-run mode where the new app produces its output as a Note while the Routine still sends. A command compares the two. It is not needed again after the last cut-over. It comes before the pilot because the pilot is the first user.
 
 **Scheduler (pilot)**

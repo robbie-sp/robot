@@ -29,8 +29,8 @@ Anything the owner raises that is not addressed to a particular app is understoo
 
 - **Core completion**, for Triggers held as data (its Task 8: front-door and triage Triggers should be rows, not code), and the reader contract and trust assignment (its Task 10) for triage. The capability broker and trust tracking (its Tasks 2–3) are needed before triage reads untrusted content with Tools. The manifest-driven Steps (its Task 7) are used by the front-door Task type.
 - **Standards and Skills foundation**, for the Skill layout and the platform-tier vocabulary rules the routing Skill follows.
-- **Development app**, for the domain-request vocabulary shared in `apps/shared/` and the Task creation path that routed work uses, and for the Project-level review that Task 13 there may share with this project.
-- **Operations** (its Tasks 1–2 and 9), for the platform Manager role's fixed-code part, the measure Facts and the liveness delivery. Whichever project lands first creates `apps/platform/`; the other builds on it (see Risks).
+- **Development app**, for the domain-request vocabulary shared in `apps/shared/` (its Task 14, needed by Task 2 here) and the Task creation path that routed work uses, and for the Project-level review that Task 13 there may share with this project.
+- **Operations** (its Tasks 1–2 and 9), for the platform Manager role's fixed-code part, the measure Facts and the liveness delivery. This project's Task 1 creates `apps/platform/` first, and Operations' Task 2 builds on it (see Risks).
 - **Knowledge, Evals, Ratchet and Learnings**, for the eval format (Task 6 here) and for the Learnings Facts (Task 5 here).
 
 ## Can run in parallel with
@@ -70,10 +70,10 @@ Each one pull request, in order. All touch `apps/` and some `platform/`; `platfo
 
 ## Risks and open questions
 
-- **Who creates `apps/platform/`.** Operations' Task 2 also needs it. Proposed: Task 1 here lands first as a refactor. If Operations is first, Task 1 becomes a rename and the manifest additions. The owner decides in the overview's sequencing.
+- **Who creates `apps/platform/`.** Decided in the [roadmap overview](README.md): Task 1 here lands first, early in phase 1, as a refactor; Operations' Task 2 builds on it. If Operations is somehow first, Task 1 becomes a rename and the manifest additions.
 - **A new failure point for the owner's Notes.** An agent that mis-routes, or fails, leaves the owner's Note unanswered. Mitigation: the fixed forwarder as fallback until Task 7, and a Note raised when a front-door Session fails, so a Note is never silently dropped.
 - **Mis-routing and action beyond the owner's intent.** A routed domain request is subject to its own app's Policy and gates, so the front door cannot do more than the owner could ask for. The Skill should prefer asking over guessing; the eval cases measure this.
-- **Shared Manager role.** The same role holds fixed code (Operations, Task 5 here) and an agent part. Keep them as separate declarations in the manifest so changes to the agent part cannot affect liveness; changing the Manager declaration is always-ask (§7).
+- **Shared Manager role.** The same role holds fixed code (Operations, Task 5 here) and an agent part; [Operations](operations.md) states the split from its side. Keep them as separate declarations in the manifest so changes to the agent part cannot affect liveness; changing the Manager declaration is always-ask (§7).
 - **Triage reads untrusted content.** Unknown-trust items can carry injection. The Session has only read Tools and no gate that sends, and relies on Core's trust tracking; triage waits for it. Open: whether the §20 tightening (content forwarded by a Trusted person treated as Unknown) is wanted first.
 - **One matter, several Notes** (§23). The owner has not chosen. Task 10 waits for evidence because tuning follows observation (specification: absorption deferred). The risk is Task 10 never getting evidence if few cross-app Tasks exist; if so, defer it and say so.
 - **Invariant 2's reach.** The platform app lives under `apps/`, which is not pinned (§24), but the Core changes in Tasks 4 and 9 are. Narrowing the pin (§23) would speed this project but is not made here.

@@ -218,3 +218,75 @@ flowchart LR
 ### As built
 
 Four Skills (`judgement`, `code-standards`, `document-standards`, `visual-design`), each a short procedure. **Departure from the plan, on owner feedback:** the Skills do not link into `context/`. They hold the standards themselves, so a reader needs nothing else, and the specification now refers to the Skills: §6 keeps the Manager's side and points to `judgement`; §7 is a list of the three standards Skills. `platform-architecture.md` and the roadmap brief refer to the Skills instead of §7. This replaces the plan's "reference, do not copy": the Skills are the one home, and the specification is the referrer. The layout test still checks that any relative link in a Skill resolves. No name collides with the owner's user-level Skills. A fresh `pi -a -p` listing showed all four with their descriptions in the earlier version; descriptions are unchanged in kind. Per-Skill bait tries were not run (unattended); owner review of the PR is the quality check. `code-standards` has one numbered pass per Code heading and is loaded before reviewing as well as writing; `document-standards` extends an existing home where the fact fits; `document-standards` also says to trim a specification, roadmap or design document as code delivers it (owner comment); `types-pyyaml` is a dev dependency so Pyrefly types the `yaml` import.
+
+## Task 6: Process discipline Skills
+
+### Plan
+
+1. **Read the sources.** Read the five superpowers Skills (`test-driven-development`, `systematic-debugging`, `verification-before-completion`, `writing-plans`, `writing-skills`) under the owner's user-level pi package, and the four standards Skills from Task 5 for their shape and the rules they already hold (`code-standards` item 2 states the tests-first rule).
+2. **Choose names that do not collide.** Superpowers stays loaded until Task 13, and pi keeps only the first Skill of a name, with a warning. So Development's Skills take these names: `test-first`, `debugging`, `verification`, `design-writing`, `plan-writing`, `skill-writing`. Confirm by listing the user-level Skill names that none matches.
+3. **Write `verification` first**, since the other two point at it. Procedure: before saying work is done, fixed, or passing, run the command that proves it and read its whole output and exit code. It carries the rule on running the check:
+   - run `platform/check` on its own: never piped to `tail`/`head`/`grep`, never chained with `;`, `&&` or `||`, in any form, and run any other command as a separate call;
+   - run it once, and read the full output and the exit code;
+   - never rerun it because the output was unclear. If the output must be limited, redirect it to a file in the same call (`platform/check > /tmp/check.log 2>&1`) and read the file with the read tool, in a following call;
+   - the reason, in two sentences: a pipe truncates the pytest summary and a chain can replace the exit code, so the session cannot tell whether the check passed and reruns it (Session 947 lost about 85s this way);
+   - the same rule for any test command; a narrower command (`platform/check tests`, one pytest file) is allowed for speed while working, but the final claim rests on a full `platform/check`;
+   - claims are evidence-bound: "passes" names the command and its result; a review or a change description that reports a result states what was run.
+4. **Write `test-first`** (TDD): one cycle, in order: write one failing test for one behaviour, run it and see it fail for the expected reason (not an error in the test), write the least code to pass, run it, then tidy with the tests green. Include how to choose the first test, what to do for a bug (the reproducing test first), and what not to do (code before the test: delete it and start from the test; tests that pin how rather than what). Running tests: "see `verification`", no restatement of the command rule. Drop superpowers' rationalisation tables and long examples.
+5. **Write `debugging`**: reproduce first, read the whole error, find the cause before changing anything (trace backward from the symptom; compare with a working case; add evidence at component boundaries), state one hypothesis, change one thing, test it. After three failed fixes stop and question the design, which in an unattended Session is a flag or a stop under `judgement`. The fix begins with a failing test (`test-first`). Test and check commands: "see `verification`".
+6. **Write `design-writing` and `plan-writing`**. `design-writing`: requirements brainstorm, options with reasons, then user flows, behaviour changes, high-level interfaces, edge behaviour, out of scope. `plan-writing`: from the design, a plan is steps in order, each small enough to finish and check on its own, each with how it is tested; it names files and interfaces but does not carry full code in every step; it ends with how the whole is verified. Where a plan is written for a Task, it is written to the Task's design document (`### Plan`, with `### Design` for decisions and reasons), and it is visual first (`visual-design`). Rules on its content: no placeholders ("handle errors", "TBD"), names consistent from step to step, a self-review pass against the Task description before finishing. It does not say how a Step is run; the plan Step Skill (Task 9) calls it.
+7. **Write `skill-writing`**: for maintaining Development's own Skills. A Skill is procedure, not restated standard; one trigger per Skill; the `description` says what it does and when to load it, not how it works; the layout rules live in `README.md` → Skills and are referenced, not copied; test a Skill by giving a fresh `pi -a -p` session a task that should trigger it and checking that it was chosen and followed; write the failing case first when changing a Skill that is misbehaving. It also says: when a Skill changes, update the Skills that refer to it by name.
+8. **Link them up** with one line each, by name only: `code-standards` item 2 → `test-first`; `document-standards` → none; `judgement` → none. Add the pointer to `verification` where `code-standards` item 1 says to run `platform/check`. Superpowers' Skills that Development will not use stay out. Do not link to Skills that do not exist yet (review, pull-request, Step Skills: Tasks 7–10).
+9. **Keep the layout test as the gate.** Task 4/5's `test_skill_layout.py` already validates names, frontmatter and links. Add one case: no `SKILL.md` outside `verification` contains a pipe of `platform/check` or a chained form of it (a regex for `platform/check[^\n]*(\||;|&&|\|\|)` in fenced or inline code), so the rule is stated once and cannot be contradicted by an example in another Skill. Include a bad Skill that fails.
+10. **Prove it.** From the worktree root, `pi -a -p` with the Task 4 listing prompt lists all six new Skills with descriptions (record in "As built"). Then two manual tries recorded in "As built": a fresh session asked to fix a small seeded bug chooses `test-first` or `debugging` and runs `platform/check` bare; a fresh session asked to confirm a change passes runs it as a single call. Not automated (needs a model session).
+11. **Run `platform/check`** with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset, once, bare, and read the exit code and the full output; confirm CI's `gate` is green.
+
+**Testing.** The layout test (names, frontmatter, links, and the new no-piped-check case with a bad example), the listing, the two manual tries, a phrase search that the check-running rule appears only in `verification` (`rg -n "tail|2>&1" apps/development/skills/` hits only there), and `platform/check`.
+
+### Design
+
+**Decision: five Skills, trimmed and rewritten, not copied.** Decisions §2 makes superpowers a starting point, not a dependency. Each upstream Skill is long because it argues against rationalisation with tables and examples. An unattended agent needs the order of work and the stopping conditions, so each new Skill is one screen of procedure. What is kept: the cycle (red, green, tidy), the debugging order (cause before fix, one change at a time, stop after three failures), evidence before claims, and plans with small checkable steps. What is dropped: the persuasion, the interactive parts (asking the user, human-partner phrasing), subagent hand-offs and the "full code in every step" plan format that decisions §2 rejects.
+
+**Decision: new names, not the upstream ones.** `test-driven-development`, `systematic-debugging`, `verification-before-completion`, `writing-plans` and `writing-skills` are loaded from the owner's user-level package until Task 13. A same-named Skill would be dropped with a warning, silently keeping the upstream one in owner sessions, which is the opposite of the goal. The new names are `test-first`, `debugging`, `verification`, `design-writing`, `plan-writing` and `skill-writing`. They are the names Step Skills will call. If Task 13 later wants the longer names, it is a rename of every use, which the standards say is fine.
+
+**Decision: the check-running rule lives in `verification` alone.** The rule is a fact about one command and how a session reads its result, so it has one home (project rule: no duplication). `test-first` and `debugging` run tests all the time and are the likeliest places for a piped or chained run, so each says "see `verification`" at the point where it says to run tests, and nothing more. `code-standards` item 1 gets the same pointer. A test over the Skill text keeps examples elsewhere from contradicting the rule: a tool enforces what it can.
+
+**Why the rule is shaped this way.** The failure in Session 947 was not the grep; it was that the session could not tell whether the check had passed, so the 85s check ran twice. Two mechanisms caused it: a pipe takes the last lines of the output, which for pytest means no summary, and a `;` chain returns the last command's exit code, here the grep's 1. The rule therefore removes both (no pipe, no chain) and removes the consequence (never rerun for clarity). Redirecting to a file is the sanctioned way to limit output because the check's own exit code is preserved, and the full result remains readable in a later call. The redirect is not a chain: it is one command. `set -e` is not what protects the exit code in a chain, so it is not offered as a workaround. A narrower command is allowed for fast feedback while working because it cannot be mistaken for the final proof, which must be a full `platform/check`.
+
+**Decision: tests first is stated once as procedure in `test-first`; `code-standards` keeps its one-line reference.** The standard ("tests specify behaviour, written before the code") is `code-standards` item 2; `test-first` is how to do the cycle. It names `code-standards` and does not restate the standard, in the same split Task 5 made between standard and procedure. Where the two overlap on the "see it fail" step, `test-first` is the one that carries the detail and item 2 points to it.
+
+**Decision: `plan-writing` writes into the design document, and does not run a Step.** It is the how-to for a plan's content. Where plans live (`docs/projects/<slug>/design.md`, with heading rules) belongs to the plan Step Skill (Task 9) and the Project's own prompts, so `plan-writing` names the section shape only as an example of where a plan goes. Superpowers' writing-plans saves to `docs/superpowers/plans/`, which Task 2 removed; that path does not appear. Visual first applies: a plan that includes structure carries a diagram, via `visual-design`.
+
+**Decision: `skill-writing` is for Development's Skills only.** Its checks are those the repository can verify: layout test, link test, a loading listing, and a fresh-session try. It adds no rules about layout; they are in `README.md`. It states that a Skill's `description` is the trigger and must not summarise the procedure, because a model that reads a summary may follow it instead of loading the Skill (an upstream finding worth keeping).
+
+**Decision: no tool-specific commands beyond `platform/check` and pi.** The Skills say "the check" in the sense of `README.md` and name `platform/check` where the rule needs the exact command. Nothing names `pytest` flags except as an example of a narrower run.
+
+**Structure.**
+
+```mermaid
+flowchart LR
+    S[Step Skills, Tasks 9-10] --> T[test-first]
+    S --> D[debugging]
+    S --> G[design-writing]
+    S --> P[plan-writing]
+    G -->|design feeds| P
+    S --> V[verification]
+    S --> K[skill-writing]
+    T -->|running tests| V
+    D -->|running tests| V
+    D -->|fix starts with a failing test| T
+    C[code-standards] --> T
+    C -->|run the tools| V
+    P --> VD[visual-design]
+```
+
+**Out of scope.** Review and receiving-review Skills (Task 7), the pull-request Skill (Task 8), the Step Skills that call these (Tasks 9–10), removing superpowers (Task 13), brainstorming/`project-design` (a later Task), and evals of Skill quality. Changing `platform/check` itself (for example a quiet mode) is not needed: the redirect-to-file route covers limited output.
+
+### As built
+
+Built as planned, with design split from plan on owner feedback: `verification`, `test-first`, `debugging`, `design-writing`, `plan-writing` and `skill-writing` under `apps/development/skills/`, none colliding with a user-level name. `code-standards` items 1 and 2 point at `verification` and `test-first` by name.
+
+- The layout test gained `check_rule_problems`: no `SKILL.md` outside `verification` may show `platform/check` piped or chained inside inline code or on a fenced line (with a bad-example test). The planned regex over the whole line also matched prose in `code-standards`, so it is limited to code spans and lines that start with the command.
+- `pi -a -p` with the listing prompt, run from the worktree root, listed the five Skills then built (before the design split; `design-writing` follows the same layout and is covered by the layout test) with their descriptions next to the three standards Skills and `visual-design`.
+- Owner feedback: design and plan are separate Skills. `design-writing` brainstorms requirements and why, weighs options, then sketches the state after implementation and how it differs from now (UI, key interfaces as before/after code snippets, architecture, edge behaviour), enough for the reader to know what to expect and steer; setup, ordering, coding details, testing and validation are left to the plan. `plan-writing` takes the finished design and covers implementation only: ordered, tested steps. Project-level design (brainstorming/`project-design`) stays a later Task.
+- The two manual tries with a fresh model session (seeded bug; confirm a change passes) were not run: the session was unattended and the check takes about 90s. They remain for the owner.

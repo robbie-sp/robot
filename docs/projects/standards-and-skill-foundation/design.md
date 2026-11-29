@@ -98,7 +98,10 @@ Done as planned: moved with `git mv`, §13 link fixed, the moved file needed no 
 
 ### As built
 
-- `platform/check [all|python|ui]` implemented; unknown argument exits 2. `.github/workflows/check.yml` has jobs `python`, `ui`, `secrets` as planned (actions pinned to major tags, gitleaks 8.21.2). No `.gitleaks.toml` yet (no first scan has run).
-- Departure: the `ui` job also installs uv and runs `uv sync --locked`, because `npm run check` runs `gen-api.sh`, which calls `uv run python -m core.client.openapi`. Node version comes from a new `.nvmrc` (24), since `package.json` has no engines.
-- Probe: `platform/check` passes locally with `ROBOT_SESSION_ID`/`ROBOT_STEP_ID` unset; no git identity setup added to the workflow. Not verified on a clean clone beyond that.
-- Not done by the agent: the deliberate-failure runs (step 6) and the required-checks branch setting (owner: require `python`, `ui`, `secrets` on `main`).
+- Revised after owner review of PR #20 ("why a script instead of the recommended actions; are the versions latest; is there a gitleaks action; use the pyrefly and ruff actions; add an all-pass job"). This supersedes the plan's "workflow only calls `platform/check`" and "gitleaks binary" decisions: official actions are preferred where they exist, since they give inline annotations and are maintained by the tool owners.
+- `platform/check [all|python|lint|types|tests|ui]`: `lint` (ruff check and format), `types` (pyrefly), `tests` (pytest, migrations-check), `python` is their union, bare/`all` adds `ui`. Unknown argument exits 2. The script stays the local definition; CI duplicates the ruff and pyrefly invocations through their actions (accepted cost, same config in `pyproject.toml`, same versions from `uv.lock`).
+- `.github/workflows/check.yml` jobs: `lint` (`astral-sh/ruff-action@v4`, version read from `uv.lock`), `types` (`pyrefly-org/pyrefly@1.5.0` pinned to the locked version, pointed at the `uv sync` venv so imports resolve), `tests` and `ui` (`platform/check`), `secrets` (`gitleaks/gitleaks-action@v3`; no licence needed for a personal-account repo; PR comments disabled so the token stays read-only), and `gate`, which `needs` all five with `if: always()` and fails unless each succeeded.
+- Action versions checked against latest releases: checkout v7, setup-uv v10, setup-node v7, ruff-action v4, gitleaks-action v3. Pyrefly's action is pinned to the release tag rather than the documented `@main`, for reproducibility.
+- The `ui` job also installs uv and syncs, because `npm run check` runs `gen-api.sh`, which calls `uv run`. Node version comes from `.nvmrc` (24); `package.json` has no engines.
+- Probe: `platform/check` passes locally with `ROBOT_SESSION_ID`/`ROBOT_STEP_ID` unset; no git identity setup needed so far.
+- Owner action: require only the `gate` check on `main` (it covers the rest). Not done by the agent: the deliberate-failure runs (step 6).

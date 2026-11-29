@@ -19,7 +19,13 @@ if TYPE_CHECKING:
     from development.models import DevTaskRow
 
 APPROVE = NoteResponse(id="approve", label="Approve")
-APPROVE_MERGE = NoteResponse(id="approve", label="Approve & merge")
+
+
+def approve_merge(pr_number: int) -> NoteResponse:
+    """Return the approve response, labelled with the PR it merges."""
+    return NoteResponse(id="approve", label=f"Approve & merge PR #{pr_number}")
+
+
 REQUEST_CHANGES = NoteResponse(
     id="request_changes", label="Request changes", takes_text=True
 )
@@ -117,12 +123,12 @@ def pr_note(
     )
     return NoteRaiseRequested(
         kind="review",
-        title=f"PR ready: {task.title}",
+        title=f"PR #{request.pr_number} ready: {task.title}",
         body_md=(
             f"{request.summary}\n\n**Validation findings**\n\n{findings}\n\n"
             f"Diff: {dev_task.pr_url}/files{platform}"
         ),
-        responses=[APPROVE_MERGE, REQUEST_CHANGES, ABANDON_TASK],
+        responses=[approve_merge(request.pr_number), REQUEST_CHANGES, ABANDON_TASK],
         provenance=_provenance(
             project_id=task.project_id,
             task_id=task.id,

@@ -96,7 +96,7 @@ async def test_full_project(start_core):
         await cut.answer(
             (await cut.open_note(title_contains="Task plan: Task one")).id, "approve"
         )
-        pr_note = await cut.open_note(title_contains="PR ready: Task one")
+        pr_note = await cut.open_note(title_contains="ready: Task one")
         assert "nit: ONE could be named more clearly" in pr_note.body_md
         assert [s.kind for s in await cut.read(task_steps, "Task one")] == [
             "plan",
@@ -121,12 +121,12 @@ async def test_full_project(start_core):
 
         # 4. Task two: a comment while it waits at merge_pr clears the Note;
         # execute and validate run again, then a new Review Note, then merge.
-        held = await cut.open_note(title_contains="PR ready: Task two")
+        held = await cut.open_note(title_contains="ready: Task two")
         two_pr = await cut.pr_number("Task two")
         cut.github.add_comment(REPO, two_pr, "robbie-sp", "please rename TWO")
         await cut.sweep()
         await cut.wait_for(lambda db: note(db, held.id).state == "cleared")
-        again = await cut.open_note(title_contains="PR ready: Task two")
+        again = await cut.open_note(title_contains="ready: Task two")
         assert again.id != held.id
         comment_execute = (await cut.read(task_steps, "Task two"))[-2]
         assert comment_execute.kind == "execute"
@@ -151,7 +151,7 @@ async def test_full_project(start_core):
 
         # 6. Cleanup, then the Project is complete.
         await cut.answer(
-            (await cut.open_note(title_contains=f"PR ready: {CLEANUP}")).id, "approve"
+            (await cut.open_note(title_contains=f"ready: {CLEANUP}")).id, "approve"
         )
         await cut.wait_for(lambda db: project(db).state == "done")
         await cut.open_note(kind="info", title_contains="Project complete")

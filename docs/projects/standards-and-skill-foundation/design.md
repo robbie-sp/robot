@@ -137,3 +137,25 @@ Done as planned: moved with `git mv`, §13 link fixed, the moved file needed no 
 **Empty directory.** `.gitkeep` rather than a placeholder Skill: a placeholder would be a Skill the model could pick and would have to be removed in Task 5. The cost is that the committed state lists no Skill, so the live proof uses an uncommitted throwaway.
 
 **Out of scope.** Any Skill's content (Tasks 5–10), Core's Session profile (Task 11), removing superpowers (Task 13), `apps/shared/` platform Skills, and the legacy `.claude/skills/` domain Skills, which Claude Code finds on its own and the migration project moves.
+
+### As built
+
+Built as planned: `.pi/settings.json` (`{ "skills": ["../apps/development/skills"] }`), `apps/development/skills/.gitkeep`, `apps/development/tests/test_skill_layout.py` (PyYAML, already a dependency via Core), a README "Skills" section and one routing line in `AGENTS.md`. `.gitignore` does not exclude `.pi/`.
+
+**Findings from the probe (pi 1.6.0), which differ from the plan:**
+
+- **Project trust blocks it in print mode.** `.pi/settings.json` is a trust-protected resource and `defaultProjectTrust` is `ask`, so plain `pi -p` silently loaded no repository Skill. `pi -a -p` (`--approve`) trusts the project for the run and the Skill loaded. Interactive sessions get the trust prompt. Core's later Session profile must therefore approve the project (or set trust) when it launches pi.
+- **Settings are not found from a subdirectory.** Project configuration is read from `.pi` under the working directory only; a session started in `apps/development/` listed no repository Skill even with `--approve`. The plan's expectation that it is found from below the root was wrong. Sessions (owner's, and Development Sessions in a worktree) must start at the worktree root; the README says so.
+
+**Observed listings** (prompt: list every available skill whose path is inside a repository `apps/` directory as `name | path`, or `NONE`), with an uncommitted throwaway `apps/development/skills/probe-skill/SKILL.md`:
+
+```
+$ pi -a -p "<prompt>"                      # repo root, probe present
+probe-skill | /home/rob/.local/share/robot/worktrees/489/apps/development/skills/probe-skill/SKILL.md
+$ (cd apps/development && pi -a -p "<prompt>")   # subdirectory
+NONE
+$ pi -a -p "<prompt>"                      # root, probe deleted
+NONE
+```
+
+Without `-a` at the root, the probe was also not listed (`NONE`). Not probed: the `+path` forms and a missing directory.

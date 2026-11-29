@@ -302,5 +302,6 @@ Testing: a review pass. Check that relative links resolve, that every Android it
 - **Order.** Design, install and tailnet setup, phone test harness, then layouts (Inbox and Notes, then Views and the console), then the device-bound checks (push, fingerprint, OAuth), and the native shell decision last because it needs evidence from use.
 - **Native shell is a decision, not a build.** §20 says a shell wraps the PWA unchanged, so the project ends in a decision record; a build would be a new project.
 - **Real-device checks** cannot be done by an unattended agent; the owner performs a manual checklist.
+- **As built:** the brief has 9 Tasks as planned; Task 8 turns the real-device checklist into a routine the owner runs before the native shell decision.
 - **Open for the owner:** whether the OAuth providers accept a tailnet redirect (otherwise a specification change on exposure), always-on VPN as the expected setup, and the passkey recovery route shared with the PWA brief.
 

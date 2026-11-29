@@ -92,3 +92,18 @@ Landing standards and Skills first means the later work is built to the standard
 - **The name.** `CLAUDE.md` is also read by Claude Code for the legacy routines, so `AGENTS.md` needs a compatibility symlink or the legacy routines need a decision. Check before Task 1.
 
 **Ordering reasoning.** The repository's own hygiene (1–3) comes first because it is cheap and every other PR is checked by it. The Skill layout (4) precedes any Skill so all are written once. Standards and discipline Skills (5–8) precede the Step Skills (9–10) because the Step Skills call them. Thin prompts (11) follow once the Skills exist. The visual record (12) is last because it needs the pull-request Skill to reference it. Tasks 5–8 are independent and may be done in any order or stacked.
+
+## Task 2: Roadmap brief: Development app to target state
+
+### Plan
+
+1. Conform to `docs/roadmap/TEMPLATE.md` (unchanged).
+2. Write `docs/roadmap/development-app.md`. The brief is the single home of the content: Outcome, Scope, Depends on, Parallelism, the 13 proposed Tasks (each marked **[Core]** where it needs Core work), Done when, and Risks. This section does not repeat it.
+3. Check the brief against platform architecture §24, development architecture §2, §3, §6, §7 and §10, and the vocabulary of the specifications.
+4. Only `docs/roadmap/development-app.md` and this design document change.
+
+Testing: a review pass. Use `rg` for vocabulary conflicts and check that relative links resolve.
+
+### Review changes
+
+The owner objected to two overlapping files. The detailed design that duplicated the brief is removed, and the brief alone carries the content.

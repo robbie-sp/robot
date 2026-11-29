@@ -354,3 +354,11 @@ flowchart LR
 ```
 
 **Out of scope.** The pull-request Skill and how comments are answered on GitHub (Task 8); Step Skills (Tasks 9–10); thinning `validate.md` (Task 11); a code-review subagent hand-off (Core runs Steps, decisions §2); evals of review quality (later project); removing superpowers (Task 13).
+
+### As built
+
+Built as planned: `giving-review` and `receiving-review` under `apps/development/skills/`, neither colliding with the user-level `requesting-code-review` or `receiving-code-review`. `code-standards` now points to `giving-review` where it says "When reviewing"; `giving-review` names `receiving-review` at the findings handoff, and `receiving-review` names `giving-review` as the source of findings. Neither names Step Skills or the pull-request Skill; `receiving-review` says answers go in the change's summary until Task 8.
+
+- `pi -a -p` with the listing prompt, run from the worktree root, listed both Skills with their descriptions among the other repository Skills.
+- No-duplication: the owner-direction rules are in `giving-review` only in the Skills; `validate.md` keeps its copy until Task 11 thins it, as planned.
+- The two manual tries with a fresh model session (seeded defect plus owner-requested change; findings list with one wrong item) were not run: the session was unattended. They remain for the owner.

@@ -1,0 +1,17 @@
+---
+name: receiving-review
+description: How to act on review findings, owner comments and failing checks - verify, fix in order, and answer every item with evidence. Load when a change comes back with findings, comments, feedback or a failing check.
+---
+
+Findings come from `giving-review`; this is how to answer them.
+
+1. **Collect every item** before changing anything: review findings, owner comments on the pull request, owner `feedback`, failing checks. List them.
+2. **Restate each in one line** after reading it fully. If one is unclear, choose the likeliest reading within scope, write the reading down and flag it (`judgement`). Stop only if no reading lets the Step finish.
+3. **Check each against the code** before acting (`rg` for the claim), then classify:
+   - Right: fix it.
+   - Already true: answer with where.
+   - Wrong or out of scope: answer with the reason, or flag it if it is beyond the Task.
+   - An owner's request is never "wrong": do it, and record it in the design section if it changes the plan.
+4. **Fix one item at a time**, in order: blocking, simple, then complex. Each behaviour fix starts with a failing test (`test-first`). Run the check after the set, as `verification` says.
+5. **Answer every item** in the change's summary: what changed, or why not. State the fix or the reason; do not open with agreement or thanks.
+6. **Mark an item addressed only with evidence**: the commit or line, and the result of the check.

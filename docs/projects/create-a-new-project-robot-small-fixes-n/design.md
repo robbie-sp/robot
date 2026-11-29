@@ -251,3 +251,7 @@ Built as planned, with these details:
 - **Cost.** The owner makes one extra click to open the newest note. That is acceptable against merging the wrong PR.
 - **Unchanged.** Grouping and ordering of cards, the empty-state text, and the case of an id in the URL that matches no note (the prompt shows, as today).
 - **Testing limit.** The UI has no DOM test library, so polling is simulated by rendering `Inbox` twice with a different `notes` prop. Because the component holds no selection state, this is a faithful check.
+
+### As built
+
+Built as planned. `App.tsx` did not rely on the auto-selection, so it is unchanged. The tests distinguish the detail pane by note body text.

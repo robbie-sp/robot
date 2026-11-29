@@ -44,7 +44,7 @@ export function Inbox({ notes, id }: { notes: NoteOut[]; id: number | undefined 
   const newestFirst = [...notes].sort((a, b) => b.id - a.id);
   const raisedByYou = newestFirst.filter((n) => n.kind === null).slice(0, SHOWN_PER_GROUP);
   const closed = newestFirst.filter((n) => n.kind !== null && n.state !== "open").slice(0, SHOWN_PER_GROUP);
-  const selected = id === undefined ? needsYou[0] : notes.find((n) => n.id === id);
+  const selected = notes.find((n) => n.id === id);
   const isEmpty = needsYou.length + forInformation.length + raisedByYou.length + closed.length === 0;
 
   return (

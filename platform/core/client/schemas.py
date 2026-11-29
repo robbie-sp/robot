@@ -90,6 +90,7 @@ class NoteOut(Out):
     answer: NoteAnswerOut | None
     target_project_id: int | None
     link: str | None
+    project_title: str | None
 
 
 class SessionOut(Out):

@@ -127,6 +127,38 @@ async def test_raise_note_about_project(api, dev_state):
     assert r.json()["target_project_id"] == dev_state["project_id"]
 
 
+async def test_notes_carry_their_project_title(api, core, dev_state):
+    project_id, task_id = dev_state["project_id"], dev_state["task_id"]
+    title = (await api.get(f"/api/projects/{project_id}")).json()["title"]
+    about = (
+        await api.post("/api/notes", json={"text": "Change", "project_id": project_id})
+    ).json()
+    with core.services.transaction() as db:
+        core.services.router.submit(
+            db,
+            NoteRaiseRequested(
+                kind="info", title="For task", body_md="x", task_id=task_id
+            ),
+            MANAGER,
+        )
+        for_task = db.scalars(select(NoteRow.id).order_by(NoteRow.id.desc())).first()
+    plain = manager_note(core, "ack")
+    new_project = (
+        await api.post(
+            "/api/notes",
+            json={"text": "New", "subject": {"repo": "robbie-sp/robot"}},
+        )
+    ).json()
+    listed = {n["id"]: n for n in (await api.get("/api/notes")).json()}
+    assert listed[about["id"]]["project_title"] == title
+    assert about["project_title"] == title
+    assert listed[for_task]["project_title"] == title
+    assert listed[plain]["project_title"] is None
+    assert listed[new_project["id"]]["project_title"] is None
+    got = (await api.get(f"/api/notes/{about['id']}")).json()
+    assert got["project_title"] == title
+
+
 async def test_notes_filter_by_state(api, core):
     open_id = manager_note(core, "ack")
     cleared_id = manager_note(core, "ack")

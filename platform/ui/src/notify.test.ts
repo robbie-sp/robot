@@ -20,6 +20,7 @@ function note(id: number, state: NoteOut["state"] = "open"): NoteOut {
     answer: null,
     target_project_id: null,
     link: null,
+    project_title: null,
   };
 }
 

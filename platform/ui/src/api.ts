@@ -431,6 +431,8 @@ export interface components {
             priority: "high" | "normal" | "low";
             /** Project Id */
             project_id: number | null;
+            /** Project Title */
+            project_title: string | null;
             /** Provenance */
             provenance: {
                 [key: string]: string;

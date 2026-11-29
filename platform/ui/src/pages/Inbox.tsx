@@ -14,6 +14,11 @@ function Card({ note, selected }: { note: NoteOut; selected: boolean }) {
       </div>
       <div className="s">
         <span className="tag">{note.app}</span>
+        {note.project_title !== null && (
+          <span className="tag proj" title={note.project_title}>
+            {note.project_title}
+          </span>
+        )}
         {note.state !== "open" && <Pill value={note.state} />}
       </div>
     </a>

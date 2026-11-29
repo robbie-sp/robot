@@ -128,3 +128,7 @@ Built as planned. `owner_direction` in `tasks.py` returns a `StepInput` with the
 - **Name = Project `title`.** `ProjectRow` has `title`, not `name`; the UI calls it the Project's title elsewhere, so the card uses that.
 - **Unknown Project.** If the id has no row (should not happen), `project_title` is null and nothing shows.
 - **Out of scope.** The Note detail pane (`NoteDetail`) is unchanged, and so is linking the chip to the Project page. Both are easy follow-ups.
+
+### As built
+
+As planned, except that the helper is `note_outs(db, rows)` (with `note_out` for a single Note) and it uses two queries for the Task fallback and the titles. `get_note`, `raise_note`, `answer_note` and the Task detail's Notes also use it. The chip is a `.tag.proj` with an ellipsis. Tests: `test_notes_carry_their_project_title` and `Inbox.test.tsx`.

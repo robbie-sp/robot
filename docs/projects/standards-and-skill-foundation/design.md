@@ -159,3 +159,25 @@ NONE
 ```
 
 Without `-a` at the root, the probe was also not listed (`NONE`). Not probed: the `+path` forms and a missing directory.
+
+## Task 8: Roadmap brief: Platform app and front door
+
+### Plan
+
+1. Conform to `docs/roadmap/TEMPLATE.md`.
+2. Write `docs/roadmap/platform-app-and-front-door.md`, the single home of the content: Outcome, Scope, Depends on, Parallelism, 11 proposed Tasks, Done when, Risks.
+3. Check it against platform architecture §7, §12, §15, §16, §20, §23 and §24, the specification's Managers section, the Operations and Knowledge briefs it shares a role with, and `apps/noticeboard/`.
+4. Only that file and this design document change.
+
+Testing: a review pass. Check that relative links and cross-references to other briefs' Task numbers are correct, that each Task is one PR, and that each item in the Task description (routing, Monitoring/Learnings Notes, liveness, triage, one-matter question) maps to a Task.
+
+### Design
+
+- **Evolve the noticeboard into the platform app.** The noticeboard is already the `front_door` app. Task 1 is a behaviour-neutral move to `apps/platform/`, so Operations has a home for its fixed-code role and the agent can be added behind a setting.
+- **Fixed code and agent stay separate.** Liveness and Monitoring Notes are fixed code (Invariant 6); the agent Manager handles only owner-raised Notes, triage and arbitration. Task 8 is a test that holds the line.
+- **The route directory comes from manifests.** The Session reads it and no routing table is kept elsewhere (no duplication).
+- **Cut-over is gated by evals and keeps a fallback.** The forwarder remains for agent failure; the noticeboard is deleted only after a trial.
+- **Triage is last among the agent work.** It reads untrusted content and so waits for Core's trust tracking. It uses the §20 seam as written.
+- **The one-matter question is a decision first.** Specification says tuning follows observation, so Task 10 is a record with the owner and a build only if chosen; it sits after the first migrated domains supply cross-app evidence.
+- **Order.** Shell, directory, Skill and Manager come first; the Monitoring/Learnings table (6) is independent; evals (7) precede cut-over (5 is listed before 7 for reading order but needs 7: noted in the brief).
+- **Open for the owner:** who creates `apps/platform/` first, the trial length before cut-over, and the one-matter choice.

@@ -58,9 +58,12 @@ from core.work import (
 )
 
 if TYPE_CHECKING:
+    import os
     from collections.abc import Awaitable, Callable, Mapping
+    from os import PathLike
 
     from sqlalchemy.orm import Session
+    from starlette.types import Scope
 
     from core.history import Stopped
     from core.notifier import Notifier
@@ -68,6 +71,7 @@ if TYPE_CHECKING:
     from core.services import Services
 
 UI_DIST = Path(__file__).resolve().parents[2] / "ui" / "dist"
+HASHED_ASSETS_DIR = "assets"
 OWNER = "owner"
 ABANDONED_BY_OWNER = "Abandoned by the owner"
 
@@ -150,6 +154,31 @@ def _raised_note_id(db: Session) -> int:
         msg = f"Fact {fact.id} is a {fact.type}, not a NoteRaised"
         raise TypeError(msg)
     return payload.note_id
+
+
+class UiFiles(StaticFiles):
+    """The built UI: the shell is revalidated on every load; hashed assets never.
+
+    Vite names everything under `assets/` by content hash, so a cached copy is
+    always right. `index.html` and the manifest keep their names across builds,
+    so a browser must check them each time, or after a Core update it would load
+    an old shell pointing at assets the rebuild deleted.
+    """
+
+    def file_response(
+        self,
+        full_path: PathLike[str] | str,
+        stat_result: os.stat_result,
+        scope: Scope,
+        status_code: int = 200,
+    ) -> Response:
+        """Serve the file with the cache policy for its kind."""
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        hashed = Path(full_path).parent.name == HASHED_ASSETS_DIR
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if hashed else "no-cache"
+        )
+        return response
 
 
 def _note_routes(app: FastAPI, services: Services) -> None:
@@ -398,5 +427,5 @@ def create_app(
     _project_routes(app, services)
     _task_routes(app, services)
     if ui_dist.is_dir():
-        app.mount("/", StaticFiles(directory=ui_dist, html=True), name="ui")
+        app.mount("/", UiFiles(directory=ui_dist, html=True), name="ui")
     return app

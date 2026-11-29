@@ -1,0 +1,263 @@
+"""The Notes the Manager raises, one builder per row of design § Notes."""
+
+from typing import TYPE_CHECKING
+
+from core.client.requests import CoreRestartRequested
+from core.inbox import NoteRaiseRequested, NoteRequest, NoteResponse
+from development.manager.plan_render import render_plan_change
+from development.outcomes import TaskPlanOutcome
+
+if TYPE_CHECKING:
+    from core.tools.github import PrMergeRequested
+    from core.work import (
+        ProjectPlanChangeRequested,
+        ProjectRow,
+        StepAcceptRequested,
+        StepRow,
+        TaskRow,
+    )
+    from development.models import DevTaskRow
+
+APPROVE = NoteResponse(id="approve", label="Approve")
+APPROVE_MERGE = NoteResponse(id="approve", label="Approve & merge")
+REQUEST_CHANGES = NoteResponse(
+    id="request_changes", label="Request changes", takes_text=True
+)
+DECLINE = NoteResponse(id="decline", label="Decline")
+ABANDON_PROJECT = NoteResponse(id="abandon_project", label="Abandon project")
+ABANDON_TASK = NoteResponse(id="abandon_task", label="Abandon task")
+ANSWER = NoteResponse(id="answer", label="Answer", takes_text=True)
+RETRY = NoteResponse(id="retry", label="Retry")
+GUIDANCE = NoteResponse(id="guidance", label="Reply with guidance", takes_text=True)
+RESTART_NOW = NoteResponse(
+    id="restart_now",
+    label="Restart now",
+    request=NoteRequest.of(CoreRestartRequested(mode="now")),
+)
+RESTART_WHEN_IDLE = NoteResponse(
+    id="restart_when_idle",
+    label="Restart when idle",
+    request=NoteRequest.of(CoreRestartRequested(mode="when_idle")),
+)
+LATER = NoteResponse(id="later", label="Later")
+ACKNOWLEDGE = NoteResponse(id="acknowledge", label="Acknowledge")
+
+
+def _provenance(**ids: int | str | None) -> dict[str, str]:
+    return {key: str(value) for key, value in ids.items() if value is not None}
+
+
+def project_plan_note(
+    project: ProjectRow,
+    tasks: list[TaskRow],
+    request_id: int,
+    request: ProjectPlanChangeRequested,
+) -> NoteRaiseRequested:
+    """Review a Project plan: a new Project's breakdown, or a change."""
+    heading = "Proposed breakdown" if request.breakdown else "Proposed change"
+    return NoteRaiseRequested(
+        kind="review",
+        title=f"Plan for {project.title}",
+        body_md=(
+            f"{request.summary}\n\n**{heading}**\n\n"
+            f"{render_plan_change(tasks, request.change)}"
+        ),
+        responses=[
+            APPROVE,
+            REQUEST_CHANGES,
+            ABANDON_PROJECT if request.breakdown else DECLINE,
+        ],
+        provenance=_provenance(
+            project_id=project.id, step_id=request.step_id, request_id=request_id
+        ),
+        project_id=project.id,
+        request_id=request_id,
+    )
+
+
+def task_plan_note(
+    task: TaskRow, step: StepRow, request_id: int, request: StepAcceptRequested
+) -> NoteRaiseRequested:
+    """Review a Task plan awaiting approval: its plan Step's design section."""
+    plan = TaskPlanOutcome.model_validate(step.result)
+    return NoteRaiseRequested(
+        kind="review",
+        title=f"Task plan: {task.title}",
+        body_md=f"{request.summary}\n\n{plan.section_md}",
+        responses=[APPROVE, REQUEST_CHANGES, ABANDON_TASK],
+        provenance=_provenance(
+            project_id=task.project_id,
+            task_id=task.id,
+            step_id=request.step_id,
+            request_id=request_id,
+            commit=plan.commit_sha,
+        ),
+        project_id=task.project_id,
+        task_id=task.id,
+        request_id=request_id,
+    )
+
+
+def pr_note(
+    task: TaskRow, dev_task: DevTaskRow, request_id: int, request: PrMergeRequested
+) -> NoteRaiseRequested:
+    """Review a PR awaiting approval, with validation findings and a diff link."""
+    if dev_task.pr_url is None:
+        msg = f"task {task.id} has no PR url"
+        raise ValueError(msg)
+    findings = (
+        "\n".join(f"- {finding}" for finding in request.findings)
+        if request.findings
+        else "None."
+    )
+    platform = (
+        "\n\nThis PR touches `platform/`, so it is held at `merge_platform_pr`."
+        if request.touches_platform
+        else ""
+    )
+    return NoteRaiseRequested(
+        kind="review",
+        title=f"PR ready: {task.title}",
+        body_md=(
+            f"{request.summary}\n\n**Validation findings**\n\n{findings}\n\n"
+            f"Diff: {dev_task.pr_url}/files{platform}"
+        ),
+        responses=[APPROVE_MERGE, REQUEST_CHANGES, ABANDON_TASK],
+        provenance=_provenance(
+            project_id=task.project_id,
+            task_id=task.id,
+            request_id=request_id,
+            pr=request.pr_number,
+        ),
+        project_id=task.project_id,
+        task_id=task.id,
+        request_id=request_id,
+    )
+
+
+def steer_note(
+    project: ProjectRow, task: TaskRow | None, step_id: int, question: str
+) -> NoteRaiseRequested:
+    """Ask the owner a Session's question."""
+    subject = project.title if task is None else task.title
+    return NoteRaiseRequested(
+        kind="steer",
+        title=f"Question: {subject}",
+        body_md=question,
+        responses=[ANSWER],
+        priority="high",
+        provenance=_provenance(
+            project_id=project.id,
+            task_id=None if task is None else task.id,
+            step_id=step_id,
+        ),
+        project_id=project.id,
+        task_id=None if task is None else task.id,
+    )
+
+
+def failure_note(
+    project: ProjectRow, task: TaskRow | None, step_id: int, error: str
+) -> NoteRaiseRequested:
+    """Decide what to do about a Step that failed twice."""
+    subject = project.title if task is None else task.title
+    return NoteRaiseRequested(
+        kind="decide",
+        title=f"Step failed twice: {subject}",
+        body_md=f"The Step failed twice in a row. Last error:\n\n{error}",
+        responses=[RETRY, ABANDON_PROJECT if task is None else ABANDON_TASK, GUIDANCE],
+        priority="high",
+        provenance=_provenance(
+            project_id=project.id,
+            task_id=None if task is None else task.id,
+            step_id=step_id,
+        ),
+        project_id=project.id,
+        task_id=None if task is None else task.id,
+    )
+
+
+def empty_breakdown_note(
+    project: ProjectRow, step_id: int, summary: str
+) -> NoteRaiseRequested:
+    """Decide what to do when a new Project's breakdown proposes no Tasks.
+
+    Until it is answered the Project waits: its cleanup Task does not start.
+    """
+    return NoteRaiseRequested(
+        kind="decide",
+        title=f"Empty plan: {project.title}",
+        body_md=(
+            f"The breakdown proposed no Tasks. Retry it, or abandon the Project."
+            f"\n\n{summary}"
+        ),
+        responses=[RETRY, ABANDON_PROJECT],
+        priority="high",
+        provenance=_provenance(project_id=project.id, step_id=step_id),
+        project_id=project.id,
+    )
+
+
+def github_failure_note(task: TaskRow, step_id: int, error: str) -> NoteRaiseRequested:
+    """Decide what to do when GitHub failed while requesting a Task's merge.
+
+    Retry reruns the Step whose result led to the merge request.
+    """
+    return NoteRaiseRequested(
+        kind="decide",
+        title=f"GitHub failed: {task.title}",
+        body_md=f"Requesting the merge failed while reading GitHub:\n\n{error}",
+        responses=[RETRY, ABANDON_TASK],
+        priority="high",
+        provenance=_provenance(
+            project_id=task.project_id, task_id=task.id, step_id=step_id
+        ),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
+
+
+def restart_note(task: TaskRow, running: list[str]) -> NoteRaiseRequested:
+    """Decide when to restart Core after a merge changed it.
+
+    `running` describes each Session running as the Note is raised.
+    """
+    sessions = (
+        "**Running Sessions** (Restart now interrupts them; Restart when idle "
+        "starts no more Steps and restarts once they end):\n\n"
+        + "\n".join(f"- {session}" for session in running)
+        if running
+        else "No Sessions are running."
+    )
+    return NoteRaiseRequested(
+        kind="decide",
+        title="Core changed — restart now or later?",
+        body_md=(
+            f"Merging {task.title!r} changed Core (`platform/` or `apps/`). "
+            f"Restart to run the new code.\n\n{sessions}"
+        ),
+        responses=[RESTART_NOW, RESTART_WHEN_IDLE, LATER],
+        provenance=_provenance(project_id=task.project_id, task_id=task.id),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
+
+
+def info_note(
+    title: str,
+    body_md: str,
+    *,
+    project_id: int | None = None,
+    task_id: int | None = None,
+) -> NoteRaiseRequested:
+    """Tell the owner something: merged, abandoned, complete, no plan change."""
+    return NoteRaiseRequested(
+        kind="info",
+        title=title,
+        body_md=body_md,
+        responses=[ACKNOWLEDGE],
+        priority="low",
+        provenance=_provenance(project_id=project_id, task_id=task_id),
+        project_id=project_id,
+        task_id=task_id,
+    )

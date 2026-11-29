@@ -65,11 +65,11 @@ A Note is answered in place. It carries the responses it will accept: a quick on
 
 What the system is permitted to do, expressed per app. Three dimensions:
 
-- **Autonomy** — one of: always ask · propose then act · act and report · act silently. Autonomy is held per **action** (§9): the same app may send email only with approval while adding calendar entries on its own.
+- **Autonomy** — one of: always ask · propose then act · act and report · act silently. Autonomy is held per **gate** (§9): the same app may send email only with approval while adding calendar entries on its own.
 - **Capability scope** — which capabilities may be used, and whether for reading or for changing things.
 - **Content trust** — how far each originator is trusted (§9), and how much trust work in each app needs before it may react to material without surfacing it first.
 
-Policy **ratchets**. An action earns promotion after a run of sound outcomes and is demoted on a bad one. This is the mechanism by which Principle 2 is delivered; without it, the owner either approves everything forever or grants blanket trust once and lives with the consequences.
+Policy **ratchets**. A gate earns promotion after a run of sound outcomes and is demoted on a bad one. This is the mechanism by which Principle 2 is delivered; without it, the owner either approves everything forever or grants blanket trust once and lives with the consequences.
 
 ### Registry
 
@@ -107,7 +107,7 @@ An **App** is a domain. It owns its subject completely and owns nothing about go
 
 **Live** → **Paused** → **Retired**.
 
-Lifecycle and autonomy are separate dimensions. An app is never born trusted: every one of its task types starts at the autonomy floor, its output reaches the Inbox for confirmation, and it rises only by the ordinary operation of the ratchet. **Paused** is always available to the owner, for any app, at any time. An app that is only an idea is not yet in the Registry; building it is ordinary work.
+Lifecycle and autonomy are separate dimensions. An app is never born trusted: every one of its gates starts at the autonomy floor, its output reaches the Inbox for confirmation, and it rises only by the ordinary operation of the ratchet. **Paused** is always available to the owner, for any app, at any time. An app that is only an idea is not yet in the Registry; building it is ordinary work.
 
 ### The app contract
 
@@ -122,10 +122,11 @@ Every app declares the following. This list is the platform's only interface to 
 | **Capabilities consumed** | What it needs to be able to do, and whether for reading or changing |
 | **Capabilities offered** | What it exposes for other apps to use |
 | **Triggers** | The standing rules by which work in this domain arises |
-| **Task types** | For each: its deliverable, its cost of verification, and what should happen when it fails |
-| **Policy defaults** | Starting autonomy per action, and content-trust posture |
+| **Task types** | For each: its deliverable, the Steps it moves through, its cost of verification, and what should happen when it fails |
+| **Gates** | The points at which Policy decides whether a change waits for the owner: a change to the world, or to the app's own plan |
+| **Policy defaults** | Starting autonomy per gate, and content-trust posture |
 | **Manager** | The judgement this app applies before spending the owner's attention |
-| **Evals** | The verification set, which must exist before any of the app's task types rises above the autonomy floor |
+| **Evals** | The verification set, which must exist before any of the app's gates rises above the autonomy floor |
 | **Health** | What "this app is working" means, observably |
 
 ### Views
@@ -166,7 +167,7 @@ A Manager operates under Policy like anything else. It holds no privileged stand
 
 ### Trigger
 
-A standing rule, owned by an app, by which work arises: on a schedule, on an event, or at the owner's request. A Trigger is not work and never completes; it creates Tasks.
+A standing rule, owned by an app, by which work arises: on a schedule, on an event, or at the owner's request. A Trigger is not work and never completes; it creates Tasks or starts Steps.
 
 A Trigger is always standing, so a one-off future obligation is not one. Something due on a date — a payment, an item to bring on the day — is a Task carrying that date, and a standing Trigger sweeps for what is coming due. Held that way it shows up in a View and it lasts, which a one-off rule would not.
 
@@ -206,9 +207,17 @@ Most apps never have a Project. Where work is recurring with occasional exceptio
 
 A Project's characteristic failure is not collapse but **silence**. One that has gone quiet should be raised for a decision: continue, or abandon.
 
+### Step
+
+A piece of work on a Task or a Project, of one **kind** — planning, carrying out, checking. A Task's type declares the kinds of Step it moves through, in order, and a kind may recur: more work follows feedback, and another plan follows a request for changes. A Project has plan Steps: one when it is created, and another whenever its breakdown should be revisited.
+
+Planning within a Task or a Project is a Step, never a Task of its own. A Task whose Deliverable is proposals is still a Task.
+
+A Step whose result needs approval is **held** at its gate (§9), and its Task is Blocked on the owner until the gate is passed.
+
 ### Session
 
-One bounded engagement with an agent — a single exchange or many, with the owner present or not. It is where agent work happens, and it carries the outcome and the cost. Its internal unit is a turn; turns are not a domain concept.
+One bounded engagement with an agent — a single exchange or many, with the owner present or not. It is where agent work happens, and it carries the outcome and the cost. Except when Open, a Session works on a Step of a Task or Project. Its internal unit is a turn; turns are not a domain concept.
 
 Three modes:
 
@@ -237,7 +246,7 @@ A **Capability** is something an app can use that it does not itself provide. Tw
 
 - **Tool** — the ability to reach or act on something outside the app. Has an authorisation, a scope, and a health: it can become **unavailable**.
 
-The changes a Tool can make to the world are its **actions** — send an email, add a calendar entry, merge a change. Reading is not an action. A Task is broader: one piece of work may want to take several actions, and Policy governs each action separately.
+The changes a Tool can make to the world are simply its calls — send an email, add a calendar entry, merge a change. Where Policy decides whether a change waits for the owner, its app declares a **gate** in front of it. A gate may equally stand in front of a change to the app's own plan, such as accepting a Task's plan. Reading passes no gate. A Task is broader: one piece of work may pass several gates, and Policy governs each gate separately.
 - **Skill** — a procedure the system knows how to carry out. Has a version and a verification set: it can be **wrong**, but never unavailable.
 
 Both exist at two tiers:
@@ -284,8 +293,8 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 
 1. **Only Managers place Notes in the Inbox**, besides the owner.
 2. **Changes to the platform never ratchet.** Autonomy for them remains at "always ask", permanently, because a platform fault can disable the means by which the owner would be told of it. A system that can promote its own autonomy has no autonomy model. The platform here means the governing parts: the Inbox, Policy, the Registry, the Ledger and these invariants. An app's own domain logic, knowledge and skills are not the platform, and they ratchet like any other work.
-3. **No action rises above the autonomy floor without a verification set covering it.** Otherwise there is nothing to distinguish learning from drift.
-4. **Work that takes in material from outside the owner's control does not also act on the world.** Taking in and acting are separate, with the owner between them, unless Policy has explicitly said otherwise for that action or the material comes from an originator trusted enough for it.
+3. **No gate rises above the autonomy floor without a verification set covering it.** Otherwise there is nothing to distinguish learning from drift.
+4. **Work that takes in material from outside the owner's control does not also act on the world.** Taking in and acting are separate, with the owner between them, unless Policy has explicitly said otherwise for that gate or the material comes from an originator trusted enough for it.
 5. **Apps change one another's data only through offered capability.** An app may read another's data; it never changes it directly.
 6. **One regular delivery is relied upon as the liveness signal**, so that its absence is informative.
 
@@ -308,4 +317,4 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 - **Review of shared capability.** A regression in a platform-tier capability degrades several domains at once. One idea: a higher verification bar, and a stricter standard of review for change, than app-tier capabilities carry.
 - **"Propose then act".** It could mean the plan is approved and the work then proceeds without further asks, or that the system acts after a notice period unless the owner objects.
 - **The ratchet's signal for silent work.** A "run of sound outcomes" is observable where the owner reviews or is told; for work that acts silently there is no owner signal to count.
-- **Approval as a Task state.** A Task waiting on the owner's approval could be Blocked on the owner with a Decide note out, or could have a state of its own. The architecture proposes the former.
+- **Approval as a Task state.** Answered: approval is not a Task state of its own. The Step awaiting approval is held at its gate, and its Task is Blocked on the owner with a Note out (§8).

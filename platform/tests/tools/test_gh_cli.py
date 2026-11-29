@@ -1,0 +1,326 @@
+import json
+import os
+import shutil
+import subprocess
+import time
+
+import pytest
+from fakes.github_state import AGENT_EMAIL, AGENT_NAME
+from github_support import git, open_pr
+
+from core.tools.github import GitHubError
+
+REPO = "robbie-sp/robot"
+
+
+def test_clone_is_created_once_under_runtime(tmp_path, tool):
+    clone = tool.ensure_clone(REPO)
+    assert clone == tmp_path / "runtime" / "repos" / "robbie-sp" / "robot"
+    assert (clone / "README.md").read_text() == "hello\n"
+    assert tool.ensure_clone(REPO) == clone
+
+
+def test_worktree_create_and_reuse(tmp_path, tool):
+    path = tmp_path / "wt"
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    assert git(path, "branch", "--show-current") == "dev/p/1-one"
+    (path / "scratch.txt").write_text("keep\n")
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    assert git(path, "branch", "--show-current") == "dev/p/1-one"
+    assert (path / "scratch.txt").read_text() == "keep\n"
+
+
+def test_worktree_detached_is_reset_to_base(tmp_path, tool):
+    path = tmp_path / "wt"
+    tool.ensure_worktree(REPO, path, None, "main")
+    assert git(path, "branch", "--show-current") == ""
+    (path / "README.md").write_text("dirty\n")
+    tool.ensure_worktree(REPO, path, None, "main")
+    assert (path / "README.md").read_text() == "hello\n"
+    assert git(path, "rev-parse", "HEAD") == git(path, "rev-parse", "origin/main")
+
+
+def test_worktree_tracks_branch_that_exists_on_origin(tmp_path, fake_github, tool):
+    open_pr(fake_github, tool, REPO, tmp_path / "first", "dev/p/1-one", {"a.txt": "a"})
+    git(
+        tool.ensure_clone(REPO),
+        "worktree",
+        "remove",
+        "--force",
+        str(tmp_path / "first"),
+    )
+    second = tmp_path / "second"
+    tool.ensure_worktree(REPO, second, "dev/p/1-one", "main")
+    assert (second / "a.txt").read_text() == "a"
+    assert git(second, "rev-parse", "--abbrev-ref", "@{upstream}") == (
+        "origin/dev/p/1-one"
+    )
+
+
+def test_worktree_keeps_unpushed_local_commits(tmp_path, fake_github, tool):
+    first = tmp_path / "first"
+    open_pr(fake_github, tool, REPO, first, "dev/p/1-one", {"a.txt": "a"})
+    (first / "local.txt").write_text("local\n")
+    git(first, "add", "-A")
+    git(first, "commit", "-m", "local only")
+    local_head = git(first, "rev-parse", "HEAD")
+    git(tool.ensure_clone(REPO), "worktree", "remove", "--force", str(first))
+
+    second = tmp_path / "second"
+    tool.ensure_worktree(REPO, second, "dev/p/1-one", "main")
+
+    assert git(second, "rev-parse", "HEAD") == local_head
+    assert (second / "local.txt").read_text() == "local\n"
+
+
+def test_worktree_removed_outside_git_is_recreated(tmp_path, tool):
+    path = tmp_path / "wt"
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    shutil.rmtree(path)
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    assert git(path, "branch", "--show-current") == "dev/p/1-one"
+
+
+def test_detached_worktree_removed_outside_git_is_recreated(tmp_path, tool):
+    path = tmp_path / "wt"
+    tool.ensure_worktree(REPO, path, None, "main")
+    shutil.rmtree(path)
+    tool.ensure_worktree(REPO, path, None, "main")
+    assert (path / "README.md").read_text() == "hello\n"
+
+
+def test_commit_in_worktree_uses_configured_identity(tmp_path, tool):
+    path = tmp_path / "wt"
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    empty_home = tmp_path / "empty-home"
+    empty_home.mkdir()
+    (path / "new.txt").write_text("new\n")
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(empty_home),
+        "XDG_CONFIG_HOME": str(empty_home),
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    for args in (["add", "-A"], ["commit", "-m", "agent work"]):
+        subprocess.run(
+            ["git", "-C", str(path), *args],
+            check=True,
+            capture_output=True,
+            env=env,
+        )
+    assert git(path, "log", "-1", "--format=%an <%ae>") == (
+        f"{AGENT_NAME} <{AGENT_EMAIL}>"
+    )
+
+
+def test_pr_roundtrip(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x.txt": "x\n"}
+    )
+    state = tool.pr_view(REPO, number)
+    assert state.state == "open"
+    assert state.head_ref == "dev/p/1-one"
+    assert state.base_ref == "main"
+    assert state.merged_by is None
+    assert state.url == f"https://github.com/{REPO}/pull/{number}"
+    assert tool.pr_files(REPO, number) == ["x.txt"]
+
+    tool.pr_merge(REPO, number, "squash")
+
+    merged = tool.pr_view(REPO, number)
+    assert merged.state == "merged"
+    assert merged.merged_by == "robbie-sp"
+    assert tool.pr_files(REPO, number) == ["x.txt"]
+    tool.fetch(REPO)
+    clone = tool.ensure_clone(REPO)
+    assert git(clone, "show", "origin/main:x.txt") == "x"
+    branches = git(clone, "branch", "-r", "--list", "origin/dev/*")
+    assert branches == ""
+
+
+def test_pr_close(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
+    )
+    tool.pr_close(REPO, number)
+    assert tool.pr_view(REPO, number).state == "closed"
+
+
+def test_pr_state_follows_github_side_changes(tmp_path, fake_github, tool):
+    merged = open_pr(fake_github, tool, REPO, tmp_path / "a", "dev/p/1-a", {"a": "a"})
+    closed = open_pr(fake_github, tool, REPO, tmp_path / "b", "dev/p/2-b", {"b": "b"})
+    fake_github.merge_on_github(REPO, merged, "someone")
+    fake_github.close_on_github(REPO, closed)
+    assert tool.pr_view(REPO, merged).merged_by == "someone"
+    assert tool.pr_view(REPO, merged).state == "merged"
+    assert tool.pr_view(REPO, closed).state == "closed"
+    assert fake_github.pr(REPO, closed)["state"] == "closed"
+
+
+def test_comments_external_ids(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
+    )
+    fake_github.add_comment(REPO, number, "alice", "looks odd")
+    fake_github.add_comment(
+        REPO, number, "bob", "rename", kind="review_comment", path="x", line=3
+    )
+    fake_github.add_comment(REPO, number, "carol", "overall fine", kind="review")
+    fake_github.add_comment(REPO, number, "dave", "", kind="review")
+
+    comments = tool.pr_comments(REPO, number)
+
+    assert [(c.kind, c.author, c.body, c.path, c.line) for c in comments] == [
+        ("pr_comment", "alice", "looks odd", None, None),
+        ("review_comment", "bob", "rename", "x", 3),
+        ("review", "carol", "overall fine", None, None),
+    ]
+    prefixes = [c.external_id.split(":")[0] for c in comments]
+    assert prefixes == ["issue-comment", "review-comment", "review"]
+    assert len({c.external_id for c in comments}) == 3
+    assert all(c.url.startswith(f"https://github.com/{REPO}/pull/") for c in comments)
+
+
+def test_gh_failure_raises(tool):
+    with pytest.raises(GitHubError, match="no pull requests found"):
+        tool.pr_view(REPO, 99)
+
+
+def test_merge_of_merged_pr_raises(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
+    )
+    tool.pr_merge(REPO, number, "squash")
+    with pytest.raises(GitHubError, match="already merged"):
+        tool.pr_merge(REPO, number, "squash")
+
+
+def test_git_failure_raises(tmp_path, tool):
+    with pytest.raises(GitHubError):
+        tool.ensure_clone("robbie-sp/missing")
+
+
+def test_fake_github_hosts_two_repos_under_one_owner(tmp_path, fake_github, tool):
+    fake_github.create_repo("robbie-sp/other", {"o.txt": "o\n"})
+    clone = tool.ensure_clone("robbie-sp/other")
+    assert (clone / "o.txt").read_text() == "o\n"
+
+
+def test_fake_refuses_the_next_merge_once(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
+    )
+    fake_github.refuse_next_merge("merge conflict in x")
+    with pytest.raises(GitHubError, match="merge conflict in x"):
+        tool.pr_merge(REPO, number, "squash")
+    assert tool.pr_view(REPO, number).state == "open"
+    tool.pr_merge(REPO, number, "squash")
+    assert tool.pr_view(REPO, number).state == "merged"
+
+
+def test_pr_files_reads_every_page_of_the_files_api(tmp_path, fake_github, tool):
+    """`gh pr view --json files` stops at 100 files; the REST API paginates."""
+    number = open_pr(
+        fake_github,
+        tool,
+        REPO,
+        tmp_path / "wt",
+        "dev/p/1-one",
+        {"apps/a.py": "a\n", "platform/b.py": "b\n"},
+    )
+    listed = subprocess.run(
+        [
+            str(fake_github.bin_dir / "gh"),
+            "api",
+            "--paginate",
+            f"repos/{REPO}/pulls/{number}/files",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert [f["filename"] for f in json.loads(listed.stdout)] == [
+        "apps/a.py",
+        "platform/b.py",
+    ]
+    assert tool.pr_files(REPO, number) == ["apps/a.py", "platform/b.py"]
+
+
+def test_hanging_gh_times_out(tmp_path, fake_github, monkeypatch):
+    fake_github.create_repo(REPO, {"README.md": "hello\n"})
+    tool = fake_github.tool(tmp_path / "runtime", gh_timeout_s=1)
+    monkeypatch.setenv("FAKE_GH_HANG_S", "30")
+    with pytest.raises(GitHubError, match="timed out after 1s"):
+        tool.pr_view(REPO, 1)
+
+
+def test_hanging_git_times_out(tmp_path, fake_github, monkeypatch):
+    fake_github.create_repo(REPO, {"README.md": "hello\n"})
+    hanging_git = tmp_path / "bin" / "git"
+    hanging_git.parent.mkdir()
+    hanging_git.write_text("#!/bin/sh\nexec sleep 30\n")
+    hanging_git.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{hanging_git.parent}{os.pathsep}{os.environ['PATH']}")
+    tool = fake_github.tool(tmp_path / "runtime", git_timeout_s=1)
+    with pytest.raises(GitHubError, match="timed out after 1s"):
+        tool.ensure_clone(REPO)
+
+
+def test_timed_out_clone_leaves_no_half_clone_to_reuse(
+    tmp_path, fake_github, monkeypatch
+):
+    fake_github.create_repo(REPO, {"README.md": "hello\n"})
+    real_path = os.environ["PATH"]
+    half_cloning_git = tmp_path / "bin" / "git"
+    half_cloning_git.parent.mkdir()
+    half_cloning_git.write_text(
+        "#!/bin/sh\nfor destination; do :; done\n"
+        'mkdir -p "$destination"\nexec sleep 30\n'
+    )
+    half_cloning_git.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{half_cloning_git.parent}{os.pathsep}{real_path}")
+    tool = fake_github.tool(tmp_path / "runtime", git_timeout_s=1)
+    with pytest.raises(GitHubError, match="timed out after 1s"):
+        tool.ensure_clone(REPO)
+    monkeypatch.setenv("PATH", real_path)
+    clone = tool.ensure_clone(REPO)
+    configured = subprocess.run(
+        ["git", "-C", str(clone), "config", "user.name"],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert configured.stdout.strip() == AGENT_NAME
+
+
+def test_timed_out_git_leaves_no_process_behind(tmp_path, fake_github, monkeypatch):
+    fake_github.create_repo(REPO, {"README.md": "hello\n"})
+    grandchild_pid_file = tmp_path / "grandchild.pid"
+    hanging_git = tmp_path / "bin" / "git"
+    hanging_git.parent.mkdir()
+    hanging_git.write_text(
+        f"#!/bin/sh\nsleep 30 &\necho $! > {grandchild_pid_file}\nwait\n"
+    )
+    hanging_git.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{hanging_git.parent}{os.pathsep}{os.environ['PATH']}")
+    tool = fake_github.tool(tmp_path / "runtime", git_timeout_s=1)
+    with pytest.raises(GitHubError, match="timed out after 1s"):
+        tool.ensure_clone(REPO)
+    grandchild_pid = int(grandchild_pid_file.read_text())
+    for _ in range(50):
+        try:
+            os.kill(grandchild_pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.1)
+    pytest.fail("the timed-out git's grandchild is still running")
+
+
+def test_prompts_disabled(tmp_path, tool, monkeypatch):
+    env_log = tmp_path / "gh-env.json"
+    monkeypatch.setenv("FAKE_GH_ENV_LOG", str(env_log))
+    with pytest.raises(GitHubError, match="no pull requests found"):
+        tool.pr_view(REPO, 99)
+    recorded = json.loads(env_log.read_text())
+    assert recorded["GIT_TERMINAL_PROMPT"] == "0"
+    assert recorded["GH_PROMPT_DISABLED"] == "1"

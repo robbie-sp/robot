@@ -1,0 +1,295 @@
+"""Reactions to GitHub: PR comments, merges and closes; requesting a merge or close."""
+
+import logging
+from typing import TYPE_CHECKING, cast
+
+from sqlalchemy import select
+
+from core.sources import ItemArrived, ItemRow, ItemsMarkHandledRequested
+from core.tools.github import (
+    GitHubError,
+    PrCloseFailed,
+    PrCloseRequested,
+    PrMergeRequested,
+    touches,
+)
+from core.work import (
+    ProjectRow,
+    SessionRow,
+    StepRow,
+    TaskCompleteRequested,
+    TaskRow,
+)
+from development.manager import schedule
+from development.manager.notes import github_failure_note, info_note, restart_note
+from development.models import DevProjectRow, DevTaskRow, project_id_of
+from development.steps import CommentRef, StepInput
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from core.history import FactRow
+    from development.manager.manager import Manager
+
+logger = logging.getLogger(__name__)
+
+COMMENT_KINDS = ("pr_comment", "review_comment", "review")
+STARTED_TASK_STATES = ("active", "blocked")
+COMMENTS_ARRIVED = "PR comments arrived"
+PR_CLOSED = "PR closed on GitHub"
+
+
+def _repo(db: Session, task: TaskRow) -> str:
+    return db.get_one(DevProjectRow, task.project_id).repo
+
+
+def _pr_number(db: Session, task: TaskRow) -> int:
+    number = db.get_one(DevTaskRow, task.id).pr_number
+    if number is None:
+        msg = f"task {task.id} has no PR"
+        raise ValueError(msg)
+    return number
+
+
+def _touches(manager: Manager, repo: str, number: int) -> tuple[bool, bool]:
+    """Whether the PR touches `platform/`, and whether it touches Core."""
+    files = manager.services.github.pr_files(repo, number)
+    return touches(repo, manager.services.config.core_repo, files)
+
+
+def request_merge(  # noqa: PLR0913, PLR0917
+    manager: Manager,
+    db: Session,
+    task: TaskRow,
+    step_id: int,
+    summary: str,
+    findings: list[str],
+) -> None:
+    """Request the Task's PR be merged; Core holds it at the gate its files call for.
+
+    If GitHub fails reading the files (in Core's check of the Request, which
+    runs before anything is logged), the Task blocks on a Decide Note whose
+    Retry reruns Step `step_id`.
+    """
+    repo = _repo(db, task)
+    number = _pr_number(db, task)
+    try:
+        manager.submit(
+            db,
+            PrMergeRequested(
+                repo=repo, pr_number=number, summary=summary, findings=findings
+            ),
+            project_id=task.project_id,
+            task_id=task.id,
+            step_id=step_id,
+        )
+    except GitHubError as error:
+        manager.block(db, task, "GitHub failed")
+        manager.note(db, github_failure_note(task, step_id, str(error)))
+
+
+def execute_with_comments(manager: Manager, db: Session, task: TaskRow) -> bool:
+    """Start execute with the Task's unhandled comment items, if it has any.
+
+    Return whether it did; the items are marked handled.
+    """
+    items = list(
+        db.scalars(
+            select(ItemRow)
+            .where(
+                ItemRow.task_id == task.id,
+                ItemRow.kind.in_(COMMENT_KINDS),
+                ItemRow.handled.is_(False),
+            )
+            .order_by(ItemRow.id)
+        )
+    )
+    if not items:
+        return False
+    comments = [
+        CommentRef(
+            item_id=str(item.id),
+            author=item.originator,
+            body=item.body,
+            url=item.url,
+            path=item.path,
+            line=item.line,
+        )
+        for item in items
+    ]
+    manager.start_step(
+        db, "execute", project_id_of(task), task.id, StepInput(comments=comments)
+    )
+    manager.submit(
+        db,
+        ItemsMarkHandledRequested(item_ids=[item.id for item in items]),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
+    return True
+
+
+def _withdraw_held_merge(
+    manager: Manager, db: Session, task: TaskRow, reason: str
+) -> bool:
+    """Withdraw the Task's held merge Request and clear its Note; return if any."""
+    held = manager.withdraw_held(
+        db, reason, task_id=task.id, request_type=PrMergeRequested.__name__
+    )
+    for request in held:
+        if request.note_id is None:
+            msg = f"held Request {request.id} has no Note"
+            raise ValueError(msg)
+        manager.clear_note(db, request.note_id, reason)
+    return bool(held)
+
+
+def _comment_arrived(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Take the PR back from its merge gate and execute the comments when free.
+
+    Comments wait while a Step of the Task is pending or active, or while the
+    Task is blocked for another reason; they are picked up before the next merge.
+    An execute started while another Step of the Project runs waits its turn in
+    the Session runner.
+    """
+    if _withdraw_held_merge(manager, db, task, COMMENTS_ARRIVED):
+        manager.unblock_if_blocked(db, task.id)
+    running = db.scalars(
+        select(StepRow.id).where(
+            StepRow.task_id == task.id,
+            StepRow.state.in_(("pending", "active")),
+        )
+    ).first()
+    if running is None and task.state == "active":
+        execute_with_comments(manager, db, task)
+
+
+def complete_merged(
+    manager: Manager, db: Session, task: TaskRow, number: int, *, touched_core: bool
+) -> None:
+    """Complete a Task whose PR merged; report it, and offer a restart for Core.
+
+    A Task the owner abandoned while its merge was in flight stays abandoned,
+    but the PR did merge, so the Notes are still raised.
+    """
+    if task.state not in schedule.CLOSED_TASK_STATES:
+        manager.submit(
+            db,
+            TaskCompleteRequested(task_id=task.id),
+            project_id=task.project_id,
+            task_id=task.id,
+        )
+    manager.note(
+        db,
+        info_note(
+            f"Merged: {task.title}",
+            f"PR #{number} was merged.",
+            project_id=task.project_id,
+            task_id=task.id,
+        ),
+    )
+    if touched_core:
+        manager.note(db, restart_note(task, _running_sessions(db)))
+
+
+def _running_sessions(db: Session) -> list[str]:
+    """Describe each running Session, of any app, by its Step and Task or Project."""
+    steps = db.scalars(
+        select(StepRow)
+        .join(SessionRow, SessionRow.step_id == StepRow.id)
+        .where(SessionRow.state == "running")
+        .order_by(SessionRow.id)
+    )
+    described = []
+    for step in steps:
+        if step.task_id is not None:
+            subject = f"Task {db.get_one(TaskRow, step.task_id).title!r}"
+        else:
+            # `StepStartRequested` requires a project_id or a task_id.
+            project_id = cast("int", step.project_id)
+            subject = f"Project {db.get_one(ProjectRow, project_id).title!r}"
+        described.append(f"{step.kind} Step {step.id} ({subject})")
+    return described
+
+
+def _pr_merged(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Complete a Task whose PR the owner merged on GitHub, as a Core merge would.
+
+    If GitHub fails reading the PR's files, a PR in Core's repo is taken to
+    have touched Core, so the owner is offered a restart.
+    """
+    _withdraw_held_merge(manager, db, task, "PR merged on GitHub")
+    repo = _repo(db, task)
+    number = _pr_number(db, task)
+    try:
+        _, touched_core = _touches(manager, repo, number)
+    except GitHubError:
+        logger.exception("reading the files of %s#%d failed", repo, number)
+        touched_core = repo == manager.services.config.core_repo
+    complete_merged(manager, db, task, number, touched_core=touched_core)
+
+
+def _pr_closed(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Abandon a Task whose PR was closed on GitHub, and tell the owner.
+
+    The owner didn't choose this in the inbox, so an Info Note says so.
+    """
+    if not manager.abandon_task(db, task.id, PR_CLOSED):
+        return
+    manager.note(
+        db,
+        info_note(
+            f"Task abandoned: {task.title}",
+            PR_CLOSED,
+            project_id=task.project_id,
+            task_id=task.id,
+        ),
+    )
+
+
+def close_open_pr(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Close the Task's PR on GitHub if it is open there."""
+    dev_task = db.get_one(DevTaskRow, task.id)
+    if dev_task.pr_state != "open":
+        return
+    manager.submit(
+        db,
+        PrCloseRequested(repo=_repo(db, task), pr_number=_pr_number(db, task)),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
+
+
+def close_failed(
+    manager: Manager, db: Session, fact: FactRow, failed: PrCloseFailed
+) -> None:
+    """Tell the owner a PR of an abandoned Task is still open on GitHub."""
+    manager.note(
+        db,
+        info_note(
+            f"Closing PR #{failed.pr_number} failed",
+            f"Closing {failed.repo}#{failed.pr_number} on GitHub failed:\n\n"
+            f"{failed.error}\n\nClose it on GitHub.",
+            project_id=fact.project_id,
+            task_id=fact.task_id,
+        ),
+    )
+
+
+def item_arrived(
+    manager: Manager, db: Session, fact: FactRow, item: ItemArrived
+) -> None:
+    """React to an unhandled item on a started Task's PR."""
+    if item.task_id is None:
+        msg = f"item {fact.id} names no Task"
+        raise ValueError(msg)
+    task = db.get_one(TaskRow, item.task_id)
+    if item.handled or task.state not in STARTED_TASK_STATES:
+        return
+    match item.kind:
+        case "pr_merged":
+            _pr_merged(manager, db, task)
+        case "pr_closed":
+            _pr_closed(manager, db, task)
+        case _:
+            _comment_arrived(manager, db, task)

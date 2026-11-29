@@ -1,0 +1,168 @@
+from github_support import open_pr
+from manager_support import REPO, execute_done
+
+from core.sources import ItemArrived, ItemBatch, RawItem, ReadResult
+from core.tools.github import GitHubError
+from development.github_reader import GitHubReader, read_pr
+
+
+def opened(dev, branch="b"):
+    return open_pr(
+        dev.github,
+        dev.services.github,
+        REPO,
+        dev.tmp_path / f"wt-{branch}",
+        branch,
+        {"x": "x"},
+    )
+
+
+def test_read_pr_comments_as_is(dev):
+    number = opened(dev)
+    dev.github.add_comment(REPO, number, "alice", "looks odd")
+    dev.github.add_comment(
+        REPO, number, "bob", "rename", "review_comment", path="x", line=3
+    )
+
+    items = read_pr(dev.services.github, REPO, number)
+
+    assert [(i.kind, i.originator, i.verified, i.body) for i in items] == [
+        ("pr_comment", "alice", True, "looks odd"),
+        ("review_comment", "bob", True, "rename"),
+    ]
+    assert (items[1].path, items[1].line) == ("x", 3)
+    assert items[0].external_id.startswith("issue-comment:")
+
+
+def test_read_pr_merged_state_item(dev):
+    number = opened(dev)
+    dev.github.merge_on_github(REPO, number, "carol")
+
+    (item,) = read_pr(dev.services.github, REPO, number)
+
+    assert isinstance(item, RawItem)
+    assert (item.kind, item.originator, item.verified) == ("pr_merged", "carol", True)
+    assert item.external_id == f"{REPO}#{number}:merged"
+
+
+def test_read_pr_merged_without_merger_is_unknown(dev):
+    number = opened(dev)
+    dev.github.merge_on_github(REPO, number, None)
+
+    (item,) = read_pr(dev.services.github, REPO, number)
+
+    assert (item.kind, item.originator, item.verified) == (
+        "pr_merged",
+        "unknown",
+        False,
+    )
+
+
+def test_read_pr_closed_state_item(dev):
+    number = opened(dev)
+    dev.github.close_on_github(REPO, number)
+
+    (item,) = read_pr(dev.services.github, REPO, number)
+
+    assert item.kind == "pr_closed"
+    assert item.external_id == f"{REPO}#{number}:closed"
+    assert not item.verified
+
+
+def test_read_pr_open_without_comments(dev):
+    assert read_pr(dev.services.github, REPO, opened(dev)) == []
+
+
+def test_due_while_an_open_task_has_an_open_pr(dev):
+    reader = GitHubReader()
+    task_id = dev.task_executing()
+    with dev.tx() as db:
+        assert reader.channel == "github"
+        assert not reader.due(db)
+
+    number = dev.open_pr(task_id, {"docs/one.md": "one\n"})
+    dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
+    dev.drive()
+
+    with dev.tx() as db:
+        assert reader.due(db)
+
+
+def test_read_returns_a_batch_per_open_pr(dev):
+    task_id, number = dev.task_validating()
+    project_id = dev.task(task_id).project_id
+    dev.github.add_comment(REPO, number, "alice", "hi")
+
+    with dev.tx() as db:
+        result = GitHubReader().read(db, dev.services)
+
+    assert result.errors == []
+    (batch,) = result.batches
+    assert isinstance(batch, ItemBatch)
+    assert (batch.app, batch.project_id, batch.task_id) == (
+        "development",
+        project_id,
+        task_id,
+    )
+    assert [item.body for item in batch.items] == ["hi"]
+
+
+def test_read_reports_a_pr_github_fails_to_read(dev, monkeypatch):
+    _, number = dev.task_validating()
+    dev.github.add_comment(REPO, number, "alice", "later")
+
+    def github_down(*_args):
+        msg = "gh: HTTP 502"
+        raise GitHubError(msg)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dev.services.github, "pr_comments", github_down)
+        with dev.tx() as db:
+            result = GitHubReader().read(db, dev.services)
+    assert result == ReadResult(batches=[], errors=[f"{REPO}#{number}: gh: HTTP 502"])
+    with dev.tx() as db:
+        (batch,) = GitHubReader().read(db, dev.services).batches
+    assert [item.body for item in batch.items] == ["later"]
+
+
+def test_sweep_reads_the_other_prs_when_one_fails(dev, monkeypatch):
+    _, failing = dev.task_validating()
+    other_task_id, other = dev.task_validating()
+    dev.github.add_comment(REPO, failing, "alice", "lost for now")
+    dev.github.add_comment(REPO, other, "alice", "arrives")
+    pr_comments = dev.services.github.pr_comments
+
+    def flaky(repo, number):
+        if number == failing:
+            msg = "gh: HTTP 502"
+            raise GitHubError(msg)
+        return pr_comments(repo, number)
+
+    monkeypatch.setattr(dev.services.github, "pr_comments", flaky)
+
+    dev.sweep()
+
+    items = dev.payloads("ItemArrived")
+    assert [(item.task_id, item.body) for item in items] == [(other_task_id, "arrives")]
+    health = dev.services.sweep_health
+    assert health.last_error == f"{REPO}#{failing}: gh: HTTP 502"
+    assert health.last_ok_at is None
+
+
+def test_sweep_records_github_items_with_trust(dev):
+    task_id, number = dev.task_validating()
+    dev.github.add_comment(REPO, number, "robbie-sp", "owner says")
+    dev.github.add_comment(REPO, number, "stranger", "stranger says")
+
+    dev.sweep()
+
+    (owner_row, owner), (_, stranger) = dev.facts("ItemArrived")
+    assert isinstance(owner, ItemArrived)
+    assert isinstance(stranger, ItemArrived)
+    assert (owner.channel, owner.kind, owner.task_id) == (
+        "github",
+        "pr_comment",
+        task_id,
+    )
+    assert (owner.trust_level, stranger.trust_level) == ("internal", "unknown")
+    assert (owner_row.app, owner_row.task_id) == ("development", task_id)

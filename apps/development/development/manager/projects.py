@@ -1,0 +1,217 @@
+"""Reactions at the Project level: owner Notes, Project plan Steps, abandonment."""
+
+from typing import TYPE_CHECKING
+
+from pydantic import JsonValue  # noqa: TC002 (annotation of a runtime signature)
+from sqlalchemy import select
+
+from core.history import FactRow
+from core.inbox import NoteClearRequested, NoteForwarded, NoteRaised, NoteRow
+from core.work import (
+    ProjectAbandoned,
+    ProjectCompleted,
+    ProjectCreateRequested,
+    ProjectPlanChangeRequested,
+    ProjectRow,
+    StepRow,
+    TaskCreateRequested,
+)
+from development.context import design_doc_dir
+from development.manager.notes import empty_breakdown_note, info_note
+from development.manager.schedule import AWAITING_ANSWER_KINDS
+from development.models import (
+    DevProjectRow,
+    DevProjectSubject,
+    OwnerNoteSubject,
+    project_id_of,
+)
+from development.outcomes import ProjectPlanOutcome
+from development.slug import slugify
+from development.steps import StepInput
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from development.manager.manager import Manager
+
+TITLE_MAX = 80
+PROJECT_COMPLETED = "Project complete"
+CLEANUP_TITLE = "Clean up design documents"
+
+
+def _unique_slug(db: Session, title: str, note_id: int) -> str:
+    base = slugify(title, f"project-{note_id}")
+    taken = set(db.scalars(select(DevProjectRow.slug)))
+    slug, suffix = base, 2
+    while slug in taken:
+        slug, suffix = f"{base}-{suffix}", suffix + 1
+    return slug
+
+
+def _create_project(
+    manager: Manager, db: Session, note_id: int, repo: str, text: str
+) -> int:
+    """Create a Project from an owner Note's text, with its closing cleanup Task.
+
+    Return the Project's id.
+    """
+    title = text.strip().splitlines()[0][:TITLE_MAX].strip()
+    slug = _unique_slug(db, title, note_id)
+    subject = DevProjectSubject(
+        repo=repo, base_branch=manager.config.base_branch, slug=slug
+    )
+    manager.submit(
+        db,
+        ProjectCreateRequested(
+            title=title,
+            goal=text,
+            subject=subject.model_dump(),
+            owner_note_id=note_id,
+        ),
+    )
+    project_id = db.scalars(
+        select(DevProjectRow.project_id).where(DevProjectRow.slug == slug)
+    ).one()
+    manager.submit(
+        db,
+        TaskCreateRequested(
+            project_id=project_id,
+            task_type="cleanup",
+            title=CLEANUP_TITLE,
+            description=(
+                f"Delete {design_doc_dir(slug)} after moving what must last "
+                "into code or long-lived documents."
+            ),
+            closing=True,
+        ),
+        project_id=project_id,
+    )
+    return project_id
+
+
+def _clear_note(
+    manager: Manager, db: Session, note_id: int, project_id: int, reason: str
+) -> None:
+    manager.submit(
+        db,
+        NoteClearRequested(
+            note_id=note_id, reason=reason, link=f"#/projects/{project_id}"
+        ),
+        project_id=project_id,
+    )
+
+
+def project_note(
+    manager: Manager, db: Session, _fact: FactRow, raised: NoteRaised
+) -> None:
+    """Start a plan Step to revisit the plan of the Project an owner's Note is about."""
+    if raised.target_project_id is None:
+        msg = f"Note {raised.note_id} is about no Project"
+        raise ValueError(msg)
+    project_id = raised.target_project_id
+    inp = StepInput(owner_text=raised.body_md, owner_asked=True)
+    manager.start_step(db, "plan", project_id, None, inp)
+    _clear_note(manager, db, raised.note_id, project_id, "Project plan Step started")
+
+
+def forwarded_note(
+    manager: Manager, db: Session, _fact: FactRow, forwarded: NoteForwarded
+) -> None:
+    """Create a Project for the repo the forwarded owner Note's `subject` names.
+
+    The Note's text is the Project's goal; the new Project's plan Step breaks it
+    down. The Note is cleared with a link to the Project.
+    """
+    raised = NoteRaised.model_validate(
+        db.scalars(
+            select(FactRow.payload).where(
+                FactRow.type == "NoteRaised", FactRow.request_id == forwarded.note_id
+            )
+        ).one()
+    )
+    repo = OwnerNoteSubject.model_validate(raised.subject).repo
+    project_id = _create_project(manager, db, raised.note_id, repo, raised.body_md)
+    inp = StepInput(owner_text=raised.body_md, breakdown=True)
+    manager.start_step(db, "plan", project_id, None, inp)
+    _clear_note(manager, db, raised.note_id, project_id, "Project created")
+
+
+def start_project_plan(manager: Manager, db: Session, project_id: int) -> None:
+    """Start a Project plan Step to revisit the plan."""
+    manager.start_step(db, "plan", project_id, None, StepInput())
+
+
+def project_plan_done(
+    manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
+) -> None:
+    """Submit a Project plan Step's proposed change at its gate.
+
+    An empty change submits nothing: a new Project's breakdown asks the owner
+    to retry or abandon, and a plan Step the owner asked for says so.
+    """
+    outcome = ProjectPlanOutcome.model_validate(result)
+    if outcome.plan_change is None:
+        msg = f"done Project plan Step {step.id} has no plan_change"
+        raise ValueError(msg)
+    inp = StepInput.from_json(step.input)
+    if outcome.plan_change.is_empty:
+        project = db.get_one(ProjectRow, step.project_id)
+        if inp.breakdown:
+            manager.note(db, empty_breakdown_note(project, step.id, outcome.summary))
+        elif inp.owner_asked:
+            manager.note(
+                db,
+                info_note(
+                    f"No plan change: {project.title}",
+                    outcome.summary,
+                    project_id=project.id,
+                ),
+            )
+        return
+    manager.submit(
+        db,
+        ProjectPlanChangeRequested(
+            project_id=project_id_of(step),
+            step_id=step.id,
+            change=outcome.plan_change.to_core(),
+            summary=outcome.summary,
+            breakdown=inp.breakdown,
+        ),
+        project_id=step.project_id,
+        step_id=step.id,
+    )
+
+
+def project_abandoned(
+    manager: Manager, db: Session, _fact: FactRow, abandoned: ProjectAbandoned
+) -> None:
+    """Clear the Project's open Notes and withdraw its held Requests."""
+    manager.withdraw_held(db, "Project abandoned", project_id=abandoned.project_id)
+    manager.clear_open_notes(db, "Project abandoned", project_id=abandoned.project_id)
+
+
+def project_completed(
+    manager: Manager, db: Session, _fact: FactRow, completed: ProjectCompleted
+) -> None:
+    """Withdraw the Project's held Requests; clear Notes whose answer is moot.
+
+    Those are the withdrawn Requests' Review Notes and the steer and decide
+    Notes about a Step. Info Notes and the restart Decide Note stay open: they
+    still matter after the Project ends.
+    """
+    project_id = completed.project_id
+    manager.withdraw_held(db, PROJECT_COMPLETED, project_id=project_id)
+    open_notes = db.scalars(
+        select(NoteRow)
+        .where(
+            NoteRow.state == "open",
+            NoteRow.raised_by == manager.name,
+            NoteRow.project_id == project_id,
+        )
+        .order_by(NoteRow.id)
+    )
+    for note in list(open_notes):
+        if note.kind == "review" or (
+            note.kind in AWAITING_ANSWER_KINDS and "step_id" in note.provenance
+        ):
+            manager.clear_note(db, note.id, PROJECT_COMPLETED)

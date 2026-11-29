@@ -1,0 +1,20 @@
+[Unit]
+Description=Robot Core
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
+OnFailure=robot-core-rollback.service
+
+[Service]
+WorkingDirectory=%h/robot-core
+ExecStart=%h/.local/bin/uv run --frozen python -m core
+Restart=always
+RestartMode=direct
+RestartSec=2
+SuccessExitStatus=75
+EnvironmentFile=-%h/.config/robot/env
+Environment=PATH=%h/.local/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin
+
+[Install]
+WantedBy=default.target

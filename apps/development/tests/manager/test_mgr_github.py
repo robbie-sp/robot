@@ -1,0 +1,215 @@
+from manager_support import REPO, plan_done
+
+from core.history import FactContext, append
+from core.sources import ItemArrived
+from core.tools.github import GitHubError, PrCloseFailed, PrCloseRequested
+from core.work import (
+    ProjectAbandonRequested,
+    TaskAbandonRequested,
+    TaskCompleteRequested,
+)
+from development.models import DevTaskRow
+from development.steps import StepInput
+
+
+def test_comment_clears_review_and_reruns_execute(dev):
+    t = dev.task_at_merge_gate()
+    note = dev.open_note(task_id=t.id, kind="review")
+
+    dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
+    dev.sweep()
+    dev.drive()
+
+    assert dev.note(note.id).state == "cleared"
+    assert dev.note(note.id).body_md == note.body_md
+    assert dev.request(note.request_id).state == "withdrawn"
+    assert dev.task(t.id).state == "active"
+    step = dev.latest_step(t.id)
+    assert step.kind == "execute"
+    assert step.state == "pending"
+    (comment,) = StepInput.from_json(step.input).comments
+    assert comment.body == "rename foo"
+    assert dev.item(int(comment.item_id)).handled
+    (cleared,) = [p for p in dev.payloads("NoteCleared") if p.note_id == note.id]
+    assert cleared.reason == "PR comments arrived"
+
+
+def test_comment_during_session_waits(dev):
+    task_id, number = dev.task_validating()
+    step = dev.latest_step(task_id)
+    dev.activate_step(step.id)
+
+    dev.github.add_comment(REPO, number, "stranger", "nit")
+    dev.sweep()
+    dev.drive()
+
+    assert dev.latest_step(task_id).id == step.id
+    ((item_row, _),) = dev.facts("ItemArrived")
+    assert not dev.item(item_row.id).handled
+
+
+def test_self_echo_comment_causes_no_work(dev):
+    t = dev.task_at_merge_gate()
+    note = dev.open_note(task_id=t.id, kind="review")
+
+    dev.github.add_comment(
+        t.repo, t.pr_number, "robbie-sp", "done <!-- robot-agent -->"
+    )
+    dev.sweep()
+    dev.drive()
+
+    assert dev.note(note.id).state == "open"
+    assert dev.latest_step(t.id).kind == "validate"
+
+
+def test_merged_on_github_completes_task(dev):
+    t = dev.task_at_merge_gate({"apps/development/x.py": "x = 1\n"})
+    note = dev.open_note(task_id=t.id, kind="review")
+
+    dev.github.merge_on_github(t.repo, t.pr_number, "robbie-sp")
+    dev.sweep()
+    dev.drive()
+
+    assert dev.request(note.request_id).state == "withdrawn"
+    assert dev.note(note.id).state == "cleared"
+    assert dev.task(t.id).state == "done"
+    (request,) = dev.payloads("TaskCompleteRequested")
+    assert request == TaskCompleteRequested(task_id=t.id)
+    (merged,) = [n for n in dev.notes(kind="info") if n.title == "Merged: One"]
+    assert f"PR #{t.pr_number} was merged." in merged.body_md
+    restart = dev.open_note(kind="decide")
+    assert restart.title.startswith("Core changed")
+
+
+def test_merged_item_after_core_merge_ignored(dev):
+    t = dev.task_at_merge_gate()
+    dev.answer(dev.open_note(task_id=t.id, kind="review").id, "approve")
+    dev.drive()
+    assert dev.task(t.id).state == "done"
+    completions = len(dev.payloads("TaskCompleteRequested"))
+    before = dev.last_fact_id()
+
+    with dev.tx() as db:
+        append(
+            db,
+            ItemArrived(
+                channel="github",
+                kind="pr_merged",
+                external_id=f"{REPO}#{t.pr_number}:merged",
+                project_id=t.project_id,
+                task_id=t.id,
+                originator="robbie-sp",
+                verified=True,
+                trust_level="internal",
+                body="Merged by robbie-sp.",
+                url="u",
+                path=None,
+                line=None,
+                handled=False,
+            ),
+            FactContext(
+                principal="core:sources",
+                app="development",
+                project_id=t.project_id,
+                task_id=t.id,
+            ),
+        )
+    dev.drive()
+
+    assert len(dev.payloads("TaskCompleteRequested")) == completions
+    assert dev.last_fact_id() == before + 1
+
+
+def test_closed_on_github_abandons(dev):
+    t = dev.task_at_merge_gate()
+    note = dev.open_note(task_id=t.id, kind="review")
+
+    dev.github.close_on_github(t.repo, t.pr_number)
+    dev.sweep()
+    dev.drive()
+
+    assert dev.task(t.id).state == "abandoned"
+    (request,) = dev.payloads("TaskAbandonRequested")
+    assert request == TaskAbandonRequested(task_id=t.id, reason="PR closed on GitHub")
+    assert dev.note(note.id).state == "cleared"
+    assert dev.request(note.request_id).state == "withdrawn"
+    (info,) = dev.notes(kind="info")
+    assert (info.title, info.state) == ("Task abandoned: One", "open")
+    assert "PR closed on GitHub" in info.body_md
+    step = dev.latest_project_step(t.project_id)
+    assert (step.kind, step.state) == ("plan", "pending")
+
+
+def test_comment_during_project_plan_step_reruns_execute(dev):
+    t = dev.task_at_merge_gate()
+    dev.raise_note("What next?", project_id=t.project_id)
+    dev.drive()
+    plan = dev.latest_project_step(t.project_id)
+    dev.activate_step(plan.id)
+
+    dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
+    dev.sweep()
+    dev.drive()
+    dev.finish_step(plan.id, plan_done())
+    dev.drive()
+
+    assert dev.task(t.id).state == "active"
+    step = dev.latest_step(t.id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    (comment,) = StepInput.from_json(step.input).comments
+    assert comment.body == "rename foo"
+
+
+def test_abandoning_a_task_with_open_pr_closes_it(dev):
+    t = dev.task_at_merge_gate()
+
+    dev.answer(dev.open_note(task_id=t.id, kind="review").id, "abandon_task")
+    dev.drive()
+
+    assert dev.task(t.id).state == "abandoned"
+    ((row, request),) = dev.facts("PrCloseRequested")
+    assert request == PrCloseRequested(repo=REPO, pr_number=t.pr_number)
+    assert (row.project_id, row.task_id) == (t.project_id, t.id)
+    assert dev.github.pr(REPO, t.pr_number)["state"] == "closed"
+    assert dev.get(DevTaskRow, t.id).pr_state == "closed"
+
+
+def test_abandoning_by_plan_change_or_project_closes_prs(dev):
+    t = dev.task_at_merge_gate()
+
+    dev.owner(ProjectAbandonRequested(project_id=t.project_id, reason="stop"))
+    dev.drive()
+
+    (request,) = dev.payloads("PrCloseRequested")
+    assert request == PrCloseRequested(repo=REPO, pr_number=t.pr_number)
+    assert dev.github.pr(REPO, t.pr_number)["state"] == "closed"
+
+
+def test_abandoning_a_task_without_pr_closes_nothing(dev):
+    project_id = dev.project_with_tasks("One")
+    (one,) = dev.build_tasks(project_id)
+
+    dev.owner(TaskAbandonRequested(task_id=one.id, reason="Not needed"))
+    dev.drive()
+
+    assert dev.payloads("PrCloseRequested") == []
+
+
+def test_close_failure_raises_info_note(dev, monkeypatch):
+    t = dev.task_at_merge_gate()
+
+    def github_down(*_args):
+        msg = "gh: HTTP 502 Bad Gateway"
+        raise GitHubError(msg)
+
+    monkeypatch.setattr(dev.services.github, "pr_close", github_down)
+    dev.answer(dev.open_note(task_id=t.id, kind="review").id, "abandon_task")
+    dev.drive()
+
+    assert dev.runner.stopped == {}
+    assert dev.task(t.id).state == "abandoned"
+    (failed,) = dev.payloads("PrCloseFailed")
+    assert isinstance(failed, PrCloseFailed)
+    info = dev.open_note(kind="info", task_id=t.id)
+    assert info.title == f"Closing PR #{t.pr_number} failed"
+    assert "HTTP 502" in info.body_md

@@ -1,0 +1,76 @@
+from typing import TYPE_CHECKING, Literal, Protocol
+
+from pydantic import BaseModel
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+class GitHubError(Exception):
+    """A `gh` or `git` command failed."""
+
+
+class PrState(BaseModel):
+    """A pull request as GitHub reports it."""
+
+    number: int
+    url: str
+    state: Literal["open", "merged", "closed"]
+    head_ref: str
+    base_ref: str
+    merged_by: str | None
+
+
+class RemoteComment(BaseModel):
+    """A comment or review on a pull request, as GitHub holds it."""
+
+    external_id: str
+    kind: Literal["pr_comment", "review_comment", "review"]
+    author: str
+    body: str
+    url: str
+    path: str | None
+    line: int | None
+
+
+class GitHubTool(Protocol):
+    """The Tool over GitHub: local clones and worktrees, and pull requests."""
+
+    def ensure_clone(self, repo: str) -> Path:
+        """Clone `repo` if it is not cloned yet; return the clone's path."""
+        ...
+
+    def fetch(self, repo: str) -> None:
+        """Fetch `repo`'s clone from origin."""
+        ...
+
+    def ensure_worktree(
+        self, repo: str, path: Path, branch: str | None, base: str
+    ) -> None:
+        """Make `path` a worktree of `repo` on `branch`, or detached at `origin/base`.
+
+        With `branch=None` the worktree is detached and hard-reset to
+        `origin/<base>`. An existing branch is checked out; a new one is created
+        from `origin/<base>` and left for the agent's first `push -u`.
+        """
+        ...
+
+    def pr_view(self, repo: str, number: int) -> PrState:
+        """Return pull request `number` of `repo`."""
+        ...
+
+    def pr_files(self, repo: str, number: int) -> list[str]:
+        """Return the paths pull request `number` changes, renames' old paths too."""
+        ...
+
+    def pr_merge(self, repo: str, number: int, method: str) -> None:
+        """Merge pull request `number` by `method` and delete its branch."""
+        ...
+
+    def pr_close(self, repo: str, number: int) -> None:
+        """Close pull request `number` of `repo`."""
+        ...
+
+    def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
+        """Return the comments, review comments and reviews of a pull request."""
+        ...

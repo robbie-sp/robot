@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The one check script. Exits non-zero on the first failure.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+uv run ruff check .
+uv run ruff format --check .
+uv run pyrefly check
+uv run pytest -q
+
+uv run python -m core migrations-check
+
+if [ -d platform/ui ]; then
+    (cd platform/ui && npm ci --silent && npm run check)
+else
+    echo "UI check: skipped (platform/ui does not exist yet)"
+fi

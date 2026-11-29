@@ -1,0 +1,200 @@
+"""Reactions to Policy and the owner deciding the Manager's gated Requests."""
+
+from typing import TYPE_CHECKING
+
+from sqlalchemy import select
+
+from core.history import FactRow, payload_of
+from core.route import (
+    Request,
+    RequestAllowed,
+    RequestApproved,
+    RequestDeclined,
+    RequestHeld,
+)
+from core.tools.github import PrMergeRequested
+from core.work import (
+    ProjectPlanChangeRequested,
+    ProjectRow,
+    StepAcceptRequested,
+    StepRow,
+    TaskRow,
+)
+from development.manager import schedule
+from development.manager.notes import (
+    info_note,
+    pr_note,
+    project_plan_note,
+    task_plan_note,
+)
+from development.models import DevTaskRow, project_id_of
+from development.steps import StepInput
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from core.inbox import NoteRaiseRequested
+    from development.manager.manager import Manager
+
+type TaskGated = StepAcceptRequested | PrMergeRequested
+
+
+def _request(db: Session, request_id: int) -> tuple[FactRow, Request]:
+    row = db.get_one(FactRow, request_id)
+    request = payload_of(row)
+    if not isinstance(request, Request):
+        msg = f"Fact {request_id} is a {row.type}, not a Request"
+        raise TypeError(msg)
+    return row, request
+
+
+def _task_gated(request: Request) -> TaskGated:
+    if not isinstance(request, StepAcceptRequested | PrMergeRequested):
+        msg = f"{type(request).__name__} is not held at a Task gate"
+        raise TypeError(msg)
+    return request
+
+
+def _gated_task_id(row: FactRow) -> int:
+    """Return the Task a Task-gated Request is about, named by its context."""
+    if row.task_id is None:
+        msg = f"Request {row.id} names no Task"
+        raise ValueError(msg)
+    return row.task_id
+
+
+def _review_note(db: Session, request_id: int, request: Request) -> NoteRaiseRequested:
+    match request:
+        case ProjectPlanChangeRequested():
+            project = db.get_one(ProjectRow, request.project_id)
+            tasks = list(
+                db.scalars(select(TaskRow).where(TaskRow.project_id == project.id))
+            )
+            return project_plan_note(project, tasks, request_id, request)
+        case StepAcceptRequested():
+            step = db.get_one(StepRow, request.step_id)
+            task = db.get_one(TaskRow, step.task_id)
+            return task_plan_note(task, step, request_id, request)
+        case PrMergeRequested():
+            task = db.get_one(TaskRow, _gated_task_id(db.get_one(FactRow, request_id)))
+            return pr_note(task, db.get_one(DevTaskRow, task.id), request_id, request)
+        case _:
+            msg = f"no Review Note for {type(request).__name__}"
+            raise TypeError(msg)
+
+
+def request_held(
+    manager: Manager, db: Session, _fact: FactRow, held: RequestHeld
+) -> None:
+    """Raise the gate's Review Note; a Task gate also blocks the Task on the owner.
+
+    Ignored once the gated Step's Task is closed or its Project inactive: the
+    Manager can read this Fact after the owner abandoned them.
+    """
+    row, request = _request(db, held.request_id)
+    if not schedule.step_is_live(db, db.get_one(StepRow, row.step_id)):
+        return
+    manager.note(db, _review_note(db, held.request_id, request))
+    if isinstance(request, ProjectPlanChangeRequested):
+        return
+    _task_gated(request)
+    task = db.get_one(TaskRow, _gated_task_id(row))
+    manager.block(db, task, f"awaiting approval: {held.gate}")
+
+
+def _reported_note(
+    db: Session, row: FactRow, request: Request, gate: str
+) -> NoteRaiseRequested:
+    footer = f"\n\nDone without asking: `{gate}` is at act and report."
+    if isinstance(request, ProjectPlanChangeRequested):
+        project = db.get_one(ProjectRow, request.project_id)
+        return info_note(
+            f"Plan changed: {project.title}",
+            request.summary + footer,
+            project_id=project.id,
+        )
+    gated = _task_gated(request)
+    task = db.get_one(TaskRow, _gated_task_id(row))
+    title = (
+        f"Task plan accepted: {task.title}"
+        if isinstance(gated, StepAcceptRequested)
+        else f"Merging: {task.title}"
+    )
+    return info_note(
+        title, gated.summary + footer, project_id=task.project_id, task_id=task.id
+    )
+
+
+def request_allowed(
+    manager: Manager, db: Session, _fact: FactRow, allowed: RequestAllowed
+) -> None:
+    """Tell the owner a gate at `act_and_report` let a Request through."""
+    if allowed.level != "act_and_report" or allowed.gate is None:
+        return
+    row, request = _request(db, allowed.request_id)
+    manager.note(db, _reported_note(db, row, request, allowed.gate))
+
+
+def request_approved(
+    manager: Manager, db: Session, _fact: FactRow, approved: RequestApproved
+) -> None:
+    """Unblock a Task held at its plan gate.
+
+    An approved merge leaves its Task blocked: `PrMerged` completes it, and
+    `PrMergeFailed` unblocks it to execute again.
+    """
+    row, request = _request(db, approved.request_id)
+    if isinstance(request, ProjectPlanChangeRequested | PrMergeRequested):
+        return
+    _task_gated(request)
+    manager.unblock_if_blocked(db, _gated_task_id(row))
+
+
+def _request_changes(
+    manager: Manager, db: Session, row: FactRow, request: Request, feedback: str
+) -> None:
+    """Rerun the work the owner wants changed, with the owner's feedback.
+
+    Changes to a PR go to an execute Step; changes to a plan rerun its plan Step,
+    keeping that Step's input.
+    """
+    if isinstance(request, PrMergeRequested):
+        task = db.get_one(TaskRow, _gated_task_id(row))
+        manager.unblock_if_blocked(db, task.id)
+        manager.start_step(
+            db, "execute", project_id_of(task), task.id, StepInput(feedback=feedback)
+        )
+        return
+    held = db.get_one(StepRow, row.step_id)
+    if held.task_id is not None:
+        manager.unblock_if_blocked(db, held.task_id)
+    inp = StepInput.from_json(held.input).model_copy(update={"feedback": feedback})
+    manager.rerun_step(db, held, inp)
+
+
+def request_declined(
+    manager: Manager, db: Session, _fact: FactRow, declined: RequestDeclined
+) -> None:
+    """Act on the owner's other responses to a Review Note."""
+    row, request = _request(db, declined.request_id)
+    match declined.response:
+        case "request_changes":
+            if declined.text is None:
+                msg = f"request_changes on Request {row.id} has no text"
+                raise ValueError(msg)
+            _request_changes(manager, db, row, request, declined.text)
+        case "decline":
+            return
+        case "abandon_task":
+            gated = _task_gated(request)
+            manager.abandon_task(
+                db, _gated_task_id(row), f"Owner abandoned the Task at {gated.gate()}"
+            )
+        case "abandon_project":
+            if row.project_id is None:
+                msg = f"Request {row.id} names no Project"
+                raise ValueError(msg)
+            manager.abandon_project(db, row.project_id, "Owner abandoned the Project")
+        case response:
+            msg = f"unknown response {response!r} to Request {row.id}"
+            raise ValueError(msg)

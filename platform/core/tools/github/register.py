@@ -1,0 +1,122 @@
+from typing import TYPE_CHECKING
+
+from core.history import FactRow, append, ctx_of
+from core.tools.github.facts import (
+    PrClosed,
+    PrCloseFailed,
+    PrCloseRequested,
+    PrMerged,
+    PrMergeFailed,
+    PrMergeRequested,
+)
+from core.tools.github.tool import GitHubError, GitHubTool
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from core.route import Handler, Request, Router, Validator
+
+GITHUB_PRINCIPAL = "core:tools"
+
+
+def touches(repo: str, core_repo: str, files: list[str]) -> tuple[bool, bool]:
+    """Return whether the files touch `platform/`, and whether they touch Core.
+
+    Only `core_repo` holds Core, so any other repo touches neither. GitHub repo
+    names are case-insensitive, and so is the comparison.
+    """
+    if repo.lower() != core_repo.lower():
+        return (False, False)
+    platform = any(file.startswith("platform/") for file in files)
+    return (platform, platform or any(file.startswith("apps/") for file in files))
+
+
+def _expect[R: Request](request: Request, request_type: type[R]) -> R:
+    if not isinstance(request, request_type):
+        msg = f"expected {request_type.__name__}, got {type(request).__name__}"
+        raise TypeError(msg)
+    return request
+
+
+def _make_merge_check(tool: GitHubTool, core_repo: str) -> Validator:
+    """Set a merge Request's `touches_*` flags from the PR's files on GitHub.
+
+    The gate is Core's to derive, so whatever the requester sent is overwritten.
+    """
+
+    def check(_db: Session, request: Request) -> Request:
+        merge = _expect(request, PrMergeRequested)
+        files = tool.pr_files(merge.repo, merge.pr_number)
+        touches_platform, touches_core = touches(merge.repo, core_repo, files)
+        return merge.model_copy(
+            update={"touches_platform": touches_platform, "touches_core": touches_core}
+        )
+
+    return check
+
+
+def _make_merge_handler(tool: GitHubTool, merge_method: str) -> Handler:
+    """Merge the PR; the Facts take their context from the Request."""
+
+    def merge(db: Session, row: FactRow, request: Request) -> None:
+        merge = _expect(request, PrMergeRequested)
+        ctx = ctx_of(row, GITHUB_PRINCIPAL, request_id=row.id)
+        try:
+            tool.pr_merge(merge.repo, merge.pr_number, merge_method)
+        except GitHubError as error:
+            append(
+                db,
+                PrMergeFailed(
+                    repo=merge.repo, pr_number=merge.pr_number, error=str(error)
+                ),
+                ctx,
+            )
+            return
+        append(
+            db,
+            PrMerged(
+                repo=merge.repo,
+                pr_number=merge.pr_number,
+                touched_core=merge.touches_core,
+            ),
+            ctx,
+        )
+
+    return merge
+
+
+def _make_close_handler(tool: GitHubTool) -> Handler:
+    """Close the PR; a GitHub failure is recorded as a Fact, never raised."""
+
+    def close(db: Session, row: FactRow, request: Request) -> None:
+        close = _expect(request, PrCloseRequested)
+        ctx = ctx_of(row, GITHUB_PRINCIPAL, request_id=row.id)
+        try:
+            tool.pr_close(close.repo, close.pr_number)
+        except GitHubError as error:
+            append(
+                db,
+                PrCloseFailed(
+                    repo=close.repo, pr_number=close.pr_number, error=str(error)
+                ),
+                ctx,
+            )
+            return
+        append(db, PrClosed(repo=close.repo, pr_number=close.pr_number), ctx)
+
+    return close
+
+
+def register(
+    router: Router, tool: GitHubTool, merge_method: str, core_repo: str
+) -> None:
+    """Register the handlers that merge and close pull requests through `tool`.
+
+    Each merge Request first has its gate derived from GitHub (`_make_merge_check`).
+    """
+    router.register(
+        PrMergeRequested,
+        _make_merge_handler(tool, merge_method),
+        validate=_make_merge_check(tool, core_repo),
+    )
+    router.register(PrCloseRequested, _make_close_handler(tool))

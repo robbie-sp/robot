@@ -1,0 +1,16 @@
+[project]
+name = "development"
+version = "0.1.0"
+description = "The Development app"
+requires-python = ">=3.14"
+dependencies = ["core"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["development"]
+
+[tool.uv.sources]
+core = { workspace = true }

@@ -1,0 +1,286 @@
+import contextlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+from typing import TYPE_CHECKING, Any, Literal, cast
+
+from core.tools.github.tool import GitHubError, PrState, RemoteComment
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+NO_PROMPTS_ENV = {"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
+TERMINATE_GRACE_S = 5
+
+
+def _completed(command: list[str], timeout_s: int) -> subprocess.CompletedProcess[str]:
+    """Run `command` with prompts disabled; a run past `timeout_s` is an error.
+
+    The command runs in its own process group, so a timeout stops it and
+    everything it spawned (git's helpers, and the lock files they hold).
+    """
+    with subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=os.environ | NO_PROMPTS_ENV,
+        start_new_session=True,
+    ) as process:
+        try:
+            stdout, stderr = process.communicate(timeout=timeout_s)
+        except subprocess.TimeoutExpired as timed_out:
+            _stop_group(process)
+            msg = f"{' '.join(command)} timed out after {timeout_s}s"
+            raise GitHubError(msg) from timed_out
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
+def _stop_group(process: subprocess.Popen[str]) -> None:
+    """SIGTERM `process`'s group, give it a grace period, then SIGKILL it."""
+    os.killpg(process.pid, signal.SIGTERM)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=TERMINATE_GRACE_S)
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    process.communicate()
+
+
+def _run(command: list[str], timeout_s: int) -> str:
+    result = _completed(command, timeout_s)
+    if result.returncode != 0:
+        msg = f"{' '.join(command)} failed ({result.returncode}): {result.stderr}"
+        raise GitHubError(msg)
+    return result.stdout
+
+
+def _json_documents(output: str) -> list[Any]:
+    """Parse the back-to-back JSON documents `gh api --paginate` prints."""
+    decoder = json.JSONDecoder()
+    documents: list[Any] = []
+    index = 0
+    while index < len(output):
+        if output[index].isspace():
+            index += 1
+            continue
+        document, index = decoder.raw_decode(output, index)
+        documents.append(document)
+    return documents
+
+
+class GhCli:
+    """The GitHub Tool over the `gh` and `git` executables."""
+
+    def __init__(  # noqa: PLR0913
+        self,
+        runtime_dir: Path,
+        gh_bin: str,
+        remote_template: str,
+        git_name: str,
+        git_email: str,
+        *,
+        gh_timeout_s: int,
+        git_timeout_s: int,
+    ) -> None:
+        self._repos_dir = runtime_dir / "repos"
+        self._gh_bin = gh_bin
+        self._remote_template = remote_template
+        self._git_name = git_name
+        self._git_email = git_email
+        self._gh_timeout_s = gh_timeout_s
+        self._git_timeout_s = git_timeout_s
+
+    def ensure_clone(self, repo: str) -> Path:
+        """Clone `repo` if it is not cloned yet; return the clone's path."""
+        clone = self._repos_dir / repo
+        if not clone.exists():
+            clone.parent.mkdir(parents=True, exist_ok=True)
+            partial = clone.with_name(f"{clone.name}.partial")
+            shutil.rmtree(partial, ignore_errors=True)
+            _run(
+                [
+                    "git",
+                    "clone",
+                    self._remote_template.format(repo=repo),
+                    str(partial),
+                ],
+                self._git_timeout_s,
+            )
+            self._git(partial, "config", "user.name", self._git_name)
+            self._git(partial, "config", "user.email", self._git_email)
+            partial.rename(clone)
+        return clone
+
+    def fetch(self, repo: str) -> None:
+        """Fetch `repo`'s clone from origin, pruning deleted branches."""
+        self._git(self.ensure_clone(repo), "fetch", "--prune", "origin")
+
+    def ensure_worktree(
+        self, repo: str, path: Path, branch: str | None, base: str
+    ) -> None:
+        """Make `path` a worktree of `repo` on `branch`, or detached at the base."""
+        clone = self.ensure_clone(repo)
+        self.fetch(repo)
+        self._git(clone, "worktree", "prune")
+        if branch is None:
+            if path.exists():
+                self._git(path, "checkout", "--force", "--detach", f"origin/{base}")
+            else:
+                self._git(
+                    clone, "worktree", "add", "--detach", str(path), f"origin/{base}"
+                )
+            return
+        if path.exists():
+            self._checkout_branch(path, clone, branch, base)
+        else:
+            self._add_branch_worktree(path, clone, branch, base)
+
+    def pr_view(self, repo: str, number: int) -> PrState:
+        """Return pull request `number` of `repo`."""
+        view = self._gh_json(
+            "pr",
+            "view",
+            str(number),
+            "-R",
+            repo,
+            "--json",
+            "number,url,state,headRefName,baseRefName,mergedBy",
+        )
+        merged_by = view["mergedBy"]
+        return PrState(
+            number=view["number"],
+            url=view["url"],
+            state=cast("Literal['open', 'merged', 'closed']", view["state"].lower()),
+            head_ref=view["headRefName"],
+            base_ref=view["baseRefName"],
+            merged_by=None if merged_by is None else merged_by["login"],
+        )
+
+    def pr_files(self, repo: str, number: int) -> list[str]:
+        """Return every path pull request `number` changes, across all pages.
+
+        A renamed file gives both its new and its previous path. Not
+        `gh pr view --json files`, which stops at 100 files.
+        """
+        paths: list[str] = []
+        for file in self._api_list(f"repos/{repo}/pulls/{number}/files"):
+            paths.append(file["filename"])
+            if "previous_filename" in file:
+                paths.append(file["previous_filename"])
+        return paths
+
+    def pr_merge(self, repo: str, number: int, method: str) -> None:
+        """Merge pull request `number` by `method` and delete its branch."""
+        self._gh(
+            "pr", "merge", str(number), "-R", repo, f"--{method}", "--delete-branch"
+        )
+
+    def pr_close(self, repo: str, number: int) -> None:
+        """Close pull request `number` of `repo`."""
+        self._gh("pr", "close", str(number), "-R", repo)
+
+    def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
+        """Return the comments, review comments and reviews of a pull request."""
+        comments = [
+            RemoteComment(
+                external_id=f"issue-comment:{raw['id']}",
+                kind="pr_comment",
+                author=raw["user"]["login"],
+                body=raw["body"],
+                url=raw["html_url"],
+                path=None,
+                line=None,
+            )
+            for raw in self._api_list(f"repos/{repo}/issues/{number}/comments")
+        ]
+        comments.extend(
+            RemoteComment(
+                external_id=f"review-comment:{raw['id']}",
+                kind="review_comment",
+                author=raw["user"]["login"],
+                body=raw["body"],
+                url=raw["html_url"],
+                path=raw["path"],
+                line=raw["line"],
+            )
+            for raw in self._api_list(f"repos/{repo}/pulls/{number}/comments")
+        )
+        comments.extend(
+            RemoteComment(
+                external_id=f"review:{raw['id']}",
+                kind="review",
+                author=raw["user"]["login"],
+                body=raw["body"],
+                url=raw["html_url"],
+                path=None,
+                line=None,
+            )
+            for raw in self._api_list(f"repos/{repo}/pulls/{number}/reviews")
+            if raw["body"]
+        )
+        return comments
+
+    def _checkout_branch(self, path: Path, clone: Path, branch: str, base: str) -> None:
+        """Check `branch` out in the existing worktree, keeping local commits."""
+        if self._ref_exists(clone, f"refs/heads/{branch}"):
+            self._git(path, "checkout", branch)
+        elif self._ref_exists(clone, f"refs/remotes/origin/{branch}"):
+            self._git(path, "checkout", "--track", "-b", branch, f"origin/{branch}")
+        else:
+            self._git(path, "checkout", "--no-track", "-b", branch, f"origin/{base}")
+
+    def _add_branch_worktree(
+        self, path: Path, clone: Path, branch: str, base: str
+    ) -> None:
+        """Add a worktree on `branch`, keeping any local commits on it.
+
+        A missing local branch is created tracking origin's copy if it has one,
+        else from the base.
+        """
+        if self._ref_exists(clone, f"refs/heads/{branch}"):
+            self._git(clone, "worktree", "add", str(path), branch)
+        elif self._ref_exists(clone, f"refs/remotes/origin/{branch}"):
+            self._git(
+                clone,
+                "worktree",
+                "add",
+                "--track",
+                "-b",
+                branch,
+                str(path),
+                f"origin/{branch}",
+            )
+        else:
+            self._git(
+                clone,
+                "worktree",
+                "add",
+                "--no-track",
+                "-b",
+                branch,
+                str(path),
+                f"origin/{base}",
+            )
+
+    def _ref_exists(self, clone: Path, ref: str) -> bool:
+        result = _completed(
+            ["git", "-C", str(clone), "show-ref", "--verify", "--quiet", ref],
+            self._git_timeout_s,
+        )
+        return result.returncode == 0
+
+    def _git(self, path: Path, *args: str) -> str:
+        return _run(["git", "-C", str(path), *args], self._git_timeout_s)
+
+    def _gh(self, *args: str) -> str:
+        return _run([self._gh_bin, *args], self._gh_timeout_s)
+
+    def _gh_json(self, *args: str) -> dict[str, Any]:
+        return json.loads(self._gh(*args))
+
+    def _api_list(self, endpoint: str) -> list[dict[str, Any]]:
+        pages = _json_documents(self._gh("api", "--paginate", endpoint))
+        return [item for page in pages for item in page]

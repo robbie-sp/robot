@@ -1,0 +1,125 @@
+import { useState } from "react";
+import { type AppOut, type NoteField, type NoteOut, type ProjectOut, post, useLiveQuery } from "../client";
+
+const NEW_PROJECT = "new";
+
+/** The value of each note field: what the owner chose, else its first choice, else empty. */
+export function subjectOf(fields: NoteField[], chosen: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(fields.map((field) => [field.name, chosen[field.name] ?? field.choices?.[0] ?? ""]));
+}
+
+/** The front-door app's note fields: a field with choices as a select, any other as a text input. */
+export function NoteFields({
+  fields,
+  values,
+  onChange,
+}: {
+  fields: NoteField[];
+  values: Record<string, string>;
+  onChange: (name: string, value: string) => void;
+}) {
+  return (
+    <>
+      {fields.map((field) =>
+        field.choices ? (
+          <select
+            key={field.name}
+            className="input"
+            title={field.label}
+            value={values[field.name]}
+            onChange={(event) => onChange(field.name, event.target.value)}
+          >
+            {field.choices.map((choice) => (
+              <option key={choice}>{choice}</option>
+            ))}
+          </select>
+        ) : (
+          <input
+            key={field.name}
+            className="input"
+            placeholder={field.label}
+            value={values[field.name]}
+            onChange={(event) => onChange(field.name, event.target.value)}
+          />
+        ),
+      )}
+    </>
+  );
+}
+
+/** Raise a Note about an active Project, or to the front-door app with its note fields. */
+export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose: () => void }) {
+  const apps = useLiveQuery<AppOut[]>("/api/apps");
+  const projects = useLiveQuery<ProjectOut[]>("/api/projects");
+  const [target, setTarget] = useState(projectId === undefined ? NEW_PROJECT : String(projectId));
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const fields = apps.data?.find((app) => app.front_door)?.note_fields ?? [];
+  const subject = subjectOf(fields, chosen);
+  const activeProjects = (projects.data ?? []).filter((p) => p.state === "active");
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    const body = target === NEW_PROJECT ? { text, subject } : { text, project_id: Number(target) };
+    try {
+      const note = await post<NoteOut>("/api/notes", body);
+      onClose();
+      location.hash = `#/inbox/${note.id}`;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="ov" onClick={(event) => event.target === event.currentTarget && onClose()}>
+      <div className="modal">
+        <div className="mh">Raise a note</div>
+        <div className="mb">
+          <textarea
+            className="input"
+            rows={6}
+            autoFocus
+            placeholder="What do you want done?"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+          />
+          <div className="row" style={{ marginTop: 12 }}>
+            <select
+              className="input"
+              value={target}
+              disabled={projectId !== undefined}
+              onChange={(event) => setTarget(event.target.value)}
+            >
+              <option value={NEW_PROJECT}>New Project</option>
+              {activeProjects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  About: {p.title}
+                </option>
+              ))}
+            </select>
+            {target === NEW_PROJECT && (
+              <NoteFields
+                fields={fields}
+                values={subject}
+                onChange={(name, value) => setChosen({ ...chosen, [name]: value })}
+              />
+            )}
+            <span className="sp" />
+            <button className="btn ghost" onClick={onClose}>
+              Cancel
+            </button>
+            <button className="btn p" disabled={busy || text.trim() === ""} onClick={() => void submit()}>
+              Raise
+            </button>
+          </div>
+          {error !== null && <div className="err">{error}</div>}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,87 @@
+import subprocess
+from typing import TYPE_CHECKING
+
+from core.tools.github import GitHubError
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from fakes.github_state import FakeGitHub
+
+    from core.tools.github import GitHubTool, PrState, RemoteComment
+
+GIT_IDENTITY = ["-c", "user.name=test", "-c", "user.email=test@localhost"]
+
+
+def git(path: Path, *args: str) -> str:
+    result = subprocess.run(
+        ["git", *GIT_IDENTITY, "-C", str(path), *args],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return result.stdout.strip()
+
+
+def open_pr(  # noqa: PLR0913, PLR0917
+    fake: FakeGitHub,
+    tool: GitHubTool,
+    repo: str,
+    worktree: Path,
+    branch: str,
+    files: dict[str, str],
+) -> int:
+    """Commit `files` on a new branch in a worktree, push it and open a PR."""
+    tool.ensure_worktree(repo, worktree, branch, "main")
+    for name, content in files.items():
+        file = worktree / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(content)
+    git(worktree, "add", "-A")
+    git(worktree, "commit", "-m", f"work on {branch}")
+    git(worktree, "push", "-u", "origin", branch)
+    created = subprocess.run(
+        [str(fake.bin_dir / "gh"), "pr", "create", "--title", "T", "--body", "B"],
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=worktree,
+    )
+    return int(created.stdout.strip().rsplit("/", 1)[1])
+
+
+class FailingPrTool:
+    """A GitHub Tool whose reads of the `failing` PRs raise `GitHubError`."""
+
+    def __init__(self, tool: GitHubTool, failing: set[int]) -> None:
+        self._tool = tool
+        self.failing = failing
+
+    def ensure_clone(self, repo: str) -> Path:
+        return self._tool.ensure_clone(repo)
+
+    def fetch(self, repo: str) -> None:
+        self._tool.fetch(repo)
+
+    def ensure_worktree(
+        self, repo: str, path: Path, branch: str | None, base: str
+    ) -> None:
+        self._tool.ensure_worktree(repo, path, branch, base)
+
+    def pr_view(self, repo: str, number: int) -> PrState:
+        return self._tool.pr_view(repo, number)
+
+    def pr_files(self, repo: str, number: int) -> list[str]:
+        return self._tool.pr_files(repo, number)
+
+    def pr_merge(self, repo: str, number: int, method: str) -> None:
+        self._tool.pr_merge(repo, number, method)
+
+    def pr_close(self, repo: str, number: int) -> None:
+        self._tool.pr_close(repo, number)
+
+    def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
+        if number in self.failing:
+            msg = f"gh api repos/{repo}/issues/{number}/comments: HTTP 502"
+            raise GitHubError(msg)
+        return self._tool.pr_comments(repo, number)

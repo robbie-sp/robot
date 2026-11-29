@@ -1,0 +1,14 @@
+name: noticeboard
+subject: >
+  The front door: receives the owner's Notes that are not about a Project and
+  forwards each to the app that handles it. Does no work of its own.
+runtime: noticeboard.app:Noticeboard        # its Manager is fixed code in v1
+front_door: true                            # receives owner Notes not about a Project
+project_steps: []
+task_types: {}
+gates: []
+policy_defaults: {}
+capabilities:
+  consumed:
+    tools: []
+    channels: []

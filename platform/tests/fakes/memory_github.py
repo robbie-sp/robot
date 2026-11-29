@@ -1,3 +1,13 @@
+"""An in-process `GitHubTool` with the `FakeGitHub` test API.
+
+It fakes the `GitHubTool` interface above `GhCli`, for tests that only assert
+Core's decisions about PR state; it spawns no `git` or `python`. `FakeGitHub`
+and the `gh` script fake the `gh`/`git` programs, so they remain the only way
+to test `GhCli` itself (subprocess, env, timeouts, clones, worktrees) and
+anything needing real branches or merges. Tests switch with the `real_git`
+marker; `test_memory_github.py` pins this fake to the same behaviour.
+"""
+
 from typing import TYPE_CHECKING, Any
 
 from core.tools.github import GitHubError, PrState, RemoteComment

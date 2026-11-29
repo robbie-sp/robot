@@ -223,3 +223,23 @@ Testing: a review pass. `rg` for vocabulary conflicts ("agent session", "workflo
 - **Lane contention.** Lanes D and A both touch session metadata tables. Run Task 14 between Tasks 4 and 5 or after 6, not during.
 
 **Ordering reasoning.** Task 1 is tiny and unblocks Development; Task 7 unblocks its sequencing. The broker (2, 3) and gateway (4) precede the container (5) because the container's network permits only them. The cut-over (6) is last in its lane. Trust tracking (3) and the reader contract (10) must both exist before the reaction check (11). The state move (14) is isolated because it touches every table.
+
+## Task 4: Roadmap brief: Operations — monitoring, ledger, backup, deploy and doctor
+
+### Plan
+
+1. Conform to `docs/roadmap/TEMPLATE.md` (unchanged).
+2. Write `docs/roadmap/operations.md`. The brief is the single home of the content: Outcome, Scope, Depends on, Parallelism, 12 proposed Tasks in three lanes, Done when, Risks. This section does not repeat it.
+3. Check it against platform architecture §14, §15, §17, §18, §20, §23 and §24, the specification's Ledger, Monitoring and Invariants 2 and 6, and the other briefs (Standards Task 3 CI, Core Tasks 4, 8 and 14), plus `deploy/`.
+4. Only `docs/roadmap/operations.md` and this design document change.
+
+Testing: a review pass. `rg` for vocabulary conflicts, check that relative links resolve, confirm every Operations item in §24 maps to a Task and every Task is one PR.
+
+### Design
+
+- **Three lanes.** Monitoring (1–6), backup (7–8) and deploy and recovery (9–12) are independent, so they can run in parallel.
+- **Fixed code, not an agent.** Monitoring Notes, the liveness Note and the dead-man's switch need no agent, which keeps them working when agents fail (Invariant 6). The agent Manager belongs to the platform app project.
+- **Order.** The measure framework comes first because every other measure plugs into it. Monitoring Notes precede the banner's removal. Automatic deploy comes last because it removes the owner's manual restart, so notice and recovery must exist first.
+- **Dependencies on Core are light.** The Ledger can start from the usage already read per Session and move to the gateway later. Backup enumerates the files and works before and after the state-file move.
+- **Open for the owner:** the off-site store, the check-in service, the key's home, and where the deploy gate reads green (CI status or a local run of the check).
+

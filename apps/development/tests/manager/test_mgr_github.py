@@ -1,3 +1,4 @@
+import pytest
 from manager_support import REPO, plan_done
 
 from core.history import FactContext, append
@@ -62,6 +63,7 @@ def test_self_echo_comment_causes_no_work(dev):
     assert dev.latest_step(t.id).kind == "validate"
 
 
+@pytest.mark.real_git
 def test_merged_on_github_completes_task(dev):
     t = dev.task_at_merge_gate({"apps/development/x.py": "x = 1\n"})
     note = dev.open_note(task_id=t.id, kind="review")
@@ -160,6 +162,7 @@ def test_comment_during_project_plan_step_reruns_execute(dev):
     assert comment.body == "rename foo"
 
 
+@pytest.mark.real_git
 def test_abandoning_a_task_with_open_pr_closes_it(dev):
     t = dev.task_at_merge_gate()
 

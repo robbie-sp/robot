@@ -5,6 +5,7 @@ members = ["platform", "apps/development", "apps/noticeboard"]
 dev = [
     "pytest",
     "pytest-asyncio",
+    "pytest-xdist",
     "ruff",
     "pyrefly",
     "httpx",

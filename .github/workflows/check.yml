@@ -21,8 +21,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # Ruff version is read from uv.lock; config from pyproject.toml.
-      - uses: astral-sh/ruff-action@v4
-      - uses: astral-sh/ruff-action@v4
+      - uses: astral-sh/ruff-action@v4.1.0
+      - uses: astral-sh/ruff-action@v4.1.0
         with:
           args: format --check
 
@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -47,7 +47,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -60,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # The UI check regenerates API types from Core's OpenAPI schema (gen-api.sh), so it needs uv.
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -75,6 +75,9 @@ jobs:
   secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read # the action lists the PR's commits via the API
     steps:
       - uses: actions/checkout@v7
         with:

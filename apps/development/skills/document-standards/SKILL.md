@@ -19,4 +19,5 @@ How to apply them:
 3. **Rewrite change-language** ("now", "no longer", "was", "used to", "new") into the current state.
 4. **Trim each comment and docstring** to what the element is, or why it is unusual.
 5. **For `AGENTS.md` and READMEs**, route and do not explain: link to where the explanation lives.
-6. **Report** each finding with file and line, under the bullet it breaks.
+6. **Trim as code lands.** When a change delivers what a specification, roadmap or design document describes, cut that document down to what the code cannot say, or delete it; the code is its home. Do this in the same change.
+7. **Report** each finding with file and line, under the bullet it breaks.

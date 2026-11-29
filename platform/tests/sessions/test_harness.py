@@ -18,9 +18,10 @@ PI_COMMAND = [sys.executable, str(FAKE_PI)]
 PI_CONFIG = Config(pi_command=PI_COMMAND, pi_args=[])
 
 
-def make_spec(tmp_path, *, system_prompt_files=()):
+def make_spec(tmp_path, *, system_prompt_files=(), skills=()):
     workdir = tmp_path / "work"
     workdir.mkdir(exist_ok=True)
+    (workdir / "AGENTS.md").write_text("rules\n")
     return SessionSpec(
         prompt="do the thing",
         system_prompt_files=list(system_prompt_files),
@@ -31,6 +32,7 @@ def make_spec(tmp_path, *, system_prompt_files=()):
             "ROBOT_STEP_KIND": "execute",
         },
         name="proj/1/execute-3",
+        skills=list(skills),
     )
 
 
@@ -71,6 +73,8 @@ async def test_harness_normal_session(tmp_path, monkeypatch):
         "--name",
         "proj/1/execute-3",
         "--approve",
+        "--append-system-prompt",
+        str(spec.cwd / "AGENTS.md"),
         "--append-system-prompt",
         str(common),
         "--append-system-prompt",
@@ -347,3 +351,71 @@ async def test_unexpected_stats_shape_leaves_stats_unknown():
             None,
         )
         assert progress.error is None
+
+
+def make_skill(root, name):
+    (root / name).mkdir(parents=True)
+    (root / name / "SKILL.md").write_text(f"---\nname: {name}\n---\nbody\n")
+    return root / name
+
+
+async def test_profile_flags_name_exactly_the_skills(tmp_path, monkeypatch):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
+    )
+    skills = tmp_path / "skills"
+    named = [make_skill(skills, "b"), make_skill(skills, "a")]
+    make_skill(skills, "unnamed")
+    spec = make_spec(tmp_path, skills=named)
+    artifacts = tmp_path / "artifacts"
+    config = Config(pi_command=PI_COMMAND)
+
+    result = await run_pi(spec, artifacts, 20, config)
+
+    assert result.error is None
+    argv = records(artifacts)[0]["argv"]
+    assert "--no-context-files" in argv
+    assert "--no-skills" in argv
+    assert [argv[i + 1] for i, a in enumerate(argv) if a == "--skill"] == [
+        str(p) for p in named
+    ]
+    assert argv.index("--append-system-prompt") < argv.index("--skill")
+    assert argv[argv.index("--append-system-prompt") + 1] == str(spec.cwd / "AGENTS.md")
+
+
+async def test_no_skills_named_gives_no_skill_flag(tmp_path, monkeypatch):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
+    )
+    artifacts = tmp_path / "artifacts"
+
+    await run_pi(make_spec(tmp_path), artifacts, 20, PI_CONFIG)
+
+    assert "--skill" not in records(artifacts)[0]["argv"]
+
+
+async def test_unknown_skill_is_an_error_and_pi_never_starts(tmp_path):
+    spec = make_spec(tmp_path, skills=[tmp_path / "skills" / "ghost"])
+    artifacts = tmp_path / "artifacts"
+
+    result = await run_pi(spec, artifacts, 20, PI_CONFIG)
+
+    assert result.error is not None
+    assert "ghost" in result.error
+    assert not result.settled
+    assert not (artifacts / "events.jsonl").exists()
+
+
+async def test_missing_agents_md_is_an_error(tmp_path):
+    spec = make_spec(tmp_path)
+    (spec.cwd / "AGENTS.md").unlink()
+
+    result = await run_pi(spec, tmp_path / "artifacts", 20, PI_CONFIG)
+
+    assert result.error is not None
+    assert "AGENTS.md" in result.error
+    assert not result.settled

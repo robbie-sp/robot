@@ -38,6 +38,7 @@ class EchoApp:
             raise WorkdirFailed(msg)
         workdir = services.config.runtime_dir / "workdirs" / str(step_id)
         workdir.mkdir(parents=True, exist_ok=True)
+        (workdir / "AGENTS.md").write_text("rules\n")
         return workdir
 
     def spec(self, db, step, workdir, outcome_path):

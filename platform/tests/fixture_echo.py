@@ -38,6 +38,7 @@ class EchoSessions:
     def prepare_workdir(self, services: Services, step_id: int) -> Path:
         workdir = services.config.runtime_dir / "echo" / str(step_id)
         workdir.mkdir(parents=True, exist_ok=True)
+        (workdir / "AGENTS.md").write_text("rules\n")
         return workdir
 
     def spec(

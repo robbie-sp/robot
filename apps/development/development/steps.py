@@ -29,6 +29,10 @@ if TYPE_CHECKING:
     from core.tools.github import GitHubTool
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+# Where Development's Skills live, relative to the repository worktree.
+SKILLS_DIR = Path("apps/development/skills")
+# The Skills each kind of Step names; empty until the prompts are thinned.
+STEP_SKILLS: dict[str, list[str]] = {}
 
 
 class CommentRef(BaseModel):
@@ -168,6 +172,9 @@ class DevelopmentSessions:
                 PROMPTS_DIR / f"{_prompt_kind(step, task)}.md",
             ],
             cwd=workdir,
+            skills=[
+                workdir / SKILLS_DIR / name for name in STEP_SKILLS.get(step.kind, [])
+            ],
             env={},
             name=(
                 f"{dev_project.slug}/{'project' if task is None else task.position}"

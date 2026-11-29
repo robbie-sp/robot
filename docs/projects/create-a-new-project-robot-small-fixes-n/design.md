@@ -132,3 +132,52 @@ Built as planned. `owner_direction` in `tasks.py` returns a `StepInput` with the
 ### As built
 
 As planned, except that the helper is `note_outs(db, rows)` (with `note_out` for a single Note) and it uses two queries for the Task fallback and the titles. `get_note`, `raise_note`, `answer_note` and the Task detail's Notes also use it. The chip is a `.tag.proj` with an ellipsis. Tests: `test_notes_carry_their_project_title` and `Inbox.test.tsx`.
+
+
+## Task 5: Back, forward and history buttons for moving between pages
+
+### Plan
+
+1. Add `platform/ui/src/lib/history.ts`, a pure module with no DOM access:
+   - `type Nav = { entries: string[]; index: number }` (entries are location hashes, e.g. `#/tasks/12`).
+   - `visit(nav, hash)`: if `hash` equals `entries[index]`, return `nav` unchanged. If it equals `entries[index-1]` or `entries[index+1]`, move the index that way (a back or forward step). Otherwise drop the entries after `index`, append `hash` and move to it. The list is capped at 50 entries, dropping the oldest.
+   - `canBack(nav)`, `canForward(nav)`, and `recent(nav, n)`, which returns the visited entries newest-first with their index, for the history list.
+   - `label(hash)`, which gives a page name like "Inbox", "Projects", "Task 12", "Project 3", "Note 7". It reuses `parseRoute`, which moves from `App.tsx` into `lib/route.ts` so both modules and tests can import it.
+   - `load()` and `save()`, which read and write `Nav` as JSON in `sessionStorage`. They tolerate missing or corrupt data and an unavailable `sessionStorage`.
+2. Add `useNav()` in `App.tsx`, built on the existing `useRoute` hash listener. It holds a `Nav` in state, seeded from `load()` and the current hash. On every `hashchange` it applies `visit` and saves. It returns `{ nav, back, forward, go(index) }`. Each of the three sets `location.hash = nav.entries[target]`. `visit` then sees the hash is already an adjacent or known entry and updates the index. `go` to a distant entry sets the index directly through a `jump(index)` action that runs before the hash is set, so the later `visit` is a no-op.
+3. Add `platform/ui/src/components/HistoryNav.tsx`, rendering at the top of the rail, under the logo:
+   - `‹` Back and `›` Forward buttons, with `title` and `aria-label`, and `disabled` at the ends of history.
+   - A `▾` History button that opens a small popover listing the most recent 10 pages (newest first), with the current page marked. Clicking an entry calls `go`. The button is disabled when there is one entry or none. The popover closes on selection, on Escape, and on an outside click.
+   - It takes `nav`, `onBack`, `onForward` and `onGo` as props, so it renders statically.
+4. Keyboard: `Alt+←` and `Alt+→` call back and forward, registered in `useNav` and ignored while focus is in an input, textarea or select. The browser's own back button and mouse buttons also work, because they only change the hash.
+5. Styles in `styles.css`: a `.hnav` row using the existing `.ri` button look, a `.hmenu` popover, and `button:disabled` dimmed with `cursor: default`.
+6. Tests (vitest, as in `Inbox.test.tsx` and `RaiseNote.test.tsx`; the project has no DOM test environment, so behaviour is tested on the pure module and rendering with `renderToStaticMarkup`):
+   - `history.test.ts`:
+     - A first visit gives one entry, with back and forward both disabled.
+     - Visiting A, B, C gives `canBack` true and `canForward` false.
+     - Stepping back to B gives both enabled.
+     - Back to A disables back, and forward stays enabled.
+     - Visiting a new page from B drops C.
+     - Revisiting the current hash adds nothing.
+     - The 50-entry cap holds.
+     - `recent` is newest-first and capped.
+     - `label` covers each page and id.
+     - `load` returns a fresh `Nav` on corrupt JSON.
+   - `HistoryNav.test.tsx`:
+     - At the start, Back and Forward both render `disabled`.
+     - In the middle, both are enabled.
+     - At the end, Forward is disabled and Back is enabled.
+     - A one-entry history disables the History button.
+     - The open menu lists labels newest-first and marks the current one.
+   - `route.test.ts` covers `parseRoute` after the move: unknown pages go to inbox, and ids parse.
+7. Run `platform/check` (it includes `npm run check`: type-check, vitest, build).
+
+### Design
+
+- **Build on the hash routing.** The UI routes with `location.hash` and a `hashchange` listener, with no router library. Adding one would be heavy and would change every link. Keeping the hash means links, reloads and the browser's own buttons keep working, and the new buttons are a view over the same navigation.
+- **Own stack rather than `history.back()`.** The browser exposes no way to read whether back or forward is possible (the Navigation API is not in all browsers, and not in Firefox, which is a fallback the architecture allows). Disabled states and a list of recent pages need the stack itself, so the app keeps one. Because the buttons just set the hash, the app and browser stay in step.
+- **Inferring direction from the hash.** `hashchange` does not say whether it was a back, a forward or a new link. `visit` infers it: a hash equal to the previous or next entry is treated as a step, anything else as a new visit that truncates forward history. In the rare case where the same page sits on both sides this takes the back step, which is harmless because the page shown is the same. A browser-native jump of several steps counts as a new visit, so the list stays a faithful record of what was seen, but its forward entries are lost. This is acceptable for a personal tool.
+- **Persist in `sessionStorage`.** A reload (including the PWA refreshing on a Core deploy) keeps the list, and a new tab starts empty. Nothing is sent to Core, since this is view state and not a Fact or State.
+- **Placement.** The desktop reference prototype (`design/desktop-ui.html`) has a top bar with logo, search and avatar, and no history controls. The real UI has no top bar and puts navigation in the rail, so the controls go at the top of the rail under the logo and use the prototype's existing `.ri` button, colour and radius tokens. No new visual language is added. If a top bar arrives later, `HistoryNav` moves into it unchanged.
+- **Granularity.** Entries are whole hashes, so `#/tasks/12` and `#/tasks` are different pages. Selection within a page that isn't in the hash (such as an open popover, or `RaiseNote`) is not recorded.
+- **Out of scope.** Search, titles that resolve to a Task's or Project's name (labels use the page and id, since resolving needs API data), and syncing history across devices.

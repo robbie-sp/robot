@@ -1,25 +1,26 @@
 ---
 name: plan-writing
-description: How to write a Task's plan and design - the decisions with reasons, then ordered small steps each with how it is tested. Load when writing or revising a plan or design for a Task or other multi-step change.
+description: How to write an implementation plan from an agreed design - ordered small steps, each with how it is tested. Load when a design exists and the work needs a plan before building.
 ---
 
-A Task's design and plan are one piece of work, written together: the design records the decisions and why, the plan orders the steps that carry them out. There is no separate design Skill.
+A plan takes a finished design (see `design-writing`) and says how to build it. It does not reopen design decisions: if a step reveals one, fix the design first.
 
-**Design** (`### Design`): each decision as a choice with its reason and the alternative rejected; what is out of scope. Decide before planning, so steps do not hide choices.
-
-**Plan** (`### Plan`): steps in order. Each step:
-
+**Steps in order.** Each step:
 - is small enough to finish and check on its own;
-- says what it changes, naming the files and interfaces involved, and how it is tested (the failing test comes first, see `test-first`);
-- does not carry the full code. Code belongs in the implementation; the plan says what is built and why.
+- says what it changes, naming the files, functions and interfaces involved;
+- says how it is tested; the failing test comes first (see `test-first`);
+- does not carry the full code. The plan says what is built; the code belongs in the implementation;
+- depends only on earlier steps.
 
-The plan ends with how the whole is verified (see `verification`).
+Order steps so the thing works end to end as early as possible, and risky or unknown parts come early.
 
-**Where it goes.** Both are written into the Task's design document. It is visual first: a plan that has structure, flow or states carries a diagram (see `visual-design`).
+The plan ends with how the whole is verified (see `verification`) and what is checked against the design's requirements.
+
+**Where it goes.** In the Task's design document, under `### Plan`, after the design. A plan with structure, sequence or states carries a diagram (see `visual-design`).
 
 **Content rules**
-- No placeholders: nothing like "handle errors", "add validation" or "TBD". Say which errors, which validation.
-- Names are consistent from step to step: a function, file or term is called the same thing everywhere.
-- Each step depends only on earlier steps.
+- No placeholders: nothing like "add validation" or "TBD". Say which validation.
+- Names are consistent from step to step.
+- Nothing the design does not call for.
 
-**Before finishing**, read the plan against the Task description once: every requirement has a step that delivers it, and no step adds what was not asked. Fix gaps in place.
+**Before finishing**, read the plan against the design once: every requirement and interface has a step that delivers it, and no step adds what was not asked. Fix gaps in place.

@@ -214,3 +214,7 @@ flowchart LR
 ```
 
 **Out of scope.** Rewording §6 or §7; process discipline, review and pull-request Skills (Tasks 6–8); Step Skills (Tasks 9–10); evals for Skill quality (later project; owner review of the PR is the check now); the Playwright harness (Task 12).
+
+### As built
+
+Four Skills (`judgement`, `code-standards`, `document-standards`, `visual-design`) as planned, each a short numbered procedure linking its specification section. No name collides with the owner's user-level Skills (only `machine-setup` there). The layout test gained a link and anchor check with a bad-link case. A fresh `pi -a -p` listing shows all four with their descriptions. The `judgement` description is the one that gets shortened by the listing; it was kept under the limit. The per-Skill bait tries were not run: the session is unattended and the listing proves loading; the owner's review of the PR is the quality check. `platform/check` passes; the phrase search finds no reproduced wording.

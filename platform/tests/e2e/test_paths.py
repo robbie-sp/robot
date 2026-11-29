@@ -50,7 +50,7 @@ async def reach_pr_note(cut):
     await cut.answer(
         (await cut.open_note(title_contains="Task plan: Task one")).id, "approve"
     )
-    return await cut.open_note(title_contains="PR ready: Task one")
+    return await cut.open_note(title_contains="ready: Task one")
 
 
 def sessions_of(db, step):
@@ -114,7 +114,7 @@ async def test_merge_failure_reruns_execute(start_core):
         pr_note = await reach_pr_note(cut)
         cut.github.refuse_next_merge("merge conflict in src/one.py")
         await cut.answer(pr_note.id, "approve")
-        again = await cut.open_note(title_contains="PR ready: Task one")
+        again = await cut.open_note(title_contains="ready: Task one")
         steps = await cut.read(task_steps, "Task one")
         assert [s.kind for s in steps] == [
             "plan",

@@ -255,3 +255,28 @@ Built as planned, with these details:
 ### As built
 
 Built as planned. `App.tsx` did not rely on the auto-selection, so it is unchanged. The tests distinguish the detail pane by note body text.
+
+## Task 8: Put the PR number in PR-ready note titles and the approve button
+
+### Plan
+
+1. In `apps/development/development/manager/notes.py`, replace the constant `APPROVE_MERGE` with a function `approve_merge(pr_number: int) -> NoteResponse`. It returns `NoteResponse(id="approve", label=f"Approve & merge PR #{pr_number}")`.
+2. In `pr_note`, set the title to `f"PR #{request.pr_number} ready: {task.title}"` and use `approve_merge(request.pr_number)` in `responses`. Nothing else changes: the id stays `approve`, and Provenance keeps its `pr` entry.
+3. Update the tests that assert the old strings:
+   - `apps/development/tests/manager/test_mgr_notes.py`: the title and the label. Fixture `pr_number=2` gives `PR #2 ready: B` and `Approve & merge PR #2`.
+   - `apps/development/tests/manager/test_mgr_tasks.py`: lines ~136, 139 and 205. Use `f"PR #{t.pr_number} ready: One"` and the matching label.
+   - `platform/tests/e2e/test_project_flow.py` and `test_paths.py`: `title_contains="PR ready: Task one"` and the like. The number is not known up front, so match on the new tail, `ready: Task one`. If a number is available at that point, use it.
+4. Run `rg "PR ready|Approve & merge"` to catch stragglers. `design/desktop-ui.html` is a static mockup and is left alone.
+5. Run `platform/check`.
+
+### Design
+
+- **A per-note response, not a constant.** The label depends on the PR, so `APPROVE_MERGE` becomes a builder. The response `id` stays `approve`, so the Manager's response handling, the e2e `respond(..., "approve")` calls and the UI are unaffected. The number is carried only in the label.
+- **Title wording.** `PR #<n> ready: <task title>` puts the number first. Two notes then differ at the start of the card title, which is the part that stays visible when it is truncated. The same label is on the button, so the number is visible at the point of action.
+- **Other Gate notes.** I checked all the builders in `notes.py`. `merge_platform_pr` has no note of its own. A platform-touching PR is held at that Gate but still raises `pr_note`, which gets the treatment automatically. Its body already says "held at `merge_platform_pr`". The other notes (plan, steer, failure, empty plan, restart, info) carry no PR number. `github_failure_note` takes only a Task and Step id, and the PR number would need an extra lookup. The goal is only to disambiguate the notes where the owner takes action, so these are left unchanged. The Failure title for closing a PR (`Closing PR #n failed` in `manager/github.py`) already has the number.
+- **Not changed.** `request.pr_number` is already an int on `PrMergeRequested`, so there is no None handling. Provenance keeps `pr` for traceability even though it now repeats the number.
+- **Testing.** The unit tests assert exact title and label. The e2e tests use a looser substring on the Task title, because they find the note by content rather than by number.
+
+### As built
+
+Built as planned. `approve_merge(pr_number)` replaces `APPROVE_MERGE`; the e2e tests match on `ready: Task one` etc. No other Gate note carries a PR number, so none changed.

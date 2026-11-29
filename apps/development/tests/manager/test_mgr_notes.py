@@ -160,9 +160,9 @@ def test_task_plan_and_pr_notes():
     assert ids(plan) == ["approve", "request_changes", "abandon_task"]
     assert plan.provenance["commit"] == "abc"
     assert "## B" in plan.body_md
-    assert (pr.kind, pr.title) == ("review", "PR ready: B")
+    assert (pr.kind, pr.title) == ("review", "PR #2 ready: B")
     assert ids(pr) == ["approve", "request_changes", "abandon_task"]
-    assert pr.responses[0].label == "Approve & merge"
+    assert pr.responses[0].label == "Approve & merge PR #2"
     assert "Missing test" in pr.body_md
     assert "https://github.com/o/r/pull/2/files" in pr.body_md
     assert "platform/" in pr.body_md

@@ -133,10 +133,10 @@ def test_validate_pass_requests_merge(dev):
     assert (request_row.state, request_row.gate) == ("held", "merge_pr")
     assert row.step_id == dev.latest_step(t.id).id
     note = dev.open_note(kind="review", task_id=t.id)
-    assert note.title == "PR ready: One"
+    assert note.title == f"PR #{t.pr_number} ready: One"
     assert note.responses[0] == {
         "id": "approve",
-        "label": "Approve & merge",
+        "label": f"Approve & merge PR #{t.pr_number}",
         "takes_text": False,
         "request": None,
     }
@@ -202,7 +202,8 @@ def test_platform_pr_uses_platform_gate(dev):
     assert isinstance(request, PrMergeRequested)
     assert (request.touches_platform, request.touches_core) == (True, True)
     assert (request_row.state, request_row.gate) == ("held", "merge_platform_pr")
-    assert dev.open_note(kind="review", task_id=t.id).title == "PR ready: One"
+    note = dev.open_note(kind="review", task_id=t.id)
+    assert note.title == f"PR #{t.pr_number} ready: One"
 
 
 def test_request_changes_on_pr_reruns_execute(dev):

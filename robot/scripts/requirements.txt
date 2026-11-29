@@ -6,7 +6,7 @@
 # Installed automatically by .claude/hooks/session-start.sh into a venv at
 # session start. Don't `pip install` these ad hoc in a skill/agent step —
 # add the package here instead, same no-duplication rule as the rest of
-# this repo (see root CLAUDE.md).
+# this repo (see root AGENTS.md).
 google-auth
 requests
 garminconnect

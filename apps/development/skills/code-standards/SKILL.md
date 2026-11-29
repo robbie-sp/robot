@@ -3,8 +3,8 @@ name: code-standards
 description: The repository's code standards and change rules, and how to apply them while writing or reviewing code. Load before writing code, before reviewing code, and again before handing work on.
 ---
 
-1. **Run the tools first**: `platform/check`, as `README.md` describes. Fix what it reports before reading further. Whatever a tool can enforce, the tool enforces; the rest of this list covers what tools cannot.
-2. **Tests specify behaviour.** Write the failing test before the code, run it and see it fail for the expected reason. It tests what the code does, not how. A test that pins old behaviour changes with the behaviour. For each changed behaviour, find the test that specifies it.
+1. **Run the tools first**: `platform/check`, as `README.md` describes, run as `verification` says. Fix what it reports before reading further. Whatever a tool can enforce, the tool enforces; the rest of this list covers what tools cannot.
+2. **Tests specify behaviour.** Write the failing test before the code, run it and see it fail for the expected reason (`test-first` has the cycle). It tests what the code does, not how. A test that pins old behaviour changes with the behaviour. For each changed behaviour, find the test that specifies it.
 
 Then read the diff once per pass, each looking for that one thing. Report each finding under its pass, with file and line. When reviewing, use the same passes on the reviewed diff.
 

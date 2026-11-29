@@ -279,3 +279,11 @@ flowchart LR
 ```
 
 **Out of scope.** Review and receiving-review Skills (Task 7), the pull-request Skill (Task 8), the Step Skills that call these (Tasks 9–10), removing superpowers (Task 13), brainstorming/`project-design` (a later Task), and evals of Skill quality. Changing `platform/check` itself (for example a quiet mode) is not needed: the redirect-to-file route covers limited output.
+
+### As built
+
+Built as planned: `verification`, `test-first`, `debugging`, `plan-writing` and `skill-writing` under `apps/development/skills/`, none colliding with a user-level name. `code-standards` items 1 and 2 point at `verification` and `test-first` by name.
+
+- The layout test gained `check_rule_problems`: no `SKILL.md` outside `verification` may show `platform/check` piped or chained inside inline code or on a fenced line (with a bad-example test). The planned regex over the whole line also matched prose in `code-standards`, so it is limited to code spans and lines that start with the command.
+- `pi -a -p` with the listing prompt, run from the worktree root, listed all five new Skills with their descriptions next to the three standards Skills and `visual-design`.
+- The two manual tries with a fresh model session (seeded bug; confirm a change passes) were not run: the session was unattended and the check takes about 90s. They remain for the owner.

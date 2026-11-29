@@ -130,3 +130,43 @@ def test_link_checker_rejects_bad_links(tmp_path):
     assert len(problems) == 2
     assert any("gone.md: file missing" in p for p in problems)
     assert any("doc.md#nope: heading missing" in p for p in problems)
+
+
+CHECK_PIPED_OR_CHAINED = re.compile(
+    r"`[^`\n]*platform/check[^`\n]*(\||;|&&)[^`\n]*`"  # inline code
+    r"|^\s*(\$ )?platform/check[^\n]*(\||;|&&)"  # fenced line
+)
+
+
+def check_rule_problems(skills_dir: Path) -> list[str]:
+    """Only `verification` may state how the check runs; others must not contradict."""
+    problems: list[str] = []
+    for skill_file in sorted(skills_dir.glob("*/SKILL.md")):
+        if skill_file.parent.name == "verification":
+            continue
+        problems.extend(
+            f"{skill_file.parent.name}: {line.strip()}"
+            for line in skill_file.read_text().splitlines()
+            if CHECK_PIPED_OR_CHAINED.search(line)
+        )
+    return problems
+
+
+def test_only_verification_may_show_a_piped_or_chained_check():
+    assert check_rule_problems(SKILLS) == []
+
+
+def test_check_rule_rejects_piped_and_chained_examples(tmp_path):
+    for name, line in {
+        "piped": "Run `platform/check 2>&1 | tail -8`",
+        "semi": "Run `platform/check; grep x y`",
+        "and": "Run `platform/check && echo ok`",
+        "or": "Run `platform/check || true`",
+    }.items():
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "SKILL.md").write_text(f"---\nname: {name}\n---\n{line}\n")
+    (tmp_path / "fine").mkdir()
+    (tmp_path / "fine" / "SKILL.md").write_text("Run `platform/check` alone\n")
+    problems = check_rule_problems(tmp_path)
+    assert len(problems) == 4
+    assert not any(p.startswith("fine") for p in problems)

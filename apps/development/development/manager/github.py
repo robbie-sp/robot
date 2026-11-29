@@ -5,7 +5,13 @@ from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select
 
-from core.sources import ItemArrived, ItemRow, ItemsMarkHandledRequested
+from core.sources import (
+    ItemArrived,
+    ItemBatch,
+    ItemRow,
+    ItemsMarkHandledRequested,
+    record_items,
+)
 from core.tools.github import (
     GitHubError,
     PrCloseFailed,
@@ -23,6 +29,7 @@ from core.work import (
 from development.manager import schedule
 from development.manager.notes import github_failure_note, info_note, restart_note
 from development.models import DevProjectRow, DevTaskRow, project_id_of
+from development.pr_items import APP, read_pr
 from development.steps import CommentRef, StepInput
 
 if TYPE_CHECKING:
@@ -88,12 +95,28 @@ def request_merge(  # noqa: PLR0913, PLR0917
         manager.note(db, github_failure_note(task, step_id, str(error)))
 
 
-def execute_with_comments(manager: Manager, db: Session, task: TaskRow) -> bool:
-    """Start execute with the Task's unhandled comment items, if it has any.
+def ingest_pr_comments(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Record the comments now on the Task's PR that the reader has not yet polled.
 
-    Return whether it did; the items are marked handled.
+    Only comment kinds are recorded: a merge or close is left to the poll. A
+    GitHub failure is logged and ignored; the poll catches the comments later.
     """
-    items = list(
+    repo = _repo(db, task)
+    number = _pr_number(db, task)
+    try:
+        items = read_pr(manager.services.github, repo, number)
+    except GitHubError:
+        logger.exception("reading %s#%d failed; the poll will ingest it", repo, number)
+        return
+    comments = [item for item in items if item.kind in COMMENT_KINDS]
+    batch = ItemBatch(
+        app=APP, project_id=task.project_id, task_id=task.id, items=comments
+    )
+    record_items(db, [("github", batch)])
+
+
+def _unhandled_comments(db: Session, task: TaskRow) -> list[ItemRow]:
+    return list(
         db.scalars(
             select(ItemRow)
             .where(
@@ -104,8 +127,16 @@ def execute_with_comments(manager: Manager, db: Session, task: TaskRow) -> bool:
             .order_by(ItemRow.id)
         )
     )
-    if not items:
-        return False
+
+
+def start_execute(
+    manager: Manager, db: Session, task: TaskRow, feedback: str | None = None
+) -> None:
+    """Start execute with the owner's feedback and the Task's unhandled comments.
+
+    The comment items are marked handled.
+    """
+    items = _unhandled_comments(db, task)
     comments = [
         CommentRef(
             item_id=str(item.id),
@@ -118,14 +149,29 @@ def execute_with_comments(manager: Manager, db: Session, task: TaskRow) -> bool:
         for item in items
     ]
     manager.start_step(
-        db, "execute", project_id_of(task), task.id, StepInput(comments=comments)
-    )
-    manager.submit(
         db,
-        ItemsMarkHandledRequested(item_ids=[item.id for item in items]),
-        project_id=task.project_id,
-        task_id=task.id,
+        "execute",
+        project_id_of(task),
+        task.id,
+        StepInput(feedback=feedback, comments=comments),
     )
+    if items:
+        manager.submit(
+            db,
+            ItemsMarkHandledRequested(item_ids=[item.id for item in items]),
+            project_id=task.project_id,
+            task_id=task.id,
+        )
+
+
+def execute_with_comments(manager: Manager, db: Session, task: TaskRow) -> bool:
+    """Start execute with the Task's unhandled comment items, if it has any.
+
+    Return whether it did; the items are marked handled.
+    """
+    if not _unhandled_comments(db, task):
+        return False
+    start_execute(manager, db, task)
     return True
 
 

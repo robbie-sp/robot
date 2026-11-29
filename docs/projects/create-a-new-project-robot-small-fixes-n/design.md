@@ -49,3 +49,11 @@ Testing: the checks in step 3 are the test. No test depends on the outside envir
 - **Always start execute.** `execute_with_comments` today returns without starting when there are no items. Request changes must start execute either way, so the shared start takes the feedback and an empty comment list is allowed. The two callers that want "only if comments exist" keep that check.
 - **Import cycle.** `development.github_reader` imports `development.manager.schedule`. If importing `read_pr` from `development.manager.github` makes a cycle, move `read_pr` and its helpers to a small module such as `development/pr_items.py`, imported by both. Do not import lazily.
 - **Out of scope.** No change to polling frequency, the reader's `read` method, the Core sweep or the Note UI.
+
+### As built
+
+- The import cycle in the plan happened, so `read_pr` and `APP` moved to `development/pr_items.py`. `github_reader` re-imports them, so existing imports still work.
+- `github.py` gained `ingest_pr_comments`, `start_execute(manager, db, task, feedback=None)` and a private `_unhandled_comments`. `execute_with_comments` now wraps them and still starts nothing when there are no comments.
+- `_request_changes` calls `ingest_pr_comments`, then `start_execute`, for a held `PrMergeRequested`.
+- `record_items` is now exported from `core.sources`.
+- Tests are in `test_mgr_tasks.py`, covering each case in the plan.

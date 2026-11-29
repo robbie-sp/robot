@@ -57,4 +57,4 @@ Testing: there is no code, so the tests are the grep for dangling references, th
 
 ### As built
 
-Done as planned: moved with `git mv`, §13 link fixed, the moved file needed no edits, and the remaining `docs/superpowers` hits are prose about the retirement. `platform/check` passes. (`test_harness_normal_session` fails only when `ROBOT_SESSION_ID`/`ROBOT_STEP_ID` leak in from a running Session, so it was run with them unset.)
+Done as planned: moved with `git mv`, §13 link fixed, the moved file needed no edits, and the remaining `docs/superpowers` hits are prose about the retirement. `docs/superpowers/` is also listed in `.gitignore` (PR review comment), so superpowers output cannot return. `platform/check` passes. (`test_harness_normal_session` fails only when `ROBOT_SESSION_ID`/`ROBOT_STEP_ID` leak in from a running Session, so it was run with them unset.)

@@ -27,7 +27,7 @@ Considered and not chosen:
 | requesting-code-review | Giving review: the `validate` Step Skill's core |
 | receiving-code-review | Receiving review: how `execute` answers findings, comments and checks |
 | writing-plans | Writing plans: bite-sized steps, each with how it is tested, but no full code in every step |
-| brainstorming | The basis of `project-design`: visual first, writing to the Project's working folder, its questions going to the Manager |
+| brainstorming | The basis of `project-design`: visual first, writing the Project design as a working document (architecture §5), its questions going to the Manager |
 | writing-skills | Writing Skills, for maintaining Development's own |
 
 Not used:

@@ -105,7 +105,7 @@ Phases are sequence, not calendar. Within a phase, "lane" means work that can pr
 
 | Phase | Lanes (build) | Notes |
 |---|---|---|
-| 0 | Standards alone. | Tasks 1–4 are small. Design Tasks for Core, Operations and Android may overlap. |
+| 0 | Standards, and Development Task 3. | Tasks 1–4 are small. Design Tasks for Core, Operations and Android may overlap. Development Task 3 takes working documents out of repositories. It needs nothing else, and every Project before it adds design files to its repository only to remove them. |
 | 1 | **Core** (Lane A first, then B, C, E; Lane D alone). **Development** (all but the **[Core]** Tasks). **Operations** (monitoring, backup, then deploy). | Only two of the three build at once; which pairing is the owner's choice. Proposed: Core with Development, and Operations in the gaps. Operations avoids the week of Core Task 14. Platform Tasks 1–2 and Development Task 14 land early here. Evals and Ratchet (Knowledge Lane A) can start beside Development on today's gates. |
 | 2 | **PWA** Lanes A and B start once its harness lands; Lane C waits for Core's Session Tasks. **Knowledge**: Lane A, then B (documents first), then C. | PWA and Knowledge touch different code, so they pair. |
 | 3 | **Platform app** (agent Tasks wait for Core 8; Tasks 1–2 go in phase 1). **Android** (follows PWA 2, 5, 6; design Tasks start any time). | Android needs owner time on a real device, which is a cost in itself. |
@@ -140,7 +140,7 @@ Each project's **last Task updates its rows**, so the context update is part of 
 | 8 Android | §13 and §23 (PWA limits); the native-shell decision record; `design/desktop-ui.md` phone section. |
 | 9 Migration | `robot/ARCHITECTURE.md` (replaced by a pointer); `AGENTS.md` layout and README; every mention of the orchestrator, `r-messenger`, Routines and Drive state; the specification if the domain-request vocabulary needs wording. |
 
-The Cleanup Task for this Project's own design documents is separate and is not part of the table.
+Each Project's Cleanup Task, which moves what must last from its working documents into these documents, is separate and is not part of the table.
 
 ## Reconciliations made in the briefs
 

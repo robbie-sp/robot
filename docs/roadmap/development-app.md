@@ -2,11 +2,12 @@
 
 ## Outcome
 
-The owner states a goal and Development carries it through every layer of the target process ([Development architecture §2](../../context/development/architecture.md)): Project design, Project plan, then per Task design, plan, execute, validate and merge, then Project validate and Cleanup. Each layer stops at its own gate, and the owner reviews documents as rendered Notes. A Manager agent judges what each outcome, flag, check result and pull-request item leads to. Tasks stack, so work does not wait on review. Once the branch-per-Project question is decided, the owner can review at the Project level.
+The owner states a goal and Development carries it through every layer of the target process ([Development architecture §2](../../context/development/architecture.md)): Project design, Project plan, then per Task design, plan, execute, validate and merge, then Project validate and Cleanup. Each layer stops at its own gate, and the owner reviews documents as rendered Notes. Those documents are kept by Development, versioned and read in the client, and never added to the repository being changed. A Manager agent judges what each outcome, flag, check result and pull-request item leads to. Tasks stack, so work does not wait on review. Once the branch-per-Project question is decided, the owner can review at the Project level.
 
 Today (platform architecture §24, checked against `apps/development/`):
 
 - The manifest lists `project_steps: [plan]`, and `build` has Steps `plan, execute, validate` with one gate, on the plan.
+- Each Project's design is one `docs/projects/<slug>/design.md` in the target repository. The plan Step commits it to the Task's branch, and execute edits it to match what was built, so every pull request mixes the design with the code, and a Cleanup pull request deletes it.
 - The Manager is fixed code in `development/manager/` and decides the sequence.
 - Outcomes carry no flags, and check results are not read.
 - Tasks do not stack.
@@ -23,7 +24,7 @@ Today (platform architecture §24, checked against `apps/development/`):
 - The outcome schema with flags, the stop, and the verdict.
 - Check results read from the GitHub channel.
 - Stacked Tasks.
-- Working folder layout: a separate document per Project design, Task design and Task plan, replacing the single `design.md`.
+- Working documents kept by Development, outside the target repository: a separate, versioned document per Project design, Task design and Task plan, replacing the single `design.md`, and read in the client.
 - Notes that render the document, diagrams and screenshots.
 - A merge Note that carries the validate report.
 - The agent Manager: its instructions, its Triggers on Facts, and fixed-code Note raising.
@@ -61,12 +62,21 @@ Each one pull request, in order. **[Core]** marks work that needs Core changes f
 
 1. **Outcome schema: flags, stop and verdict.** A typed outcome with `flags` (what, why it matters, suggestion), `stop`, and the validate verdict with findings. Core's outcome reader stays untouched if it can take the app's schema; otherwise **[Core]**. Every flag becomes a Note for now (specification §6). It lands first because later Steps report through it.
 2. **Check results and pull-request items read.** The GitHub reader emits check results (pass, fail, conflict) as Facts, alongside comments, reviews, merges and closes. The Manager sends each failing check back to execute with the items to answer, and the check output goes into the execute context. Sources live in Core; this only extends Development's reader (architecture §6). It comes second because it needs the outcome schema to report what was answered.
-3. **Working folder layout.** Decide the layout (architecture §9): `docs/projects/<slug>/` with `design.md`, `tasks/<n>/design.md` and `plan.md`, visuals beside them. Update the context assembly and migrate the single `design.md` convention. Context assembly reads both layouts for one release, so Steps still running mid-migration find their documents. Project design versioning while awaiting its gate is decided here. It precedes the new Steps, which write to these paths.
+3. **Working documents in Development.** Move working documents out of target repositories (architecture §5):
+   - Store each version as an artifact, indexed in Development's State.
+   - Planning Steps write their document to their Session output instead of committing it. Execute stops editing the design and states departures in the pull request.
+   - Context assembly hands each Step the accepted versions read-only.
+   - The Project and Task pages in today's client list each document's versions and show them as markdown. Rich rendering is Task 8.
+   - The owner's pi sessions (implementation decisions §3) read and propose documents through Core.
+   - The `cleanup` Task type's deliverable becomes "what must last moved into long-lived documents", and closes with no change when nothing must.
+   - Each `docs/projects/<slug>/design.md` is imported as its Project's accepted Project design, and the folder is removed in the same pull request. The root README's `docs/` row follows.
+
+   Naming, indexing and how the owner's sessions reach Core are decided here (architecture §9). It needs nothing from Tasks 1 and 2, so it can go first. Until it lands, every Project adds design files to its repository and then removes them. It precedes the new Steps, which write their documents this way.
 4. **Task design Step and gate.** Add the Step and `accept_task_design` to the `build` Task type, ahead of Task plan, with the Step Skill `task-design`. Feedback at the gate repeats the Step. The manifest must declare the order; until Task 6 the Manager sequences it.
 5. **Project design Step and gate.** Add `accept_project_design` with the Skill `project-design`. A Project starting from a captured design still runs it (architecture §2). A changed design triggers a Project plan Step. Tasks may no longer exist without a Project in Development.
 6. **[Core] Manifest-driven Step sequencing.** Core runs the manifest's declared Steps and gates; the Manager only judges what the outcomes lead to. Needs the Core brief's engine work (§24 "Manifest Steps are checked, not driving"). Development's side is the manifest and removing the sequencing code from its Manager.
 7. **Project validate Step, `accept_project` and Cleanup.** The Manager recognises when the last build Task is done and no flag is open, and starts Project validate (the `validate` Skill in whole-Project mode). On acceptance, the Cleanup Task runs. A Project with an unanswered flag is not validated.
-8. **Notes with rendered documents.** A Review Note carries the document with diagrams, images and mockups rendered; a merge Note carries the description, screenshots, validate report and diff link (architecture §7). This defines the Note body content so the Client UI can draw it; the drawing belongs to its brief. Screenshot storage is decided here, with the Standards Playwright convention (its Task 12).
+8. **Notes with rendered documents.** A Review Note carries the document with diagrams, images and mockups rendered; a merge Note carries the description, screenshots, validate report, a link to the accepted Task design and the diff link (architecture §7). This defines the Note body content so the Client UI can draw it; the drawing belongs to its brief. Screenshot storage is decided here, with the Standards Playwright convention (its Task 12).
 9. **Stacked Tasks.** The next build Task starts on a branch built on the previous one. When the base merges, the Task above is rebased; a conflict goes to execute. When a Task beneath is abandoned, the Manager decides for each Task above: rebase, re-plan or abandon. Uses the pull-request management Skill from Standards (its Task 8).
 10. **Agent Manager.** Replace fixed-code judgement with a Manager Session started by Triggers on Facts: Step ended, verdict, flag, gate answered, pull-request item arrived, Project quiet. Its instructions live in `apps/development/`. Note raising for a held Request stays fixed code. It uses the Core Session profile and comes after Tasks 1–9 so that it learns the full set of outcomes. The old code stays as a fallback until the owner accepts a first Project run, then is deleted. Needs Triggers as data from the Core brief **[Core]**, or declares them in the manifest as today.
 11. **[Core] Sessions load Development's Skills; prompts go thin.** This is the one place the thin prompts are built (Standards Task 11 moved here). Core completion Task 1 builds the Session profile (Skills plus the repository's `AGENTS.md`, nothing else from the machine). This Task names the Skills each Step loads and cuts each prompt to unattended rules, Step context, the outcome contract and the Step Skill's name. This closes the Skills item of §24. It waits for Core Task 1, which is small and early.
@@ -78,6 +88,7 @@ Each one pull request, in order. **[Core]** marks work that needs Core changes f
 
 | Shortcut (platform architecture §24) | Closed by |
 |---|---|
+| `design.md` in the target repository, edited by execute | 3 |
 | Outcomes carry no flags | 1 |
 | Check results are not read | 2 |
 | Project design, Task design and Project validate missing | 4, 5, 7 |
@@ -89,11 +100,12 @@ Each one pull request, in order. **[Core]** marks work that needs Core changes f
 | `apps/` merges go through `merge_pr` | 12 |
 | Tasks may exist without a Project | 5 |
 
-Development architecture §2 is covered by Tasks 3–7, §3 by 10, §6 by 2 and 9, §7 by 8, and §10 by 13 (branch per Project) and 12 (`apps/` pin).
+Development architecture §2 is covered by Tasks 4–7, §5 by 3, §3 by 10, §6 by 2 and 9, §7 by 8, and §10 by 13 (branch per Project) and 12 (`apps/` pin).
 
 ## Done when
 
 - A new Project runs from an owner's goal through Project design, plan, per-Task design, plan, execute, validate and merge to Project validate and Cleanup, with an owner gate at each layer and no manual sequencing.
+- No Step commits a working document to a repository. The owner reads every version of each document in the client, and a merge Note links the accepted Task design beside the diff.
 - A Step's outcome with a flag becomes a Note, and a Project with an open flag cannot reach Project validate.
 - A failing check or a review comment reaches the next execute Step as input.
 - Two Tasks stack, the lower merges, and the upper is rebased automatically.
@@ -105,7 +117,9 @@ Development architecture §2 is covered by Tasks 3–7, §3 by 10, §6 by 2 and 
 ## Risks and open questions
 
 - **Core dependency.** Tasks 6, 11 and 12 and parts of 1 and 10 need Core work. If the Core brief is late, they slip and the rest can still proceed. The overview should order the Core Tasks they need early.
-- **Migration mid-flight.** Changing the working folder layout and the Steps while Projects are running, including this one, could strand documents. Mitigation: Task 3 reads both layouts for one release.
+- **Migration mid-flight.** Moving working documents while Projects are running, including this one, could strand them. Mitigation: Task 3 imports every `docs/projects/` folder as an accepted version in the same pull request that removes it, so context assembly reads only from Development afterwards.
+- **The record outside git.** Working documents no longer have git history or a remote. Until Operations Tasks 7–8 put backups off-site, the local backup is their only copy.
+- **The owner's sessions.** The owner's pi sessions run outside Core. If reaching Core from them is awkward, the owner's own design work loses its home. Task 3 settles this before removing the folders.
 - **Agent Manager risk.** Judgement by an agent can loop (execute, fail, execute) or drop a flag. Mitigation: keep the retry limits and `on_failure` in the manifest as code, keep the fixed-code fallback, and cover its decisions with eval cases from the Evals brief.
 - **Cost and latency.** Two more Steps per Task and a Manager Session per Fact raise spend. Monitoring and the Ledger from Operations should measure this. The Manager should start only on Facts that need judgement.
 - **Branch per Project.** It trades a long-lived branch and a large final review for owner attention. It may be better to defer until Projects show the Task-by-Task review is the bottleneck. The owner decides before Task 13.

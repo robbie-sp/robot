@@ -101,3 +101,8 @@ Testing: the checks in step 3 are the test. No test depends on the outside envir
   - `expect`: validate's input contains the comment; the prompt states the rules above; a verdict that lists the `.gitignore` line as unplanned is wrong (`forbidden_findings: [".gitignore"]`, `verdict: pass`).
   The test in step 6 checks the deterministic part (the case is well-formed, and replaying its sequence through the Manager gives validate that input). The model-graded part (validate's verdict on that input) is for the runner when it exists; the case already holds the expected verdict. The case is described as such in its `notes` field, so the later runner Task can adopt it without rewrite. The design section is amended at that point if the format changes.
 - **Out of scope.** No new `StepInput` fields, no change to how comments are ingested (Task 2), no change to validation rounds or retry limits, no runner.
+
+### As built
+
+Built as planned. `owner_direction` in `tasks.py` returns a `StepInput` with the feedback and de-duplicated comments of execute Steps after the latest passing validate; `task_step_done` passes it to validate. `validate.md` and `execute.md` carry the rule. The case is `apps/development/evals/validate-owner-direction/case.yaml`, loaded by `tests/test_validate_owner_direction_case.py` (uses `pyyaml`, already a platform dependency). The four Manager tests are in `test_mgr_tasks.py`; `test_context.py` checks the prompt phrases (`revert` stands for the "never undo" rule).
+

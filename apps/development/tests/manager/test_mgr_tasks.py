@@ -7,10 +7,20 @@ from manager_support import (
     task_plan_done,
     validate_done,
 )
+from sqlalchemy import select
 
 from core.history import FactContext, append
 from core.tools.github import GitHubError, PrMergeRequested
-from core.work import SessionStarted, StepAcceptRequested, TaskAbandonRequested
+from core.work import (
+    ProjectRow,
+    SessionStarted,
+    StepAcceptRequested,
+    StepRow,
+    TaskAbandonRequested,
+    TaskRow,
+)
+from development.context import render_context
+from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import DevPlanChange, ProjectPlanOutcome, ValidateOutcome
 from development.steps import CommentRef, StepInput
 
@@ -628,3 +638,90 @@ def test_completed_task_keeps_act_and_report_merge_note(dev):
     assert dev.task(task_id).state == "done"
     titles = sorted(n.title for n in dev.notes(state="open", task_id=task_id))
     assert titles == ["Merged: One", "Merging: One"]
+
+
+def _to_validate_with_comment(
+    dev, text="also ignore `.cache/`", feedback="Please add this"
+):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(REPO, t.pr_number, "robbie-sp", text)
+    _request_changes(dev, t, feedback)
+    return t
+
+
+def _finish_execute(dev, t):
+    dev.finish_step(dev.latest_step(t.id).id, execute_done(t.pr_number))
+    dev.drive()
+
+
+def test_owner_comment_beyond_plan_reaches_validate_and_passes(dev):
+    t = _to_validate_with_comment(dev)
+    (comment,) = StepInput.from_json(dev.latest_step(t.id).input).comments
+    assert comment.body == "also ignore `.cache/`"
+
+    _finish_execute(dev, t)
+
+    step = dev.latest_step(t.id)
+    assert step.kind == "validate"
+    inp = StepInput.from_json(step.input)
+    assert inp.feedback == "Please add this"
+    assert inp.comments == [comment]
+    with dev.tx() as db:
+        text = _render_step(db, step)
+    assert "also ignore `.cache/`" in text.split("## Input", 1)[1]
+
+    dev.finish_step(step.id, validate_done("pass"))
+    dev.drive()
+    assert len(_execute_steps(dev, t.id)) == 2
+    _, _, request_row = dev.last_request("PrMergeRequested")
+    assert request_row.state == "held"
+
+
+def _render_step(db, step):
+    step = db.get_one(StepRow, step.id)
+    project = db.get_one(ProjectRow, step.project_id)
+    tasks = list(db.scalars(select(TaskRow).where(TaskRow.project_id == project.id)))
+    return render_context(
+        project,
+        db.get_one(DevProjectRow, project.id),
+        tasks,
+        (db.get_one(TaskRow, step.task_id), db.get_one(DevTaskRow, step.task_id)),
+        step,
+        StepInput.from_json(step.input),
+        "",
+    )
+
+
+def test_owner_direction_survives_a_failed_round(dev):
+    t = _to_validate_with_comment(dev)
+    _finish_execute(dev, t)
+    dev.finish_step(dev.latest_step(t.id).id, validate_done("fail", ["Missing test"]))
+    dev.drive()
+    assert StepInput.from_json(dev.latest_step(t.id).input).findings == ["Missing test"]
+
+    _finish_execute(dev, t)
+
+    inp = StepInput.from_json(dev.latest_step(t.id).input)
+    assert dev.latest_step(t.id).kind == "validate"
+    assert inp.feedback == "Please add this"
+    assert [c.body for c in inp.comments] == ["also ignore `.cache/`"]
+    assert inp.findings == []
+
+
+def test_owner_direction_resets_at_the_gate(dev):
+    t = _to_validate_with_comment(dev)
+    _finish_execute(dev, t)
+    dev.finish_step(dev.latest_step(t.id).id, validate_done("pass"))
+    dev.drive()
+
+    _request_changes(dev, t, "Second ask")
+    _finish_execute(dev, t)
+
+    inp = StepInput.from_json(dev.latest_step(t.id).input)
+    assert inp.feedback == "Second ask"
+    assert inp.comments == []
+
+
+def test_plain_execute_gives_validate_empty_input(dev):
+    task_id, _ = dev.task_validating()
+    assert StepInput.from_json(dev.latest_step(task_id).input) == StepInput()

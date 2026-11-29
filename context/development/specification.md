@@ -36,7 +36,7 @@ flowchart TD
       VA -->|gate: merge| M(( ))
     end
     M --> PV["Project validate"]
-    PV -->|gate| CL["Cleanup Task"]
+    PV -->|gate| D(("Done"))
 ```
 
 | Layer | Kind of Step | Answers | Altitude |
@@ -47,8 +47,7 @@ flowchart TD
 | **Task plan** | Planning, on the Task | The implementation steps in order, and how each is tested | Detailed enough to build from; not the code itself |
 | **Execute** | Carrying out | The code and tests, as a proposed change to the codebase | — |
 | **Validate** | Checking | Whether the change meets its Task design, or justifies departing from it, and meets the standards (§7) | — |
-| **Project validate** | Checking, on the Project | Whether the whole implementation meets the Project design | — |
-| **Cleanup** | The Project's closing Task | What must last moved into code and long-lived documents; the working documents removed | — |
+| **Project validate** | Checking, on the Project | Whether the whole implementation meets the Project design, and the repository's long-lived documents describe it | — |
 
 A Project begins either from the owner's request, with the Project design drafted for the owner to shape, or from a design the owner has already settled in an Open Session and captured as a new Project (platform §8). Either way the Project design passes its gate before the Project plan.
 
@@ -58,9 +57,11 @@ Every design records its real choices: the options considered, the one chosen, a
 
 ## 4. Working documents
 
-The Project design and each Task's design and plan are **working documents**. They exist while the Project runs and are removed by the Cleanup Task, once what must last has moved into code, tests and long-lived documents.
+The Project design and each Task's design and plan are **working documents**. They are never part of a change to a repository: Development keeps them itself, and the owner reads them in the platform. A repository holds only what is meant to last.
 
-A design is not rewritten to match what was built. Where a change departs from its Task design, the change itself states each departure and why.
+Each version a gate accepts is fixed. Feedback produces a new version beside it, and later layers build and check against the accepted one. A design is not rewritten to match what was built. Where a change departs from its Task design, the change itself states each departure and why, so the accepted design and the change can always be compared.
+
+What must last — what the code cannot say — reaches code, tests and long-lived documents in the change that makes it true, never afterwards (§7). When the Project ends, its working documents stay with it as its read-only record.
 
 ## 5. Review
 

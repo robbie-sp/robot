@@ -27,7 +27,7 @@ flowchart TD
       MG -->|changes requested| EX
     end
     MG --> PV[Project validate]
-    PV -->|accept_project| CL[Cleanup Task:<br/>execute, validate, merge]
+    PV -->|accept_project| D((Done))
 ```
 
 | Step | On | Follows Skill | Result | Gate |
@@ -36,10 +36,10 @@ flowchart TD
 | Project plan | Project | `project-plan` | A change to the Project's Tasks | `change_project_plan` |
 | Task design | build Task | `task-design` | The Task design | `accept_task_design` |
 | Task plan | build Task | `task-plan` | The Task plan | `accept_task_plan` |
-| Execute | build or cleanup Task | `execute` or `cleanup` | A pull request, staged | — |
-| Validate | build or cleanup Task | `validate` | A verdict and findings, for the Manager | — |
-| Merge | build or cleanup Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform changes |
-| Project validate | Project | `validate` | A verdict and findings on the whole implementation | `accept_project` |
+| Execute | build Task | `execute` | A pull request, staged | — |
+| Validate | build Task | `validate` | A verdict and findings, for the Manager | — |
+| Merge | build Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform changes |
+| Project validate | Project | `validate` | A verdict and findings on the whole implementation and the long-lived documents | `accept_project` |
 
 - Every gate's Policy default is always ask.
 - Which merge gate a pull request passes follows from the paths it touches: `merge_platform_pr` for anything platform architecture §11 makes always-ask, pinned there (Invariant 2); `merge_pr` for the rest. A change to an app has that app's evals run on its branch before it is offered for merge.
@@ -53,7 +53,7 @@ Development's Manager is the role of platform architecture §7. Its judgement is
 
 It decides:
 
-- what a failed verdict leads to — another execute Step with the findings, or the owner;
+- what a failed verdict leads to — another execute Step with the findings, a new Task through a Project plan Step when Project validate fails, or the owner;
 - what each flag and stop becomes — a new Task through a Project plan Step, a Project design Step, a Note, or nothing; every flag is a Note while absorption is deferred;
 - when the last build Task is done and no flag is open, that the Project is ready for Project validate.
 
@@ -61,7 +61,7 @@ It decides:
 
 **A Session's workspace** is a fresh clone of the target repository on the Task's branch, and its network may add the package registries the repository needs.
 
-**A Session's context** is the Step's: the Project and its Tasks, this Task, the working documents, the Step's input (feedback, findings, comments, answers), and the outcome contract. The prompt frames the Step and names its Step Skill; the procedure is in the Skill.
+**A Session's context** is the Step's: the Project and its Tasks, this Task, the accepted working documents (§5), the Step's input (feedback, findings, comments, answers), and the outcome contract. The prompt frames the Step and names its Step Skill; the procedure is in the Skill.
 
 **An outcome** carries the Step's result, its summary for the owner, and any flags (specification §6).
 
@@ -71,7 +71,7 @@ It decides:
 
 | Step Skills | Discipline Skills |
 |---|---|
-| `project-design`, `project-plan`, `task-design`, `task-plan`, `execute`, `validate`, `cleanup` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, and pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch) |
+| `project-design`, `project-plan`, `task-design`, `task-plan`, `execute`, `validate` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, and pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch) |
 
 Which discipline Skills each Step Skill calls is the Skills' own design. A change to a Skill is a pull request on Development, reviewed like any other change to it (platform architecture §11, §16).
 
@@ -79,7 +79,23 @@ Which discipline Skills each Step Skill calls is the Skills' own design. A chang
 
 ## 5. Working documents
 
-Each Project has a working folder in its target repository, holding the Project design and each Task's design and plan as separate documents, with their visuals beside them. Every later Step sees them. The Cleanup Task removes the folder (specification §4).
+Working documents are kept by Development, never in the target repository (specification §4). The Project design and each Task's design and plan are separate documents: markdown, with their visuals — diagrams, images, HTML mockups — beside them. They are stored as artifacts and indexed in Development's State by Project, Task, kind and version (platform architecture §14).
+
+```mermaid
+flowchart LR
+    S[Design or plan Step] -->|writes to its Session output| V[New version, staged at the gate]
+    V -->|accepted| A[Accepted: fixed]
+    V -->|feedback| S
+    A -->|read-only| L[Later Steps]
+    A --> C[Client: Project and Task pages]
+```
+
+- **Written as a Step's result.** A design or plan Step writes its document and visuals to its Session's output, outside the workspace. When the Step ends, Development stores them as a new version, staged at the Step's gate. Nothing is committed to a branch.
+- **Fixed once accepted.** Passing the gate marks the version accepted, and it is never edited. Feedback produces a new version; earlier versions are kept.
+- **Read by later Steps.** A Session gets the accepted versions its Step needs, read-only beside its workspace. A Step revising a document also gets the version under revision and the feedback on it.
+- **Read by the owner** on the Project's and each Task's page in the client, rendered, with earlier versions and what changed between them, and in the Review Note at each gate (§7).
+- **Shared with the owner's own Sessions** through Core, so an Open Session that settles a design captures it as the new Project's first Project design version (specification §3).
+- **Kept after the Project.** When the Project is Done or Abandoned its working documents stay as its read-only record, backed up with the artifacts.
 
 ## 6. A pull request's life
 
@@ -90,7 +106,7 @@ Items on a Task's pull request arrive from the GitHub channel through Developmen
 ## 7. Review through Notes
 
 - A gate on a working document raises a Review Note carrying the document itself — its diagrams, images and mockups rendered (platform architecture §12).
-- A pull request's merge Note carries its description, its screenshots, the validate Step's report — what was checked and what was found — and a link to the diff, so the owner reviews the check as well as the change.
+- A pull request's merge Note carries its description, its screenshots, the validate Step's report — what was checked and what was found — a link to the accepted Task design it was judged against, and a link to the diff, so the owner reviews the check as well as the change.
 
 ## 8. Evals and the ratchet
 
@@ -98,7 +114,7 @@ Development's verification set holds cases for its checking and planning, grown 
 
 ## 9. Left to planning
 
-How the Project design is versioned while it awaits its gate; the working folder's layout and names; the outcome and flag schemas; how a Session is limited to Development's Skills and how the owner's Sessions find them; container contents for screenshots and where screenshots are kept; the Manager's instructions; the eval fixture format. Decisions already taken below this document's altitude are in [`implementation-decisions.md`](implementation-decisions.md).
+How working documents are named and indexed, and how the owner's own Sessions reach them; the outcome and flag schemas; how a Session is limited to Development's Skills and how the owner's Sessions find them; container contents for screenshots and where screenshots are kept; the Manager's instructions; the eval fixture format. Decisions already taken below this document's altitude are in [`implementation-decisions.md`](implementation-decisions.md).
 
 ## 10. Open questions
 

@@ -57,3 +57,52 @@ Testing: the checks in step 3 are the test. No test depends on the outside envir
 - `_request_changes` calls `ingest_pr_comments`, then `start_execute`, for a held `PrMergeRequested`.
 - `record_items` is now exported from `core.sources`.
 - Tests are in `test_mgr_tasks.py`, covering each case in the plan.
+
+## Task 3: Validate judges a PR against the owner's direction, not only the plan
+
+### Plan
+
+1. In `apps/development/development/manager/tasks.py`, add `owner_direction(db, task)`. It returns the owner's `feedback` and `comments` that the Task's execute Steps answered since the last gate. Concretely: take the Task's Steps in order, drop everything up to and including the latest validate Step whose verdict was `pass` (or nothing if there is none), then read `StepInput` from each remaining execute Step. Feedback strings are joined with a blank line, oldest first. Comments are concatenated, de-duplicated by `item_id`. Findings, `merge_error`, `guidance` and `qa` are not carried.
+2. In `task_step_done`, the `execute` case starts validate with `StepInput(feedback=..., comments=...)` from `owner_direction` instead of an empty `StepInput()`. No new `StepInput` field and no migration: `_input` in `context.py` already renders both, so validate sees them under "Input".
+3. Rewrite `apps/development/development/prompts/validate.md`:
+   - Step 1 reads the design section, the PR, and the `feedback` and `comments` in the input.
+   - Add a section "The owner's direction is part of the spec" with the rule (see Design).
+   - The criteria say "nothing unrelated slipped in" means unrelated to both the plan and the owner's direction.
+   - Add "Owner direction beats the plan: say so". Where the two conflict, the `summary` states the conflict plainly, because the summary goes into the PR note. It is not a finding.
+4. Edit `apps/development/development/prompts/execute.md` so it fits the rule. Say that an owner-requested change outside the plan is recorded in the design section's "As built". Say that a validation finding contradicting the owner's `feedback` or `comments` is not acted on: keep the owner's change and explain why in the summary.
+5. Add a verification case for Development's checking, `apps/development/evals/validate-owner-direction/` (see Design), and a test that loads it.
+6. Tests, using the existing `dev` fixture:
+   - `test_mgr_tasks.py`, **owner comment beyond the plan reaches validate and passes**: get a Task to its merge gate (`task_at_merge_gate`). Add a review comment to the fake PR asking for a change the plan does not mention, such as "also ignore `.cache/`". Answer `request_changes` with "Please add this", then drive. Assert the new execute Step's input has the comment. Finish execute with a PR, then assert the pending validate Step's input has `feedback="Please add this"` and the same comment. Render its context with `render_context` and assert the comment text is in the "Input" section. Finish validate with `pass` and assert the Task reaches `PrMergeRequested` with no further execute Step.
+   - **Direction survives a failed round**: after the above, finish validate with `fail` and one finding. Execute reruns with the findings. Finish it. Assert the next validate input still carries the owner's feedback and comment, and that it does not carry the finding.
+   - **Direction resets at the gate**: after validate passes and the owner approves a second `request_changes` with different text, the next validate sees only the new feedback, not the first.
+   - **Plain run unchanged**: a first execute, with no feedback, gives validate an empty input, as the existing tests expect.
+   - `test_context.py`: `validate.md` carries the rule (assert key phrases: `owner`, `feedback`, `comments`, `part of the spec`, `never` with `undo`, `design section`); `execute.md` carries its addition.
+   - `test_validate_owner_direction_case.py` (new): loads the case, checks required fields, replays its sequence through `dev` and the context renderer, and asserts what the case expects (see Design).
+7. Run `platform/check`.
+
+### Design
+
+- **Cause.** Validate starts with `StepInput()` and reads only the plan and design section. When execute adds what the owner asked for, validate sees a change the plan does not mention and fails it. This happened on PR #18 (Task 487): Step 910 added the `.gitignore` line the owner asked for, validate Step 943 failed it as an unplanned change, and execute Step 959 removed it.
+- **Give validate the same input execute got.** The Manager already stores the owner's feedback and the PR comments on each execute Step's `input`. Reading those back, rather than inventing a second record, keeps one source of truth and uses the fields the context already renders. Passing them as `feedback` and `comments` (not new fields) means validate and execute describe the owner's words identically.
+- **"Since the last gate."** A gate is where the owner's attention was last taken, and a passing validate is what leads to one (a merge request, or a comment round before it). Anything the owner said before that passing validate has been judged. Everything after it is current direction. This window includes the execute that answers "Request changes" or a comment round, and it carries across the fail → execute → validate loop, so a second validate round does not forget the first execute's feedback. A pass closes the window, so old direction does not leak into later reviews.
+- **Why not use only the immediately preceding execute.** On a fail round that execute's input is `findings`, which holds no owner text. Validate would lose the direction in exactly the sequence PR #18 shows (Steps 910 → 943 → 959).
+- **Only `feedback` and `comments`.** Findings are validate's own earlier output and are not the owner's direction. `merge_error`, `guidance` and `qa` are about other things and execute handles them.
+- **The rule, as stated in the prompt.**
+  1. The owner's `feedback` and `comments` are part of the spec, together with the plan.
+  2. A change the owner asked for that is outside the plan is correct. Validate checks that it was made, that it does what the owner said, that it has a test where the repo expects one, and that the design section records it. It never reports it as unplanned or unrelated.
+  3. If the change is missing or is not recorded in the design section, that is a finding, because the request was not met.
+  4. Where the owner's direction conflicts with the plan, the owner wins and the `summary` says so in a sentence ("The plan said X; the owner asked for Y, and the PR does Y"). The summary is what the Manager puts in the PR note, so the owner sees it at the gate.
+  5. A finding must never ask execute to remove, revert or weaken something the owner asked for. If validate thinks the request itself is wrong, it says so in the summary and still passes.
+- **Where the rule lives.** Policy for judgement is a prompt matter, so the rule is in `validate.md`. The Manager has no way to tell semantically whether a finding contradicts the owner. The second protection is in `execute.md`: execute keeps owner-requested changes even if a finding says otherwise, and says why in its summary. Together they block the PR #18 outcome from both ends. No change to `ValidateOutcome` (verdict and findings stay). The conflict note travels in `summary`, which `request_merge` already puts in the PR note.
+- **Verification case.** Development architecture §8 and platform architecture §16 say the verification set grows from the owner's corrections at a gate. The eval runner and fixture format are a later roadmap Task (`docs/roadmap/knowledge-evals-ratchet-learnings.md`, Lane A), so this Task does not build a runner. It writes one case in the shape that brief describes (a directory beside the app, naming what it covers, its input, its expected checks, and its origin), in `apps/development/evals/validate-owner-direction/case.yaml`:
+  - `covers`: the validate Step.
+  - `origin`: PR #18, Task 487, Steps 910, 943 and 959.
+  - `sequence`: the plan section (without the `.gitignore` line); the owner's comment asking for the `.gitignore` line; the execute outcome that added it; the diff summary.
+  - `expect`: validate's input contains the comment; the prompt states the rules above; a verdict that lists the `.gitignore` line as unplanned is wrong (`forbidden_findings: [".gitignore"]`, `verdict: pass`).
+  The test in step 6 checks the deterministic part (the case is well-formed, and replaying its sequence through the Manager gives validate that input). The model-graded part (validate's verdict on that input) is for the runner when it exists; the case already holds the expected verdict. The case is described as such in its `notes` field, so the later runner Task can adopt it without rewrite. The design section is amended at that point if the format changes.
+- **Out of scope.** No new `StepInput` fields, no change to how comments are ingested (Task 2), no change to validation rounds or retry limits, no runner.
+
+### As built
+
+Built as planned. `owner_direction` in `tasks.py` returns a `StepInput` with the feedback and de-duplicated comments of execute Steps after the latest passing validate; `task_step_done` passes it to validate. `validate.md` and `execute.md` carry the rule. The case is `apps/development/evals/validate-owner-direction/case.yaml`, loaded by `tests/test_validate_owner_direction_case.py` (uses `pyyaml`, already a platform dependency). The four Manager tests are in `test_mgr_tasks.py`; `test_context.py` checks the prompt phrases (`revert` stands for the "never undo" rule).
+

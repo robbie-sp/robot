@@ -1,3 +1,4 @@
+import os
 from uuid import uuid4
 
 import pytest
@@ -10,6 +11,13 @@ from core.wiring import build_core
 from core.work import SessionStarted, StepRow, StepStartRequested
 
 REPO = "robbie-sp/robot"
+
+
+@pytest.fixture(autouse=True)
+def _hermetic_robot_env(monkeypatch):
+    """Strip inherited ROBOT_* variables (set when run inside a Session)."""
+    for name in [n for n in os.environ if n.startswith("ROBOT_")]:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture

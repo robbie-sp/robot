@@ -44,13 +44,12 @@ The owner uses **one web app (PWA) served by Core**, installed on Linux, Windows
 
 ## 2. Engineering principles
 
-These govern the code as much as the architecture.
+These govern the code as much as the architecture. Code follows Development's standards ([`development/specification.md`](development/specification.md) §7); these add what is particular to the platform.
 
-1. **Fail loudly and simply.** Errors propagate; they are not wrapped, translated or retried by default. A failure is recorded as a Fact and handled by the declared rule for that kind of work; Monitoring makes it visible. If Core crashes, systemd restarts it.
-2. **Do not over-guard.** No defensive handling of `None` or malformed data inside the system. Contracts are typed (Pydantic models, generated TypeScript types), everything lives in one repo, and tests catch a contract change. Bad data raises.
-3. **Few documents.** The specification and this document explain what code cannot. Everything else is code with plain docstrings.
-4. **Single responsibility, at every level.** Components, modules, classes and functions each do one thing. Handlers append Facts; components that record, measure or react subscribe to them.
-5. **Single owner; outages are acceptable.** Nothing is built for scale, high availability or zero-downtime deployment. A mechanism earns a place only by honouring a specification principle or invariant; anything else is deferred (§20).
+1. **Failures are Facts.** A failure is recorded as a Fact and handled by the declared rule for that kind of work; Monitoring makes it visible. If Core crashes, systemd restarts it.
+2. **Typed contracts in one repo.** Contracts are typed (Pydantic models, generated TypeScript types), everything lives in one repo, and tests catch a contract change, so nothing inside the system guards against bad data.
+3. **Handlers append, subscribers react.** Handlers append Facts; components that record, measure or react subscribe to them.
+4. **Single owner; outages are acceptable.** Nothing is built for scale, high availability or zero-downtime deployment. A mechanism earns a place only by honouring a specification principle or invariant; anything else is deferred (§20).
 
 ---
 
@@ -239,10 +238,10 @@ Something that must happen in the world before work can continue — send a mess
 
 Every agent Session runs in its own **rootless container** (Podman) holding:
 
-- the Task's **workspace** (for software work, a fresh clone of the target repository);
+- the Task's **workspace**;
 - the in-scope parts of the **Knowledge repo**, mounted read-only by the Knowledge component — scope is enforced by what is mounted;
 - **pi** in RPC mode, driven by the Session runner over stdio;
-- network limited to the broker and the model gateway; development task types may add package registries.
+- network limited to the broker and the model gateway, plus what its task type adds.
 
 pi's own shell and file tools are therefore confined to the workspace, and everything beyond it goes through the broker, which records what the Session reads and its lowest trust level.
 
@@ -277,7 +276,7 @@ Platform-tier Skills live in `apps/shared/`. The platform app lives in `platform
 
 **Lifecycle** is Registry data: Live, Paused, Retired. Paused stops an app's Triggers, Sessions and handlers immediately. Autonomy is a separate dimension, held by Policy.
 
-**Changing an app** is a pull request. Core runs the app's evals on the branch and may merge it itself if Policy for changing that app allows — except that the following are always-ask, whoever proposes them:
+**Changing an app** is Development's work ([`development/architecture.md`](development/architecture.md)), under Policy for changing that app — except that the following are always-ask, whoever proposes them:
 
 - anything under `platform/` (stricter than the specification's governing parts alone, for simplicity);
 - any change to a manifest's Policy defaults, capabilities or Manager task types, so an app can never raise its own autonomy or reach.
@@ -290,7 +289,7 @@ Policy defaults seed Policy only when an app is first installed. An approved cha
 
 **Each Note stands alone**: a one-off, answered or cleared on its own, carrying the context it needs. Related Notes are not threaded together — a run being moved may arrive as an Info Note and the calendar change as a separate Review Note; once the system has taken on a Note the owner raised, what follows arrives as new Notes.
 
-**Note bodies** are markdown plus the Note's typed accepted responses (approve, decline, choose, free text, open thread). A Note that needs richer content carries an A2UI surface.
+**Note bodies** are markdown, with its diagrams and images rendered, plus the Note's typed accepted responses (approve, decline, choose, free text, open thread). A Note that needs richer content carries an A2UI surface. A Note offering a design for review shows its HTML mockups in a sandboxed frame.
 
 **Views** are **A2UI 1.0** documents, rendered in the PWA by the official React renderer against a platform catalog of components. A View's data comes from the app's named read queries, so a View is data, not code: it can be authored by an agent, reviewed as a diff, and snapshot-tested. Adding a component to the platform catalog is a platform change.
 
@@ -353,7 +352,7 @@ The owner's half of Principle 1 is the capture at the end of every Open Session 
 
 ## 17. Repos and deploy
 
-**Monorepo**: `platform/` (Core, PWA, the platform app, platform evals) and `apps/` (one directory per app, plus `apps/shared/`). One test suite covers every contract. Which Policy governs a pull request follows from the paths it touches (§11).
+**Monorepo**: `platform/` (Core, PWA, the platform app, platform evals) and `apps/` (one directory per app, plus `apps/shared/`). One test suite covers every contract.
 
 **Knowledge repo**: separate and private (§14).
 
@@ -428,6 +427,7 @@ OpenClaw and Hermes Agent were studied. Taken from them: a single long-lived dae
 - **Young dependencies.** pi (0.x) sits behind one module and A2UI (just reached 1.0) behind the renderer; churn is contained but real.
 - **Shared capability.** Platform-tier Skills and the domain-request vocabulary in `apps/shared/` ratchet like app changes; the specification's open question on a stricter bar applies.
 - **One matter, several Notes.** The specification aims for the owner to see one matter, not two, when work spans apps; for simplicity each part currently raises its own Note (§9), and gathering them is deferred.
+- **Invariant 2's reach.** Merges to anything under `platform/` are pinned (§11), wider than the specification's governing parts. Narrowing the pin to those parts would let the rest of Core ratchet, which the owner reviewing only at the Project level (Development specification §2) needs.
 - **Specification questions this architecture proposes answers to:** conflicting Policy across apps (each part under its owning app's Policy, §9). Approval as a Task state is answered there (Blocked on the owner, §6). Still open there: the meaning of *propose then act*, and the ratchet's signal for silent work.
 
 ---

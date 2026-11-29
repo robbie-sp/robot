@@ -1,0 +1,106 @@
+# Development Architecture
+
+> **Scope.** How the Development app defined in [`specification.md`](specification.md) is built on the platform, at the highest level: its package, its Steps and gates, its Manager, its Sessions and Skills, how a pull request travels, and how its work is reviewed. It extends [`platform-architecture.md`](../platform-architecture.md) and does not repeat it. It says nothing about delivery order or implementation steps; §9 lists what is left to planning. Where the app built so far falls short, platform architecture §24 records it.
+>
+> **Nothing here is permanent.** A later session is welcome to challenge any decision with a better one.
+
+---
+
+## 1. Summary
+
+Development is an app package, `apps/development/` (platform architecture §11): a manifest, its Skills, its Manager instructions, its eval cases, and code for its GitHub reader and for assembling each Step's context. It works on any of the owner's repositories through the platform's GitHub Tool.
+
+Every layer of work is a Step run by a Session, and every hand-off between layers is a gate. Sessions get the Step's context and follow a Step Skill; the Manager judges what each Step's outcome leads to.
+
+## 2. Steps and gates
+
+```mermaid
+flowchart TD
+    PD[Project design] -->|accept_project_design| PP[Project plan]
+    PP -->|change_project_plan| TD
+    subgraph T[Each build Task]
+      TD[Task design] -->|accept_task_design| TP[Task plan]
+      TP -->|accept_task_plan| EX[Execute]
+      EX --> VA[Validate]
+      VA -->|findings| EX
+      VA --> MG{{merge_pr / merge_platform_pr}}
+      MG -->|changes requested| EX
+    end
+    MG --> PV[Project validate]
+    PV -->|accept_project| CL[Cleanup Task:<br/>execute, validate, merge]
+```
+
+| Step | On | Follows Skill | Result | Gate |
+|---|---|---|---|---|
+| Project design | Project | `project-design` | The Project design | `accept_project_design` |
+| Project plan | Project | `project-plan` | A change to the Project's Tasks | `change_project_plan` |
+| Task design | build Task | `task-design` | The Task design | `accept_task_design` |
+| Task plan | build Task | `task-plan` | The Task plan | `accept_task_plan` |
+| Execute | build or cleanup Task | `execute` or `cleanup` | A pull request, staged | — |
+| Validate | build or cleanup Task | `validate` | A verdict and findings, for the Manager | — |
+| Merge | build or cleanup Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform changes |
+| Project validate | Project | `validate` | A verdict and findings on the whole implementation | `accept_project` |
+
+- Every gate's Policy default is always ask.
+- Which merge gate a pull request passes follows from the paths it touches: `merge_platform_pr` for anything platform architecture §11 makes always-ask, pinned there (Invariant 2); `merge_pr` for the rest. A change to an app has that app's evals run on its branch before it is offered for merge.
+- Requesting changes at a gate sends the same kind of Step again, with the owner's feedback.
+- A changed Project design is followed by a Project plan Step. The owner may ask for either at any time.
+- A Project that starts from a captured design (specification §3) still runs its Project design Step, which checks the design against the repository and the standards and completes what is missing.
+
+## 3. Manager
+
+Development's Manager is the role of platform architecture §7. Its judgement is held by an agent Session, started by Development's Triggers on the Facts it judges: a Step ending, a verdict, a flag, a gate answered, a pull-request item arriving, a Project going quiet. Raising the Note for a held Request is fixed code.
+
+It decides:
+
+- what a failed verdict leads to — another execute Step with the findings, or the owner;
+- what each flag and stop becomes — a new Task through a Project plan Step, a Project design Step, a Note, or nothing; every flag is a Note while absorption is deferred;
+- when the last build Task is done and no flag is open, that the Project is ready for Project validate.
+
+## 4. Sessions and Skills
+
+**A Session's workspace** is a fresh clone of the target repository on the Task's branch, and its network may add the package registries the repository needs.
+
+**A Session's context** is the Step's: the Project and its Tasks, this Task, the working documents, the Step's input (feedback, findings, comments, answers), and the outcome contract. The prompt frames the Step and names its Step Skill; the procedure is in the Skill.
+
+**An outcome** carries the Step's result, its summary for the owner, and any flags (specification §6).
+
+**Exactly Development's Skills.** A Session loads Development's Skills, any platform-tier Skills it calls, and the repository's own `AGENTS.md`, and nothing else from the machine. The owner's Attended and Open Sessions on development work load the same Skills, so both follow one process.
+
+**The Skills**, in `apps/development/`:
+
+| Step Skills | Discipline Skills |
+|---|---|
+| `project-design`, `project-plan`, `task-design`, `task-plan`, `execute`, `validate`, `cleanup` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, and pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch) |
+
+Which discipline Skills each Step Skill calls is the Skills' own design. A change to a Skill is a pull request on Development, reviewed like any other change to it (platform architecture §11, §16).
+
+**Visual work.** A Session working on a user interface can run the application in its container and capture screenshots, so its pull request shows behaviour before and after.
+
+## 5. Working documents
+
+Each Project has a working folder in its target repository, holding the Project design and each Task's design and plan as separate documents, with their visuals beside them. Every later Step sees them. The Cleanup Task removes the folder (specification §4).
+
+## 6. A pull request's life
+
+Items on a Task's pull request arrive from the GitHub channel through Development's reader (platform architecture §8): review comments, reviews, check results, merges and closes. The Manager sends the Task back to an execute Step with the items to answer — each comment, each failing check, a merge conflict.
+
+**Stacked Tasks.** The next build Task may start while the previous one's pull request awaits review, on a branch built on it. When the branch beneath merges, the Task above is rebased onto the base branch; a conflict sends it back to an execute Step. When a Task beneath others is abandoned, the Manager decides for each Task above whether to rebase it without the abandoned work, re-plan it, or abandon it.
+
+## 7. Review through Notes
+
+- A gate on a working document raises a Review Note carrying the document itself — its diagrams, images and mockups rendered (platform architecture §12).
+- A pull request's merge Note carries its description, its screenshots, the validate Step's report — what was checked and what was found — and a link to the diff, so the owner reviews the check as well as the change.
+
+## 8. Evals and the ratchet
+
+Development's verification set holds cases for its checking and planning, grown by the Learnings app from Development's Facts (platform architecture §16) — above all from the owner's corrections at a gate the validate Step had passed. Each of Development's gates ratchets on its own outcomes (platform architecture §9), except `merge_platform_pr`.
+
+## 9. Left to planning
+
+How the Project design is versioned while it awaits its gate; the working folder's layout and names; the outcome and flag schemas; how a Session is limited to Development's Skills and how the owner's Sessions find them; container contents for screenshots and where screenshots are kept; the Manager's instructions; the eval fixture format. The Skills start from [superpowers](https://github.com/obra/superpowers) — test-driven-development, systematic-debugging, verification-before-completion, requesting- and receiving-code-review, writing-plans, brainstorming (for `project-design`) and writing-skills — and from the yolo project's git skills for pull-request management; the rest of superpowers does the Manager's or Core's job and is not used.
+
+## 10. Open questions
+
+- **A branch per Project.** At the goal, the owner reviews a Project's implementation as a whole, yet each Task's pull request is merged as it completes, and merges to `platform/` are pinned at always ask. One answer: Task pull requests merge into a Project branch under a gate that can ratchet, and one Project pull request reaches the base branch at the pinned gate. It trades a long-lived branch and a large final review for the owner's attention.
+- **Invariant 2's reach** bears on the same goal; see platform architecture §23.

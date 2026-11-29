@@ -33,3 +33,9 @@
 - **Private helpers (`_prompt_kind`, `_apply`, `_index`).** `_prompt_kind` is tested directly because it is a small pure routing function. `_apply` and `_index` are tested only through `render_plan_change`.
 - **Pin current behaviour, don't redesign it.** Unknown-ref errors in `plan_render` are currently bare `StopIteration`. In practice, `plan_change_errors` validates a change before it is rendered, so this is unreachable. The tests pin the behaviour and a comment says why. I would not treat it as a bug and would leave production untouched. A fix is warranted only for a genuine wrong output, such as a mis-ordered or mislabelled line.
 - **Scope.** Avoid duplicating `test_outcomes.py` and `test_context.py`, and cover only what they leave out.
+
+### As built
+
+- `apps/development/tests/test_plan_render.py` is as planned: pure tests, in-memory `TaskRow`s, unknown refs pinned as `StopIteration`.
+- The steps tests live in `apps/development/tests/test_development_steps.py`, **not** `test_steps.py` as planned. The test directories have no `__init__.py`, so `platform/tests/work/test_steps.py` has the same basename and pytest fails collection of the whole suite with an "import file mismatch".
+- No production code changed and no bug was found. `ROBOT_STEP_ID`/`ROBOT_SESSION_ID` in the environment make the unrelated `test_harness_normal_session` fail, so run the check with them unset when inside a Session.

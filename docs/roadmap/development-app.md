@@ -110,3 +110,4 @@ Development architecture §2 is covered by Tasks 3–7, §3 by 10, §6 by 2 and 
 - **`apps/` pin.** Pinning every `apps/` change would make Skill and prompt tweaks always-ask and block the ratchet for Development itself (§19, §23). Narrow it to manifest Policy, capabilities and Manager changes. The owner decides in Task 12.
 - **Stacked rebases.** Conflicts across stacked Tasks may need more than an execute Step. Mitigation: start with a depth of two.
 - **Screenshots.** Where they are stored and how Notes link to them depends on the Standards Playwright convention and the Client UI.
+- **Test isolation (follow-up, outside this roadmap).** `test_harness_normal_session` fails when `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` are set in the environment, as in a Development Session, because they leak into the test. The owner asked for a Task in a new Project `robot-fixes-nov`. It is not part of this brief's Tasks.

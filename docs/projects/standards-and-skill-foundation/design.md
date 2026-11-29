@@ -290,3 +290,76 @@ Built as planned, with design split from plan on owner feedback: `verification`,
 - `pi -a -p` with the listing prompt, run from the worktree root, listed the five Skills then built (before the design split; `design-writing` follows the same layout and is covered by the layout test) with their descriptions next to the three standards Skills and `visual-design`.
 - Owner feedback: design and plan are separate Skills. `design-writing` brainstorms requirements and why, weighs options, then sketches the state after implementation and how it differs from now (UI, key interfaces as before/after code snippets, architecture, edge behaviour), enough for the reader to know what to expect and steer; setup, ordering, coding details, testing and validation are left to the plan. `plan-writing` takes the finished design and covers implementation only: ordered, tested steps. Project-level design (brainstorming/`project-design`) stays a later Task.
 - The two manual tries with a fresh model session (seeded bug; confirm a change passes) were not run: the session was unattended and the check takes about 90s. They remain for the owner.
+
+## Task 7: Review Skills
+
+### Plan
+
+1. **Read the sources.** Read the user-level `requesting-code-review` and `receiving-code-review` Skills, the current `apps/development/development/prompts/validate.md` (it holds the review rules in use today: owner direction is part of the spec, owner beats plan, verdict and must-fix findings), [specification §5](../../../context/development/specification.md) and the existing discipline Skills for shape (`judgement`, `code-standards`, `verification`).
+2. **Names.** `giving-review` and `receiving-review`. Neither collides with the upstream `requesting-code-review` or `receiving-code-review` (still loaded until Task 13); confirm by listing the user-level Skill names.
+3. **Write `giving-review`** (`apps/development/skills/giving-review/SKILL.md`), the core of `validate`. Procedure, in order:
+   1. Gather the inputs: the Task's design section (`### Plan`, `### Design`), the diff, and the owner's `feedback` and `comments`, if any.
+   2. Treat the owner's direction as part of the spec. A change the owner asked for that the plan omits is correct: check it was made, does what was said, has a test where one is expected, and that the design section records it. A missing or unrecorded request is a finding. Never ask for an owner-requested change to be removed, reverted or weakened; if the request looks wrong, say so in the summary and still pass. Where the owner's direction and the plan conflict, the owner wins and the summary says so plainly (not a finding).
+   3. Run the check once, as `verification` says, and read the result. A failing check is a failing verdict.
+   4. Read the diff against the design: the plan was followed; each departure is stated in the design section with its reason (`judgement`); the design section is current; nothing unrelated slipped in.
+   5. Apply the standards by name, not by copy: `code-standards` for code and tests, `document-standards` for documents, `visual-design` for design sections and change descriptions. A cleanup Task has no design section; its checks are that the project directory is deleted, lasting content has moved, and the check passes.
+   6. Sort every observation: a **finding** (must fix before merge: names the file and line, what is wrong, and what would make it right), a **flag** (beyond this Task: `judgement`'s three parts), or nothing (style preference: left out).
+   7. Give the verdict: `pass` or `fail`. `fail` only with at least one finding; `pass` has none. The summary says what was run and what was read, and states any owner-versus-plan conflict.
+   8. Read-only: never commit, push or comment on the pull request.
+4. **Write `receiving-review`** (`apps/development/skills/receiving-review/SKILL.md`), how `execute` answers findings, owner comments and failing checks. Procedure:
+   1. Collect every item: validate findings, owner comments on the pull request, owner `feedback`, failing checks. List them before changing anything.
+   2. Read each fully and restate it in one line. If an item is unclear, decide the likeliest reading within scope, write the reading down, and flag it (`judgement`); stop only if no reading lets the Step finish.
+   3. Check each item against the code before acting (`rg` for the claim). Classify: right, then fix; already true, then answer with where; wrong or out of scope, then answer with a reason, or flag if beyond the Task. An owner's request is checked like any item (an owner can be wrong): if right, do it and record it in the design section if it changes the plan; if wrong, push back with evidence, do it anyway when harmless and reversible and record the objection, and stop with `needs_input` when doing it would break something.
+   4. Fix one item at a time, in order: blocking, simple, then complex. Each behaviour fix starts with a failing test (`test-first`); run the check after the set, as `verification` says.
+   5. Answer every item, in the pull request description or the comment thread as the pull-request Skill (Task 8) will say, until then in the change's summary: what changed, or why not. No performative agreement ("you're absolutely right"); state the fix or the reason.
+   6. Do not mark an item addressed without evidence: the commit or the line, and the result of the check.
+5. **Cross-references.** Add one line by name: `code-standards` pass list points to `giving-review` where it says "When reviewing". `giving-review` and `receiving-review` name each other only where a handoff happens (findings, then receiving). No reference to Step Skills or the pull-request Skill (Tasks 8–9).
+6. **Layout test.** The existing `apps/development/tests/test_skill_layout.py` covers names, frontmatter, links and the check-rule. No new case is needed beyond confirming both Skills pass it.
+7. **Prove it.** From the worktree root `pi -a -p` with the listing prompt lists both Skills with descriptions (record in "As built"). Then, where a model session is available, give a fresh session a small diff seeded with one real defect and an owner-requested extra change: confirm it fails the diff on the defect only and passes the extra change. Give another session a findings list with one wrong item: confirm it answers the wrong item with a reason. Record both; they are manual.
+8. **No-duplication check.** `rg` for distinctive phrases of `code-standards` and the validate prompt in the two new Skills; the owner-direction rules must have one home, `giving-review` (Task 11 removes them from the prompt). Run `platform/check` bare with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset; confirm CI's `gate` is green.
+
+**Testing.** The layout test; the listing; two manual tries; phrase search; `platform/check`.
+
+### Design
+
+**Decision: two Skills, one per side of a review.** The roles differ (the reviewer is read-only and independent; the receiver changes code and must answer), they run in different Steps (`validate`, `execute`) and their triggers are distinct. Specification §8 lists giving and receiving review as separate discipline Skills.
+
+**Decision: `giving-review` is the validate procedure, not the Step.** The Step Skill `validate` (Task 9) will say how a Step runs (inputs, outcome shape, what the Manager does with the verdict) and call `giving-review` for how to review. This lets the owner's pi sessions review a change by the same procedure, and Project validate (Task 10) reuse it against the Project design. `giving-review` is therefore written against "the design" and "the change", not against Core's Step names or outcome JSON.
+
+**Decision: the owner-direction rules move here from the prompt.** They are review procedure, today held only in `validate.md`, and are the lessons of earlier reviews (a reviewer reporting an owner's request as unplanned). They have one home. The prompt keeps them until Task 11 thins it; between now and then there are two copies, a known and short-lived exception noted for Task 11, as Task 5 noted for the specification.
+
+**Decision: finding, flag, or nothing.** The existing prompt says "fail only for must-fix; leave out style". §5 says the Manager decides what findings lead to. A reviewer that blurs must-fix with suggestion makes the Manager loop `execute` on taste. So the Skill makes the sort explicit, and sends out-of-scope observations to `judgement` flags, which already have a shape.
+
+**Decision: standards are applied by name.** The reviewer loads `code-standards` and others and reports findings under their headings. Nothing of those standards is restated (one home per fact).
+
+**Decision: `receiving-review` drops superpowers' interactive parts.** Upstream's "ask your human partner" and its social rules suit an attended chat. Unattended, the equivalents are: write the reading and flag, or stop only if blocked. Pushing back is kept, as evidence in the summary (next decision). Kept: verify before implementing, one item at a time, no performative agreement, answer every item. Dropped: signals, gratitude rules and GitHub reply mechanics, which are the pull-request Skill's (Task 8).
+
+**Decision: owner requests are checked, and pushed back on with evidence.** An owner can be wrong, so the receiver checks an owner's request like any item. If it agrees, it does it and records it if the plan changes. If it disagrees, it states the objection with evidence in the summary as a discussion opener; a harmless, reversible request is still done as asked, with the objection recorded; if doing it would break something, it stops with `needs_input` and a question setting out the options. `giving-review` differs: the reviewer says so in the summary and still passes, since the owner owns the review (§5). (Supersedes the earlier decision "owner requests are not argued with", revised after owner comment on PR #41.)
+
+**Structure.**
+
+```mermaid
+flowchart LR
+    V[validate Step Skill, Task 9] --> G[giving-review]
+    E[execute Step Skill, Task 9] --> R[receiving-review]
+    G -->|findings| R
+    G --> C[code-standards]
+    G --> DS[document-standards]
+    G --> VD[visual-design]
+    G --> VR[verification]
+    G --> J[judgement]
+    R --> T[test-first]
+    R --> VR
+    R --> J
+```
+
+**Out of scope.** The pull-request Skill and how comments are answered on GitHub (Task 8); Step Skills (Tasks 9–10); thinning `validate.md` (Task 11); a code-review subagent hand-off (Core runs Steps, decisions §2); evals of review quality (later project); removing superpowers (Task 13).
+
+### As built
+
+Built as planned: `giving-review` and `receiving-review` under `apps/development/skills/`, neither colliding with the user-level `requesting-code-review` or `receiving-code-review`. `code-standards` now points to `giving-review` where it says "When reviewing"; `giving-review` names `receiving-review` at the findings handoff, and `receiving-review` names `giving-review` as the source of findings. Neither names Step Skills or the pull-request Skill; `receiving-review` says answers go in the change's summary until Task 8.
+
+- `pi -a -p` with the listing prompt, run from the worktree root, listed both Skills with their descriptions among the other repository Skills.
+- No-duplication: the owner-direction rules are in `giving-review` only in the Skills; `validate.md` keeps its copy until Task 11 thins it, as planned.
+- The two manual tries with a fresh model session (seeded defect plus owner-requested change; findings list with one wrong item) were not run: the session was unattended. They remain for the owner.
+- Revised after owner comment on PR #41 ("an owner can be wrong; push back and open a discussion"). This supersedes the decision "owner requests are not argued with" for `receiving-review`: an owner's request is checked like any item; on disagreement the receiver states the objection with evidence, does a harmless reversible request as asked and records the objection, and stops with `needs_input` when doing it would break something. `giving-review` is unchanged: the reviewer says so in the summary and still passes.

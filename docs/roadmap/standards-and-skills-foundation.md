@@ -19,6 +19,7 @@ This project lands before any other. Every later project is built by Development
 - Discipline Skills, trimmed from superpowers and rewritten to the specification (decisions §2): test-driven development, debugging, verification, giving review (the core of `validate`), receiving review, writing plans, writing Skills.
 - New discipline Skills for visual design, judgement (specification §6), code standards, document standards, and pull-request management (the yolo `git-*` skills as starting points).
 - Step Skills `project-design`, `project-plan`, `task-design`, `task-plan`, `execute`, `validate` and `cleanup` in `apps/development/`. They call discipline Skills and do not restate them.
+- Retiring the superpowers package from the owner's pi setup once its useful parts are copied (decisions §2). It is not a repository file: it sits in the owner's user-level pi settings, so the owner removes it.
 - Thin Step prompts: unattended rules, Step context, outcome contract and the Step Skill's name (decisions §1).
 - The owner's pi sessions load the same Skills from `apps/development/` (decisions §3).
 - A Playwright-based visual record for UI changes (decisions §4).
@@ -55,13 +56,14 @@ Each one pull request, in order.
 10. **Step Skills for layers not yet in the manifest.** `project-design`, `task-design`, and Project validate as a mode of `validate`. The owner uses them in pi at once.
 11. **Thin Step prompts.** Cut each prompt to framing plus a Step Skill name. Safe only once Sessions load Skills, which needs a small Core change to the Session profile (architecture §24: no skills). The Task's plan decides whether that change sits here or in the Development app project.
 12. **Playwright visual record.** A harness in the repository; screenshots and traces kept per pull request; the before-and-after pattern added to the pull-request Skill. First exercised on the existing `platform/ui`. Last because it needs the pull-request Skill.
+13. **Retire superpowers from owner sessions.** Done after Tasks 5–10 prove every kept skill has a copy in `apps/development/skills/` (a checklist against the table in decisions §2, including the skills it drops). Then the owner removes the user-level package (`git:github.com/obra/superpowers` in pi settings) so a session loads only the repo's Skills, and the Task confirms that a fresh session lists no superpowers skill and still works. Until then it stays, so owner work is not left without a process. Nothing in the repository depends on it.
 
 ## Done when
 
 - A fresh pi session in the repository lists and uses every Skill above.
 - Development's next Step runs from a thin prompt and a Step Skill, and a Step on a UI change yields before-and-after screenshots from Playwright.
 - A pull request cannot show a passing status unless `platform/check` passes.
-- `CLAUDE.md` and `docs/superpowers/` are gone, with no dangling links.
+- The superpowers package is no longer loaded in owner sessions, and `CLAUDE.md` and `docs/superpowers/` are gone, with no dangling links.
 - A search finds no standard stated in two places.
 
 ## Risks and open questions

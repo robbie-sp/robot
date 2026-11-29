@@ -73,6 +73,7 @@ Landing standards and Skills first means the later work is built to the standard
 10. Step Skills for the layers not yet in the manifest, `project-design` and `task-design`, plus Project validate as a mode of `validate`. They are written now and are used by owner sessions immediately.
 11. Thin Step prompts: the existing prompts are cut to framing plus a Step Skill name, and the Sessions load the Skills. This depends on Core's Session profile permitting the Skills (small change in Core). The Task's plan decides whether it sits here or in the Development app project.
 12. Playwright visual-record convention: a harness in the repo, screenshots and traces kept per pull request, and the before-and-after pattern in the pull-request Skill. First exercised on the existing `platform/ui`.
+13. Retire superpowers from owner sessions: after Tasks 5–10 a checklist against implementation-decisions §2 confirms every kept skill is copied; the owner then removes the user-level `git:github.com/obra/superpowers` package from pi settings (not a repo file), and a fresh session lists none of its skills.
 
 *Done when:*
 - A fresh pi session in the repository lists and uses every Skill above.

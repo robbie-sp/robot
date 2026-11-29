@@ -304,3 +304,10 @@ Testing: the suite is the test. In addition, the template-DB fixture gets a smal
 - **Fake `gh` as a Python object, not only a script.** The script exists to test the real subprocess path (`gh_cli.py`: timeouts, env, clone reuse) and stays for that. Manager tests mostly assert Core's decisions about PR state, so an in-process `GitHubTool` over the existing state model proves the same thing without spawning `git` and `python` per call. Only tests that do not touch clones/branches switch; the choice is per test and driven by `--durations`, starting with the slowest.
 - **Not in scope.** No change to `core` or app production code; no change to the UI check; the timeout-based tests (`test_gh_cli.py` hangs, harness timeouts, about 1s each) are deliberate waits and are left, though they run in parallel with the rest. Task 10 (CI warning) is separate.
 - **Risk.** Shared-state flakiness under parallelism is the main one; the repeat runs in step 7 and the audit in step 3 address it. The template-copy fixture is per worker, so xdist workers never share a file.
+
+### As built
+
+- Added `pytest-xdist` to the root `dev` group (`uv.lock` refreshed) and `platform/check tests` now runs `pytest -q -n auto`; `migrations-check` stays serial afterwards. README Check section updated (serial debugging with `-n 0`).
+- Isolation audit: tests use `tmp_path` DBs and `httpx.ASGITransport` (no ports are bound), and `ROBOT_*` is stripped by an autouse fixture. Three runs (`-n auto`, `-n 8` twice, one with `ROBOT_*` exported) all passed.
+- Whole suite: 85.9s serial → 18s with `-n auto`.
+- Steps 4 and 5 (template DB, in-process fake `gh`) were dropped: parallelism brought the suite to about 18s, and the design says to stop when the remaining cost is small. The real SQLite and git paths therefore keep full coverage.

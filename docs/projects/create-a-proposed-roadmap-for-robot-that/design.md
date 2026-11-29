@@ -327,3 +327,40 @@ Testing: a review pass. Check that relative links and cross-references to other 
 - **Order.** Shell, directory, Skill and Manager come first; the Monitoring/Learnings table (5) is independent; evals (6) precede cut-over (7).
 - **Open for the owner:** who creates `apps/platform/` first, the trial length before cut-over, and the one-matter choice.
 - **As built:** 11 Tasks as planned; the Parallelism cross-references to Task numbers were corrected.
+
+## Task 9: Roadmap brief: Migrating existing robot domains
+
+### Plan
+
+1. Conform to `docs/roadmap/TEMPLATE.md`.
+2. Read `scheduler/`, `kid-admin/` and `fitness/` `CONTEXT.md`, `robot/ARCHITECTURE.md`, `robot/drive-state-io.md`, `robot/memory.md`, `robot/logging.md` and the `.claude/skills/` and `.claude/agents/` files, so each mapping rests on what runs today. Re-read platform architecture §7, §8, §9, §11, §14, §20, §23 and §24, the specification's Apps, Sources, Policy and Knowledge sections, and the other briefs (Core completion, Knowledge/Evals/Ratchet/Learnings, Platform app, Client UI) for the Task numbers it depends on.
+3. Write `docs/roadmap/migrating-existing-domains.md`, the single home of the content, with Outcome, Scope, Depends on, Parallelism, Proposed Tasks, Done when and Risks. It holds an order-and-rationale table and a per-domain mapping table (Skill/CONTEXT.md/Routine/Drive file → manifest, Trigger, Policy gate, capability, Source, Knowledge, State).
+4. Change only that file and this design document.
+
+Proposed Tasks to put in the brief (each one PR):
+
+1. Inventory and mapping record: for each domain, its Skills, Routines, Drive files, connectors and credentials against the app contract. Includes a parity checklist (what "same behaviour" means for each brief) and the shared domain-request vocabulary entries (*a dated commitment exists*).
+2. Migration harness: read-only import of Drive state into app State (`drive_client.py` as the reader), plus a shadow-run mode where the new app produces its output as a Note while the Routine still sends. Not needed again after cut-over.
+3. **Pilot: scheduler app.** Manifest, Calendar Source and Tool server, Skills ported to `apps/scheduler/skills/`, Triggers (morning brief, invite check, Sunday digest), gates (add entry, accept/decline), State for `scheduler-state.json`.
+4. Scheduler shadow run and cut-over: compare against the Routine, then disable the scheduler Routine entries.
+5. Kid-admin app: Gmail Source (read-only, untrusted), email-scan Skill, daily brief and weekly digest Triggers, State for `kid-admin-state.json`, the Knowledge-backed school/club context.
+6. Diary hand-off as a domain request to the scheduler app (replacing the orchestrator-brokered hand-off), then cut-over of kid-admin.
+7. Fitness app: Hevy and Garmin as Sources with credentials held by Core, ported sync scripts as Tool servers, `fitness-log.json` into State, weekly-review and propose-week Triggers, with propose-week replies as a domain request to scheduler.
+8. Fitness shadow run and cut-over.
+9. Retire the orchestrator and messenger: routing handled by the platform app, owner replies by Notes, the messenger polling Routine removed, `r-messenger` and Telegram kept only as an optional push fallback if the owner decides so.
+10. Memory and logging: `*-memory.md` and `memory-consolidate` replaced by Learnings, `robot-log` by the Ledger/Facts; warning digest replaced by Monitoring.
+11. Decommission: delete the Routines, `.claude/agents/`, domain `CONTEXT.md` folders, `robot/` files and Drive state use; replace `robot/ARCHITECTURE.md` with a pointer to the platform documents; update `AGENTS.md` layout and README.
+
+Testing: a review pass. Every Skill, Routine, Drive file and connector in the current system must appear in the mapping and in exactly one Task; links and cross-references to other briefs must resolve; each Task must be one PR; each cut-over must name its parity check and rollback.
+
+### Design
+
+- **One brief, domains in order.** The Task description asks for one project per domain but one file as output. The brief is a single project whose Tasks are grouped by domain, and the overview may split it into lanes. Domains share a harness, vocabulary and the final decommission, so a single file avoids duplicating them.
+- **Scheduler is the pilot.** It is the simplest and most visible: one Google connector, four Skills, daily value. It proves the whole contract end to end: a Calendar Source, a Tool server, scheduled Triggers, a gate with Autonomy (act and report for invites, propose for events), app State, Notes replacing messenger sends, and shadow-run parity. Kid-admin follows because it adds untrusted Gmail content and the first cross-app domain request, which needs the scheduler to exist. Fitness is last: it is independent of the others except for scheduling, and it depends on credentialed non-Google Sources and Tool servers, which are least certain in Core.
+- **Behaviour first, tidying later.** Each domain is ported with its current behaviour and message formats. `CONTEXT.md` splits by kind: preferences, rules and templates become Knowledge or the app's Skills; durable facts under `Learned` become Knowledge; the rest is State. No redesign during the move, so parity can be checked.
+- **Orchestrator and messenger are replaced, not ported.** Routing is the platform app's role, owner conversation is Notes in the client, and the orchestrator's brokered hand-offs become domain requests. The §22 stance against chat channels as the owner's surface makes Telegram an optional push route, left to the owner.
+- **State moves by import, then Drive is read-only.** One-time import by the harness, with the Drive file kept as a rollback until decommission. App tables live in `core.db` per §24.
+- **Cut-over by shadow run.** The app's output arrives as a Note while the Routine still sends; the owner switches a domain over after a run of agreement. The Routine is disabled, not deleted, until decommission.
+- **Known platform bug disappears.** The Routine subagent-MCP problem in `robot/ARCHITECTURE.md` is a reason for the move: Sessions inherit Tools through the broker, not through Routine config. The brief records this and does not carry the workaround across.
+- **Depends on** Standards/Skills (Skill layout, manifests), Core completion (Sources, Triggers as data, Sessions in containers and the capability broker, gates), Knowledge and Learnings, Operations (Monitoring, Ledger, backup) and the platform app, plus the Client UI for Notes and approvals. Development is needed for the ratchet over migrated apps. Fitness and kid-admin cannot go live before Sources trust tracking exists.
+- **Open for the owner:** whether the migration waits for the Android client, who approves the pilot cut-over trial length, whether Telegram stays as a fallback push, what to do with `whatsapp.md` and `whatsapp-skill/` (proposed: delete), and whether the Hevy/Garmin unofficial APIs stay.

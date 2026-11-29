@@ -66,6 +66,68 @@
 
 ### Design
 
+**Goal.** Core, not Development's Manager, runs the sequence of Steps and gates that an app's manifest declares for a task type. The Manager only judges what a finished Step's outcome leads to. This is platform-architecture §24 ("Manifest Steps are checked, not driving") closed, and roadmap Task 7. It is for the platform owner, and for Development's Task 6, which adds Step kinds and must be able to do so by editing the manifest, not Core or Manager code.
+
+**Must be true when done**
+- Which Step follows a done Step, and whether a gate sits between them, is decided in Core from `steps` and `gates` of the Task type. No Step kind name appears in Core (`test_core_is_domain_free`) or in a kind-to-kind table in Development.
+- The Manager answers one question per done Step: what does this outcome lead to (go on, redo a Step, or something that is not a Step such as a merge request).
+- `build` and `cleanup` are expressed in the manifest and behave exactly as today: same Facts in the same order.
+- A manifest whose gates or steps are inconsistent is rejected at load.
+
+**Current state**
+
+```
+StepDone ──► Development Manager (REACTIONS)
+               task_step_done: match kind
+                 plan     -> hold for gate            (hard-coded kind names)
+                 execute  -> start "validate"
+                 validate -> start "execute" | merge request
+             StepAccepted ──► step_accepted: start "execute"
+             pump: steps[0] of the manifest for a new Task
+Core: only checks a requested Step's kind and gate are in the manifest
+      (make_step_start_check, make_step_accept_check)
+```
+
+The manifest lists `steps` and `gates`, but they are a validation list. The order lives in Manager code.
+
+**Desired state**
+
+```
+StepDone ──► Core sequencer ── asks ──► Manager.judge(step, result)
+               │                          returns Advance(input) | Rerun(kind, input) | Settled
+               ├─ Advance, kind gated   -> StepAcceptRequested, stop
+               ├─ Advance, not gated    -> start next kind in `steps`
+               ├─ Rerun                 -> start that kind
+               └─ Settled               -> nothing (Manager acted, e.g. merge request)
+StepAccepted ─► Core sequencer ── Manager.input_for(task, kind) ──► start next kind
+Manager.pump: decides WHEN a Task starts; Core supplies the first kind
+```
+
+What changes: a new Core module `core/work/sequencer.py` and a `judge`/`input_for` interface on the app Manager; Development's Manager loses its sequencing (the kind `match`, the `StepAccepted` reaction, `steps[0]`) and keeps the judgement; `Manifest._check` gains two validations. What stays: manifest fields, Fact types, Core's start and accept checks, `merge_failed`, failure and `needs_input` handling, Task scheduling in `pump`.
+
+**Key interfaces** (new)
+
+```python
+# core/work/sequencer.py
+Advance(input: dict)            # go to the next declared kind (via its gate)
+Rerun(kind: str, input: dict)   # start a declared kind again
+Settled()                       # the Manager has already acted
+Judgement = Advance | Rerun | Settled
+
+# Manager protocol, core/registry/runtime.py
+def judge(self, db, step, result) -> Judgement: ...
+def input_for(self, db, task, kind) -> dict: ...   # input after an accepted gate
+# core/work: first_step(manifest, task) -> str
+```
+
+**Failure and edge behaviour**
+- `needs_input`, failed and interrupted Steps are not sequenced (the Manager still handles them as today).
+- A done Step of a closed Task or inactive Project is ignored, as `start_step` does now.
+- `Advance` after the last kind, or `Rerun` to a kind not in `steps`, is rejected (the latter by the existing start check, `StepKindInvalid`); the Step fails visibly rather than silently stalling.
+- A manifest with a gate on a kind not in `steps`, empty `steps`, or a kind twice is rejected at load.
+
+**Decisions**
+
 **Decision: Core owns the sequence, the Manager owns judgement.** The manifest says which Steps a type has, in order, and which kinds are gated. Core therefore does the mechanical part: after a done Step, go on to the next declared kind, passing through the declared gate. What an outcome *means* (a failed validate sends work back to execute; a pass leads to a merge request, which is not a Step) stays in the Manager, because it depends on the domain. This is the split §24 states and the roadmap asks for.
 
 **Decision: a three-valued judgement, not a transition table in the manifest.** `Advance`, `Rerun(kind)` and `Settled` cover everything Development does today: plan→execute, execute→validate, validate→execute (loop), validate→merge. Putting loops and exits into the manifest as data (a graph) was rejected: it would need a conditions language for verdicts and rounds, and the manifest would start encoding Development's policy. Linear `steps` plus a Manager that may redirect is enough, and Development's Task 6 (more Step kinds) adds entries to `steps` and `gates` without Core code.
@@ -79,3 +141,5 @@
 **Open risk to check early:** that `core:sequencer` as a principal passes Policy and router checks like `manager:development` does for `StepStartRequested` and `StepAcceptRequested`; if the router restricts those Requests to Managers, add the principal to Core's own list rather than making the Manager forward. Also that `Manager` gets the Task closed/inactive checks it has in `start_step` — the sequencer reuses the same check (moved into `core.work`).
 
 **Out of scope.** New Step kinds, Project-level sequencing (`project_steps` stays a list; Project plan is started by the Manager, which Development Tasks 6 and 10 revisit), per-type failure policies, Triggers, and the front-door app.
+
+**Open question, assumed:** whether Core may submit Step starts and accepts as its own principal `core:sequencer`. Assumed yes; if the router limits those Requests to Managers, the principal is added to Core's list rather than having the Manager forward them. Checked first in the Plan.

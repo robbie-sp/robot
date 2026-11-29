@@ -470,6 +470,22 @@ async def test_static_ui_served_when_dist_exists(core, tmp_path):
         assert (await c.get("/api/apps")).status_code == 200
 
 
+async def test_ui_shell_is_revalidated_and_hashed_assets_cached(core, tmp_path):
+    dist = tmp_path / "dist"
+    (dist / "assets").mkdir(parents=True)
+    (dist / "index.html").write_text("<html>desk</html>")
+    (dist / "manifest.webmanifest").write_text("{}")
+    (dist / "assets" / "index-abc123.js").write_text("x")
+    app = create_app(core.services, core.notifier, {}, ui_dist=dist)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as c:
+        for path in ("/", "/index.html", "/manifest.webmanifest"):
+            assert (await c.get(path)).headers["cache-control"] == "no-cache", path
+        asset = await c.get("/assets/index-abc123.js")
+        assert asset.headers["cache-control"] == "public, max-age=31536000, immutable"
+        assert "cache-control" not in (await c.get("/api/apps")).headers
+
+
 async def test_no_static_ui_without_dist(core, tmp_path):
     app = create_app(core.services, core.notifier, {}, ui_dist=tmp_path / "missing")
     transport = httpx.ASGITransport(app=app)

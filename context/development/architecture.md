@@ -27,7 +27,7 @@ flowchart TD
       MG -->|changes requested| EX
     end
     MG --> PV[Project validate]
-    PV -->|accept_project| CL[Cleanup Task:<br/>execute, validate, merge]
+    PV -->|accept_project| D((Done))
 ```
 
 | Step | On | Follows Skill | Result | Gate |
@@ -36,10 +36,10 @@ flowchart TD
 | Project plan | Project | `project-plan` | A change to the Project's Tasks | `change_project_plan` |
 | Task design | build Task | `task-design` | The Task design | `accept_task_design` |
 | Task plan | build Task | `task-plan` | The Task plan | `accept_task_plan` |
-| Execute | build or cleanup Task | `execute` or `cleanup` | A pull request, staged | — |
-| Validate | build or cleanup Task | `validate` | A verdict and findings, for the Manager | — |
-| Merge | build or cleanup Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform changes |
-| Project validate | Project | `validate` | A verdict and findings on the whole implementation | `accept_project` |
+| Execute | build Task | `execute` | A pull request, staged | — |
+| Validate | build Task | `validate` | A verdict and findings, for the Manager | — |
+| Merge | build Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform changes |
+| Project validate | Project | `validate` | A verdict and findings on the whole implementation and the long-lived documents | `accept_project` |
 
 - Every gate's Policy default is always ask.
 - Which merge gate a pull request passes follows from the paths it touches: `merge_platform_pr` for anything platform architecture §11 makes always-ask, pinned there (Invariant 2); `merge_pr` for the rest. A change to an app has that app's evals run on its branch before it is offered for merge.
@@ -53,7 +53,7 @@ Development's Manager is the role of platform architecture §7. Its judgement is
 
 It decides:
 
-- what a failed verdict leads to — another execute Step with the findings, or the owner;
+- what a failed verdict leads to — another execute Step with the findings, a new Task through a Project plan Step when Project validate fails, or the owner;
 - what each flag and stop becomes — a new Task through a Project plan Step, a Project design Step, a Note, or nothing; every flag is a Note while absorption is deferred;
 - when the last build Task is done and no flag is open, that the Project is ready for Project validate.
 
@@ -71,7 +71,7 @@ It decides:
 
 | Step Skills | Discipline Skills |
 |---|---|
-| `project-design`, `project-plan`, `task-design`, `task-plan`, `execute`, `validate`, `cleanup` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, and pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch) |
+| `project-design`, `project-plan`, `task-design`, `task-plan`, `execute`, `validate` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, and pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch) |
 
 Which discipline Skills each Step Skill calls is the Skills' own design. A change to a Skill is a pull request on Development, reviewed like any other change to it (platform architecture §11, §16).
 

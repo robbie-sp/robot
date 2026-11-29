@@ -140,8 +140,6 @@ Each project's **last Task updates its rows**, so the context update is part of 
 | 8 Android | §13 and §23 (PWA limits); the native-shell decision record; `design/desktop-ui.md` phone section. |
 | 9 Migration | `robot/ARCHITECTURE.md` (replaced by a pointer); `AGENTS.md` layout and README; every mention of the orchestrator, `r-messenger`, Routines and Drive state; the specification if the domain-request vocabulary needs wording. |
 
-Each Project's Cleanup Task, which moves what must last from its working documents into these documents, is separate and is not part of the table.
-
 ## Reconciliations made in the briefs
 
 The nine briefs were read against each other. Each change below is one edit, keeping Task numbers stable.

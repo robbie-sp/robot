@@ -231,3 +231,27 @@ Built as planned, with these details:
 - The handler's rejections (empty value, unknown or non-active Project) share one error, `ProjectReviseInvalid`, which the API maps to 422. `POST /revise` checks for an unknown Project first and returns 404.
 - The projector needed no change. Development needed no change: `context.py` and `notes.py` read the Project row on each use, and a test confirms it. There is no `plan_render.py` dependency on title or goal.
 - UI: the Edit button is labelled "Edit title and goal". The UI has no DOM test library, so the vitest tests cover the pure `revisionOf` helper (sends only changed fields; posts nothing when unchanged) and the server-rendered `ProjectEditForm`, not a click-through.
+
+## Task 7: Inbox: don't let a newly raised note replace the one being read
+
+### Plan
+
+1. In `platform/ui/src/pages/Inbox.tsx`, change `selected` to `notes.find((n) => n.id === id)`. At bare `#/inbox` nothing is selected, so the detail pane shows the existing "Select a Note" prompt.
+2. Check whether `App.tsx` or anything else relies on the auto-selection (for example the open-count badge, or links to `#/inbox`). Adjust only if one does.
+3. Tests in `platform/ui/src/pages/Inbox.test.tsx`, using `renderToStaticMarkup` like the existing tests:
+   - Bare inbox with notes `[1]` shows the prompt and no `NoteDetail` (no "Approve" or note body). Re-rendering with `[2, 1]` still shows the prompt. This covers the bug: a newer note arriving via polling cannot put a different note, or its action buttons, in the pane.
+   - With `id={1}`, rendering `[1]` and then `[2, 1]` shows note 1 both times, and note 2's detail is not shown.
+   - The cards remain linked to `#/inbox/<id>`, which is the only way to select a note.
+4. Run `platform/check` (it includes the UI tests).
+
+### Design
+
+- **Chosen: no auto-select.** The bug is that the pane showed a derived value, `needsYou[0]`, that polling can change under the reader. Of the two options in the task, removing the derivation is simpler than pinning. Pinning would need an effect that rewrites the URL on first render, and a replacing navigation to avoid a stray history entry. That would interact with the back/forward history from Task 5: it would either add an extra entry or hide the bare-inbox one. Without auto-select, a selection exists only when the URL holds an id, so the URL is the single source of truth. Back, forward and reload behave predictably, and a polled update can never change what is shown.
+- **Safety property.** An action button such as "Approve & merge" is only ever rendered for the note whose id is in the URL, which the owner chose by clicking a card.
+- **Cost.** The owner makes one extra click to open the newest note. That is acceptable against merging the wrong PR.
+- **Unchanged.** Grouping and ordering of cards, the empty-state text, and the case of an id in the URL that matches no note (the prompt shows, as today).
+- **Testing limit.** The UI has no DOM test library, so polling is simulated by rendering `Inbox` twice with a different `notes` prop. Because the component holds no selection state, this is a faithful check.
+
+### As built
+
+Built as planned. `App.tsx` did not rely on the auto-selection, so it is unchanged. The tests distinguish the detail pane by note body text.

@@ -95,3 +95,10 @@ Done as planned: moved with `git mv`, §13 link fixed, the moved file needed no 
 **Safety.** Read-only token, no secrets, no `pull_request_target`, so fork or agent branches cannot reach credentials. Development Sessions open PRs from same-repo branches, so `pull_request` covers them; `push` to `main` catches a bad merge.
 
 **Out of scope.** Branch-protection settings (owner), the Playwright visual record (Task 12, which may add a job to this workflow), a stricter pyrefly configuration, and any process Skill text (Tasks 4-10).
+
+### As built
+
+- `platform/check [all|python|ui]` implemented; unknown argument exits 2. `.github/workflows/check.yml` has jobs `python`, `ui`, `secrets` as planned (actions pinned to major tags, gitleaks 8.21.2). No `.gitleaks.toml` yet (no first scan has run).
+- Departure: the `ui` job also installs uv and runs `uv sync --locked`, because `npm run check` runs `gen-api.sh`, which calls `uv run python -m core.client.openapi`. Node version comes from a new `.nvmrc` (24), since `package.json` has no engines.
+- Probe: `platform/check` passes locally with `ROBOT_SESSION_ID`/`ROBOT_STEP_ID` unset; no git identity setup added to the workflow. Not verified on a clean clone beyond that.
+- Not done by the agent: the deliberate-failure runs (step 6) and the required-checks branch setting (owner: require `python`, `ui`, `secrets` on `main`).

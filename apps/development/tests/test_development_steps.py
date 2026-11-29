@@ -1,0 +1,331 @@
+import pytest
+from manager_support import DEFAULT_TEXT
+from pydantic import ValidationError
+
+from core.tools.github import GitHubError
+from core.work import StepRow, TaskRow
+from core.work.sessions.app import OutcomeInvalid, WorkdirFailed
+from development.context import design_doc_path
+from development.models import DevProjectRow, DevTaskRow
+from development.outcomes import (
+    ExecuteOutcome,
+    ProjectPlanOutcome,
+    TaskPlanOutcome,
+    ValidateOutcome,
+)
+from development.steps import (
+    PROMPTS_DIR,
+    QA,
+    CommentRef,
+    DevelopmentSessions,
+    StepInput,
+    _prompt_kind,
+)
+
+COMMENT = {"item_id": "c1", "author": "a", "body": "b", "url": "u"}
+
+
+def done(**fields):
+    return {"status": "done", "summary": "ok"} | fields
+
+
+def sessions_of(dev):
+    sessions = dev.services.apps["development"].runtime.sessions
+    assert isinstance(sessions, DevelopmentSessions)
+    return sessions
+
+
+# StepInput
+
+
+def test_step_input_defaults():
+    inp = StepInput()
+    assert inp.feedback is None
+    assert inp.owner_text is None
+    assert inp.merge_error is None
+    assert inp.guidance is None
+    assert inp.comments == []
+    assert inp.findings == []
+    assert inp.qa == []
+    assert inp.owner_asked is False
+    assert inp.breakdown is False
+
+
+def test_step_input_round_trip_with_comments_qa_and_findings():
+    inp = StepInput(
+        feedback="f",
+        comments=[CommentRef(**COMMENT), CommentRef(**COMMENT, path="a.py", line=4)],
+        findings=["one", "two"],
+        qa=[QA(question="q", answer="a")],
+        owner_asked=True,
+    )
+    data = inp.to_json()
+    assert data["findings"] == ["one", "two"]
+    assert StepInput.from_json(data) == inp
+
+
+def test_comment_path_and_line_default_to_none():
+    comment = CommentRef(**COMMENT)
+    assert (comment.path, comment.line) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: StepInput.model_validate({"bogus": 1}),
+        lambda: StepInput.from_json({"bogus": 1}),
+        lambda: CommentRef.model_validate(COMMENT | {"bogus": 1}),
+        lambda: QA.model_validate({"question": "q", "answer": "a", "bogus": 1}),
+    ],
+)
+def test_unknown_keys_are_rejected(build):
+    with pytest.raises(ValidationError):
+        build()
+
+
+def test_nested_unknown_key_is_rejected():
+    with pytest.raises(ValidationError):
+        StepInput.from_json({"qa": [{"question": "q", "answer": "a", "x": 1}]})
+
+
+# _prompt_kind
+
+
+def step_row(kind):
+    return StepRow(kind=kind)
+
+
+def task_row(task_type):
+    return TaskRow(task_type=task_type)
+
+
+@pytest.mark.parametrize(
+    ("kind", "task_type", "expected"),
+    [
+        ("plan", None, "project-plan"),
+        ("execute", None, "project-plan"),
+        ("plan", "build", "plan"),
+        ("plan", "cleanup", "plan"),
+        ("execute", "build", "execute"),
+        ("execute", "cleanup", "cleanup"),
+        ("validate", "build", "validate"),
+        ("validate", "cleanup", "validate"),
+    ],
+)
+def test_prompt_kind(kind, task_type, expected):
+    task = None if task_type is None else task_row(task_type)
+    name = _prompt_kind(step_row(kind), task)
+    assert name == expected
+    assert (PROMPTS_DIR / f"{name}.md").is_file()
+    assert (PROMPTS_DIR / "common.md").is_file()
+
+
+# spec
+
+
+def test_spec_for_a_project_step(dev, tmp_path):
+    project_id = dev.new_project()
+    step = dev.latest_project_step(project_id)
+    workdir = tmp_path / "wd"
+    workdir.mkdir()
+    with dev.tx() as db:
+        spec = sessions_of(dev).spec(db, step, workdir, tmp_path / "out.json")
+        slug = db.get_one(DevProjectRow, project_id).slug
+    assert spec.cwd == workdir
+    assert spec.name == f"{slug}/project/plan-{step.id}"
+    assert spec.system_prompt_files == [
+        PROMPTS_DIR / "common.md",
+        PROMPTS_DIR / "project-plan.md",
+    ]
+    assert DEFAULT_TEXT.splitlines()[0] in spec.prompt
+
+
+def test_spec_for_a_task_step_includes_input(dev, tmp_path):
+    task_id = dev.task_executing()
+    step = dev.latest_step(task_id)
+    with dev.tx() as db:
+        db.get_one(StepRow, step.id).input = StepInput(
+            feedback="please tighten the tests"
+        ).to_json()
+    with dev.tx() as db:
+        step = db.get_one(StepRow, step.id)
+        task = db.get_one(TaskRow, task_id)
+        slug = db.get_one(DevProjectRow, step.project_id).slug
+        spec = sessions_of(dev).spec(db, step, tmp_path, tmp_path / "out.json")
+        position = task.position
+    assert spec.name == f"{slug}/{position}/execute-{step.id}"
+    assert spec.system_prompt_files[1] == PROMPTS_DIR / "execute.md"
+    assert "please tighten the tests" in spec.prompt
+    assert spec.cwd == tmp_path
+
+
+def test_spec_uses_cleanup_prompt_for_the_cleanup_task(dev, tmp_path):
+    project_id = dev.project_at_cleanup()
+    cleanup = dev.cleanup_task(project_id)
+    step = dev.latest_step(cleanup.id)
+    with dev.tx() as db:
+        spec = sessions_of(dev).spec(db, step, tmp_path, tmp_path / "out.json")
+    assert spec.system_prompt_files[1] == PROMPTS_DIR / "cleanup.md"
+
+
+def test_spec_reads_design_doc_from_workdir_when_present(dev, tmp_path):
+    task_id = dev.task_executing()
+    step = dev.latest_step(task_id)
+    with dev.tx() as db:
+        doc = tmp_path / design_doc_path(db.get_one(DevProjectRow, step.project_id))
+        sessions = sessions_of(dev)
+        missing = sessions.spec(db, step, tmp_path, tmp_path / "out.json")
+        doc.parent.mkdir(parents=True)
+        task = db.get_one(TaskRow, task_id)
+        doc.write_text(
+            f"## Task {task.position}: {task.title}\n\nUNIQUE-DESIGN-MARKER\n"
+        )
+        present = sessions.spec(db, step, tmp_path, tmp_path / "out.json")
+    assert "UNIQUE-DESIGN-MARKER" not in missing.prompt
+    assert "UNIQUE-DESIGN-MARKER" in present.prompt
+
+
+# parse_outcome
+
+
+def test_parse_outcome_picks_model_by_step(dev):
+    project_id = dev.new_project()
+    project_step = dev.latest_project_step(project_id)
+    sessions = sessions_of(dev)
+    with dev.tx() as db:
+        parsed = sessions.parse_outcome(db, project_step, done(plan_change={"ops": []}))
+        assert type(parsed) is ProjectPlanOutcome
+        with pytest.raises(OutcomeInvalid):
+            sessions.parse_outcome(db, project_step, done())
+        with pytest.raises(OutcomeInvalid):
+            sessions.parse_outcome(db, project_step, "not an object")
+
+
+def test_parse_outcome_for_a_task_plan_step(dev):
+    project_id = dev.project_with_tasks("One")
+    step = dev.latest_step(dev.build_tasks(project_id)[0].id)
+    sessions = sessions_of(dev)
+    with dev.tx() as db:
+        parsed = sessions.parse_outcome(
+            db, step, done(commit_sha="abc", section_md="## One")
+        )
+        assert type(parsed) is TaskPlanOutcome
+        with pytest.raises(OutcomeInvalid, match="commit_sha"):
+            sessions.parse_outcome(db, step, done())
+
+
+def test_parse_outcome_for_a_validate_step(dev):
+    task_id, _ = dev.task_validating()
+    step = dev.latest_step(task_id)
+    with dev.tx() as db:
+        parsed = sessions_of(dev).parse_outcome(db, step, done(verdict="pass"))
+        assert type(parsed) is ValidateOutcome
+
+
+def test_project_plan_errors_are_joined(dev):
+    project_id = dev.new_project()
+    step = dev.latest_project_step(project_id)
+    bad = {
+        "ops": [
+            {"op": "edit", "task_id": 9999, "title": "x", "description": None},
+            {"op": "abandon", "task_id": 9998, "reason": "r"},
+        ]
+    }
+    with dev.tx() as db, pytest.raises(OutcomeInvalid) as raised:
+        sessions_of(dev).parse_outcome(db, step, done(plan_change=bad))
+    assert str(raised.value) == (
+        f"op 0: task 9999 is not a task of project {project_id}; "
+        f"op 1: task 9998 is not a task of project {project_id}"
+    )
+
+
+def test_failed_or_prless_execute_outcome_skips_github_check(dev):
+    task_id = dev.task_executing()
+    step = dev.latest_step(task_id)
+    sessions = DevelopmentSessions(github=None)
+    with dev.tx() as db:
+        failed = sessions.parse_outcome(
+            db, step, {"status": "failed", "summary": "s", "error": "e", "pr_number": 5}
+        )
+        assert isinstance(failed, ExecuteOutcome)
+        assert failed.pr_url is None
+        asked = sessions.parse_outcome(
+            db, step, {"status": "needs_input", "summary": "s", "question": "q"}
+        )
+        assert isinstance(asked, ExecuteOutcome)
+        assert asked.pr_url is None
+
+
+def test_done_execute_outcome_without_github_tool_is_a_runtime_error(dev):
+    task_id = dev.task_executing()
+    step = dev.latest_step(task_id)
+    with dev.tx() as db, pytest.raises(RuntimeError, match="no GitHub Tool"):
+        DevelopmentSessions(github=None).parse_outcome(db, step, done(pr_number=1))
+
+
+def test_open_pr_url_rejects_closed_other_branch_and_missing(dev):
+    task_id = dev.task_executing()
+    step = dev.latest_step(task_id)
+    branch = dev.get(DevTaskRow, task_id).branch
+    number = dev.open_pr(task_id, {"a.txt": "a"})
+    sessions = sessions_of(dev)
+    with dev.tx() as db:
+        url = sessions._open_pr_url(db, step, number)
+        assert url.endswith(f"/pull/{number}")
+        with pytest.raises(
+            OutcomeInvalid, match=f"PR #99 not found on branch {branch}"
+        ):
+            sessions._open_pr_url(db, step, 99)
+    dev.github.close_on_github(dev.get(DevProjectRow, step.project_id).repo, number)
+    with dev.tx() as db, pytest.raises(OutcomeInvalid, match="is closed"):
+        sessions._open_pr_url(db, step, number)
+
+
+def test_open_pr_url_without_github_is_a_runtime_error(dev):
+    task_id = dev.task_executing()
+    step = dev.latest_step(task_id)
+    with dev.tx() as db, pytest.raises(RuntimeError):
+        DevelopmentSessions()._open_pr_url(db, step, 1)
+
+
+# prepare_workdir
+
+
+def test_prepare_workdir_for_a_project_step(dev):
+    project_id = dev.new_project()
+    step = dev.latest_project_step(project_id)
+    path = sessions_of(dev).prepare_workdir(dev.services, step.id)
+    assert (
+        path == dev.services.config.runtime_dir / "worktrees" / f"project-{project_id}"
+    )
+    assert (path / "README.md").read_text() == "hello\n"
+
+
+def test_prepare_workdir_for_a_task_step(dev):
+    task_id = dev.task_executing()
+    step = dev.latest_step(task_id)
+    path = sessions_of(dev).prepare_workdir(dev.services, step.id)
+    assert path == dev.services.config.runtime_dir / "worktrees" / str(task_id)
+    assert path.is_dir()
+
+
+def test_prepare_workdir_without_a_branch_is_a_value_error(dev):
+    task_id = dev.task_executing()
+    step = dev.latest_step(task_id)
+    with dev.tx() as db:
+        db.get_one(DevTaskRow, task_id).branch = None
+    with pytest.raises(ValueError, match=f"task {task_id} has a Step but no branch"):
+        sessions_of(dev).prepare_workdir(dev.services, step.id)
+
+
+def test_prepare_workdir_github_error_is_workdir_failed(dev, monkeypatch):
+    project_id = dev.new_project()
+    step = dev.latest_project_step(project_id)
+
+    def fail(*_args, **_kwargs):
+        msg = "clone exploded"
+        raise GitHubError(msg)
+
+    monkeypatch.setattr(dev.services.github, "ensure_worktree", fail)
+    with pytest.raises(WorkdirFailed, match="clone exploded"):
+        sessions_of(dev).prepare_workdir(dev.services, step.id)

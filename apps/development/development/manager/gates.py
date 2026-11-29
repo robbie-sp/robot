@@ -20,14 +20,14 @@ from core.work import (
     StepRow,
     TaskRow,
 )
-from development.manager import schedule
+from development.manager import github, schedule
 from development.manager.notes import (
     info_note,
     pr_note,
     project_plan_note,
     task_plan_note,
 )
-from development.models import DevTaskRow, project_id_of
+from development.models import DevTaskRow
 from development.steps import StepInput
 
 if TYPE_CHECKING:
@@ -161,9 +161,8 @@ def _request_changes(
     if isinstance(request, PrMergeRequested):
         task = db.get_one(TaskRow, _gated_task_id(row))
         manager.unblock_if_blocked(db, task.id)
-        manager.start_step(
-            db, "execute", project_id_of(task), task.id, StepInput(feedback=feedback)
-        )
+        github.ingest_pr_comments(manager, db, task)
+        github.start_execute(manager, db, task, feedback)
         return
     held = db.get_one(StepRow, row.step_id)
     if held.task_id is not None:

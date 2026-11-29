@@ -5,72 +5,19 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from core.sources import ItemBatch, RawItem, ReadResult
+from core.sources import ItemBatch, ReadResult
 from core.tools.github import GitHubError
 from core.work import TaskRow
 from development.manager.schedule import CLOSED_TASK_STATES
 from development.models import DevProjectRow, DevTaskRow
+from development.pr_items import APP, read_pr
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from core.services import Services
-    from core.tools.github import GitHubTool
 
 logger = logging.getLogger(__name__)
-
-APP = "development"
-
-
-def read_pr(tool: GitHubTool, repo: str, number: int) -> list[RawItem]:
-    """Return a pull request's comments, and a state item once merged or closed.
-
-    GitHub authenticates every comment author and merger, so those are verified.
-    Who closed a pull request is not reported, so its item names no one and is
-    unverified; so is a merge GitHub reports no merger for.
-    """
-    items = [
-        RawItem(
-            external_id=comment.external_id,
-            kind=comment.kind,
-            originator=comment.author,
-            verified=True,
-            body=comment.body,
-            url=comment.url,
-            path=comment.path,
-            line=comment.line,
-        )
-        for comment in tool.pr_comments(repo, number)
-    ]
-    state = tool.pr_view(repo, number)
-    if state.state == "merged":
-        merger = "unknown" if state.merged_by is None else state.merged_by
-        items.append(
-            RawItem(
-                external_id=f"{repo}#{number}:merged",
-                kind="pr_merged",
-                originator=merger,
-                verified=state.merged_by is not None,
-                body=f"Merged by {merger}.",
-                url=state.url,
-                path=None,
-                line=None,
-            )
-        )
-    elif state.state == "closed":
-        items.append(
-            RawItem(
-                external_id=f"{repo}#{number}:closed",
-                kind="pr_closed",
-                originator="unknown",
-                verified=False,
-                body="Closed without merging.",
-                url=state.url,
-                path=None,
-                line=None,
-            )
-        )
-    return items
 
 
 def _open_prs(db: Session) -> list[tuple[TaskRow, DevTaskRow]]:

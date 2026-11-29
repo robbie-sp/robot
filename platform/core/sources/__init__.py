@@ -20,7 +20,12 @@ from core.sources.models import ItemRow, OriginatorRow
 from core.sources.readers import ItemBatch, RawItem, Reader, ReadResult
 from core.sources.register import register
 from core.sources.schedule import SweepSchedule
-from core.sources.sweep import SELF_ECHO_MARKER, installed_readers, sweep
+from core.sources.sweep import (
+    SELF_ECHO_MARKER,
+    installed_readers,
+    record_items,
+    sweep,
+)
 from core.sources.trust import seed_owner, trust_level
 
 __all__ = [
@@ -39,6 +44,7 @@ __all__ = [
     "SweepSchedule",
     "TrustLevel",
     "installed_readers",
+    "record_items",
     "register",
     "seed_owner",
     "sweep",

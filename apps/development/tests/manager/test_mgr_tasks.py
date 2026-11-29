@@ -9,7 +9,7 @@ from manager_support import (
 )
 
 from core.history import FactContext, append
-from core.tools.github import PrMergeRequested
+from core.tools.github import GitHubError, PrMergeRequested
 from core.work import SessionStarted, StepAcceptRequested, TaskAbandonRequested
 from development.outcomes import DevPlanChange, ProjectPlanOutcome, ValidateOutcome
 from development.steps import CommentRef, StepInput
@@ -202,6 +202,96 @@ def test_request_changes_on_pr_reruns_execute(dev):
     dev.drive()
 
     assert dev.task(t.id).state == "active"
+    step = dev.latest_step(t.id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    assert StepInput.from_json(step.input) == StepInput(feedback="Fix")
+
+
+def _request_changes(dev, t, text="Fix"):
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "request_changes", text)
+    dev.drive()
+
+
+def _execute_steps(dev, task_id):
+    return [s for s in dev.steps(task_id=task_id) if s.kind == "execute"]
+
+
+def test_request_changes_includes_review_not_yet_ingested(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(REPO, t.pr_number, "robbie-sp", "rename foo", "review")
+
+    _request_changes(dev, t)
+
+    step = dev.latest_step(t.id)
+    inp = StepInput.from_json(step.input)
+    assert inp.feedback == "Fix"
+    (comment,) = inp.comments
+    assert (comment.body, comment.author) == ("rename foo", "robbie-sp")
+    assert dev.item(int(comment.item_id)).handled
+    assert len(_execute_steps(dev, t.id)) == 2
+
+
+def test_no_second_execute_round_for_received_review(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(REPO, t.pr_number, "robbie-sp", "rename foo", "review")
+    _request_changes(dev, t)
+
+    dev.finish_step(dev.latest_step(t.id).id, execute_done(t.pr_number))
+    dev.drive()
+    dev.sweep()
+    dev.drive()
+    dev.finish_step(dev.latest_step(t.id).id, validate_done("pass"))
+    dev.drive()
+
+    assert len(_execute_steps(dev, t.id)) == 2
+    assert len(dev.payloads("ItemArrived")) == 1
+    _, _request, request_row = dev.last_request("PrMergeRequested")
+    assert request_row.state == "held"
+
+
+def test_comment_during_execute_is_picked_up_later(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(REPO, t.pr_number, "robbie-sp", "first", "review")
+    _request_changes(dev, t)
+    dev.github.add_comment(REPO, t.pr_number, "robbie-sp", "second")
+    dev.sweep()
+    dev.drive()
+    assert len(_execute_steps(dev, t.id)) == 2
+
+    dev.finish_step(dev.latest_step(t.id).id, execute_done(t.pr_number))
+    dev.drive()
+    dev.finish_step(dev.latest_step(t.id).id, validate_done("pass"))
+    dev.drive()
+
+    executes = _execute_steps(dev, t.id)
+    assert len(executes) == 3
+    (comment,) = StepInput.from_json(executes[-1].input).comments
+    assert comment.body == "second"
+
+
+def test_request_changes_includes_already_ingested_review_once(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(REPO, t.pr_number, "robbie-sp", "rename foo")
+    dev.sweep()
+
+    _request_changes(dev, t)
+
+    (comment,) = StepInput.from_json(dev.latest_step(t.id).input).comments
+    assert comment.body == "rename foo"
+    assert len(_execute_steps(dev, t.id)) == 2
+
+
+def test_request_changes_when_github_fails_uses_typed_feedback(dev, monkeypatch):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(REPO, t.pr_number, "robbie-sp", "rename foo")
+
+    def github_down(*_args):
+        msg = "gh: HTTP 502"
+        raise GitHubError(msg)
+
+    monkeypatch.setattr(dev.services.github, "pr_comments", github_down)
+    _request_changes(dev, t)
+
     step = dev.latest_step(t.id)
     assert (step.kind, step.state) == ("execute", "pending")
     assert StepInput.from_json(step.input) == StepInput(feedback="Fix")

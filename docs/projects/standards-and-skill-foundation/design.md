@@ -36,3 +36,21 @@ Built as planned. `CLAUDE.md` is a symlink to `AGENTS.md`; `README.md` documents
 ### As built
 
 Built as planned. `AGENTS.md` keeps the legacy sections and gains a short "Building and checking" pointer and the symlink note. The README's run section also mentions `npm run dev` and `deploy/install.sh`. `rg CLAUDE.md` leaves only the historical mentions, the symlink note, and `fitness/CONTEXT.md`'s statement about the old `fitness/CLAUDE.md` (history, left). `test_harness_normal_session` fails only when `ROBOT_SESSION_ID`/`ROBOT_STEP_ID` are in the environment (as in a Development Session); it passes with them unset, so `platform/check` is clean in a normal shell.
+
+## Task 2: Retire docs/superpowers/
+
+### Plan
+
+1. `git mv docs/superpowers/specs/2026-11-22-desktop-ui-prototype-design.md design/desktop-ui.md`, which leaves `docs/superpowers/` empty. Confirm the folder is gone from disk and from git.
+2. Edit `context/platform-architecture.md` §13 (the "Reference design" paragraph). Point its notes link at `../design/desktop-ui.md`.
+3. Check the moved file for relative links, and for any text that names its old path or the superpowers workflow. At present it has one: "Output at `design/desktop-ui.html`", which is still true. Fix anything stale.
+4. Run `rg -n "docs/superpowers|superpowers/specs"` over the repo. The only hits left should be prose that describes the retirement itself, such as the roadmap, the decisions doc and the design documents. Those are code spans, not links, and they stay as the record. Then run a relative-link check over `context/platform-architecture.md` and `design/desktop-ui.md` to confirm each target exists.
+5. Run `platform/check`. This is a docs-only change, so it should pass unchanged.
+
+Testing: there is no code, so the tests are the grep for dangling references, the link-target existence check, and a green `platform/check`.
+
+### Design
+
+- **Beside the prototype, not in §13.** The notes are 55 lines of decisions, screens and non-goals for one prototype. §13 is the architecture, and it should not carry a screen-by-screen proposal. §13 already has a "Reference design" paragraph that links to the notes, so only the link changes. This keeps the "no information duplication" rule.
+- **Name and format.** The file is `design/desktop-ui.md`, so it pairs with `desktop-ui.html` by name. The dated, superpowers-style filename goes, because the folder it belonged to is going. The content is kept verbatim apart from fixes from step 3, since this Task is a move and not a rewrite. `git mv` keeps the history.
+- **Scope.** The roadmap and the decisions doc mention `docs/superpowers/` as plain text about the retirement. They are left alone, and Task 14 or later edits may reword them. The user-level superpowers package is Task 13 and is out of scope here.

@@ -481,3 +481,45 @@ Where the built result differs from the design above, or where a design decision
 §5.8 "Checks" and §8 "Mutation testing scope" assume `platform/check deep` can run mutmut over a Project's changed files. It cannot, in this repository: mutmut names each mutant after its file's path from the repository root (`apps.development.development.slug`) and matches that against the module path the tests import (`development.slug`). Every package here has a file path deeper than its module path, so mutmut stops before running a mutant, saying so itself.
 
 The deep check still calls mutmut, detects from its output that it ran no mutant, and fails, so a reviewer is never shown a clean sheet that was never measured. Duplication and dead code run as designed. §5.11's row for an unavailable deep check covers the result: the Project review runs the lenses without it and says so in its report. Making it available needs either packages at a source root matching their module path, or a different mutation tool; that choice is open.
+
+### pi-subagents under the Session profile: proof not yet run (PR 2)
+
+§5.8 "Discovery must be confined" needs a real run to show that a Session's lens children see Development's agents and nothing from the machine. The stack was built in a cloud session with no pi and no access to rob-mini, so the proof is still to run. Nothing in the stack depends on its result until the wiring PR, which is where the fallback (sequential lens passes in the coordinator's own context) would change things.
+
+**On rob-mini, from the checkout:**
+
+```sh
+cd ~/robot-core && npm ci --prefix apps/development/extensions
+```
+
+```sh
+pi --approve --append-system-prompt AGENTS.md \
+  --skill apps/development/skills/giving-review \
+  --no-extensions --no-skills --no-prompt-templates --no-themes --no-context-files \
+  --extension apps/development/extensions/node_modules/pi-subagents
+```
+
+Those are a Session's own flags: discovery off, then the Skill and the extension the Step names. Then, in that session:
+
+```text
+Launch the intent, correctness and tests lens subagents in parallel, in the
+foreground, on the diff of main..HEAD. Have each one report, before its
+candidates: the Skills it can see by name, whether it can see AGENTS.md,
+every agent name it can see, every extension it has loaded, and the model it
+is running. Then show me this session's stats.
+```
+
+**What the proof must show:**
+
+| Claim | How it shows |
+|---|---|
+| Each child sees exactly its named Skill | each reports one Skill, its own lens's |
+| No `AGENTS.md` | each reports it cannot see one |
+| No user-level Skills, agents, extensions or settings | the agent names each reports are the seven lenses only; no extension loaded; no Skill from `~/.pi` |
+| Children run in parallel, in the foreground | the three stream together in the conversation, not one after another |
+| Their cost counts against the parent | the session stats cover all four |
+| Each uses its lens's model | each reports the model `lens_models` names for it (the wiring PR supplies this; until then they report the parent's) |
+
+If machine settings or agents leak in, the Session gets a private pi agent directory (`PI_CODING_AGENT_DIR` in `SessionSpec.env`) with a generated `settings.json`, and the proof is repeated. If the children cannot be confined at all, the stack stops for the fallback in §8.
+
+Record the run's output here when it is done.

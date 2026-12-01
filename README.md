@@ -57,6 +57,6 @@ Skills live in `apps/development/skills/<name>/SKILL.md`, with any supporting fi
 | [`platform/`](platform/) | Core and its client UI |
 | [`apps/`](apps/) | Platform apps, one directory each |
 | [`deploy/`](deploy/) | Installer and systemd units |
-| [`docs/`](docs/) | Roadmap and Project design documents |
+| [`docs/`](docs/) | Roadmap, Project design documents and research notes |
 | [`robot/`](robot/) | Legacy system: architecture, orchestrator, skills |
 | [`scheduler/`](scheduler/), [`kid-admin/`](kid-admin/), [`fitness/`](fitness/) | Legacy domain context |

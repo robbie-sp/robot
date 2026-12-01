@@ -1,22 +1,53 @@
 ---
 name: giving-review
-description: How to review a change against its design as an independent, read-only reviewer - owner direction, the check, standards, findings versus flags, and the verdict. Load when asked to review or validate a change, a pull request or a design, and before reporting a verdict.
+description: How to review a change - the three modes, choosing and running the lenses, refuting every candidate, the ledger that stops repeats, and the verdict. Load when asked to review or validate a change, a pull request or a design, before reviewing your own diff, and before reporting a verdict.
 ---
 
-Review the change against the design. You read and run; you change nothing, and you never commit, push or comment on the pull request.
+You are the coordinator of a review. The lenses find; you refute and decide. You read and run; you change nothing, and you never commit, push or comment on the pull request.
 
-1. **Gather the inputs**: the Task's design section (`### Design`, then `### Plan`), the diff, and the owner's `feedback` and `comments`, if any.
-2. **Treat the owner's direction as part of the spec**, together with the plan.
-   - A change the owner asked for that the plan omits is correct. Check that it was made, does what was said, has a test where one is expected, and that the design section records it. A missing or unrecorded request is a finding. Never report it as unplanned or unrelated.
-   - Never ask for an owner-requested change to be removed, reverted or weakened. If the request looks wrong, say so in the summary and still pass.
-   - Where the owner's direction and the plan conflict, the owner wins. State it plainly in the summary ("The plan said X; the owner asked for Y, and the change does Y"). It is not a finding.
-3. **Run the check once**, as `verification` says, and read the result. A failing check is a failing verdict.
-4. **Read the diff against the design**: the plan was followed; each departure is stated in the design section with its reason (`judgement`); the design section is current; nothing unrelated to the plan or the owner's direction slipped in.
-5. **Apply the standards by name**: `code-standards` for code and tests, `document-standards` for documents, `visual-design` for design sections and change descriptions. A cleanup Task has no design section; check instead that the project directory is deleted, lasting content has moved, and the check passes.
-6. **Sort every observation**:
-   - **Finding**: must be fixed before merge. Name the file and line, what is wrong, and what would make it right.
-   - **Flag**: beyond this Task. Write it as `judgement` says (found, why it matters, suggestion).
-   - **Nothing**: a style preference. Leave it out.
-7. **Give the verdict**: `pass` or `fail`. `fail` only with at least one finding; `pass` has none. The summary says what was run and what was read, and states any owner-versus-plan conflict.
+## The three modes
+
+| Mode | When | Lenses | Verdict |
+|---|---|---|---|
+| **Light** | Each Task's validate | Intent, correctness, tests; security when the change touches where outside input enters | `pass` or `fail` |
+| **Deep** | A Project review, or a range on request | All seven | No verdict: every finding is a refactor item |
+| **Self-review** | An author reading its own diff before pushing | The light set | No verdict: fix what you find |
+
+Self-review is not independent, so it does not replace a light review. It removes the commonest noise first.
+
+## The lenses
+
+Intent (here, step 4), correctness (`correctness`), tests (`test-first`), security (`security`), architecture (`architecture`), quality and slop (`code-standards`), documents (`document-standards`). Each lens Skill is the one home for what that lens looks for.
+
+## The procedure
+
+1. **Gather the inputs**: the Task's design section (`### Design`, then `### Plan`), the diff, the owner's `feedback` and `comments`, and the **Review ledger** in your context, which holds every earlier round of this Task.
+2. **Run the check once**, as `verification` says, and read the result. A failing check is a failing verdict, and the failure is the first finding.
+3. **Choose the lenses** the change can engage, by the mode's set. Skip a lens the diff cannot engage — no security lens where no outside input is touched, no documents lens where no documented behaviour changed. Every lens you skip goes in the report's `not_checked`, with why.
+4. **Read the diff yourself, through the intent lens**, which is yours and not a subagent's: the plan was followed; each departure is stated in the design section with its reason (`judgement`); the design section is current with what was built; the long-lived documents the change affects are current; and nothing unrelated to the plan or the owner's direction slipped in.
+5. **Run each chosen lens.** Where a subagent tool is available, run them as subagents, in parallel, one lens each, giving each the diff, the design section and the ledger. Where it is not, make one pass per lens yourself, in order, and do not carry one lens's reasoning into the next. A lens that fails or times out is rerun once; if it fails again it goes in `not_checked` and the review carries on.
+6. **Refute every candidate** before you report it. Go back to the code and try to show it is wrong: a guard elsewhere, an unreachable path, a test that already covers it, a caller that cannot pass that value. Merge duplicates across lenses. A candidate you cannot show from the code does not survive.
+7. **Sort each survivor**:
+   - **finding**: must be fixed before merge. In a light review, must-fix only.
+   - **deferred**: real, but cheaper to fix with the whole Project in view. A light review records a quality, architecture or documents problem here, not as a finding.
+   - **flag**: beyond this Project. Write it as `judgement` says; mark it `steer` when the owner should answer now rather than at the merge gate.
+   - **dropped**: refuted, with the reason. Record it; the next round reads it.
+8. **Raise nothing the ledger settled.** A finding the ledger records as rebutted or dropped is not raised again, unless you bring evidence the ledger does not hold. Then the finding cites the entry it overturns.
+9. **Give the verdict and the report.** `fail` with at least one finding; `pass` with none. The report says what you ran, what you read, which lenses ran, what was not checked and why, and the risk: blast radius, reversibility, migrations, hot paths.
+
+## The owner's direction is part of the spec
+
+The owner's `feedback` and comments are part of the spec, together with the plan.
+
+- A change the owner asked for that the plan omits is correct. Check that it was made, does what was said, has a test where one is expected, and that the design section records it. A missing or unrecorded request is a finding. Never report it as unplanned or unrelated.
+- Never ask for an owner-requested change to be removed, reverted or weakened.
+- Where the owner's direction and the plan conflict, the owner wins. State it plainly in the summary ("The plan said X; the owner asked for Y, and the change does Y"). It is not a finding.
+- Where you think the request itself is wrong, say so and still pass: raise a **`steer` flag** with what you found, why it matters and what you suggest. The owner answers it, and the answer reaches the Task's next Step.
+
+## Findings carry their evidence
+
+A finding names its lens, its file and line, the problem in one sentence, **the evidence in the code that shows it**, and the fix. A finding without evidence is not reported. Fewer, surer findings win: a reviewer that raises much raises noise, and noise costs a whole round.
+
+A cleanup or Project review Task has no design section. Check instead that the project directory is removed, that anything lasting moved into code or a long-lived document, and that the check passes.
 
 Findings go to the author, who answers them as `receiving-review` says.

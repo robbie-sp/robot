@@ -238,3 +238,63 @@ def test_a_skill_refers_only_to_skills_that_exist():
         if name in SKILL_NAMES and name not in existing
     }
     assert referenced == set()
+
+
+GIVING_REVIEW = (SKILLS / "giving-review" / "SKILL.md").read_text()
+LENS_SKILLS = (
+    "correctness",
+    "security",
+    "architecture",
+    "test-first",
+    "code-standards",
+    "document-standards",
+)
+
+
+def test_giving_review_holds_the_three_modes():
+    for mode in ("Light", "Deep", "Self-review"):
+        assert mode in GIVING_REVIEW, mode
+
+
+def test_giving_review_holds_the_procedure_in_order():
+    """Design §5.2's steps, each findable and in order."""
+    steps = (
+        "Gather the inputs",
+        "Run the check once",
+        "Choose the lenses",
+        "Read the diff yourself, through the intent lens",
+        "Run each chosen lens",
+        "Refute every candidate",
+        "Sort each survivor",
+        "Raise nothing the ledger settled",
+        "Give the verdict and the report",
+    )
+    found = [GIVING_REVIEW.index(step) for step in steps]
+    assert found == sorted(found)
+
+
+def test_giving_review_names_every_lens_skill_and_the_steer_flag():
+    for name in LENS_SKILLS:
+        assert f"`{name}`" in GIVING_REVIEW, name
+    assert "steer" in GIVING_REVIEW
+    assert "subagent" in GIVING_REVIEW
+    # The fallback when no subagent tool is present (design §8).
+    assert "one pass per lens" in GIVING_REVIEW
+
+
+def test_every_lens_skill_has_the_three_lens_sections():
+    for name in LENS_SKILLS:
+        text = (SKILLS / name / "SKILL.md").read_text()
+        for heading in ("What to look for", "Known pitfalls", "Do not report"):
+            assert f"# {heading}" in text, (name, heading)
+        assert "None recorded." in text, name
+
+
+def test_receiving_review_holds_answering_only():
+    text = (SKILLS / "receiving-review" / "SKILL.md").read_text()
+    for disposition in ("fixed", "already_true", "rejected", "flagged"):
+        assert f"`{disposition}`" in text, disposition
+    assert "One answer per item" in text
+    # It says how to answer a review, not how to give one.
+    assert "Refute every candidate" not in text
+    assert "verdict" not in text

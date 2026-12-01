@@ -21,3 +21,27 @@ How to apply them:
 5. **For `AGENTS.md` and READMEs**, route and do not explain: link to where the explanation lives.
 6. **Trim as code lands.** When a change delivers what a specification, roadmap or design document describes, cut that document down to what the code cannot say, or delete it; the code is its home. Do this in the same change.
 7. **Report** each finding with file and line, under the bullet it breaks.
+## As a lens
+
+This Skill is also the **documents lens** of a review (`giving-review`). The standards above are what to write; this is what to read a diff for. In a light review the intent lens covers documents; this lens runs in a deep review.
+
+### What to look for
+
+1. **A document the change contradicts.** For each behaviour the diff changes, `rg` the README, the architecture documents and the docstrings for what they say about it; a document left describing the old behaviour is a candidate.
+2. **A fact in two places.** For each fact the diff adds to a document, `rg` its key terms for an existing home; the second copy is the candidate, and the fix is a reference.
+3. **Wrong altitude.** Implementation detail in a long-lived document, or a concept the code cannot say left only in a comment.
+4. **Change-language.** "now", "no longer", "was", "used to", "new": a document describes the current state, not the move to it.
+5. **A new document that did not need to exist**, where an existing home would have taken the fact.
+6. **A document the change delivers and does not trim.** Where the code now carries what a specification, roadmap or design document described, that document is cut down or deleted in the same change (step 6 above).
+7. **A comment or docstring that says more than what its element is, or why it is unusual.**
+
+### Known pitfalls
+
+None recorded. One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). An entry that holds for one repository only names that repository. The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
+
+### Do not report
+
+- Anything you cannot show from the diff or from the document, and anything you would have to hedge.
+- Another lens's concern: intent, correctness, tests, security, architecture, quality.
+- Prose style, wording and tone, where the fact is right and in one place.
+- A document the owner wrote or asked for in these words.

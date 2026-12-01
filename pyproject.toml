@@ -11,6 +11,46 @@ dev = [
     "pyrefly",
     "httpx",
     "types-PyYAML",
+    "vulture>=2.16",
+    "pylint>=4.1.5",
+    "mutmut>=3.9.0",
+]
+
+[tool.mutmut]
+# `platform/check deep` names the modules to mutate; these are the roots it
+# may name. The suite runs from a copy of the repository, so everything the
+# tests read is copied beside the mutated source.
+source_paths = [
+    "platform/core/",
+    "apps/development/development/",
+    "apps/noticeboard/noticeboard/",
+]
+also_copy = [
+    ".pi/",
+    "conftest.py",
+    "platform/alembic.ini",
+    "platform/check",
+    "platform/migrations/",
+    "platform/tests/",
+    "platform/ui/src/",
+    "apps/development/evals/",
+    "apps/development/manifest.yaml",
+    "apps/development/migrations/",
+    "apps/development/skills/",
+    "apps/development/tests/",
+    "apps/noticeboard/manifest.yaml",
+    "apps/noticeboard/tests/",
+    "deploy/",
+    "README.md",
+]
+# This repository's module paths (`core`) are shallower than their file paths
+# (`platform/core/`), so mutmut cannot map a mutant to the tests that cover it.
+# Without tracking, each mutant runs the whole selection instead.
+track_dependencies = false
+pytest_add_cli_args_test_selection = [
+    "platform/tests",
+    "apps/development/tests",
+    "apps/noticeboard/tests",
 ]
 
 [tool.importlinter]

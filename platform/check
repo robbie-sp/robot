@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The one check script. Exits non-zero on the first failure.
 # Usage: platform/check [all|python|lint|types|tests|ui]   (no argument = all)
+#        platform/check deep <path>...
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -33,12 +34,105 @@ check_ui() {
     fi
 }
 
-case "${1:-all}" in
-    python) check_python ;;
-    lint) check_lint ;;
-    types) check_types ;;
-    tests) check_tests ;;
-    ui) check_ui ;;
-    all) check_python; check_ui ;;
-    *) echo "usage: platform/check [all|python|lint|types|tests|ui]" >&2; exit 2 ;;
+deep_failed=0
+deep_log=""
+
+# Run one deep tool, logging its output to `deep_log` as well as to the
+# terminal. `findings` lists the exit codes that mean the tool found something;
+# any other non-zero exit means it could not run, which fails the deep check.
+run_deep() {
+    local name="$1" findings="$2" code
+    shift 2
+    echo
+    echo "--- $name ---"
+    set +e
+    "$@" 2>&1 | tee "$deep_log"
+    code=${PIPESTATUS[0]}
+    set -e
+    case " $findings " in
+    *" $code "*) return 0 ;;
+    esac
+    if [ "$code" -ne 0 ]; then
+        echo "deep check: $name could not run (exit $code)" >&2
+        deep_failed=1
+    fi
+}
+
+# The glob that selects a path's mutants: mutmut names each one after the
+# file's dotted path from the repository root, then the function and a number.
+mutant_filter() {
+    local path="${1%/}"
+    path="${path%.py}"
+    echo "${path//\//.}.*"
+}
+
+MUTANT_ROOTS=(
+    mutants/platform
+    mutants/apps/development
+    mutants/apps/noticeboard
+)
+
+# mutmut runs the suite from its `mutants/` copy, so the mutated packages go on
+# the path ahead of the editable installs of the originals, which would
+# otherwise be what the tests import. Python skips a path entry that does not
+# exist when it starts, and mutmut makes the copy after that, so the roots are
+# made here first.
+mutant_pythonpath() {
+    local path="" root
+    mkdir -p "${MUTANT_ROOTS[@]}"
+    for root in "${MUTANT_ROOTS[@]}"; do
+        path="$path$PWD/$root:"
+    done
+    echo "${path}${PYTHONPATH:-}"
+}
+
+# Duplication, dead code and surviving mutants over the given paths, for a
+# reviewer to read. Findings are review input, not a gate, so only a tool that
+# could not run at all fails. Mutation testing is time-boxed by
+# ROBOT_DEEP_MUTATION_MINUTES.
+check_deep() {
+    if [ "$#" -eq 0 ]; then
+        echo "usage: platform/check deep <path>..." >&2
+        exit 2
+    fi
+    local minutes="${ROBOT_DEEP_MUTATION_MINUTES:-15}" filters=() path
+    for path in "$@"; do
+        filters+=("$(mutant_filter "$path")")
+    done
+    deep_log="$(mktemp)"
+    trap 'rm -f "$deep_log"' EXIT
+    # vulture: 3 means dead code found.
+    run_deep "vulture (dead code)" "3" \
+        uv run vulture "$@" platform/vulture_whitelist.py
+    # pylint's exit code is a bitmask; 4, 8 and 16 are findings.
+    run_deep "pylint (duplicate-code)" "4 8 12 16 20 24 28" \
+        uv run pylint --disable=all --enable=duplicate-code "$@"
+    # mutmut: 1 means mutants survived, 124 that the time box cut it short.
+    run_deep "mutmut (surviving mutants, ${minutes}m)" "1 124" \
+        env "PYTHONPATH=$(mutant_pythonpath)" \
+        timeout "${minutes}m" uv run mutmut run "${filters[@]}"
+    # mutmut reports a run it could not do as ordinary output rather than as a
+    # failing exit, so its own words are what tell that case from a finding.
+    if grep -qE "failed to collect stats|Stopping early" "$deep_log"; then
+        echo "deep check: mutmut ran no mutant (README.md, Check)" >&2
+        deep_failed=1
+    fi
+    return "$deep_failed"
+}
+
+part="${1:-all}"
+shift || true
+case "$part" in
+python) check_python ;;
+lint) check_lint ;;
+types) check_types ;;
+tests) check_tests ;;
+ui) check_ui ;;
+deep) check_deep "$@" ;;
+all) check_python; check_ui ;;
+*)
+    echo "usage: platform/check [all|python|lint|types|tests|ui]" >&2
+    echo "       platform/check deep <path>..." >&2
+    exit 2
+    ;;
 esac

@@ -22,7 +22,7 @@ sequence:
     + .gitignore  (adds `.cache/`)
 expect:
   validate_input_contains_comment: true
-  prompt_states:
+  skill_states:            # `giving-review` holds the procedure, not the prompt
     - part of the spec
     - never
     - design section

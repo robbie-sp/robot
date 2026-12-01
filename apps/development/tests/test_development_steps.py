@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 from manager_support import DEFAULT_TEXT, REPO, finding, report, validate_done
 from pydantic import ValidationError
+from work_support import add_tasks, create_project, start_step
 
+from core.db import transaction
 from core.tools.github import GitHubError
 from core.work import StepRow, TaskRow
 from core.work.sessions.app import OutcomeInvalid, WorkdirFailed
@@ -449,3 +451,25 @@ def test_an_execute_that_is_not_done_need_not_answer_anything(dev):
             {"status": "needs_input", "summary": "s", "question": "which?"},
         )
     assert parsed.status == "needs_input"
+
+
+def test_the_skills_a_step_names_resolve_from_the_package(engine, router):
+    """Not from the worktree: a Session works in whichever repository it is given."""
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="validate")
+        )
+        spec = DevelopmentSessions().spec(
+            db,
+            step,
+            Path("/elsewhere/worktree"),
+            Path("/tmp/outcome.json"),  # noqa: S108
+        )
+
+    assert [path.name for path in spec.skills] == steps.STEP_SKILLS["validate"]
+    for path in spec.skills:
+        assert not path.is_relative_to(Path("/elsewhere/worktree"))
+        assert (path / "SKILL.md").is_file()

@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+from development.steps import STEP_SKILLS
+
 REPO = Path(__file__).resolve().parents[3]
 SKILLS = REPO / "apps" / "development" / "skills"
 SETTINGS = REPO / ".pi" / "settings.json"
@@ -170,3 +172,69 @@ def test_check_rule_rejects_piped_and_chained_examples(tmp_path):
     problems = check_rule_problems(tmp_path)
     assert len(problems) == 4
     assert not any(p.startswith("fine") for p in problems)
+
+
+# The Skill names the Skills use when referring to one another. A name here
+# that is not a directory is a reference that sends an agent nowhere.
+SKILL_NAMES = frozenset(
+    {
+        "giving-review",
+        "receiving-review",
+        "code-standards",
+        "document-standards",
+        "test-first",
+        "verification",
+        "judgement",
+        "debugging",
+        "pull-request",
+        "skill-writing",
+        "design-writing",
+        "plan-writing",
+        "visual-design",
+        "correctness",
+        "security",
+        "architecture",
+    }
+)
+BACKTICKED = re.compile(r"`([a-z0-9]+(?:-[a-z0-9]+)*)`")
+
+
+def test_each_step_kind_names_exactly_its_skills():
+    assert STEP_SKILLS == {
+        "validate": [
+            "giving-review",
+            "code-standards",
+            "document-standards",
+            "verification",
+            "judgement",
+        ],
+        "execute": [
+            "test-first",
+            "receiving-review",
+            "code-standards",
+            "document-standards",
+            "pull-request",
+            "verification",
+            "debugging",
+            "judgement",
+        ],
+    }
+
+
+def test_every_skill_a_step_names_exists():
+    for kind, names in STEP_SKILLS.items():
+        for name in names:
+            assert (SKILLS / name / "SKILL.md").is_file(), (kind, name)
+
+
+def test_a_skill_refers_only_to_skills_that_exist():
+    """A Skill naming a Skill that does not exist sends the agent nowhere."""
+    existing = {p.name for p in SKILLS.iterdir() if p.is_dir()}
+    assert existing | {"visual-design"} >= SKILL_NAMES
+    referenced = {
+        f"{skill_file.parent.name}: {name}"
+        for skill_file in sorted(SKILLS.glob("*/SKILL.md"))
+        for name in BACKTICKED.findall(skill_file.read_text())
+        if name in SKILL_NAMES and name not in existing
+    }
+    assert referenced == set()

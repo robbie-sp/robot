@@ -35,13 +35,32 @@ if TYPE_CHECKING:
     from core.tools.github import GitHubTool
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
-# Where Development's Skills live, relative to the repository worktree.
-SKILLS_DIR = Path("apps/development/skills")
-# Where the pinned pi extensions are installed. It resolves from this package,
-# not from the Session's worktree, which has no `node_modules` of its own.
+# Development's Skills and its pinned pi extensions. Both resolve from this
+# package, not from the Session's worktree: they are Development's, versioned
+# with it, and a Session works in whichever repository the Project names.
+SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills"
 EXTENSIONS_DIR = Path(__file__).resolve().parents[1] / "extensions" / "node_modules"
-# The Skills each kind of Step names; empty until the prompts are thinned.
-STEP_SKILLS: dict[str, list[str]] = {}
+# The Skills each kind of Step names. The prompt carries the Step's frame and
+# the app's own facts; everything else is in a Skill.
+STEP_SKILLS: dict[str, list[str]] = {
+    "validate": [
+        "giving-review",
+        "code-standards",
+        "document-standards",
+        "verification",
+        "judgement",
+    ],
+    "execute": [
+        "test-first",
+        "receiving-review",
+        "code-standards",
+        "document-standards",
+        "pull-request",
+        "verification",
+        "debugging",
+        "judgement",
+    ],
+}
 # The pi extensions each kind of Step names; empty until the lenses run.
 STEP_EXTENSIONS: dict[str, list[str]] = {}
 
@@ -220,9 +239,7 @@ class DevelopmentSessions:
                 PROMPTS_DIR / f"{_prompt_kind(step, task)}.md",
             ],
             cwd=workdir,
-            skills=[
-                workdir / SKILLS_DIR / name for name in STEP_SKILLS.get(step.kind, [])
-            ],
+            skills=[SKILLS_DIR / name for name in STEP_SKILLS.get(step.kind, [])],
             extensions=step_extensions(step.kind),
             env={},
             name=(

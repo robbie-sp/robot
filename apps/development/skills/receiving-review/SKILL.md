@@ -11,6 +11,7 @@ Findings come from `giving-review`; this is how to answer them.
    - Right: fix it.
    - Already true: answer with where.
    - Wrong or out of scope: answer with the reason, or flag it if it is beyond the Task.
+   - A review finding never outranks the owner. If a finding contradicts the owner's `feedback` or comments, do not act on it: keep the owner's change and explain why in your summary.
    - An owner's request is checked like any other item, because an owner can be wrong. If you agree, do it, and record it in the design section if it changes the plan. If you disagree, push back: state the disagreement and its reason, with evidence, in the summary as a discussion opener. If the request is harmless and reversible, do it as asked and record the objection. If doing it would break something or contradict the specification, do not do it: end with `needs_input` and a `question` that sets out the disagreement and the options.
 4. **Fix one item at a time**, in order: blocking, simple, then complex. Each behaviour fix starts with a failing test (`test-first`). Run the check after the set, as `verification` says.
 5. **Answer every item**: in the pull request as `pull-request` says, and in the summary. State what changed, or why not. State the fix or the reason; do not open with agreement or thanks.

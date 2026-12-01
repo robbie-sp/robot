@@ -3,6 +3,7 @@ members = ["platform", "apps/development", "apps/noticeboard"]
 
 [dependency-groups]
 dev = [
+    "import-linter",
     "pytest",
     "pytest-asyncio",
     "pytest-xdist",
@@ -11,6 +12,20 @@ dev = [
     "httpx",
     "types-PyYAML",
 ]
+
+[tool.importlinter]
+root_packages = ["core", "development", "noticeboard"]
+
+[[tool.importlinter.contracts]]
+name = "Core does not import an app"
+type = "forbidden"
+source_modules = ["core"]
+forbidden_modules = ["development", "noticeboard"]
+
+[[tool.importlinter.contracts]]
+name = "Apps do not import each other"
+type = "independence"
+modules = ["development", "noticeboard"]
 
 [tool.pytest.ini_options]
 testpaths = ["platform/tests", "apps/development/tests", "apps/noticeboard/tests"]

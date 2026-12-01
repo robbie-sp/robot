@@ -39,7 +39,13 @@ KIND_SHAPES = {
  "commit_sha": "...", "section_md": "..."   // both required when done
 """,
     "execute": """\
- "pr_number": 123   // required when done
+ "pr_number": 123,  // required when done
+ "answers": [{"to": "<a finding id>" | "comment:<an item id>",
+              "disposition": "fixed" | "already_true" | "rejected" | "flagged",
+              "evidence": "the commit or line, and the check's result"}],
+                    // one per finding and comment in the input, and no others
+ "flags": [{"what": "...", "why": "...", "suggestion": "...",
+            "steer": false}]   // steer true asks the owner now, in a Note
 """,
     "validate": """\
  "verdict": "pass" | "fail",   // required when done

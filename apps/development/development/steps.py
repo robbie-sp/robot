@@ -24,6 +24,7 @@ from development.outcomes import (
     ExecuteOutcome,
     Finding,
     ProjectPlanOutcome,
+    comment_ref,
     outcome_model,
 )
 
@@ -95,6 +96,24 @@ class StepInput(BaseModel):
     def from_json(cls, data: dict[str, JsonValue]) -> Self:
         """Return the input stored on a Step."""
         return cls.model_validate(data)
+
+
+def _check_answers(outcome: ExecuteOutcome, inp: StepInput) -> None:
+    """Raise `OutcomeInvalid` unless the outcome answers its input, and only it.
+
+    An unanswered finding or comment is a finding the Step skipped, and an
+    answer to nothing is an answer the owner cannot check.
+    """
+    asked = {finding.id for finding in inp.findings} | {
+        comment_ref(comment.item_id) for comment in inp.comments
+    }
+    answered = {answer.to for answer in outcome.answers}
+    for item in sorted(asked - answered):
+        msg = f"a done execute outcome leaves {item} unanswered"
+        raise OutcomeInvalid(msg)
+    for item in sorted(answered - asked):
+        msg = f"{item} is not an item of this Step's input"
+        raise OutcomeInvalid(msg)
 
 
 def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
@@ -215,12 +234,11 @@ class DevelopmentSessions:
             )
             if errors:
                 raise OutcomeInvalid("; ".join(errors))
-        if (
-            isinstance(outcome, ExecuteOutcome)
-            and outcome.status != "failed"
-            and outcome.pr_number is not None
-        ):
-            outcome.pr_url = self._open_pr_url(db, step, outcome.pr_number)
+        if isinstance(outcome, ExecuteOutcome):
+            if outcome.status == "done":
+                _check_answers(outcome, StepInput.from_json(step.input))
+            if outcome.status != "failed" and outcome.pr_number is not None:
+                outcome.pr_url = self._open_pr_url(db, step, outcome.pr_number)
         return outcome
 
     def _open_pr_url(self, db: Session, step: StepRow, number: int) -> str:

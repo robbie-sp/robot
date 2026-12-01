@@ -79,13 +79,21 @@ class Flag(BaseModel):
 
 
 class Answer(BaseModel):
-    """How a Step answered one finding or comment in its input."""
+    """How a Step answered one finding or comment in its input.
+
+    `to` is a `Finding` id, or `comment:<item id>` for a pull request comment.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     to: Said
     disposition: Literal["fixed", "already_true", "rejected", "flagged"]
     evidence: Said
+
+
+def comment_ref(item_id: str) -> str:
+    """Return the `Answer.to` that names the comment item `item_id`."""
+    return f"comment:{item_id}"
 
 
 def _require(outcome: BaseOutcome, **fields: object) -> None:
@@ -164,13 +172,15 @@ class TaskPlanOutcome(BaseOutcome):
 
 
 class ExecuteOutcome(BaseOutcome):
-    """An execute Step's outcome: the open PR.
+    """An execute Step's outcome: the open PR, and an answer per input item.
 
     `pr_url` is not the agent's to write: `parse_outcome` sets it from GitHub.
     """
 
     pr_number: int | None = None
     pr_url: str | None = None
+    answers: list[Answer] = Field(default_factory=list)
+    flags: list[Flag] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _done_fields(self) -> Self:

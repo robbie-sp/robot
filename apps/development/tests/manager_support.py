@@ -59,12 +59,13 @@ def task_plan_done(sha="abc123", section="## One\n\n### Plan\nDo it."):
     )
 
 
-def execute_done(pr_number):
+def execute_done(pr_number, answers=()):
     return ExecuteOutcome(
         status="done",
         summary="Executed",
         pr_number=pr_number,
         pr_url=f"https://github.com/{REPO}/pull/{pr_number}",
+        answers=list(answers),
     )
 
 

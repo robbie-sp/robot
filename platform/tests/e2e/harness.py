@@ -316,13 +316,22 @@ def task_plan(doc: str, section: str) -> dict[str, Any]:
 
 
 def execute(path: str, content: str, *, open_pr: bool = False) -> dict[str, Any]:
-    """An execute Step writing `path`, pushing it and (first time) opening the PR."""
+    """An execute Step writing `path`, pushing it and (first time) opening the PR.
+
+    It answers every finding and comment its prompt lists, as a done execute
+    outcome must.
+    """
     return {
         "edits": {path: content},
         "commit": True,
         "push": True,
         "open_pr": open_pr,
-        "outcome": {"status": "done", "summary": f"Wrote {path}.", "pr_number": "$PR"},
+        "outcome": {
+            "status": "done",
+            "summary": f"Wrote {path}.",
+            "pr_number": "$PR",
+            "answers": "$ANSWERS",
+        },
     }
 
 
@@ -339,8 +348,12 @@ def finding(problem: str, *, number: int = 1) -> dict[str, Any]:
     }
 
 
-def validate(verdict: str, findings: list[str] | None = None) -> dict[str, Any]:
-    """A validate Step with `verdict` and a finding per entry of `findings`."""
+def validate(
+    verdict: str,
+    findings: list[str] | None = None,
+    deferred: list[str] | None = None,
+) -> dict[str, Any]:
+    """A validate Step with `verdict`, and a finding per entry of each list."""
     return {
         "outcome": {
             "status": "done",
@@ -349,6 +362,10 @@ def validate(verdict: str, findings: list[str] | None = None) -> dict[str, Any]:
             "findings": [
                 finding(problem, number=i)
                 for i, problem in enumerate(findings or [], start=1)
+            ],
+            "deferred": [
+                finding(problem, number=i) | {"lens": "quality"}
+                for i, problem in enumerate(deferred or [], start=1)
             ],
             "report": {
                 "ran": ["check: exit 0"],

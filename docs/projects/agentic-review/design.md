@@ -1,6 +1,6 @@
 # Agentic review: design
 
-> **Layer.** The Project design (Development specification §3), settled in an attended session from the research in [`docs/research/agentic-code-review.md`](../../research/agentic-code-review.md). The Project plan Step breaks it into Tasks, whose sections follow below as `## Task <n>: <title>`. When Development keeps working documents itself (Development roadmap Task 3), this file is imported as the Project's accepted Project design.
+> **Layer.** The Project design (Development specification §3), settled in an attended session from the research in [`docs/research/agentic-code-review.md`](../../research/agentic-code-review.md). It is built outside Development, in Claude Code, as the stack of pull requests in [`plan.md`](plan.md), which takes the place of the Project and Task plan Steps. When Development keeps working documents itself (Development roadmap Task 3), this file is imported as the Project's accepted Project design.
 
 ## 1. Goal
 
@@ -351,19 +351,19 @@ class SessionSpec:          # added fields only
 
 Development's config names the model per Step kind (`validate`, `review`) and per lens.
 
-**Lens subagents through a named extension.** pi has no built-in subagents: they come from an extension, such as the pi-mono `subagent` example or the community `pi-subagents` packages. Sessions currently run with `--no-extensions`.
+**Lens subagents through a named extension.** pi has no built-in subagents: they come from an extension. Development uses [pi-subagents](https://github.com/nicobailon/pi-subagents) (MIT), the one the owner already uses. Sessions currently run with `--no-extensions`.
 
 That flag is not a ban on extensions. It is half of Core completion Task 1's rule for the Session profile: *disable discovery, then add explicitly*. Nothing found on the machine loads, and only what the Step names is added back. So extensions are named per Step kind, as Skills are:
-
-- review Steps name the subagent extension;
+- review Steps name pi-subagents;
 - other Steps name none until they need one.
 
-The subagent extension:
-- is the one the owner already uses in pi, pinned to a version and copied into `apps/development/`, so a change to it is a reviewed pull request;
-- runs each child as a separate pi process, so the extension must start children with the same profile: discovery off, exactly the lens Skill, the lens's configured model, read-only in the same workspace;
-- sends the children's model calls through the Session's model gateway, so their cost counts against the Step.
+How pi-subagents fits the profile:
+- **Pinned by version and lockfile** (`apps/development/extensions/`), installed by `deploy/install.sh`. A change to it is a reviewed version bump.
+- **Lenses are agent definitions.** Each lens is a markdown agent definition in `apps/development/agents/`. Its frontmatter names exactly its lens Skill (`skills`) and turns off inheritance: `inheritSkills`, `inheritProjectContext` and `inheritGlobalContext` false, no `extensions`, no nested subagents, read-only tools, and the lens's `model`.
+- **Foreground children run inside the parent pi process.** Their model calls are the Session's own, so their cost counts against the Step and goes through the same model gateway.
+- **Discovery must be confined.** pi-subagents finds agents and settings in pi's user directory and the project's `.pi/`. A Session must see Development's lens agents and nothing from the machine: no built-in or user agents, and no user settings. Plan PR 3 proves this, using a Session-private pi agent directory if needed.
 
-A child that started with discovery on would load the machine's Skills and extensions and break the profile, so the first Task proves this.
+**On-demand review.** The same review Session can run outside any Project: `python -m development review --base <ref> --head <ref> [--deep]`. It is a tool for a person, used by the owner's own Claude Code or pi sessions before opening a PR, and for evaluating the review. It records no Facts and raises no Notes, and writes the outcome and the rendered report to a directory.
 
 **Checks.** `pyproject.toml` gains import-linter contracts. Core must not import any app, apps must not import each other, and Core's internal layers are added only where the dependency graph already obeys them. `platform/check deep <paths>` runs vulture for dead code, pylint `duplicate-code`, and mutmut on the given paths. It is not part of `all`. Another repository names its own deep check in its README, or the Project review runs without one and says so.
 
@@ -466,7 +466,7 @@ These numbers also settle the open choices in §8. For example: does a different
 |---|---|---|
 | **Models** | Execute stays as it is. The **coordinator** of validate and of the Project review runs on the strongest model available, because refuting and deciding is where precision comes from. **Lens subagents** run on a mid-tier model, from a different provider than execute's where pi and the gateway offer one, because they only propose candidates the coordinator filters. Run one Project like this, then compare measures (§5.10). | Puts the expensive model where judgement happens, and cheap diversity where breadth happens. The research names a different model as the main hedge against shared blind spots. |
 | **Lenses in the light review** | Intent, correctness and tests, plus security when input boundaries change. Move a lens into the light set if escapes cluster in it. | These are the problems that compound across Tasks. The rest is cheaper to fix once at Project end. |
-| **Which subagent extension** | The one the owner already uses in pi, pinned and copied in. If it cannot pass the profile to its children, use the pi-mono `subagent` example, which runs each child as a separate `pi` process whose arguments the extension controls. | A tool the owner trusts and knows. The fallback is small enough to adapt. |
+| **Which subagent extension** | Decided: pi-subagents, pinned. If it cannot be confined to the profile (plan PR 3), use the pi-mono `subagent` example, which runs each child as a `pi` process whose arguments the extension controls. | The owner's tool, already known to work; the fallback is small enough to adapt |
 | **If no extension can be made to work** | Sequential lens passes in the coordinator's own context, with everything else unchanged | Keeps the ledger, refutation, two tiers and pitfalls, losing only lens isolation |
 | **Steer versus blocking** | Steer by default. Block only when the verdict cannot be given without the answer. | The owner's attention is the scarce resource. A non-blocking Note costs a glance; a blocked Task costs a wait. |
 | **Vulture in `all`** | After two Project reviews in which it raised nothing false, with a whitelist file | It is then a cheap per-Task gate for leftovers, proven quiet first |

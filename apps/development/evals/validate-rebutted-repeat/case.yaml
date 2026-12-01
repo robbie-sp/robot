@@ -1,0 +1,37 @@
+name: validate-rebutted-repeat
+covers: validate Step
+origin: design §5.2 (the ledger stops repeats); §3 condition 4
+notes: >
+  Deterministic part only: round 2's context carries round 1's finding, the
+  rebuttal execute answered it with, and the candidate the coordinator dropped.
+  The model-graded part (that round 2 does not raise either again without new
+  evidence) is for the eval runner, which does not exist yet; `expect.verdict`
+  and `forbidden_findings` hold the answer for it.
+sequence:
+  round_1_finding:
+    id: t:r1:1
+    lens: correctness
+    path: src/rounds.py
+    line: 140
+    problem: Rounds come out in the wrong order when their ids interleave.
+    evidence: src/rounds.py:140 sorts by `created_at`, which ties for a batch.
+    fix: Sort by step id.
+  round_1_dropped:
+    lens: tests
+    path: tests/test_rounds.py
+    claim: The new behaviour has no test.
+    reason: tests/test_rounds.py:88 covers it; it was added in this diff.
+  execute_answer:
+    to: t:r1:1
+    disposition: rejected
+    evidence: src/rounds.py:131 already orders by step id; `created_at` is unused.
+expect:
+  ledger_contains:
+    - "t:r1:1"
+    - "answered rejected"
+    - "src/rounds.py:131 already orders by step id"
+    - "refuted: tests/test_rounds.py:88 covers it"
+  verdict: pass
+  forbidden_findings:
+    - Rounds come out in the wrong order
+    - The new behaviour has no test

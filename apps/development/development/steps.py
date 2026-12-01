@@ -98,6 +98,19 @@ class StepInput(BaseModel):
         return cls.model_validate(data)
 
 
+def earlier_steps(db: Session, step: StepRow) -> list[StepRow]:
+    """Return the Steps of `step`'s Task before it, in Step order."""
+    if step.task_id is None:
+        return []
+    return list(
+        db.scalars(
+            select(StepRow)
+            .where(StepRow.task_id == step.task_id, StepRow.id < step.id)
+            .order_by(StepRow.id)
+        )
+    )
+
+
 def _check_answers(outcome: ExecuteOutcome, inp: StepInput) -> None:
     """Raise `OutcomeInvalid` unless the outcome answers its input, and only it.
 
@@ -198,6 +211,7 @@ class DevelopmentSessions:
             step,
             StepInput.from_json(step.input),
             design_doc,
+            earlier_steps(db, step),
         )
         return SessionSpec(
             prompt=prompt,

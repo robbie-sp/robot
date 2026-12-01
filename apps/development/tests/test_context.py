@@ -1,6 +1,7 @@
 import re
 from pathlib import Path
 
+from manager_support import finding
 from sqlalchemy import select
 from work_support import add_tasks, closing_id, create_project, start_step
 
@@ -100,7 +101,7 @@ def test_context_renders_every_input_field(engine, router):
                 line=3,
             )
         ],
-        findings=["missing test"],
+        findings=[finding("missing test")],
         owner_text="steer me",
         qa=[{"question": "which db?", "answer": "sqlite"}],
         merge_error="conflict",
@@ -199,6 +200,38 @@ def test_outcome_contract_depends_on_kind(engine, router):
     contract = section(text, "Outcome contract")
     assert "verdict" in contract
     assert "plan_change" not in contract
+
+
+def test_validate_contract_renders_every_review_shape(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router, "validate")
+        text = render(db, step_id, StepInput())
+    contract = section(text, "Outcome contract")
+    for shape in ("findings", "deferred", "dropped", "flags", "report"):
+        assert shape in contract, shape
+    # The Finding shape is named once and explained under the outcome.
+    assert contract.count("FINDING is:") == 1
+    for field in ("evidence", "fix", "problem", '"line": 12'):
+        assert field in contract, field
+    assert '"steer": false' in contract
+    assert "not_checked" in contract
+
+
+def test_an_execute_contract_names_no_finding_shape(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router, "execute")
+        text = render(db, step_id, StepInput())
+    assert "FINDING is:" not in section(text, "Outcome contract")
+
+
+def test_an_input_finding_renders_with_its_evidence_and_fix(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router, "execute")
+        text = render(db, step_id, StepInput(findings=[finding("No test")]))
+    rendered = section(text, "Input")
+    assert "[t:r1:1] tests · a.py:3 — No test" in rendered
+    assert "evidence: a.py:3 asserts nothing" in rendered
+    assert "fix: Assert the behaviour" in rendered
 
 
 def prompt_names(db, step_id):

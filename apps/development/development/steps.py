@@ -20,7 +20,12 @@ from core.work.sessions.app import (
 )
 from development.context import design_doc_path, render_context
 from development.models import DevProjectRow, DevTaskRow, project_id_of
-from development.outcomes import ExecuteOutcome, ProjectPlanOutcome, outcome_model
+from development.outcomes import (
+    ExecuteOutcome,
+    Finding,
+    ProjectPlanOutcome,
+    outcome_model,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -74,7 +79,7 @@ class StepInput(BaseModel):
 
     feedback: str | None = None
     comments: list[CommentRef] = []
-    findings: list[str] = []
+    findings: list[Finding] = []
     owner_text: str | None = None
     qa: list[QA] = []
     merge_error: str | None = None

@@ -1,3 +1,5 @@
+from manager_support import finding
+
 from core.inbox import NoteRequest
 from core.tools.github import PrMergeRequested
 from core.work import (
@@ -152,7 +154,7 @@ def test_task_plan_and_pr_notes():
             touches_platform=True,
             touches_core=True,
             summary="Looks good",
-            findings=["Missing test"],
+            findings=[finding("Missing test").as_line()],
         ),
     )
 

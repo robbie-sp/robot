@@ -4,7 +4,7 @@
 from pathlib import Path
 
 import pytest
-from manager_support import DEFAULT_TEXT
+from manager_support import DEFAULT_TEXT, finding, report
 from pydantic import ValidationError
 
 from core.tools.github import GitHubError
@@ -62,12 +62,12 @@ def test_step_input_round_trip_with_comments_qa_and_findings():
     inp = StepInput(
         feedback="f",
         comments=[CommentRef(**COMMENT), CommentRef(**COMMENT, path="a.py", line=4)],
-        findings=["one", "two"],
+        findings=[finding("one"), finding("two", finding_id="t:r1:2")],
         qa=[QA(question="q", answer="a")],
         owner_asked=True,
     )
     data = inp.to_json()
-    assert data["findings"] == ["one", "two"]
+    assert [f.problem for f in StepInput.from_json(data).findings] == ["one", "two"]
     assert StepInput.from_json(data) == inp
 
 
@@ -226,7 +226,9 @@ def test_parse_outcome_for_a_validate_step(dev):
     task_id, _ = dev.task_validating()
     step = dev.latest_step(task_id)
     with dev.tx() as db:
-        parsed = sessions_of(dev).parse_outcome(db, step, done(verdict="pass"))
+        parsed = sessions_of(dev).parse_outcome(
+            db, step, done(verdict="pass", report=report().model_dump())
+        )
         assert type(parsed) is ValidateOutcome
 
 

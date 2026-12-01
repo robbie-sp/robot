@@ -6,6 +6,18 @@ if TYPE_CHECKING:
     from development.models import DevProjectRow, DevTaskRow
     from development.steps import StepInput
 
+# Named once and explained under the shape, so a kind's own lines stay readable.
+FINDING_SHAPE = """\
+FINDING is:
+
+{"id": "<task>:<round>:<n>",   // yours to choose; a later round can cite it
+ "lens": "intent" | "correctness" | "tests" | "security" | "architecture"
+       | "quality" | "documents",
+ "path": "...", "line": 12,    // line null only for a whole or missing file
+ "problem": "what is wrong, in one sentence",
+ "evidence": "what in the code shows it",
+ "fix": "what would make it right"}"""
+
 BASE_SHAPE = """\
 {"status": "done" | "needs_input" | "failed",
  "summary": "one paragraph for the owner",
@@ -30,7 +42,18 @@ KIND_SHAPES = {
  "pr_number": 123   // required when done
 """,
     "validate": """\
- "verdict": "pass" | "fail", "findings": ["..."]   // verdict required when done
+ "verdict": "pass" | "fail",   // required when done
+ "findings": [FINDING],        // must be fixed before merge
+ "deferred": [FINDING],        // observations for the Project review
+ "dropped": [{"lens": "...", "path": "...", "claim": "...",
+              "reason": "why you refuted it"}],
+ "flags": [{"what": "...", "why": "...", "suggestion": "...",
+            "steer": false}],  // steer true asks the owner now, in a Note
+ "report": {"ran": ["command: result"], "read": ["what you read"],
+            "lenses": ["which you ran"],
+            "not_checked": ["a lens you skipped or a file unread, and why"],
+            "risk": "blast radius, reversibility, migrations, hot paths"}
+                               // report required when done
 """,
 }
 
@@ -110,7 +133,10 @@ def _input(inp: StepInput) -> str:
         )
     if inp.findings:
         lines.append("- findings:")
-        lines.extend(f"  - {finding}" for finding in inp.findings)
+        lines.extend(
+            f"  - [{f.id}] {f.as_line()}\n    evidence: {f.evidence}\n    fix: {f.fix}"
+            for f in inp.findings
+        )
     if inp.owner_text:
         lines.append(f"- owner_text: {inp.owner_text}")
     if inp.qa:
@@ -129,12 +155,15 @@ def _input(inp: StepInput) -> str:
 
 def _contract(step: StepRow) -> str:
     kind = "project-plan" if step.task_id is None else step.kind
+    shape = KIND_SHAPES[kind]
+    legend = f"\n\n```\n{FINDING_SHAPE}\n```" if "FINDING" in shape else ""
     return (
         "When you finish, write one JSON object to the file named by "
         "`$ROBOT_OUTCOME_PATH` as your last act, shaped:\n\n```\n"
         + BASE_SHAPE
-        + KIND_SHAPES[kind]
+        + shape
         + "}\n```"
+        + legend
     )
 
 

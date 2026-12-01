@@ -29,6 +29,7 @@ from core.work import (
 from development.manager import schedule
 from development.manager.notes import github_failure_note, info_note, restart_note
 from development.models import DevProjectRow, DevTaskRow, project_id_of
+from development.outcomes import Finding  # noqa: TC001 (a runtime signature)
 from development.pr_items import APP, read_pr
 from development.steps import CommentRef, StepInput
 
@@ -70,7 +71,7 @@ def request_merge(  # noqa: PLR0913, PLR0917
     task: TaskRow,
     step_id: int,
     summary: str,
-    findings: list[str],
+    findings: list[Finding],
 ) -> None:
     """Request the Task's PR be merged; Core holds it at the gate its files call for.
 
@@ -84,7 +85,10 @@ def request_merge(  # noqa: PLR0913, PLR0917
         manager.submit(
             db,
             PrMergeRequested(
-                repo=repo, pr_number=number, summary=summary, findings=findings
+                repo=repo,
+                pr_number=number,
+                summary=summary,
+                findings=[finding.as_line() for finding in findings],
             ),
             project_id=task.project_id,
             task_id=task.id,

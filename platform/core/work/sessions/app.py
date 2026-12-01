@@ -16,7 +16,8 @@ if TYPE_CHECKING:
 class SessionSpec:
     """What a Session runs: the prompt, system prompt files, cwd, env and name.
 
-    `skills` are the Skill directories the Step names, already resolved by the app.
+    `skills` and `extensions` are the Skill directories and pi extensions the
+    Step names, already resolved by the app. `model` overrides `pi_model`.
     """
 
     prompt: str
@@ -25,6 +26,8 @@ class SessionSpec:
     env: dict[str, str]
     name: str
     skills: list[Path] = field(default_factory=list)
+    extensions: list[Path] = field(default_factory=list)
+    model: str | None = None
 
 
 class WorkdirFailed(Exception):  # noqa: N818

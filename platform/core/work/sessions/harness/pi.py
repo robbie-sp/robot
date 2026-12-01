@@ -11,6 +11,7 @@ from typing import IO, TYPE_CHECKING, Any
 from core.work.sessions.harness.profile import (
     ProfileError,
     agents_file,
+    check_extensions,
     check_skills,
 )
 
@@ -217,6 +218,7 @@ async def run_pi(
     try:
         agents = await asyncio.to_thread(agents_file, spec.cwd)
         skills = await asyncio.to_thread(check_skills, spec.skills)
+        extensions = await asyncio.to_thread(check_extensions, spec.extensions)
     except ProfileError as exc:
         return HarnessResult(
             settled=False,
@@ -245,7 +247,12 @@ async def run_pi(
         ),
         *(arg for path in skills for arg in ("--skill", str(path))),
         *config.pi_args,
-        *(("--model", config.pi_model) if config.pi_model is not None else ()),
+        *(arg for path in extensions for arg in ("--extension", str(path))),
+        *(
+            ("--model", model)
+            if (model := spec.model or config.pi_model) is not None
+            else ()
+        ),
     ]
     with (
         (artifacts_dir / "events.jsonl").open("ab") as events,

@@ -18,7 +18,9 @@ PI_COMMAND = [sys.executable, str(FAKE_PI)]
 PI_CONFIG = Config(pi_command=PI_COMMAND, pi_args=[])
 
 
-def make_spec(tmp_path, *, system_prompt_files=(), skills=()):
+def make_spec(
+    tmp_path, *, system_prompt_files=(), skills=(), extensions=(), model=None
+):
     workdir = tmp_path / "work"
     workdir.mkdir(exist_ok=True)
     (workdir / "AGENTS.md").write_text("rules\n")
@@ -33,6 +35,8 @@ def make_spec(tmp_path, *, system_prompt_files=(), skills=()):
         },
         name="proj/1/execute-3",
         skills=list(skills),
+        extensions=list(extensions),
+        model=model,
     )
 
 
@@ -419,3 +423,80 @@ async def test_missing_agents_md_is_an_error(tmp_path):
     assert result.error is not None
     assert "AGENTS.md" in result.error
     assert not result.settled
+
+
+async def test_named_extensions_come_after_the_discovery_off_flags(
+    tmp_path, monkeypatch
+):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
+    )
+    extension = tmp_path / "pi-subagents"
+    extension.mkdir()
+    spec = make_spec(tmp_path, extensions=[extension])
+    artifacts = tmp_path / "artifacts"
+    profile = ["--no-extensions", "--no-skills"]
+    config = Config(pi_command=PI_COMMAND, pi_args=profile)
+
+    result = await run_pi(spec, artifacts, 20, config)
+
+    assert result.error is None
+    argv = records(artifacts)[0]["argv"]
+    assert argv[argv.index("--no-extensions") :] == [
+        *profile,
+        "--extension",
+        str(extension),
+    ]
+
+
+async def test_the_specs_model_beats_the_configured_one(tmp_path, monkeypatch):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
+    )
+    spec = make_spec(tmp_path, model="lens-model")
+    artifacts = tmp_path / "artifacts"
+    config = Config(pi_command=PI_COMMAND, pi_args=[], pi_model="session-model")
+
+    result = await run_pi(spec, artifacts, 20, config)
+
+    assert result.error is None
+    argv = records(artifacts)[0]["argv"]
+    assert [argv[i + 1] for i, a in enumerate(argv) if a == "--model"] == ["lens-model"]
+
+
+async def test_no_model_and_no_extension_leaves_the_command_line_as_it_was(
+    tmp_path, monkeypatch
+):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
+    )
+    artifacts = tmp_path / "artifacts"
+
+    result = await run_pi(make_spec(tmp_path), artifacts, 20, PI_CONFIG)
+
+    assert result.error is None
+    argv = records(artifacts)[0]["argv"]
+    assert "--extension" not in argv
+    assert "--model" not in argv
+
+
+async def test_a_missing_extension_is_an_error_result_before_pi_starts(tmp_path):
+    missing = tmp_path / "node_modules" / "pi-subagents"
+    spec = make_spec(tmp_path, extensions=[missing])
+    artifacts = tmp_path / "artifacts"
+
+    result = await run_pi(spec, artifacts, 20, PI_CONFIG)
+
+    assert result.error == (
+        "could not build the Session profile: "
+        f"extension 'pi-subagents' not found at {missing}"
+    )
+    assert not result.settled
+    assert result.exit_code is None
+    assert not (artifacts / "events.jsonl").exists()

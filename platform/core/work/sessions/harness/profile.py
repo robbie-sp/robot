@@ -1,4 +1,4 @@
-"""The Session profile: the Skills a Step names and the repository's AGENTS.md."""
+"""The Session profile: the Skills and extensions a Step names, and AGENTS.md."""
 
 from typing import TYPE_CHECKING
 
@@ -7,11 +7,15 @@ if TYPE_CHECKING:
 
 
 class ProfileError(Exception):
-    """A Skill or AGENTS.md the Session needs is missing."""
+    """Something the Session's profile names is missing."""
 
 
 class SkillNotFound(ProfileError):  # noqa: N818
     """A named Skill has no `SKILL.md` in the Skills directory."""
+
+
+class ExtensionNotFound(ProfileError):  # noqa: N818
+    """A named pi extension is not at its path."""
 
 
 def skill_paths(skills_dir: Path, names: list[str]) -> list[Path]:
@@ -31,6 +35,15 @@ def check_skills(skills: list[Path]) -> list[Path]:
             msg = f"Skill {path.name!r} not found in {path.parent}"
             raise SkillNotFound(msg)
     return skills
+
+
+def check_extensions(extensions: list[Path]) -> list[Path]:
+    """Return `extensions` after checking each path exists."""
+    for path in extensions:
+        if not path.exists():
+            msg = f"extension {path.name!r} not found at {path}"
+            raise ExtensionNotFound(msg)
+    return extensions
 
 
 def agents_file(workdir: Path) -> Path:

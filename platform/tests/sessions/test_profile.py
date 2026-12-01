@@ -1,9 +1,11 @@
 import pytest
 
 from core.work.sessions.harness.profile import (
+    ExtensionNotFound,
     ProfileError,
     SkillNotFound,
     agents_file,
+    check_extensions,
     skill_paths,
 )
 
@@ -29,3 +31,22 @@ def test_agents_file(tmp_path):
         agents_file(tmp_path)
     (tmp_path / "AGENTS.md").write_text("x")
     assert agents_file(tmp_path) == tmp_path / "AGENTS.md"
+
+
+def test_check_extensions_accepts_a_file_or_a_directory(tmp_path):
+    entry = tmp_path / "subagents.js"
+    entry.write_text("x")
+    package = tmp_path / "pi-subagents"
+    package.mkdir()
+
+    assert check_extensions([entry, package]) == [entry, package]
+    assert check_extensions([]) == []
+
+
+def test_missing_extension_names_it_and_the_path(tmp_path):
+    missing = tmp_path / "node_modules" / "pi-subagents"
+
+    with pytest.raises(
+        ExtensionNotFound, match=f"'pi-subagents' not found at {missing}"
+    ):
+        check_extensions([missing])

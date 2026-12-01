@@ -18,6 +18,7 @@ from core.work.sessions.app import (
     SessionSpec,
     WorkdirFailed,
 )
+from development.config import DevelopmentConfig
 from development.context import design_doc_path, render_context
 from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import (
@@ -61,8 +62,9 @@ STEP_SKILLS: dict[str, list[str]] = {
         "judgement",
     ],
 }
-# The pi extensions each kind of Step names; empty until the lenses run.
-STEP_EXTENSIONS: dict[str, list[str]] = {}
+# The pi extensions each kind of Step names. A review Step needs the subagent
+# extension to run its lenses; no other kind needs one.
+STEP_EXTENSIONS: dict[str, list[str]] = {"validate": ["pi-subagents"]}
 
 
 def step_extensions(kind: str) -> list[Path]:
@@ -162,11 +164,17 @@ def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
 class DevelopmentSessions:
     """The Development app's Sessions: prompts, context and outcome models.
 
+    `config` says which model each kind of Step and each review lens runs on.
     `github` checks the PR an execute Step reports. Core builds the app's
     Manager, which sets it (`Development.manager`), before any Session runs.
     """
 
-    def __init__(self, github: GitHubTool | None = None) -> None:
+    def __init__(
+        self,
+        config: DevelopmentConfig | None = None,
+        github: GitHubTool | None = None,
+    ) -> None:
+        self.config = config or DevelopmentConfig()
         self.github = github
 
     def prepare_workdir(self, services: Services, step_id: int) -> Path:
@@ -231,6 +239,7 @@ class DevelopmentSessions:
             StepInput.from_json(step.input),
             design_doc,
             earlier_steps(db, step),
+            self.config.lens_models,
         )
         return SessionSpec(
             prompt=prompt,
@@ -241,6 +250,7 @@ class DevelopmentSessions:
             cwd=workdir,
             skills=[SKILLS_DIR / name for name in STEP_SKILLS.get(step.kind, [])],
             extensions=step_extensions(step.kind),
+            model=self.config.models.get(step.kind),
             env={},
             name=(
                 f"{dev_project.slug}/{'project' if task is None else task.position}"

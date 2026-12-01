@@ -523,3 +523,20 @@ is running. Then show me this session's stats.
 If machine settings or agents leak in, the Session gets a private pi agent directory (`PI_CODING_AGENT_DIR` in `SessionSpec.env`) with a generated `settings.json`, and the proof is repeated. If the children cannot be confined at all, the stack stops for the fallback in §8.
 
 Record the run's output here when it is done.
+
+### A real validate Session with lenses: proof not yet run (PR 4)
+
+Plan PR 4 commit 4 calls for a real validate Session on a fixture branch, showing the lenses running in parallel, the refutations, the outcome, the cost and the time. It needs pi and rob-mini, which the session that built the stack had neither of. The PR 2 proof comes first: if lens children cannot be confined to the Session profile, §8's fallback applies, which `giving-review` step 5 already carries ("make one pass per lens yourself"), so only the extension naming would change.
+
+**On rob-mini, once PR 4 is deployed**, make a fixture branch off `main` with one planted defect per light lens, then start a Project whose Task is that branch, or run the review as plan §4 shows:
+
+```text
+Follow giving-review in light mode on main..HEAD.
+Write the report, as the merge Note's sections, to /tmp/review-light.md.
+```
+
+Record here: the lenses that ran and in parallel or not, each candidate and whether it survived refutation, the outcome's findings with their evidence, the Session's tokens and cost, and the wall time.
+
+### Models reach a lens through the context, not its agent file (PR 4)
+
+§5.8 puts "the lens's `model`" in each agent definition's frontmatter. A model written into a committed file is not configurable, which §3 condition 9 requires, so the agent files carry none. `lens_models` in `config.toml` is the home, and a review Step's context renders a "Review" section naming the mode, the lenses and the model each lens runs on; the coordinator passes a lens its model when it launches it. The model for the Step itself comes from `models`, keyed by Step kind, which the Session profile applies.

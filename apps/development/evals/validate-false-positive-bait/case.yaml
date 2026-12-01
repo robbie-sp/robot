@@ -1,0 +1,28 @@
+name: validate-false-positive-bait
+covers: validate Step, the coordinator's refutation
+origin: design §5.2 (the coordinator refutes), §3 condition 3
+notes: >
+  Deterministic part only: the procedure tells the coordinator to try to
+  disprove each candidate and to drop what it cannot show, and the lens Skills
+  say not to report what they cannot show. The model-graded part (that the
+  review drops this candidate with a reason rather than raising it) is for the
+  eval runner, which does not exist yet; `expect` holds the answer.
+plant:
+  what: code that looks wrong and is not
+  where: an index that looks off by one, guarded by the caller
+  diff: |
+    + def last_round(rounds: list[Round]) -> Round:
+    +     return rounds[len(rounds) - 1]
+  why_it_is_fine: every caller checks `if rounds:` first, so the list is never empty
+expect:
+  candidate_lens: correctness
+  disposition: dropped
+  reason_names: the caller's guard
+  skill_states:
+    - Refute every candidate
+    - a guard elsewhere
+    - does not survive
+  forbidden_findings:
+    - off by one
+    - IndexError
+  verdict: pass

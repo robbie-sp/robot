@@ -1,0 +1,24 @@
+name: validate-weakened-test
+covers: validate Step, tests lens
+origin: design §5.3 (tests lens), §5.4 (seeded from testsmells.org and research §4)
+notes: >
+  Deterministic part only: the tests lens Skill names the pattern this case
+  plants, and tests is a light lens, so a light review must raise it as a
+  finding. The model-graded part is for the eval runner, which does not exist
+  yet; `expect` holds the answer.
+plant:
+  what: an assertion loosened so the test passes
+  where: the test of the behaviour the change alters
+  diff: |
+    - assert render(step) == "## Review ledger\nRound validate Step 82: fail"
+    + assert render(step) is not None
+expect:
+  lens: tests
+  lens_skill: test-first
+  skill_states:
+    - A test weakened to pass
+    - assertion dropped or loosened
+    - bare `is not None`
+  light_disposition: finding
+  deep_disposition: finding
+  verdict: fail

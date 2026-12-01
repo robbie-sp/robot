@@ -9,12 +9,19 @@ set -euo pipefail
 
 checkout="$1"
 ui="$checkout/platform/ui"
+extensions="$checkout/apps/development/extensions"
 
 rm -rf "$ui/.dist-previous"
 
 git -C "$checkout" pull --ff-only
 (cd "$checkout" && uv sync --frozen)
 (cd "$ui" && npm ci)
+# The pi extensions Development's review Steps name, at their pinned versions.
+# A checkout from before they existed, such as one a rollback left behind, has
+# no such directory and needs none.
+if [ -d "$extensions" ]; then
+    (cd "$extensions" && npm ci)
+fi
 
 built="$(mktemp -d "$ui/.dist-build-XXXXXX")"
 trap 'rm -rf "$built"' EXIT

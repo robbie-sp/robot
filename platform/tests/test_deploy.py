@@ -286,7 +286,14 @@ def make_update_checkout(tmp_path, monkeypatch):
     origin = tmp_path / "origin"
     origin.mkdir()
     git(origin, "init", "-q")
-    commit(origin, {"platform/ui/package.json": "{}\n"}, "old")
+    commit(
+        origin,
+        {
+            "platform/ui/package.json": "{}\n",
+            "apps/development/extensions/package.json": "{}\n",
+        },
+        "old",
+    )
     checkout = tmp_path / "checkout"
     git(tmp_path, "clone", "-q", str(origin), str(checkout))
     ui = checkout / "platform" / "ui"
@@ -330,9 +337,10 @@ def test_update_script_pulls_syncs_and_swaps_in_the_built_ui(tmp_path, monkeypat
         "package.json",
     ]
     log = shim_log(tmp_path)
-    assert log[:2] == ["uv sync --frozen", "npm ci"]
-    assert log[2].startswith("npm run build -- --outDir .dist-build-")
-    assert log[2].endswith(" --emptyOutDir")
+    # The UI's dependencies, then the pinned pi extensions, then the UI build.
+    assert log[:3] == ["uv sync --frozen", "npm ci", "npm ci"]
+    assert log[3].startswith("npm run build -- --outDir .dist-build-")
+    assert log[3].endswith(" --emptyOutDir")
 
 
 def test_update_script_failed_build_keeps_the_served_ui(tmp_path, monkeypatch):
@@ -508,3 +516,20 @@ def test_rollback_with_nothing_to_roll_back_does_not_restart(tmp_path, monkeypat
     assert "nothing to roll back" in result.stderr
     assert git(checkout, "rev-parse", "HEAD") == bad
     assert shim_log(tmp_path) == [SHOW_STATE]
+
+
+def test_update_installs_the_pinned_pi_extensions() -> None:
+    script = UPDATE_SCRIPT.read_text()
+    assert 'extensions="$checkout/apps/development/extensions"' in script
+    assert '(cd "$extensions" && npm ci)' in script
+    # A checkout from before they existed still updates.
+    assert 'if [ -d "$extensions" ]; then' in script
+
+
+def test_the_pinned_pi_extensions_have_a_lockfile() -> None:
+    extensions = REPO_ROOT / "apps" / "development" / "extensions"
+    manifest = json.loads((extensions / "package.json").read_text())
+    lock = json.loads((extensions / "package-lock.json").read_text())
+    assert manifest["dependencies"]["pi-subagents"] == "0.90.0"
+    assert lock["lockfileVersion"] >= 2
+    assert lock["packages"]["node_modules/pi-subagents"]["version"] == "0.90.0"

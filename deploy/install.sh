@@ -60,6 +60,8 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # repos = ["robbie-sp/robot"]
 # validate_max_rounds = 2
 # base_branch = "main"
+# models = {}      # per Step kind, e.g. { validate = "<provider>/<model>" }
+# lens_models = {} # per review lens, e.g. { correctness = "<provider>/<model>" }
 
 # [apps.noticeboard]
 # route_to = "development"

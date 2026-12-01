@@ -53,11 +53,13 @@ flowchart LR
 | How the change is read | One pass by one agent | A coordinator dispatches **lens subagents**, refutes their candidates, and owns the verdict |
 | Findings | `list[str]` | Structured: location, problem, evidence, fix |
 | Repeat findings across rounds | Nothing prevents them | A per-Task **review ledger** of findings, rebuttals and dropped candidates is given to every round |
-| Owner's direction | "Owner wins", and validate must pass a change it disagrees with | **Same weight**, and validate may now say it disagrees, as a flag the owner sees |
+| Owner's direction | "Owner wins", and validate must pass a change it disagrees with | **Same weight**, and validate may now say it disagrees, in a Steer Note |
+| Asking the owner mid-Task | Only by stopping with `needs_input` | **Steer Notes** raised at once without stopping the Task. A blocking question still stops the Step. |
 | What the owner sees | Summary and findings | Plus what was run and read, what was not checked, the risk, and every finding's fate |
 | The PR before validation | Open, not draft | Draft until validate passes |
 | Closing Task | `cleanup`: deletes `docs/projects/<slug>/` | **Project review:** a deep review of everything the Project changed, a refactor, a light validate, and (until roadmap Task 3) the design-file removal |
 | Models | One for every Session (`pi_model`) | Chosen per Step kind and per lens |
+| Extensions | None (`--no-extensions` for every Session) | Named per Step kind, like Skills. Review Steps name the subagent extension. |
 | Deterministic layer | ruff (all rules), pyrefly, pytest, one hand-written boundary test | Plus import-linter in the check. Duplication, dead code and mutation testing run in a deep-check entry used by the Project review. |
 
 ## 3. What must be true when done
@@ -83,6 +85,7 @@ flowchart LR
     - an architecture boundary breach;
     - false-positive bait;
     - a repeat of a rebutted finding.
+14. A review Step can raise a Steer Note that reaches the owner at once without stopping the Task. The answer reaches the Task's next Step as guidance.
 
 ## 4. Non-goals, anti-goals, constraints
 
@@ -215,7 +218,19 @@ flowchart TD
   PRV -->|when a tool can catch it| D[A check rule instead:<br/>ruff, import-linter, a test]
 ```
 
-- **General anti-patterns** are written into each lens Skill now, from the research (§4 and §4.1 there).
+- **General anti-patterns** are seeded into each lens Skill from established public lists. Each check is distilled to one line and the source linked, not copied whole, so each Skill stays about one screen:
+
+  | Lens | Seeded from |
+  |---|---|
+  | Intent, quality | Google eng-practices, [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html) |
+  | Quality and slop | Fowler's code smells (as catalogued at [refactoring.guru](https://refactoring.guru/refactoring/smells)); Abbassi et al., [A Taxonomy of Inefficiencies in LLM-Generated Python Code](https://arxiv.org/abs/2503.06327) (5 categories, 19 subcategories); research §4.1 |
+  | Architecture | Zhu, Tsantalis and Rigby, [AI-Generated Smells](https://arxiv.org/html/2605.02741v1) (agent-specific smells, including "Modular Mirage": files split apart without cohesion); the repository's architecture documents |
+  | Tests | The test-smells catalogue ([testsmells.org](https://testsmells.org)); research §4 on test gaming |
+  | Security | [OWASP Secure Coding Practices checklist](https://owasp.org/www-project-secure-coding-practices-quick-reference-guide/stable-en/02-checklist/05-checklist.html), [OWASP Code Review Guide v2](https://wiki.owasp.org/images/5/53/OWASP_Code_Review_Guide_v2.pdf), [CWE Top 25](https://cwe.mitre.org/top25/) |
+  | Correctness | Research §4 (edge cases, error paths, callers), plus the Errors and General Logic categories of Abbassi et al. |
+
+  Only checks that apply to the lens are taken. A check a tool already enforces (ruff, pyrefly, import-linter) is left out, because the lens is for what tools cannot see.
+- **Checklists only grow unless something prunes them** (a known failure of review checklists). The Project review also proposes removing entries that raised nothing true over the Project.
 - **Known pitfalls.** Each lens Skill has a "Known pitfalls" section of short entries: the pattern, how to spot it, and its origin (the Task, or the owner correction it came from). Entries specific to one repository name that repository. They move to Knowledge pages scoped to it when Knowledge exists.
 - **How entries are added now.** The Project review reads every Task's ledger and the owner's corrections at merge gates. Its PR proposes new entries where a problem recurred or escaped the light review. The entries are a Skill change, reviewed like any change. **Later**, the Learnings app proposes them from Facts, through the same kind of PR.
 - **Deterministic first.** Where a pitfall can be caught by a tool (a ruff rule, an import-linter contract, a test), the Project review proposes that instead of an entry. Every repeated finding is a candidate check.
@@ -226,10 +241,30 @@ flowchart TD
 The owner's feedback and comments outrank the plan and the reviewer, but they can be wrong.
 
 - Validate never makes an owner-requested change a finding, and never asks for it to be removed or weakened.
-- Where validate thinks a request is wrong, it raises a **flag** saying why. The flag appears in the merge Note, so the owner decides with the objection in view.
 - Execute may push back as `receiving-review` already says. It does what was asked when that is harmless and reversible, and records the objection. It stops with a question when doing it would break something.
 
-### 5.6 The pull request's life
+### 5.6 Steer Notes: asking the owner without waiting for the merge
+
+A review Step can ask the owner for clarification or steer when it needs it, not only through the merge Note. The Note is raised when the Step ends, as one of the Inbox's existing **Steer** Notes (specification, Note kinds). The merge Note then shows each Steer Note and its answer.
+
+```mermaid
+flowchart LR
+  V[Validate or Project review] -->|"steer: owner request looks wrong,<br/>design ambiguous, tradeoff to choose"| S[Steer Note, raised now]
+  V -->|carries on| X[Verdict and round continue]
+  S -->|owner answers| G[Answer reaches the Task's next Step<br/>as guidance]
+  V -->|cannot judge without an answer| Q[needs_input: question Note;<br/>the Step stops until answered]
+```
+
+| | Steer (non-blocking) | Question (blocking) |
+|---|---|---|
+| When | The Step can still finish: an owner request validate thinks is wrong; a design point open to two readings that validate judged one way; a tradeoff the owner may want to choose | The verdict depends on the answer: the design contradicts itself, or the owner's direction and the code cannot both be right |
+| What happens | The Step reports it with its outcome. Core raises a Steer Note, and the Task goes on. The owner's answer reaches the Task's next Step as `guidance` (the field `StepInput` already has), or as feedback at the merge gate. | The Step ends `needs_input` with its question, as Sessions already can. The Manager raises the question Note, and the answer comes back as `qa` when the Step reruns. |
+| Who can raise it | Validate, execute, the Project review | Any Step |
+
+- **Steer outcomes are flags.** A steer is a flag (what, why it matters, suggestion) marked `steer`, so Development roadmap Task 1's flags carry it.
+- While flag absorption is deferred, every flag becomes a Note anyway (Development specification §6). The difference is the Note's kind, and that the Manager raises it at once instead of folding it into the merge Note.
+
+### 5.7 The pull request's life
 
 ```mermaid
 stateDiagram-v2
@@ -242,7 +277,7 @@ stateDiagram-v2
 
 The PR exists before validation so execute can push to it and validate can read it with `gh pr diff`. Draft status makes "under machine review" visible on GitHub: the owner can ignore the PR until it is marked ready. Marking it ready is the Manager's act at the merge gate. The `pull-request` Skill's rule that an agent never marks a PR ready stands.
 
-### 5.7 Key interfaces
+### 5.8 Key interfaces
 
 **Outcomes and the ledger:**
 
@@ -316,21 +351,23 @@ class SessionSpec:          # added fields only
 
 Development's config names the model per Step kind (`validate`, `review`) and per lens.
 
-**Lens subagents.** pi has no built-in subagent tool: subagents come from an extension or a pi package, and Sessions run with `--no-extensions`. A subagent extension in `apps/development/` gives the coordinator one tool:
+**Lens subagents through a named extension.** pi has no built-in subagents: they come from an extension, such as the pi-mono `subagent` example or the community `pi-subagents` packages. Sessions currently run with `--no-extensions`.
 
-```text
-run_lens(lens: str, context: str) -> candidates
-```
+That flag is not a ban on extensions. It is half of Core completion Task 1's rule for the Session profile: *disable discovery, then add explicitly*. Nothing found on the machine loads, and only what the Step names is added back. So extensions are named per Step kind, as Skills are:
 
-Each child runs:
-- with exactly the lens Skill;
-- in the same container and workspace, read-only;
-- on the lens's configured model;
-- through the same model gateway, so its cost counts against the Step's Session.
+- review Steps name the subagent extension;
+- other Steps name none until they need one.
+
+The subagent extension:
+- is the one the owner already uses in pi, pinned to a version and copied into `apps/development/`, so a change to it is a reviewed pull request;
+- runs each child as a separate pi process, so the extension must start children with the same profile: discovery off, exactly the lens Skill, the lens's configured model, read-only in the same workspace;
+- sends the children's model calls through the Session's model gateway, so their cost counts against the Step.
+
+A child that started with discovery on would load the machine's Skills and extensions and break the profile, so the first Task proves this.
 
 **Checks.** `pyproject.toml` gains import-linter contracts. Core must not import any app, apps must not import each other, and Core's internal layers are added only where the dependency graph already obeys them. `platform/check deep <paths>` runs vulture for dead code, pylint `duplicate-code`, and mutmut on the given paths. It is not part of `all`. Another repository names its own deep check in its README, or the Project review runs without one and says so.
 
-### 5.8 What the owner sees: the merge Note
+### 5.9 What the owner sees: the merge Note
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────┐
@@ -352,8 +389,9 @@ Each child runs:
 │           → rejected: ordered by step id, see :131                   │
 │ Deferred  quality · context.py:150 near-duplicate of _render_items   │
 │           (for the Project review)                                   │
-│ Flags     The owner asked to cap the ledger at 3 rounds; validate    │
-│           thinks rounds beyond 2 cannot happen (validate_max_rounds) │
+│ Steer     Round 1: "The owner asked to cap the ledger at 3 rounds;   │
+│           rounds beyond 2 cannot happen (validate_max_rounds)."      │
+│           Owner: "Keep the cap; max rounds may rise." → kept         │
 │                                                                      │
 │ Design ↗   Diff ↗                                                    │
 └──────────────────────────────────────────────────────────────────────┘
@@ -361,9 +399,9 @@ Each child runs:
 
 The content is defined here, and roadmap Task 8 and the Client UI draw it. Until then it renders as markdown with the same sections. The Project review's merge Note adds the deep check results and the proposed pitfall entries.
 
-### 5.9 Measurement
+### 5.10 Measurement
 
-Every signal is a Step result or an existing Fact once §5.7 lands:
+Every signal is a Step result or an existing Fact once §5.8 lands:
 
 - **Fixed rate:** findings answered `fixed` ÷ findings raised.
 - **Noise:** findings answered `rejected` and not overturned ÷ findings raised.
@@ -375,7 +413,7 @@ A small report over Development's State is enough here. Monitoring measures and 
 
 These numbers also settle the open choices in §8. For example: does a different model for validate lower escapes? Are four lenses at Task level worth their cost over three?
 
-### 5.10 Failure and edge behaviour
+### 5.11 Failure and edge behaviour
 
 | Case | Behaviour |
 |---|---|
@@ -403,14 +441,16 @@ These numbers also settle the open choices in §8. For example: does a different
 | Models | Configurable per Step kind and lens; the owner chooses | **One model for everything**: rules out the main hedge against the author and reviewer sharing blind spots |
 | Dead code and duplication in every Task's check | Deep check only, at first; vulture moves into `all` once its whitelist keeps it quiet | **In `all` now**: vulture's false positives (pydantic fields, handlers registered by name) would fail Tasks for nothing |
 | Severity | Finding, deferred, flag, dropped | **A nit tier**: nits are noise; style is the linter's |
+| Extensions in Sessions | Named per Step kind, with discovery still off | **`--no-extensions` for all**: blocks subagents for no gain, since the rule exists to keep the machine's own setup out, which naming still does. **Discovery on**: Sessions would vary with whatever is installed on rob-mini. |
+| Asking the owner mid-Task | Non-blocking Steer Notes; blocking questions only when the verdict depends on the answer | **Merge Note only**: the owner learns too late to steer the next round. **Always block**: a doubt that need not stop work would stop it. |
 
 ## 7. Dependencies and roadmap changes
 
 - **Core completion Task 1** (Session profile with named Skills): landed. This Project adds `model` and named `extensions` to it, a pinned `platform/` change.
-- **Development roadmap Task 1** (outcome schema): shares the verdict shape with §5.7. Whichever lands first, the other extends it.
+- **Development roadmap Task 1** (outcome schema): shares the verdict shape with §5.8. Whichever lands first, the other extends it.
 - **Development roadmap Task 3** (working documents out of the repository): it removes the `cleanup` Task type. Revise it to keep the closing Task as `project_review`, dropping only its design-file removal.
 - **Development roadmap Task 7** (Project validate): runs after the Project review merges.
-- **Development roadmap Task 8** (merge Note content): takes §5.8.
+- **Development roadmap Task 8** (merge Note content): takes §5.9.
 - **Development roadmap Task 11** (Skills loaded, prompts thin): this Project does it for validate and execute.
 - **Standards and Skills foundation Tasks 9–10** (Step Skills): when `validate` and `execute` Step Skills land, they call `giving-review` and `receiving-review` as changed here. Until then, Sessions name the discipline Skills directly.
 - **Implementation decisions §2:** amended as in §6.
@@ -418,13 +458,16 @@ These numbers also settle the open choices in §8. For example: does a different
 - **Order inside this Project:**
   - Skills loaded before Skill text changes, so they take effect.
   - The outcome schema before the ledger, the Note and the measures.
-  - A spike proving a subagent extension under the Session profile before the coordinator is built on it.
+  - Named extensions in the Session profile, with proof that subagent children inherit the profile, before the coordinator is built on them.
 
-## 8. Open questions
+## 8. Recommendations on the open choices
 
-Each has a default the Project plan uses unless the owner says otherwise.
-
-- **Which models?** *Default:* execute keeps the current model. Validate and the Project review start on the same model, so the measures have a baseline, and then trial a different one for a Project.
-- **Lenses in the light review.** *Default:* intent, correctness and tests, plus security when input boundaries change. Revisit if escapes cluster in a deferred lens.
-- **If the subagent spike fails** (no workable extension under the profile): *default* is sequential lens passes in the coordinator's own context, with everything else unchanged, and lens subagents revisited when pi or Core can host them.
-- **Should vulture join `all`?** *Default:* after two Project reviews in which it raised nothing false.
+| Choice | Recommendation | Why |
+|---|---|---|
+| **Models** | Execute stays as it is. The **coordinator** of validate and of the Project review runs on the strongest model available, because refuting and deciding is where precision comes from. **Lens subagents** run on a mid-tier model, from a different provider than execute's where pi and the gateway offer one, because they only propose candidates the coordinator filters. Run one Project like this, then compare measures (§5.10). | Puts the expensive model where judgement happens, and cheap diversity where breadth happens. The research names a different model as the main hedge against shared blind spots. |
+| **Lenses in the light review** | Intent, correctness and tests, plus security when input boundaries change. Move a lens into the light set if escapes cluster in it. | These are the problems that compound across Tasks. The rest is cheaper to fix once at Project end. |
+| **Which subagent extension** | The one the owner already uses in pi, pinned and copied in. If it cannot pass the profile to its children, use the pi-mono `subagent` example, which runs each child as a separate `pi` process whose arguments the extension controls. | A tool the owner trusts and knows. The fallback is small enough to adapt. |
+| **If no extension can be made to work** | Sequential lens passes in the coordinator's own context, with everything else unchanged | Keeps the ledger, refutation, two tiers and pitfalls, losing only lens isolation |
+| **Steer versus blocking** | Steer by default. Block only when the verdict cannot be given without the answer. | The owner's attention is the scarce resource. A non-blocking Note costs a glance; a blocked Task costs a wait. |
+| **Vulture in `all`** | After two Project reviews in which it raised nothing false, with a whitelist file | It is then a cheap per-Task gate for leftovers, proven quiet first |
+| **Mutation testing scope** | Project review only, on the Project's changed files, time-boxed | It is slow. At Project end it audits the whole Project's tests at once. |

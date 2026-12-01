@@ -36,7 +36,7 @@ Not used:
 |---|---|
 | using-superpowers | Its rule of asking a person before anything conflicts with Sessions where nobody is present |
 | using-git-worktrees, finishing-a-development-branch | Core and Development own workspaces, pull requests and merges |
-| executing-plans, subagent-driven-development, dispatching-parallel-agents | They run a whole plan inside one Session with their own review loops, invisible to Core: no Facts, no gates, no Policy, no per-Step cost. Core runs the Steps (platform architecture §10) |
+| executing-plans, subagent-driven-development, dispatching-parallel-agents | They run a whole plan inside one Session with their own review loops, invisible to Core: no Facts, no gates, no Policy, no per-Step cost. Core runs the Steps (platform architecture §10). Subagents within one Step are a different case and are allowed: a review Step's lens subagents cross no Step or gate, its outcome is still one Fact, and their cost is the Session's ([Agentic review design §6](../../docs/projects/agentic-review/design.md)) |
 | diagnosing-superpowers | Only about superpowers itself |
 
 The yolo project's git skills (`git-create-pr`, `git-address-pr-issues`, `git-monitor-pr`, `git-babysit`, `git-commit`, `git-push`, `git-ship`) are starting points for pull-request management in the same way.

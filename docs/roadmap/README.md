@@ -23,6 +23,8 @@ This folder is a **proposal**. It holds one brief per project, and this overview
 | 8 | [Client UI: Android](client-ui-android.md) | The PWA proven and laid out on a phone, with a recorded decision on a native shell. | 5 (Tasks 2–11); 2 for OAuth | 3, UI |
 | 9 | [Migrating existing robot domains](migrating-existing-domains.md) | Scheduler, kid-admin and fitness run as apps; Routines, orchestrator, messenger and Drive state are gone. | 2, 3 (Task 14), 4, 5 (Task 6), 6, 7 | 4, Migration |
 
+[Agentic review](../projects/agentic-review/design.md) runs before project 3. It changes how Development reviews its work: lens subagents with refutation, a review ledger, Steer Notes, a review in the merge Note, and a deep review and refactor closing each Project. It is built outside Development as a stack of pull requests ([plan](../projects/agentic-review/plan.md)), and parts of project 3's Tasks 1, 3, 8 and 11 come from it.
+
 The order follows the goal. Operations sits in phase 1 and not later because backup and the deploy gate guard every project after it, and because migration cannot go live without them.
 
 ## Dependency graph

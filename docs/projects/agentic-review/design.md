@@ -363,7 +363,7 @@ How pi-subagents fits the profile:
 - **Foreground children run inside the parent pi process.** Their model calls are the Session's own, so their cost counts against the Step and goes through the same model gateway.
 - **Discovery must be confined.** pi-subagents finds agents and settings in pi's user directory and the project's `.pi/`. A Session must see Development's lens agents and nothing from the machine: no built-in or user agents, and no user settings. Plan PR 3 proves this, using a Session-private pi agent directory if needed.
 
-**On-demand review.** The same review Session can run outside any Project: `python -m development review --base <ref> --head <ref> [--deep]`. It is a tool for a person, used by the owner's own Claude Code or pi sessions before opening a PR, and for evaluating the review. It records no Facts and raises no Notes, and writes the outcome and the rendered report to a directory.
+**Reviewing outside a Project needs no code.** A review is the `giving-review` procedure run with the lens agents, so an attended pi session at the repository root runs it as written. The owner's pi already loads Development's Skills (`.pi/settings.json`) and has pi-subagents, and the project settings point pi-subagents at `apps/development/agents/`. The owner asks, for example, "follow giving-review in light mode on main..HEAD" before opening a PR. The same request in deep mode over a range is how the review is evaluated (plan §5). Code exists only where an unattended Step needs it: the Session profile, outcome shapes, the ledger, Notes and the closing Task.
 
 **Checks.** `pyproject.toml` gains import-linter contracts. Core must not import any app, apps must not import each other, and Core's internal layers are added only where the dependency graph already obeys them. `platform/check deep <paths>` runs vulture for dead code, pylint `duplicate-code`, and mutmut on the given paths. It is not part of `all`. Another repository names its own deep check in its README, or the Project review runs without one and says so.
 
@@ -409,7 +409,7 @@ Every signal is a Step result or an existing Fact once §5.8 lands:
 - **Escapes:** owner corrections at a merge gate after a pass. This is already the ratchet's signal (Development specification §5).
 - **Cost and time per review**, light and deep, from the Session's usage.
 
-A small report over Development's State is enough here. Monitoring measures and automatic eval cases belong to the Learnings project.
+This Project adds no command for them. The data lands in Step results; the evaluation computes the numbers once by hand (plan §5); and the Learnings project turns them into Monitoring measures and eval cases.
 
 These numbers also settle the open choices in §8. For example: does a different model for validate lower escapes? Are four lenses at Task level worth their cost over three?
 

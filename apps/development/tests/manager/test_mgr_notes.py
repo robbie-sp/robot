@@ -12,7 +12,7 @@ from core.work import (
 )
 from development.manager import notes
 from development.manager.plan_render import render_plan_change
-from development.manager.tasks import owner_direction
+from development.manager.tasks import owner_direction, owner_steer
 from development.models import DevTaskRow
 from development.outcomes import Answer, Flag, ValidateOutcome
 
@@ -325,3 +325,43 @@ def test_acknowledging_a_steer_carries_nothing_forward(dev):
     with dev.tx() as db:
         direction = owner_direction(db, db.get_one(TaskRow, task_id))
     assert direction.owner_steer == []
+
+
+def test_the_steer_window_closes_on_the_step_that_judged_it(dev):
+    """A steer the owner answered before a passing validate stops carrying.
+
+    The window is the one `owner_direction` already uses for feedback and
+    comments: a pass closes it, because the owner's earlier words were judged
+    by it.
+    """
+    task_id, number = dev.task_validating()
+    dev.finish_step(
+        dev.latest_step(task_id).id,
+        ValidateOutcome(
+            status="done",
+            summary="Failed, with a doubt",
+            verdict="fail",
+            findings=[finding("No test")],
+            flags=[STEER],
+            report=report(),
+        ),
+    )
+    dev.drive()
+    steer = dev.open_note(kind="steer", task_id=task_id)
+    dev.answer(steer.id, "guidance", "Keep it.")
+    dev.drive()
+    answers = [Answer(to="t:r1:1", disposition="fixed", evidence="4e1c2a0")]
+    dev.finish_step(dev.latest_step(task_id).id, execute_done(number, answers=answers))
+    dev.drive()
+    raised_on = int(steer.provenance["step_id"])
+
+    with dev.tx() as db:
+        task = db.get_one(TaskRow, task_id)
+        open_window = owner_steer(db, task, after_step_id=None)
+        closed_by_that_step = owner_steer(db, task, after_step_id=raised_on)
+        closed_by_an_earlier_step = owner_steer(db, task, after_step_id=raised_on - 1)
+
+    assert open_window == ["Keep it."]
+    # A Note raised on the Step that closed the window was judged by it.
+    assert closed_by_that_step == []
+    assert closed_by_an_earlier_step == ["Keep it."]

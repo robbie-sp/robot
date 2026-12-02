@@ -46,11 +46,13 @@ def _task_plan_done(step: StepRow, result: dict[str, JsonValue]) -> Judgement:
     return Advance(StepInput().to_json())
 
 
-def owner_steer(db: Session, task: TaskRow, *, since_step_id: int) -> list[str]:
-    """Return the owner's replies to the Task's Steer Notes raised since then.
+def owner_steer(db: Session, task: TaskRow, *, after_step_id: int | None) -> list[str]:
+    """Return the owner's replies to the Task's Steer Notes after that Step.
 
     A Steer Note does not stop its Step, so its answer cannot rerun it. It
-    reaches the Task's later Steps instead, as owner direction.
+    reaches the Task's later Steps instead, as owner direction. `after_step_id`
+    is the passing validate Step that closed the window, or None for all of
+    them.
     """
     notes = db.scalars(
         select(NoteRow)
@@ -65,7 +67,7 @@ def owner_steer(db: Session, task: TaskRow, *, since_step_id: int) -> list[str]:
         note.answer["text"]
         for note in notes
         if note.provenance.get("steer") == "flag"
-        and int(note.provenance["step_id"]) >= since_step_id
+        and (after_step_id is None or int(note.provenance["step_id"]) > after_step_id)
         and note.answer is not None
         and note.answer.get("text")
     ]
@@ -84,6 +86,7 @@ def owner_direction(db: Session, task: TaskRow) -> StepInput:
         )
     )
     start = 0
+    closed_at: int | None = None
     for i, step in enumerate(steps):
         if (
             step.kind == "validate"
@@ -91,6 +94,7 @@ def owner_direction(db: Session, task: TaskRow) -> StepInput:
             and (step.result or {}).get("verdict") == "pass"
         ):
             start = i + 1
+            closed_at = step.id
     feedback: list[str] = []
     comments: dict[str, CommentRef] = {}
     for step in steps[start:]:
@@ -101,11 +105,10 @@ def owner_direction(db: Session, task: TaskRow) -> StepInput:
             feedback.append(inp.feedback)
         for comment in inp.comments:
             comments.setdefault(comment.item_id, comment)
-    window_start = steps[start].id if start < len(steps) else 0
     return StepInput(
         feedback="\n\n".join(feedback) or None,
         comments=list(comments.values()),
-        owner_steer=owner_steer(db, task, since_step_id=window_start),
+        owner_steer=owner_steer(db, task, after_step_id=closed_at),
     )
 
 

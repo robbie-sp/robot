@@ -136,13 +136,12 @@ def review_body(db: Session, task_id: int) -> str:
         *_ran_and_read(latest.report),
         (
             "Findings",
-            _lines([])
-            if not any(outcome.findings for _, outcome in rounds)
-            else "\n".join(
+            "\n".join(
                 _finding(number, finding, answers.get(finding.id))
                 for number, (_, outcome) in enumerate(rounds, start=1)
                 for finding in outcome.findings
-            ),
+            )
+            or NONE,
         ),
         (
             "Deferred",

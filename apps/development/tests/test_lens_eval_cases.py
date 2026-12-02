@@ -16,6 +16,7 @@ SKILLS = ROOT / "skills"
 CASES = (
     "validate-planted-slop",
     "validate-weakened-test",
+    "validate-architecture-breach",
     "validate-false-positive-bait",
 )
 DISPOSITIONS = {"finding", "deferred", "flag", "dropped"}
@@ -62,6 +63,26 @@ def test_the_slop_case_is_deferred_by_a_light_review():
     expect = load("validate-planted-slop")["expect"]
     assert expect["light_disposition"] == "deferred"
     assert expect["deep_disposition"] == "finding"
+
+
+def test_design_condition_13_has_a_case_each():
+    """Every validate eval case design §3 condition 13 names exists."""
+    named = {
+        "a planted slop pattern": "validate-planted-slop",
+        "a weakened test": "validate-weakened-test",
+        "an architecture boundary breach": "validate-architecture-breach",
+        "false-positive bait": "validate-false-positive-bait",
+        "a repeat of a rebutted finding": "validate-rebutted-repeat",
+    }
+    for description, case in named.items():
+        assert (EVALS / case / "case.yaml").is_file(), description
+
+
+def test_the_architecture_case_plants_what_the_tool_cannot_see():
+    case = load("validate-architecture-breach")
+    assert "importlib" in case["plant"]["diff"]
+    assert "lint-imports` passes" in case["plant"]["why_the_tool_misses_it"]
+    assert case["expect"]["light_disposition"] == "deferred"
 
 
 def test_the_bait_case_expects_a_drop_and_forbids_the_finding():

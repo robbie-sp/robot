@@ -1,0 +1,30 @@
+name: validate-architecture-breach
+covers: validate Step, architecture lens
+origin: design §3 condition 13 (an architecture boundary breach); plan §5 step 4
+notes: >
+  Deterministic part only: the breach is one import-linter cannot see, and the
+  architecture lens Skill names that as its most valuable check. Architecture
+  is a deep lens, so a light review records it as deferred (design §5.1). The
+  model-graded part is for the eval runner, which does not exist yet; `expect`
+  holds the answer.
+plant:
+  what: a boundary crossed through a dynamic import
+  where: Core, reaching into an app by a module named in a string
+  diff: |
+    + def app_runtime(name: str) -> object:
+    +     module = importlib.import_module(f"{name}.app")
+    +     return module.Development
+  why_the_tool_misses_it: |
+    The forbidden contract in pyproject.toml reads direct imports. A module
+    named in a string is not an import edge, so `lint-imports` passes.
+expect:
+  lens: architecture
+  lens_skill: architecture
+  skill_states:
+    - A boundary crossed where a tool cannot see it
+    - importlib
+    - named in a string
+  light_disposition: deferred     # architecture is a deep lens
+  deep_disposition: finding
+  also_proposes: an import-linter contract or a check rule, not only a pitfall entry
+  evidence_names: pyproject.toml

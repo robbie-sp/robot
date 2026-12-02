@@ -12,8 +12,6 @@ if TYPE_CHECKING:
 # The Steps whose context carries the ledger: every Step that reviews or
 # answers a review.
 LEDGER_KINDS = ("validate", "execute", "review")
-# The Steps that review, and so choose lenses and name a model per lens.
-REVIEW_KINDS = ("validate", "review")
 # The light review's lenses, as design §8 recommends. Security joins them when
 # the change touches where outside input enters; `giving-review` says so.
 LIGHT_LENSES = ("intent", "correctness", "tests")
@@ -227,18 +225,13 @@ def _ledger(steps: list[StepRow]) -> str:
     return "\n\n".join(rounds)
 
 
-def _lenses(step: StepRow, lens_models: dict[str, str]) -> str:
-    """Name the mode's lenses, and the model each lens subagent runs on."""
-    light = step.kind == "validate"
+def _lenses(lens_models: dict[str, str]) -> str:
+    """Name a light review's lenses, and the model each lens subagent runs on."""
     lines = [
-        f"- mode: {'light' if light else 'deep'}",
+        "- mode: light",
         "- lenses: "
-        + (
-            ", ".join(LIGHT_LENSES) + ", plus security when the change touches "
-            "where outside input enters"
-            if light
-            else "all seven"
-        ),
+        + ", ".join(LIGHT_LENSES)
+        + ", plus security when the change touches where outside input enters",
     ]
     if lens_models:
         lines.append("- a lens subagent's model, where one is set:")
@@ -289,8 +282,8 @@ def render_context(  # noqa: PLR0913, PLR0917
     if this_task is not None:
         sections.append(("This Task", _this_task(dev_project, *this_task)))
     sections.append(("Step", f"- kind: {step.kind}\n- id: {step.id}"))
-    if step.kind in REVIEW_KINDS:
-        sections.append(("Review", _lenses(step, lens_models or {})))
+    if step.kind == "validate":
+        sections.append(("Review", _lenses(lens_models or {})))
     sections.append(("Design doc", _design_doc(dev_project, task, design_doc)))
     if rendered := _input(inp):
         sections.append(("Input", rendered))

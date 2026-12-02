@@ -525,3 +525,31 @@ def test_a_validate_context_names_the_light_lenses_and_their_models(engine, rout
     assert "- lenses: intent, correctness, tests" in prompt
     assert "where outside input enters" in prompt
     assert "  - correctness: mid/model" in prompt
+
+
+def test_a_validate_context_names_no_lens_model_when_none_is_set(engine, router):
+    """No `lens_models` means every lens runs on the Session's own model."""
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="validate")
+        )
+        prompt = DevelopmentSessions().spec(db, step, WORKTREE, OUTCOME).prompt
+
+    assert "- mode: light" in prompt
+    assert "a lens subagent's model" not in prompt
+
+
+def test_an_execute_context_names_no_lenses(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="execute")
+        )
+        prompt = DevelopmentSessions().spec(db, step, WORKTREE, OUTCOME).prompt
+
+    assert "## Review\n" not in prompt

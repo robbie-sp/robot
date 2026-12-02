@@ -81,3 +81,21 @@ def test_settings_point_pi_subagents_at_the_agents():
     scan_dirs = settings["subagents"]["agentScanDirs"]
     assert scan_dirs
     assert (SETTINGS.parent / scan_dirs[0]).resolve() == AGENTS.resolve()
+
+
+EXTENSIONS = REPO / "apps" / "development" / "extensions"
+
+
+def test_the_pinned_extensions_are_installed():
+    """A review Session's profile fails without them, and so do its tests.
+
+    `README.md` → Setup and the CI tests job both install them; this says so
+    when neither has, instead of failing a Session's profile later.
+    """
+    pinned = json.loads((EXTENSIONS / "package.json").read_text())["dependencies"]
+    missing = [
+        name for name in pinned if not (EXTENSIONS / "node_modules" / name).is_dir()
+    ]
+    assert missing == [], (
+        f"not installed: {missing}. Run: npm ci --prefix apps/development/extensions"
+    )

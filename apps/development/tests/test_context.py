@@ -344,7 +344,7 @@ def test_kind_prompts_carry_their_rules():
         # the Skills that hold the procedure. The rules are in the Skills.
         "execute.md": [
             "platform/check",
-            "gh pr create --base",
+            "gh pr create --draft --base",
             "docs/projects/<slug>/design.md",
             "as built",
             "every one of them",
@@ -412,7 +412,7 @@ def test_every_rule_moved_out_of_a_prompt_lives_in_a_skill():
             "answer every item",
         ],
         "verification": ["platform/check"],
-        "pull-request": ["gh pr create --base"],
+        "pull-request": ["gh pr create --draft --base"],
         "test-first": ["write one failing test"],
     }
     for skill, phrases in moved.items():

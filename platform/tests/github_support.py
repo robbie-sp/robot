@@ -45,7 +45,16 @@ def open_pr(  # noqa: PLR0913, PLR0917
     git(worktree, "commit", "-m", f"work on {branch}")
     git(worktree, "push", "-u", "origin", branch)
     created = subprocess.run(
-        [str(fake.bin_dir / "gh"), "pr", "create", "--title", "T", "--body", "B"],
+        [
+            str(fake.bin_dir / "gh"),
+            "pr",
+            "create",
+            "--draft",
+            "--title",
+            "T",
+            "--body",
+            "B",
+        ],
         check=True,
         capture_output=True,
         text=True,
@@ -83,6 +92,12 @@ class FailingPrTool:
 
     def pr_close(self, repo: str, number: int) -> None:
         self._tool.pr_close(repo, number)
+
+    def pr_ready(self, repo: str, number: int) -> None:
+        if number in self.failing:
+            msg = f"gh pr ready {number} -R {repo}: HTTP 502"
+            raise GitHubError(msg)
+        self._tool.pr_ready(repo, number)
 
     def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
         if number in self.failing:

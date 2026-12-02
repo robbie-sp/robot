@@ -50,8 +50,13 @@ class MemoryGitHub:
     def create_repo(self, repo: str, files: dict[str, str]) -> None:
         self._repos[repo] = {"next_number": 1, "prs": {}}
 
-    def open_pr(self, repo: str, branch: str, files: dict[str, str]) -> int:
-        """Open a pull request from `branch`, changing the paths of `files`."""
+    def open_pr(
+        self, repo: str, branch: str, files: dict[str, str], *, draft: bool = True
+    ) -> int:
+        """Open a pull request from `branch`, changing the paths of `files`.
+
+        Draft by default, as execute opens one; `pr_ready` marks it ready.
+        """
         repo_state = self._repos[repo]
         number = repo_state["next_number"]
         repo_state["next_number"] += 1
@@ -63,6 +68,7 @@ class MemoryGitHub:
             "head": branch,
             "base": "main",
             "merged_by": None,
+            "draft": draft,
             "comments": [],
             "files": [{"filename": name} for name in files],
         }
@@ -173,6 +179,13 @@ class MemoryGitHub:
             msg = f"Pull request #{number} is already merged"
             raise GitHubError(msg)
         pr["state"] = "closed"
+
+    def pr_ready(self, repo: str, number: int) -> None:
+        pr = self._get(repo, number)
+        if pr["state"] != "open":
+            msg = f"Pull request #{number} is {pr['state']}"
+            raise GitHubError(msg)
+        pr["draft"] = False
 
     def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
         return [

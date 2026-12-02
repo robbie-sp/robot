@@ -92,7 +92,10 @@ def branch_pr():
 
 
 def open_pr(key):
-    url = run("gh", "pr", "create", "--title", f"fake pi {key}", "--body", "fake")
+    # Draft, as execute opens one; the Manager marks it ready at the merge gate.
+    url = run(
+        "gh", "pr", "create", "--draft", "--title", f"fake pi {key}", "--body", "fake"
+    )
     number = int(url.rsplit("/", 1)[1])
     with locked_state() as state:
         state["prs"][branch()] = number

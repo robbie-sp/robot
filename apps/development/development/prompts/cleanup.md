@@ -9,5 +9,5 @@ This is the Project's last Task. Remove the Project's working design documents, 
 3. Move what must last into its lasting home before deleting: rationale and constraints belong in docstrings and tests, and the long-lived documents (`context/specification.md`, `context/platform-architecture.md`, the repo's `AGENTS.md`) take anything about the platform's concepts or architecture that changed. Do not duplicate: each fact lives in exactly one place.
 4. Delete `docs/projects/<slug>/` completely.
 5. Run the repo's check (`platform/check` in this repo) until it passes.
-6. Commit, push, and open a PR with `gh pr create --base <base>` if there is none, using the base branch the context gives.
+6. Commit, push, and open a draft PR with `gh pr create --draft --base <base>` if there is none, using the base branch the context gives.
 7. End with `done`, reporting `pr_number`.

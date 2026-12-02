@@ -1,5 +1,6 @@
 import pytest
-from manager_support import REPO, plan_done
+from github_support import FailingPrTool
+from manager_support import REPO, plan_done, validate_done
 
 from core.history import FactContext, append
 from core.sources import ItemArrived
@@ -216,3 +217,37 @@ def test_close_failure_raises_info_note(dev, monkeypatch):
     info = dev.open_note(kind="info", task_id=t.id)
     assert info.title == f"Closing PR #{t.pr_number} failed"
     assert "HTTP 502" in info.body_md
+
+
+def test_the_pr_is_marked_ready_before_the_merge_note(dev):
+    """The owner never reads a merge Note about a draft."""
+    t = dev.task_validating()[0]
+    number = dev.get(DevTaskRow, t).pr_number
+    assert dev.github.pr(REPO, number)["draft"] is True
+
+    dev.finish_step(dev.latest_step(t).id, validate_done("pass"))
+    dev.drive()
+
+    assert dev.github.pr(REPO, number)["draft"] is False
+    note = dev.open_note(kind="review", task_id=t)
+    assert f"PR #{number} ready" in note.title
+    _, _, request = dev.last_request("PrMergeRequested")
+    assert request.state == "held"
+
+
+def test_a_failure_marking_the_pr_ready_blocks_on_the_github_note(dev):
+    """The existing GitHub failure Note, whose Retry reruns the validate Step."""
+    t = dev.task_validating()[0]
+    number = dev.get(DevTaskRow, t).pr_number
+    step_id = dev.latest_step(t).id
+    dev.services.github = FailingPrTool(dev.services.github, {number})
+
+    dev.finish_step(step_id, validate_done("pass"))
+    dev.drive()
+
+    assert dev.task(t).state == "blocked"
+    note = dev.open_note(kind="decide", task_id=t)
+    assert "GitHub failed" in note.title
+    assert "pr ready" in note.body_md
+    assert note.provenance["step_id"] == str(step_id)
+    assert dev.facts("PrMergeRequested") == []

@@ -73,15 +73,21 @@ def request_merge(  # noqa: PLR0913, PLR0917
     summary: str,
     findings: list[Finding],
 ) -> None:
-    """Request the Task's PR be merged; Core holds it at the gate its files call for.
+    """Mark the PR ready and request its merge; Core holds it at its gate.
 
-    If GitHub fails reading the files (in Core's check of the Request, which
-    runs before anything is logged), the Task blocks on a Decide Note whose
-    Retry reruns Step `step_id`.
+    Execute opens the PR as a draft, so "under machine review" is visible on
+    GitHub and the owner can ignore it until it is theirs to read. Marking it
+    ready is the Manager's act at the merge gate, and it happens before the
+    Note, so the owner never reads a Note about a draft.
+
+    If GitHub fails, marking it ready or reading the PR's files (in Core's
+    check of the Request, which runs before anything is logged), the Task
+    blocks on a Decide Note whose Retry reruns Step `step_id`.
     """
     repo = _repo(db, task)
     number = _pr_number(db, task)
     try:
+        manager.services.github.pr_ready(repo, number)
         manager.submit(
             db,
             PrMergeRequested(

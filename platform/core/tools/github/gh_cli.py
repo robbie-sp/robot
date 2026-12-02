@@ -182,6 +182,10 @@ class GhCli:
         """Close pull request `number` of `repo`."""
         self._gh("pr", "close", str(number), "-R", repo)
 
+    def pr_ready(self, repo: str, number: int) -> None:
+        """Mark draft pull request `number` of `repo` ready for review."""
+        self._gh("pr", "ready", str(number), "-R", repo)
+
     def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
         """Return the comments, review comments and reviews of a pull request."""
         comments = [

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from core.client.requests import CoreRestartRequested
 from core.inbox import NoteRaiseRequested, NoteRequest, NoteResponse
 from development.manager.plan_render import render_plan_change
-from development.outcomes import TaskPlanOutcome
+from development.outcomes import Flag, TaskPlanOutcome
 
 if TYPE_CHECKING:
     from core.tools.github import PrMergeRequested
@@ -156,6 +156,36 @@ def steer_note(
             project_id=project.id,
             task_id=None if task is None else task.id,
             step_id=step_id,
+        ),
+        project_id=project.id,
+        task_id=None if task is None else task.id,
+    )
+
+
+def steer_flag_note(
+    project: ProjectRow, task: TaskRow | None, step_id: int, flag: Flag
+) -> NoteRaiseRequested:
+    """Tell the owner what a review Step wants steered, without stopping it.
+
+    A blocking question is `steer_note`: the Step ends `needs_input` and waits.
+    This one is raised as the Step ends, the Task carries on, and the owner's
+    guidance reaches its later Steps as owner direction.
+    """
+    subject = project.title if task is None else task.title
+    return NoteRaiseRequested(
+        kind="steer",
+        title=f"Steer: {subject}",
+        body_md=(
+            f"{flag.what}\n\n**Why it matters**\n\n{flag.why}\n\n"
+            f"**Suggestion**\n\n{flag.suggestion}\n\n"
+            "The Task carries on either way; your reply reaches its next Step."
+        ),
+        responses=[GUIDANCE, ACKNOWLEDGE],
+        provenance=_provenance(
+            project_id=project.id,
+            task_id=None if task is None else task.id,
+            step_id=step_id,
+            steer="flag",
         ),
         project_id=project.id,
         task_id=None if task is None else task.id,

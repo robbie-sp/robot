@@ -103,6 +103,7 @@ class StepInput(BaseModel):
     comments: list[CommentRef] = []
     findings: list[Finding] = []
     owner_text: str | None = None
+    owner_steer: list[str] = []
     qa: list[QA] = []
     merge_error: str | None = None
     guidance: str | None = None

@@ -15,7 +15,7 @@ from manager_support import (
 from work_support import add_tasks, create_project
 
 from core.db import transaction
-from core.work import TaskRow
+from core.work import TaskAbandonRequested, TaskRow
 from development.outcomes import Answer, ReviewOutcome
 from development.steps import StepInput
 
@@ -155,3 +155,54 @@ def test_the_cross_task_duplication_case_is_well_formed():
     assert case["expect"]["disposition"] == "finding"
     assert case["expect"]["proposes_pitfall"]
     assert case["expect"]["invisible_to_a_light_review"] is True
+
+
+def test_the_closing_tasks_merge_note_shows_the_deep_review(dev):
+    """Its findings and proposed pitfalls reach the owner at the same gate."""
+    project_id = dev.project_at_closing_task()
+    closing = dev.closing_task(project_id)
+    dev.finish_step(
+        dev.latest_step(closing.id).id,
+        review_done(["A near-duplicate helper"], ["A duplicated helper, in two Tasks"]),
+    )
+    dev.drive()
+    number = dev.open_pr(closing.id, {"README.md": "bye\n"})
+    dev.finish_step(
+        dev.latest_step(closing.id).id,
+        execute_done(
+            number,
+            answers=[Answer(to="t:r1:1", disposition="fixed", evidence="4e1c2a0")],
+        ),
+    )
+    dev.drive()
+    dev.finish_step(dev.latest_step(closing.id).id, validate_done("pass"))
+    dev.drive()
+
+    body = dev.open_note(kind="review", task_id=closing.id).body_md
+
+    # The deep round and the light one, in order.
+    assert "after 2 round(s)" in body
+    assert "- r1 tests · a.py:3 — A near-duplicate helper" in body
+    assert "→ fixed: 4e1c2a0" in body
+    assert "**Pitfalls proposed**\n\n- A duplicated helper, in two Tasks" in body
+
+
+def test_the_review_reads_only_what_merged(dev):
+    """An abandoned Task's PR is not in the base branch the review reads."""
+    task_id, _number = dev.task_validating(files={"src/one.py": "ONE = 1\n"})
+    dev.owner(TaskAbandonRequested(task_id=task_id, reason="Not needed"))
+    dev.drive()
+    dev.finish_step(
+        dev.latest_project_step(dev.task(task_id).project_id).id, plan_done()
+    )
+    dev.drive()
+    project_id = dev.task(task_id).project_id
+    closing = dev.closing_task(project_id)
+    step = dev.latest_step(closing.id)
+
+    with dev.tx() as db:
+        changed = dev.services.apps["development"].runtime.sessions.project_changes(
+            db, step
+        )
+
+    assert changed == ([], [])

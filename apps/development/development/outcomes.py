@@ -110,6 +110,7 @@ class ReviewRound(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
     deferred: list[Finding] = Field(default_factory=list)
     dropped: list[Dropped] = Field(default_factory=list)
+    pitfalls: list[str] = Field(default_factory=list)
     report: ReviewReport | None = None
 
 

@@ -296,8 +296,13 @@ class DevelopmentSessions:
         files: set[str] = set()
         unread: list[tuple[str, str]] = []
         for task in tasks:
-            number = db.get_one(DevTaskRow, task.id).pr_number
+            dev_task = db.get_one(DevTaskRow, task.id)
+            number = dev_task.pr_number
+            # Only what merged is in the base branch the review reads; this
+            # Task's own PR does not exist yet.
             if number is None or task.id == step.task_id:
+                continue
+            if dev_task.pr_state != "merged":
                 continue
             try:
                 files.update(self.github.pr_files(repo, number))

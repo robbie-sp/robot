@@ -446,19 +446,14 @@ These numbers also settle the open choices in §8. For example: does a different
 
 ## 7. Dependencies and roadmap changes
 
-- **Core completion Task 1** (Session profile with named Skills): landed. This Project adds `model` and named `extensions` to it, a pinned `platform/` change.
-- **Development roadmap Task 1** (outcome schema): shares the verdict shape with §5.8. Whichever lands first, the other extends it.
-- **Development roadmap Task 3** (working documents out of the repository): it removes the `cleanup` Task type. Revise it to keep the closing Task as `project_review`, dropping only its design-file removal.
+What the code carries, the code says; what remains is what another project must still do.
+
+- **Development roadmap Task 1** (outcome schema): the verdict shape is in `development/outcomes.py`; that Task extends it rather than defining a second one.
+- **Development roadmap Task 3** (working documents out of the repository): it drops the closing Task's design-file removal, and keeps the Task as `project_review`.
 - **Development roadmap Task 7** (Project validate): runs after the Project review merges.
-- **Development roadmap Task 8** (merge Note content): takes §5.9.
-- **Development roadmap Task 11** (Skills loaded, prompts thin): this Project does it for validate and execute.
-- **Standards and Skills foundation Tasks 9–10** (Step Skills): when `validate` and `execute` Step Skills land, they call `giving-review` and `receiving-review` as changed here. Until then, Sessions name the discipline Skills directly.
-- **Implementation decisions §2:** amended as in §6.
-- **Knowledge, Evals, Ratchet and Learnings:** consumes the ledger and the measures. Its runner grades the model-graded part of this Project's eval cases. Knowledge takes repository-specific pitfalls when it exists.
-- **Order inside this Project:**
-  - Skills loaded before Skill text changes, so they take effect.
-  - The outcome schema before the ledger, the Note and the measures.
-  - Named extensions in the Session profile, with proof that subagent children inherit the profile, before the coordinator is built on them.
+- **Development roadmap Task 8** (merge Note content) and the Client UI: draw what `manager/review_note.py` renders.
+- **Standards and Skills foundation Tasks 9–10** (Step Skills): when `validate` and `execute` Step Skills land, they call `giving-review` and `receiving-review`. Until then, `STEP_SKILLS` names the discipline Skills directly.
+- **Knowledge, Evals, Ratchet and Learnings:** consumes the ledger and the measures. Its runner grades the model-graded part of this Project's eval cases, whose deterministic parts are in `apps/development/tests/`. Knowledge takes repository-specific pitfalls when it exists.
 
 ## 8. Recommendations on the open choices
 

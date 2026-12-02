@@ -158,6 +158,8 @@ def test_task_plan_and_pr_notes():
             summary="Looks good",
             findings=[finding("Missing test").as_line()],
         ),
+        "**Validate (light)**\n\nPASS after 1 round(s)",
+        "docs/projects/attended/design.md",
     )
 
     assert (plan.kind, plan.title, plan.task_id) == ("review", "Task plan: B", 2)
@@ -167,7 +169,8 @@ def test_task_plan_and_pr_notes():
     assert (pr.kind, pr.title) == ("review", "PR #2 ready: B")
     assert ids(pr) == ["approve", "request_changes", "abandon_task"]
     assert pr.responses[0].label == "Approve & merge PR #2"
-    assert "Missing test" in pr.body_md
+    assert "PASS after 1 round(s)" in pr.body_md
+    assert "docs/projects/attended/design.md" in pr.body_md
     assert "https://github.com/o/r/pull/2/files" in pr.body_md
     assert "platform/" in pr.body_md
     assert pr.provenance["pr"] == "2"

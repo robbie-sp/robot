@@ -20,6 +20,7 @@ from core.work import (
     StepRow,
     TaskRow,
 )
+from development.context import design_doc_path
 from development.manager import github, schedule
 from development.manager.notes import (
     info_note,
@@ -27,7 +28,8 @@ from development.manager.notes import (
     project_plan_note,
     task_plan_note,
 )
-from development.models import DevTaskRow
+from development.manager.review_note import review_body
+from development.models import DevProjectRow, DevTaskRow
 from development.steps import StepInput
 
 if TYPE_CHECKING:
@@ -77,7 +79,14 @@ def _review_note(db: Session, request_id: int, request: Request) -> NoteRaiseReq
             return task_plan_note(task, step, request_id, request)
         case PrMergeRequested():
             task = db.get_one(TaskRow, _gated_task_id(db.get_one(FactRow, request_id)))
-            return pr_note(task, db.get_one(DevTaskRow, task.id), request_id, request)
+            return pr_note(
+                task,
+                db.get_one(DevTaskRow, task.id),
+                request_id,
+                request,
+                review_body(db, task.id),
+                design_doc_path(db.get_one(DevProjectRow, task.project_id)),
+            )
         case _:
             msg = f"no Review Note for {type(request).__name__}"
             raise TypeError(msg)

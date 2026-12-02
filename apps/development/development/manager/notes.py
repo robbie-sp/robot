@@ -104,18 +104,21 @@ def task_plan_note(
     )
 
 
-def pr_note(
-    task: TaskRow, dev_task: DevTaskRow, request_id: int, request: PrMergeRequested
+def pr_note(  # noqa: PLR0913, PLR0917
+    task: TaskRow,
+    dev_task: DevTaskRow,
+    request_id: int,
+    request: PrMergeRequested,
+    review: str,
+    design_path: str,
 ) -> NoteRaiseRequested:
-    """Review a PR awaiting approval, with validation findings and a diff link."""
+    """Review a PR awaiting approval, with the whole review and the links.
+
+    `review` is the Task's review as `review_note.review_body` renders it.
+    """
     if dev_task.pr_url is None:
         msg = f"task {task.id} has no PR url"
         raise ValueError(msg)
-    findings = (
-        "\n".join(f"- {finding}" for finding in request.findings)
-        if request.findings
-        else "None."
-    )
     platform = (
         "\n\nThis PR touches `platform/`, so it is held at `merge_platform_pr`."
         if request.touches_platform
@@ -125,8 +128,9 @@ def pr_note(
         kind="review",
         title=f"PR #{request.pr_number} ready: {task.title}",
         body_md=(
-            f"{request.summary}\n\n**Validation findings**\n\n{findings}\n\n"
-            f"Diff: {dev_task.pr_url}/files{platform}"
+            f"**Summary**\n\n{request.summary}\n\n{review}\n\n"
+            f"**Links**\n\n- Design: `{design_path}`\n"
+            f"- Diff: {dev_task.pr_url}/files{platform}"
         ),
         responses=[approve_merge(request.pr_number), REQUEST_CHANGES, ABANDON_TASK],
         provenance=_provenance(

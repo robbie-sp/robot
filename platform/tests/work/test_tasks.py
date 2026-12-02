@@ -38,7 +38,7 @@ def test_closing_task_stays_last(engine, router):
         project_id = create_bare_project(db, router)
         first = create_task(db, router, project_id, "First")
         closing = create_task(
-            db, router, project_id, "Close", task_type="cleanup", closing=True
+            db, router, project_id, "Close", task_type="project_review", closing=True
         )
         second = create_task(db, router, project_id, "Second")
         apply_plan(
@@ -76,7 +76,7 @@ def test_closing_task_stays_last(engine, router):
         created = db.scalars(select(FactRow).where(FactRow.id == closing)).one()
         assert created.payload == {
             "project_id": project_id,
-            "task_type": "cleanup",
+            "task_type": "project_review",
             "title": "Close",
             "description": "Close.",
             "position": 2,
@@ -90,7 +90,12 @@ def test_second_closing_task_rejected(engine, router):
         project_id = create_project(db, router)
         with pytest.raises(ClosingTaskExists, match="already has a closing Task"):
             create_task(
-                db, router, project_id, "Again", task_type="cleanup", closing=True
+                db,
+                router,
+                project_id,
+                "Again",
+                task_type="project_review",
+                closing=True,
             )
         assert len(db.scalars(select(TaskRow)).all()) == 1
 
@@ -313,7 +318,7 @@ def test_project_abandon_abandons_open_tasks(engine, router):
             "Active": "abandoned",
             "Ready": "abandoned",
             "Done": "done",
-            "Clean up design documents": "abandoned",
+            "Project review: refactor and pitfalls": "abandoned",
         }
         types = [
             f.type

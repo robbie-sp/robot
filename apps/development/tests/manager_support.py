@@ -26,12 +26,22 @@ from development.outcomes import (
     ExecuteOutcome,
     Finding,
     ProjectPlanOutcome,
+    ReviewOutcome,
     ReviewReport,
     TaskPlanOutcome,
     ValidateOutcome,
 )
 
 REPO = "robbie-sp/robot"
+LENSES = [
+    "intent",
+    "correctness",
+    "tests",
+    "security",
+    "architecture",
+    "quality",
+    "documents",
+]
 OWNER = FactContext(principal="owner")
 DEFAULT_TEXT = "Add widgets\nWidgets everywhere, please."
 
@@ -85,6 +95,17 @@ def finding(problem="Missing test", *, finding_id="t:r1:1", path="a.py", line=3)
 def report(risk="Low. Reversible by revert.", **fields):
     """A ReviewReport with every required field, for a test that needs one."""
     return ReviewReport(risk=risk, **fields)
+
+
+def review_done(findings=(), pitfalls=()):
+    """The Project review's outcome: refactor items and proposed pitfalls."""
+    return ReviewOutcome(
+        status="done",
+        summary="Reviewed the Project",
+        findings=[finding(f) if isinstance(f, str) else f for f in findings],
+        pitfalls=list(pitfalls),
+        report=report(lenses=LENSES),
+    )
 
 
 def validate_done(verdict, findings=()):
@@ -275,10 +296,10 @@ class Dev:
     def build_tasks(self, project_id):
         return [t for t in self.tasks(project_id) if t.task_type == "build"]
 
-    def cleanup_task(self, project_id):
-        (cleanup,) = [t for t in self.tasks(project_id) if t.closing]
-        assert cleanup.task_type == "cleanup"
-        return cleanup
+    def closing_task(self, project_id):
+        (closing,) = [t for t in self.tasks(project_id) if t.closing]
+        assert closing.task_type == "project_review"
+        return closing
 
     def notes(self, *, state=None, kind=None, project_id=None, task_id=None):
         query = select(NoteRow).where(NoteRow.raised_by == "manager:development")
@@ -342,10 +363,10 @@ class Dev:
         self.drive()
         return project_id
 
-    def project_at_cleanup(self):
-        """A Project whose only build Task was abandoned: its cleanup Task runs.
+    def project_at_closing_task(self):
+        """A Project whose only build Task was abandoned: its closing Task runs.
 
-        Returns the Project id, with the cleanup Task's execute Step pending.
+        Returns the Project id, with the Project review's review Step pending.
         """
         project_id = self.project_with_tasks("One")
         (one,) = self.build_tasks(project_id)

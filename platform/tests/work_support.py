@@ -85,8 +85,8 @@ def create_project(db, router, slug="attended", repo="robbie-sp/robot"):
         db,
         router,
         project_id,
-        "Clean up design documents",
-        task_type="cleanup",
+        "Project review: refactor and pitfalls",
+        task_type="project_review",
         closing=True,
     )
     return project_id

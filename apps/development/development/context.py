@@ -1,7 +1,7 @@
 import re
 from typing import TYPE_CHECKING
 
-from development.outcomes import ExecuteOutcome, ValidateOutcome
+from development.outcomes import ExecuteOutcome, ReviewRound
 
 if TYPE_CHECKING:
     from core.work import ProjectRow, StepRow, TaskRow
@@ -12,6 +12,11 @@ if TYPE_CHECKING:
 # The Steps whose context carries the ledger: every Step that reviews or
 # answers a review.
 LEDGER_KINDS = ("validate", "execute", "review")
+# What a Project's merged pull requests touched, and the Tasks whose files
+# GitHub could not say, which the review reports as unread.
+type ProjectChanges = tuple[list[str], list[tuple[str, str]]]
+# The Steps that review, and so choose lenses and name a model per lens.
+REVIEW_KINDS = ("validate", "review")
 # The light review's lenses, as design §8 recommends. Security joins them when
 # the change touches where outside input enters; `giving-review` says so.
 LIGHT_LENSES = ("intent", "correctness", "tests")
@@ -56,6 +61,18 @@ KIND_SHAPES = {
                     // one per finding and comment in the input, and no others
  "flags": [{"what": "...", "why": "...", "suggestion": "...",
             "steer": false}]   // steer true asks the owner now, in a Note
+""",
+    "review": """\
+ "findings": [FINDING],        // each one a refactor item for the next Step
+ "pitfalls": ["the entry a lens Skill's Known pitfalls should take, "
+              "or the check rule to add instead"],
+ "flags": [{"what": "...", "why": "...", "suggestion": "...",
+            "steer": false}],  // steer true asks the owner now, in a Note
+ "report": {"ran": ["command: result"], "read": ["what you read"],
+            "lenses": ["which you ran"],
+            "not_checked": ["a lens you skipped or a file unread, and why"],
+            "risk": "blast radius, reversibility, migrations, hot paths"}
+                               // report required when done; no verdict
 """,
     "validate": """\
  "verdict": "pass" | "fail",   // required when done
@@ -162,6 +179,10 @@ def _listed(inp: StepInput) -> list[tuple[str, list[str]]]:
             "owner steer (the owner's reply to a Steer Note)",
             [f"  - {steer}" for steer in inp.owner_steer],
         ),
+        (
+            "pitfalls (entries the review proposes, or the check rule instead)",
+            [f"  - {pitfall}" for pitfall in inp.pitfalls],
+        ),
         ("qa", [f"  - Q: {qa.question}\n    A: {qa.answer}" for qa in inp.qa]),
     ]
 
@@ -183,6 +204,7 @@ def _input(inp: StepInput) -> str:
         "feedback",
         "comments",
         "findings",
+        "pitfalls (entries the review proposes, or the check rule instead)",
         "owner_text",
         "owner steer (the owner's reply to a Steer Note)",
         "qa",
@@ -196,6 +218,26 @@ def _input(inp: StepInput) -> str:
         elif entries := listed.get(name):
             lines.append(f"- {name}:")
             lines.extend(entries)
+    return "\n".join(lines)
+
+
+def _project_review(changed: ProjectChanges) -> str:
+    """Render what the Project review reads, and what it cannot."""
+    files, unread = changed
+    lines = [
+        f"- files the Project's merged pull requests touched ({len(files)}):"
+        if files
+        else "- no merged pull request of this Project touched a file",
+        *(f"  - {path}" for path in files),
+    ]
+    lines.extend(
+        f"- not read: {task}, because GitHub could not say what it changed ({error})"
+        for task, error in unread
+    )
+    lines.append(
+        "- run `platform/check deep` over those files, and report it under "
+        "`not_checked` if this repository has no deep check"
+    )
     return "\n".join(lines)
 
 
@@ -220,9 +262,10 @@ def _ledger_finding(finding: Finding, answer: Answer | None) -> str:
     return "\n".join(lines)
 
 
-def _round(step: StepRow, outcome: ValidateOutcome, answers: dict[str, Answer]) -> str:
+def _round(step: StepRow, outcome: ReviewRound, answers: dict[str, Answer]) -> str:
     """Render one review round: its verdict, findings, deferred and dropped."""
-    parts = [f"Round {step.kind} Step {step.id}: {outcome.verdict}"]
+    verdict = "no verdict" if outcome.verdict is None else outcome.verdict
+    parts = [f"Round {step.kind} Step {step.id}: {verdict}"]
     parts.extend(
         _ledger_finding(finding, answers.get(finding.id))
         for finding in outcome.findings
@@ -248,20 +291,26 @@ def _ledger(steps: list[StepRow]) -> str:
     """
     answers = _answers(steps)
     rounds = [
-        _round(step, ValidateOutcome.model_validate(step.result), answers)
+        _round(step, round_, answers)
         for step in steps
-        if step.kind in ("validate", "review") and step.result
+        if step.kind in REVIEW_KINDS and step.result
+        if (round_ := ReviewRound.model_validate(step.result)).status == "done"
     ]
     return "\n\n".join(rounds)
 
 
-def _lenses(lens_models: dict[str, str]) -> str:
-    """Name a light review's lenses, and the model each lens subagent runs on."""
+def _lenses(step: StepRow, lens_models: dict[str, str]) -> str:
+    """Name the mode's lenses, and the model each lens subagent runs on."""
+    light = step.kind == "validate"
     lines = [
-        "- mode: light",
+        f"- mode: {'light' if light else 'deep'}",
         "- lenses: "
-        + ", ".join(LIGHT_LENSES)
-        + ", plus security when the change touches where outside input enters",
+        + (
+            ", ".join(LIGHT_LENSES)
+            + ", plus security when the change touches where outside input enters"
+            if light
+            else "all seven"
+        ),
     ]
     if lens_models:
         lines.append("- a lens subagent's model, where one is set:")
@@ -295,6 +344,7 @@ def render_context(  # noqa: PLR0913, PLR0917
     design_doc: str,
     earlier_steps: list[StepRow] | None = None,
     lens_models: dict[str, str] | None = None,
+    changed: ProjectChanges | None = None,
 ) -> str:
     """Render the app's part of a Session's context as headed markdown sections.
 
@@ -302,7 +352,8 @@ def render_context(  # noqa: PLR0913, PLR0917
     Step. `design_doc` is the document's current text, empty if it does not
     exist yet. `earlier_steps` are the Task's Steps before this one, in order,
     from which the review ledger is read. `lens_models` names the model each
-    review lens runs on.
+    review lens runs on. `changed` is what the Project's merged pull requests
+    touched, and what could not be read, which the Project review needs.
     """
     task = None if this_task is None else this_task[0]
     sections = [
@@ -312,8 +363,10 @@ def render_context(  # noqa: PLR0913, PLR0917
     if this_task is not None:
         sections.append(("This Task", _this_task(dev_project, *this_task)))
     sections.append(("Step", f"- kind: {step.kind}\n- id: {step.id}"))
-    if step.kind == "validate":
-        sections.append(("Review", _lenses(lens_models or {})))
+    if step.kind in REVIEW_KINDS:
+        sections.append(("Review", _lenses(step, lens_models or {})))
+    if step.kind == "review":
+        sections.append(("Project review", _project_review(changed or ([], []))))
     sections.append(("Design doc", _design_doc(dev_project, task, design_doc)))
     if rendered := _input(inp):
         sections.append(("Input", rendered))

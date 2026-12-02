@@ -5,6 +5,7 @@ from manager_support import (
     finding,
     needs_input,
     plan_done,
+    review_done,
     task_plan_done,
     validate_done,
 )
@@ -22,7 +23,12 @@ from core.work import (
 )
 from development.context import render_context
 from development.models import DevProjectRow, DevTaskRow
-from development.outcomes import DevPlanChange, ProjectPlanOutcome, ValidateOutcome
+from development.outcomes import (
+    Answer,
+    DevPlanChange,
+    ProjectPlanOutcome,
+    ValidateOutcome,
+)
 from development.steps import CommentRef, StepInput
 
 
@@ -348,7 +354,7 @@ def test_completed_info_restart_and_replan(dev):
     assert "No Sessions are running." in restart.body_md
     step = dev.latest_project_step(t.project_id)
     assert (step.kind, step.state) == ("plan", "pending")
-    assert dev.cleanup_task(t.project_id).state == "ready"
+    assert dev.closing_task(t.project_id).state == "ready"
 
 
 def test_restart_note_lists_running_sessions(dev):
@@ -398,13 +404,30 @@ def test_completed_without_core_change_has_no_restart_note(dev):
     assert dev.notes(kind="decide") == []
 
 
-def test_cleanup_completes_project(dev):
-    project_id = dev.project_at_cleanup()
+def test_the_project_review_completes_the_project(dev):
+    project_id = dev.project_at_closing_task()
     project_steps = len(dev.project_steps(project_id))
-    cleanup = dev.cleanup_task(project_id)
-    assert dev.latest_step(cleanup.id).kind == "execute"
+    cleanup = dev.closing_task(project_id)
+    assert dev.latest_step(cleanup.id).kind == "review"
+    dev.finish_step(
+        dev.latest_step(cleanup.id).id,
+        review_done(["A near-duplicate helper"], ["A duplicated helper, in two Tasks"]),
+    )
+    dev.drive()
+    # The review's findings and pitfalls are the refactor Step's input.
+    refactor = dev.latest_step(cleanup.id)
+    assert refactor.kind == "execute"
+    inp = StepInput.from_json(refactor.input)
+    assert [f.problem for f in inp.findings] == ["A near-duplicate helper"]
+    assert inp.pitfalls == ["A duplicated helper, in two Tasks"]
     number = dev.open_pr(cleanup.id, {"README.md": "bye\n"})
-    dev.finish_step(dev.latest_step(cleanup.id).id, execute_done(number))
+    dev.finish_step(
+        refactor.id,
+        execute_done(
+            number,
+            answers=[Answer(to="t:r1:1", disposition="fixed", evidence="4e1c2a0")],
+        ),
+    )
     dev.drive()
     dev.finish_step(dev.latest_step(cleanup.id).id, validate_done("pass"))
     dev.drive()
@@ -529,8 +552,10 @@ def test_completed_task_clears_its_notes(dev):
 
 
 def test_project_completed_withdraws_held_and_clears_awaiting_notes(dev):
-    project_id = dev.project_at_cleanup()
-    cleanup = dev.cleanup_task(project_id)
+    project_id = dev.project_at_closing_task()
+    cleanup = dev.closing_task(project_id)
+    dev.finish_step(dev.latest_step(cleanup.id).id, review_done())
+    dev.drive()
     number = dev.open_pr(cleanup.id, {"apps/development/x.py": "x = 1\n"})
     dev.finish_step(dev.latest_step(cleanup.id).id, execute_done(number))
     dev.drive()
@@ -566,7 +591,7 @@ def test_abandoned_cleanup_completes_project(dev):
     project_id = dev.new_project()
     dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
     dev.drive()
-    cleanup = dev.cleanup_task(project_id)
+    cleanup = dev.closing_task(project_id)
 
     dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
     dev.drive()
@@ -580,7 +605,7 @@ def test_abandoned_cleanup_completes_project(dev):
 
 def test_abandoned_cleanup_waits_for_task_held_at_merge_gate(dev):
     t = dev.task_at_merge_gate()
-    cleanup = dev.cleanup_task(t.project_id)
+    cleanup = dev.closing_task(t.project_id)
 
     dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
     dev.drive()
@@ -610,7 +635,7 @@ def test_abandoned_cleanup_then_last_task_merges_completes_project(dev):
     dev.drive()
     (one,) = dev.build_tasks(project_id)
     assert dev.task(one.id).state == "ready"
-    cleanup = dev.cleanup_task(project_id)
+    cleanup = dev.closing_task(project_id)
 
     dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
     dev.drive()

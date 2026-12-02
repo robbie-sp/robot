@@ -44,7 +44,7 @@ def test_owner_note_creates_project_and_plan_step(dev):
     }
 
 
-def test_owner_note_creates_project_cleanup_task_then_plan(dev):
+def test_owner_note_creates_project_closing_task_then_plan(dev):
     dev.raise_note(DEFAULT_TEXT, repo=REPO)
     dev.drive()
 
@@ -62,12 +62,14 @@ def test_owner_note_creates_project_cleanup_task_then_plan(dev):
     project_id = requests[0].id
     assert (requests[1].project_id, requests[2].project_id) == (project_id,) * 2
     assert requests[2].task_id is None
-    cleanup = dev.cleanup_task(project_id)
+    cleanup = dev.closing_task(project_id)
     assert (cleanup.position, cleanup.state) == (1, "ready")
-    assert cleanup.title == "Clean up design documents"
+    assert cleanup.title == "Project review: refactor and pitfalls"
     assert cleanup.description == (
-        "Delete docs/projects/add-widgets/ after moving what must last into code "
-        "or long-lived documents."
+        "Review everything this Project changed, with every lens and the deep "
+        "checks; refactor what the review finds; add the pitfall entries it "
+        "proposes; and delete docs/projects/add-widgets/ after moving what must "
+        "last into code or long-lived documents."
     )
 
 
@@ -167,7 +169,7 @@ def test_empty_breakdown_asks_the_owner_and_cleanup_waits(dev):
     assert note.task_id is None
     assert note.title.startswith("Empty plan")
     assert [r["id"] for r in note.responses] == ["retry", "abandon_project"]
-    assert dev.steps(task_id=dev.cleanup_task(project_id).id) == []
+    assert dev.steps(task_id=dev.closing_task(project_id).id) == []
 
     dev.answer(note.id, "retry")
     dev.drive()
@@ -175,7 +177,7 @@ def test_empty_breakdown_asks_the_owner_and_cleanup_waits(dev):
     step = dev.latest_project_step(project_id)
     assert (step.kind, step.state) == ("plan", "pending")
     assert StepInput.from_json(step.input).breakdown
-    assert dev.steps(task_id=dev.cleanup_task(project_id).id) == []
+    assert dev.steps(task_id=dev.closing_task(project_id).id) == []
 
 
 def test_empty_breakdown_abandon_project(dev):

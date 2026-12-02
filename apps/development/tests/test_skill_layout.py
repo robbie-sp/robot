@@ -201,6 +201,17 @@ BACKTICKED = re.compile(r"`([a-z0-9]+(?:-[a-z0-9]+)*)`")
 
 def test_each_step_kind_names_exactly_its_skills():
     assert STEP_SKILLS == {
+        "review": [
+            "giving-review",
+            "correctness",
+            "test-first",
+            "security",
+            "architecture",
+            "code-standards",
+            "document-standards",
+            "verification",
+            "judgement",
+        ],
         "validate": [
             "giving-review",
             "code-standards",

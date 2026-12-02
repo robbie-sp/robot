@@ -172,7 +172,7 @@ def test_context_task_list_marks_this_task_and_base_branch(engine, router):
     tasks = section(text, "Tasks")
     assert f"1. Intake (ready, id {first})" in tasks
     assert f"2. Session console (active, id {second}) ← this Task" in tasks
-    assert "Clean up design documents" in tasks
+    assert "Project review: refactor and pitfalls" in tasks
     this_task = section(text, "This Task")
     assert "base branch: main" in this_task
     assert "Session console" in this_task
@@ -262,7 +262,7 @@ def test_prompt_file_choice(engine, router):
                 "task_plan": task_plan,
                 "execute": execute,
                 "validate": validate,
-                "cleanup": cleanup_execute,
+                "refactor": cleanup_execute,
             }.items()
         }
     assert names == {
@@ -270,7 +270,7 @@ def test_prompt_file_choice(engine, router):
         "task_plan": ["common.md", "plan.md"],
         "execute": ["common.md", "execute.md"],
         "validate": ["common.md", "validate.md"],
-        "cleanup": ["common.md", "cleanup.md"],
+        "refactor": ["common.md", "refactor.md"],
     }
 
 
@@ -362,7 +362,7 @@ def test_kind_prompts_carry_their_rules():
             "merge gate",
             "`giving-review`",
         ],
-        "cleanup.md": [
+        "refactor.md": [
             "docs/projects/<slug>/",
             "delete",
             "PR",

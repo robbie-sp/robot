@@ -106,7 +106,9 @@ def test_project_plan_outcome_parses_ops():
 def test_dev_plan_change_creates_build_tasks():
     """The agent names no Task type: a create op always makes a build Task."""
     first, *rest = PLAN_CHANGE_JSON["ops"]
-    proposed = PLAN_CHANGE_JSON | {"ops": [first | {"task_type": "cleanup"}, *rest]}
+    proposed = PLAN_CHANGE_JSON | {
+        "ops": [first | {"task_type": "project_review"}, *rest]
+    }
     change = DevPlanChange.model_validate(proposed).to_core()
     assert change.project == ProjectRevision(title="Attended", goal="Attend steps")
     assert change.ops[0] == CreateOp(
@@ -137,7 +139,7 @@ def test_outcome_model_by_step_kind(engine, router):
         assert outcome_model(project_plan, None) is ProjectPlanOutcome
         assert outcome_model(task_plan, "build") is TaskPlanOutcome
         assert outcome_model(execute, "build") is ExecuteOutcome
-        assert outcome_model(execute, "cleanup") is ExecuteOutcome
+        assert outcome_model(execute, "project_review") is ExecuteOutcome
         assert outcome_model(validate, "build") is ValidateOutcome
 
 

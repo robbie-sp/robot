@@ -55,7 +55,7 @@ def test_next_task_waits_for_held_project_plan(dev):
     )
     dev.drive()
 
-    cleanup = dev.cleanup_task(project_id)
+    cleanup = dev.closing_task(project_id)
     assert cleanup.state == "ready"
     assert dev.steps(task_id=cleanup.id) == []
     with dev.tx() as db:
@@ -80,7 +80,7 @@ def test_next_task_waits_for_project_plan_answer(dev):
     )
     dev.drive()
 
-    cleanup = dev.cleanup_task(project_id)
+    cleanup = dev.closing_task(project_id)
     assert dev.steps(task_id=cleanup.id) == []
     with dev.tx() as db:
         assert schedule.project_busy(db, project_id)
@@ -104,7 +104,7 @@ def test_next_task_waits_for_project_plan_decide(dev):
         dev.fail_step(dev.latest_project_step(project_id).id)
         dev.drive()
 
-    cleanup = dev.cleanup_task(project_id)
+    cleanup = dev.closing_task(project_id)
     assert dev.open_note(kind="decide", project_id=project_id).task_id is None
     assert dev.steps(task_id=cleanup.id) == []
     with dev.tx() as db:
@@ -120,8 +120,8 @@ def test_restart_note_does_not_hold_scheduling(dev):
     dev.finish_step(dev.latest_project_step(t.project_id).id, plan_done())
     dev.drive()
 
-    cleanup = dev.cleanup_task(t.project_id)
-    assert dev.latest_step(cleanup.id).kind == "execute"
+    cleanup = dev.closing_task(t.project_id)
+    assert dev.latest_step(cleanup.id).kind == "review"
 
 
 def test_pump_after_owner_asked_empty_plan_change(dev):
@@ -140,8 +140,8 @@ def test_pump_after_owner_asked_empty_plan_change(dev):
     dev.drive()
 
     assert dev.notes(kind="info")[-1].title == "No plan change: Add widgets"
-    cleanup = dev.cleanup_task(t.project_id)
-    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["execute"]
+    cleanup = dev.closing_task(t.project_id)
+    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["review"]
 
 
 def test_pump_after_fact_without_reaction(dev):
@@ -178,8 +178,8 @@ def test_pump_after_fact_without_reaction(dev):
 
     dev.drive()
 
-    cleanup = dev.cleanup_task(project_id)
-    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["execute"]
+    cleanup = dev.closing_task(project_id)
+    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["review"]
 
 
 def test_pending_step_of_abandoned_task_does_not_hold_project(dev):
@@ -199,8 +199,8 @@ def test_pending_step_of_abandoned_task_does_not_hold_project(dev):
     dev.finish_step(dev.latest_project_step(t.project_id).id, plan_done())
     dev.drive()
 
-    cleanup = dev.cleanup_task(t.project_id)
-    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["execute"]
+    cleanup = dev.closing_task(t.project_id)
+    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["review"]
 
 
 def test_pending_step_of_merged_task_does_not_hold_project(dev):
@@ -220,5 +220,5 @@ def test_pending_step_of_merged_task_does_not_hold_project(dev):
     dev.finish_step(dev.latest_project_step(t.project_id).id, plan_done())
     dev.drive()
 
-    cleanup = dev.cleanup_task(t.project_id)
-    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["execute"]
+    cleanup = dev.closing_task(t.project_id)
+    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["review"]

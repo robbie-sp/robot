@@ -34,7 +34,7 @@ TASKS = [
     task(3, "C", 3),
     task(5, "Old", 4, state="abandoned"),
     task(6, "D", 5),
-    task(4, "Clean up", 6, task_type="cleanup"),
+    task(4, "Clean up", 6, task_type="project_review"),
 ]
 PROJECT = ProjectRow(id=1, title="Widgets", goal="All the widgets")
 

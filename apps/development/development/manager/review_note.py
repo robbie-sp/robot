@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 from core.inbox import NoteRow
 from core.work import StepRow
-from development.outcomes import ExecuteOutcome, ValidateOutcome
+from development.outcomes import ExecuteOutcome, ReviewRound
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -42,7 +42,7 @@ def reviewer_definitions(touched: list[str]) -> list[str]:
     return sorted(path for path in touched if path.startswith(REVIEWER_DIRS))
 
 
-def _rounds(db: Session, task_id: int) -> list[tuple[StepRow, ValidateOutcome]]:
+def _rounds(db: Session, task_id: int) -> list[tuple[StepRow, ReviewRound]]:
     """Each round of the Task's review, in Step order, with its outcome.
 
     A round is a validate Step that reported a done outcome. The Step's own
@@ -58,7 +58,7 @@ def _rounds(db: Session, task_id: int) -> list[tuple[StepRow, ValidateOutcome]]:
     return [
         (step, outcome)
         for step, result in reported
-        if (outcome := ValidateOutcome.model_validate(result)).status == "done"
+        if (outcome := ReviewRound.model_validate(result)).status == "done"
     ]
 
 

@@ -69,7 +69,7 @@ def render_plan_change(tasks: list[TaskRow], change: PlanChange) -> str:
         _Line(
             ref=task.id,
             title=task.title,
-            cleanup=task.task_type == "cleanup",
+            cleanup=task.task_type == "project_review",
             hidden=task.state == "abandoned",
         )
         for task in sorted(tasks, key=lambda task: cast("int", task.position))

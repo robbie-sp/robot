@@ -11,10 +11,12 @@ task_types:
     deliverable: a pull request, applied by merge
     verification_cost: high
     on_failure: retry_once_then_block
-  cleanup:
-    steps: [execute, validate]
-    deliverable: a pull request removing the Project's design documents, applied by merge
-    verification_cost: medium
+  project_review:
+    steps: [review, execute, validate]
+    deliverable: >
+      a pull request with the Project's refactor and the pitfall entries its
+      review proposes, applied by merge
+    verification_cost: high
     on_failure: retry_once_then_block
 gates: [change_project_plan, accept_task_plan, merge_pr, merge_platform_pr]
 policy_defaults:

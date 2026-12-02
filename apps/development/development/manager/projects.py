@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 TITLE_MAX = 80
 PROJECT_COMPLETED = "Project complete"
-CLEANUP_TITLE = "Clean up design documents"
+CLOSING_TITLE = "Project review: refactor and pitfalls"
 
 
 def _unique_slug(db: Session, title: str, note_id: int) -> str:
@@ -51,7 +51,7 @@ def _unique_slug(db: Session, title: str, note_id: int) -> str:
 def _create_project(
     manager: Manager, db: Session, note_id: int, repo: str, text: str
 ) -> int:
-    """Create a Project from an owner Note's text, with its closing cleanup Task.
+    """Create a Project from an owner Note's text, with its closing review Task.
 
     Return the Project's id.
     """
@@ -76,11 +76,14 @@ def _create_project(
         db,
         TaskCreateRequested(
             project_id=project_id,
-            task_type="cleanup",
-            title=CLEANUP_TITLE,
+            task_type="project_review",
+            title=CLOSING_TITLE,
             description=(
-                f"Delete {design_doc_dir(slug)} after moving what must last "
-                "into code or long-lived documents."
+                "Review everything this Project changed, with every lens and "
+                "the deep checks; refactor what the review finds; add the "
+                "pitfall entries it proposes; and delete "
+                f"{design_doc_dir(slug)} after moving what must last into "
+                "code or long-lived documents."
             ),
             closing=True,
         ),

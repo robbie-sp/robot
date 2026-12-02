@@ -25,7 +25,7 @@ from development.manager.notes import info_note
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
-from development.outcomes import TaskPlanOutcome, ValidateOutcome
+from development.outcomes import ReviewOutcome, TaskPlanOutcome, ValidateOutcome
 from development.steps import CommentRef, StepInput
 
 if TYPE_CHECKING:
@@ -136,6 +136,14 @@ def _validate_done(
     return Settled()
 
 
+def _review_done(result: dict[str, JsonValue]) -> Judgement:
+    """Hand the Project review's refactor items and pitfalls to its execute Step."""
+    outcome = ReviewOutcome.model_validate(result)
+    return Advance(
+        StepInput(findings=outcome.findings, pitfalls=outcome.pitfalls).to_json()
+    )
+
+
 def judge(
     manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
 ) -> Judgement:
@@ -145,6 +153,8 @@ def judge(
         return _validate_done(manager, db, step, task, result)
     if step.kind == "plan":
         return _task_plan_done(step, result)
+    if step.kind == "review":
+        return _review_done(result)
     if step.kind == "execute":
         return Advance(owner_direction(db, task).to_json())
     msg = f"unknown Step kind {step.kind!r}"

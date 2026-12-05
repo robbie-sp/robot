@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
+from typing import get_args
 
+import pytest
 from manager_support import REPO, finding, report, validate_done
 from sqlalchemy import select
 from work_support import add_tasks, closing_id, create_project, start_step
@@ -22,6 +24,7 @@ from development.outcomes import (
     Answer,
     Dropped,
     ExecuteOutcome,
+    Lens,
     ValidateOutcome,
 )
 from development.steps import CommentRef, DevelopmentSessions, StepInput
@@ -221,6 +224,22 @@ def test_validate_contract_renders_every_review_shape(engine, router):
         assert field in contract, field
     assert '"steer": false' in contract
     assert "not_checked" in contract
+
+
+@pytest.mark.parametrize("kind", ["validate", "review"])
+def test_a_review_contract_asks_for_bare_lens_names(engine, router, kind):
+    """A note after a lens's name fails the outcome, so the contract forbids it."""
+    with transaction(engine) as db:
+        project_id, second, _ = setup(db, router)
+        task_id = second if kind == "validate" else closing_id(db, project_id)
+        step_id = start_step(db, router, project_id, task_id, kind=kind)
+        text = render(db, step_id, StepInput())
+    contract = section(text, "Outcome contract")
+    assert '"lenses": [LENS]' in contract
+    legend = contract[contract.index("LENS is") :]
+    for lens in get_args(Lens.__value__):
+        assert f'"{lens}"' in legend, lens
+    assert "bare name" in legend
 
 
 def test_an_execute_contract_names_no_finding_shape(engine, router):

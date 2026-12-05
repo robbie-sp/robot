@@ -1,7 +1,7 @@
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
-from development.outcomes import ExecuteOutcome, ReviewRound
+from development.outcomes import ExecuteOutcome, Lens, ReviewRound
 
 if TYPE_CHECKING:
     from core.work import ProjectRow, StepRow, TaskRow
@@ -22,12 +22,19 @@ REVIEW_KINDS = ("validate", "review")
 LIGHT_LENSES = ("intent", "correctness", "tests")
 
 # Named once and explained under the shape, so a kind's own lines stay readable.
+# LENS comes from the schema's own list: a name with anything after it, such as
+# "security (input parsing)", fails the outcome, so the contract says so.
+LENS_SHAPE = (
+    "LENS is "
+    + " | ".join(f'"{lens}"' for lens in get_args(Lens.__value__))
+    + ": the bare name and nothing after it. What a lens looked at goes in"
+    ' "read", and why one was skipped in "not_checked".'
+)
 FINDING_SHAPE = """\
 FINDING is:
 
 {"id": "<task>:<round>:<n>",   // yours to choose; a later round can cite it
- "lens": "intent" | "correctness" | "tests" | "security" | "architecture"
-       | "quality" | "documents",
+ "lens": LENS,
  "path": "...", "line": 12,    // line null only for a whole or missing file
  "problem": "what is wrong, in one sentence",
  "evidence": "what in the code shows it",
@@ -69,7 +76,7 @@ KIND_SHAPES = {
  "flags": [{"what": "...", "why": "...", "suggestion": "...",
             "steer": false}],  // steer true asks the owner now, in a Note
  "report": {"ran": ["command: result"], "read": ["what you read"],
-            "lenses": ["which you ran"],
+            "lenses": [LENS],     // the lenses you ran
             "not_checked": ["a lens you skipped or a file unread, and why"],
             "risk": "blast radius, reversibility, migrations, hot paths"}
                                // report required when done; no verdict
@@ -78,12 +85,12 @@ KIND_SHAPES = {
  "verdict": "pass" | "fail",   // required when done
  "findings": [FINDING],        // must be fixed before merge
  "deferred": [FINDING],        // observations for the Project review
- "dropped": [{"lens": "...", "path": "...", "claim": "...",
+ "dropped": [{"lens": LENS, "path": "...", "claim": "...",
               "reason": "why you refuted it"}],
  "flags": [{"what": "...", "why": "...", "suggestion": "...",
             "steer": false}],  // steer true asks the owner now, in a Note
  "report": {"ran": ["command: result"], "read": ["what you read"],
-            "lenses": ["which you ran"],
+            "lenses": [LENS],     // the lenses you ran
             "not_checked": ["a lens you skipped or a file unread, and why"],
             "risk": "blast radius, reversibility, migrations, hot paths"}
                                // report required when done
@@ -323,7 +330,9 @@ def _lenses(step: StepRow, lens_models: dict[str, str]) -> str:
 def _contract(step: StepRow) -> str:
     kind = "project-plan" if step.task_id is None else step.kind
     shape = KIND_SHAPES[kind]
-    legend = f"\n\n```\n{FINDING_SHAPE}\n```" if "FINDING" in shape else ""
+    legend = (
+        f"\n\n```\n{FINDING_SHAPE}\n```\n\n{LENS_SHAPE}" if "FINDING" in shape else ""
+    )
     return (
         "When you finish, write one JSON object to the file named by "
         "`$ROBOT_OUTCOME_PATH` as your last act, shaped:\n\n```\n"

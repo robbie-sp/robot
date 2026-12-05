@@ -35,7 +35,7 @@ Today (platform architecture §24, checked against `apps/development/`):
 
 **Out:**
 - The Skills themselves and the check script: [Standards and Skills foundation](standards-and-skills-foundation.md). This brief wires them into Sessions and cuts the prompts (Task 11).
-- The Session profile, the container, the capability broker and the Skills restriction: Core completion (sessions, sources and state).
+- The Session profile, the capability broker and the Skills restriction: Core completion (sessions, sources and state). Isolated Sessions, and the git and GitHub broker Tools that execute moves to: [Session isolation](session-isolation.md).
 - Rendering of A2UI Views, and how a Note's rich body is drawn: the Client UI briefs. This brief defines the content only.
 - Evals for Development's gates and the ratchet: Knowledge, Evals, Ratchet and Learnings.
 - Absorbing flags automatically: deferred (platform architecture §7).

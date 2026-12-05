@@ -20,7 +20,7 @@ Anything the owner raises that is not addressed to a particular app is understoo
 **Out** (with the project that owns each item):
 - The measure framework, thresholds, the Facts for breaches, the fixed-code Note for a breach and the liveness delivery itself, and the dead-man's switch: Operations. This project builds the agent half and the mapping on top, and must not make those depend on it.
 - The Learnings app, Knowledge, Evals machinery and the Ratchet: Knowledge, Evals, Ratchet and Learnings. This project consumes their Facts.
-- Triggers held as data, Sources, the reader contract and trust assignment, the capability broker, Session containers: Core completion. The unclaimed-item Fact may need a small Core change, listed in Task 9.
+- Triggers held as data, Sources, the reader contract and trust assignment, the capability broker: Core completion. Isolated Sessions: [Session isolation](session-isolation.md). The unclaimed-item Fact may need a small Core change, listed in Task 9.
 - The A2UI renderer, the Inbox and the Note renderer: the Client UI briefs.
 - Each domain's own Manager and its use of routed requests: Migrating existing robot domains.
 - Gathering every part of cross-app work into one Note by default, if the owner chooses not to (§20), and one lead per item when several apps react to it (§20, claims).

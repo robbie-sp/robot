@@ -25,6 +25,8 @@ This folder is a **proposal**. It holds one brief per project, and this overview
 
 [Agentic review](../projects/agentic-review/design.md) runs before project 3. It changes how Development reviews its work: lens subagents with refutation, a review ledger, Steer Notes, a review in the merge Note, and a deep review and refactor closing each Project. It is built outside Development as a stack of pull requests ([plan](../projects/agentic-review/plan.md)), and parts of project 3's Tasks 1, 3, 8 and 11 come from it.
 
+[Skill improvements](skill-improvements.md) does for design work what agentic review did for review. It is a Development Project, and it gives Development's design Skills a method (ground in the code, answer unknowns by a spike, design a new boundary twice, walk each flow, self-review, say what is open), tightens plans and tests, and adds eval cases for each Skill change. It touches only `apps/development/` Skills, evals and their tests, plus one listener in the Playwright harness, so it can run beside Core and Operations, and is best done before project 3's Tasks 4–5 wire in the design Steps.
+
 The order follows the goal. Operations sits in phase 1 and not later because backup and the deploy gate guard every project after it, and because migration cannot go live without them.
 
 ## Dependency graph
@@ -141,6 +143,7 @@ Each project's **last Task updates its rows**, so the context update is part of 
 | 7 Platform | §7, §12, §15, §23 (one matter versus several Notes), §24 front-door item; every reference to `apps/noticeboard/`. |
 | 8 Android | §13 and §23 (PWA limits); the native-shell decision record; `design/desktop-ui.md` phone section. |
 | 9 Migration | `robot/ARCHITECTURE.md` (replaced by a pointer); `AGENTS.md` layout and README; every mention of the orchestrator, `r-messenger`, Routines and Drive state; the specification if the domain-request vocabulary needs wording. |
+| Skill improvements | Development [specification](../../context/development/specification.md) §8 and [architecture](../../context/development/architecture.md) §4 (the discipline Skills `spike` and `ui-verification`). |
 
 ## Reconciliations made in the briefs
 

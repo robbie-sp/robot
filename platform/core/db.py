@@ -57,10 +57,20 @@ def make_engine(db_path: Path) -> Engine:
 
 
 @contextmanager
-def transaction(engine: Engine, waker: Waker | None = None) -> Generator[Session]:
-    """Commit on clean exit then wake `waker`; roll back and re-raise on error."""
+def transaction(
+    engine: Engine, waker: Waker | None = None, *, immediate: bool = False
+) -> Generator[Session]:
+    """Commit on clean exit then wake `waker`; roll back and re-raise on error.
+
+    pysqlite begins a transaction only at its first write, so each read before
+    then sees whatever is committed at that moment. An `immediate` transaction
+    takes the write lock before anything else, so all its reads see one state
+    and other writers wait for it.
+    """
     with Session(engine, expire_on_commit=False) as session:
         try:
+            if immediate:
+                session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             yield session
             session.commit()
         except BaseException:

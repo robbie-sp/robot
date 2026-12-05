@@ -1,4 +1,5 @@
 import sqlite3
+from contextlib import closing
 
 import pytest
 from alembic import command
@@ -45,6 +46,21 @@ def test_transaction_rolls_back(tmp_path):
     assert woke == []
     with eng.connect() as conn:
         assert conn.execute(text("select count(*) from t")).scalar_one() == 0
+
+
+def test_immediate_transaction_reads_one_state_while_other_writers_wait(tmp_path):
+    eng = make_engine(tmp_path / "x.db")
+    with transaction(eng) as db:
+        db.execute(text("create table t (a int)"))
+    with transaction(eng, immediate=True) as db:
+        before = db.execute(text("select count(*) from t")).scalar_one()
+        with (
+            closing(sqlite3.connect(tmp_path / "x.db", timeout=0)) as other,
+            pytest.raises(sqlite3.OperationalError, match="locked"),
+        ):
+            other.execute("insert into t values (1)")
+        after = db.execute(text("select count(*) from t")).scalar_one()
+    assert before == after == 0
 
 
 def test_engine_pragmas(tmp_path):

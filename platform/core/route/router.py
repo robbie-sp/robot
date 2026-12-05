@@ -50,7 +50,8 @@ class Router:
         decides and before anything is logged: it returns the Request to route
         (possibly normalised) or raises to reject it. It runs before `submit`
         writes, so slow reads there (GitHub) hold no SQLite write lock unless
-        the caller's transaction has already written.
+        the caller's transaction has already written or is immediate (as a
+        subscriber's is).
         """
         if request_type in self._handlers:
             msg = f"duplicate handler for {request_type.__name__}"

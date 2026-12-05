@@ -15,7 +15,16 @@ check_types() {
     uv run pyrefly check
 }
 
+# The pinned pi extensions the Development Steps load; node_modules is
+# gitignored, so a fresh checkout has none and the tests that need them fail.
+check_extensions() {
+    if [ -d apps/development/extensions ]; then
+        npm ci --silent --prefix apps/development/extensions
+    fi
+}
+
 check_tests() {
+    check_extensions
     uv run pytest -q -n auto
     uv run python -m core migrations-check
 }

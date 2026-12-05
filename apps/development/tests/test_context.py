@@ -249,12 +249,12 @@ def prompt_names(db, step_id):
 def test_prompt_file_choice(engine, router):
     with transaction(engine) as db:
         project_id, second, _ = setup(db, router)
-        cleanup = closing_id(db, project_id)
+        closing = closing_id(db, project_id)
         project_plan = start_step(db, router, project_id)
         task_plan = start_step(db, router, project_id, second, kind="plan")
         execute = start_step(db, router, project_id, second, kind="execute")
         validate = start_step(db, router, project_id, second, kind="validate")
-        cleanup_execute = start_step(db, router, project_id, cleanup, kind="execute")
+        refactor = start_step(db, router, project_id, closing, kind="execute")
         names = {
             label: prompt_names(db, step_id)[0]
             for label, step_id in {
@@ -262,7 +262,7 @@ def test_prompt_file_choice(engine, router):
                 "task_plan": task_plan,
                 "execute": execute,
                 "validate": validate,
-                "refactor": cleanup_execute,
+                "refactor": refactor,
             }.items()
         }
     assert names == {
@@ -319,7 +319,7 @@ def test_common_prompt_has_the_rules():
 def test_kind_prompts_carry_their_rules():
     expected = {
         "project-plan.md": [
-            "cleanup",
+            "closing Task",
             "one PR",
             "Ready",
             "breakdown",
@@ -357,7 +357,7 @@ def test_kind_prompts_carry_their_rules():
             "platform/check",
             "gh pr diff",
             "docs/projects/<slug>/design.md",
-            "type: cleanup",
+            "type: project_review",
             "owner's own words",
             "merge gate",
             "`giving-review`",

@@ -6,7 +6,7 @@ Review the Task's pull request as an independent reviewer, and give the verdict.
 
 - The Task's design section is in `docs/projects/<slug>/design.md`, under the heading the context gives.
 - The diff is `gh pr diff <pr_number>`; the number is in the context under "This Task".
-- A cleanup Task (the context shows `type: cleanup`) has no design section: its PR deletes the design documents.
+- The Project's closing Task (the context shows `type: project_review`) has no design section of its own: its PR carries the Project's refactor and deletes the design documents.
 - The repository's check is `platform/check` here; another repository names its own in its `AGENTS.md` or README.
 - Your `summary` goes into the Note the owner answers at the merge gate, so an owner-versus-plan conflict stated there reaches them.
 - The `feedback` and `comments` in the input are the owner's own words.

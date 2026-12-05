@@ -48,6 +48,6 @@ The owner's `feedback` and comments are part of the spec, together with the plan
 
 A finding names its lens, its file and line, the problem in one sentence, **the evidence in the code that shows it**, and the fix. A finding without evidence is not reported. Fewer, surer findings win: a reviewer that raises much raises noise, and noise costs a whole round.
 
-A cleanup or Project review Task has no design section. Check instead that the project directory is removed, that anything lasting moved into code or a long-lived document, and that the check passes.
+A Project's closing Task has no design section. Check instead that the project directory is removed, that anything lasting moved into code or a long-lived document, and that the check passes.
 
 Findings go to the author, who answers them as `receiving-review` says.

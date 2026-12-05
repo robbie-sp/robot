@@ -222,7 +222,7 @@ def empty_breakdown_note(
 ) -> NoteRaiseRequested:
     """Decide what to do when a new Project's breakdown proposes no Tasks.
 
-    Until it is answered the Project waits: its cleanup Task does not start.
+    Until it is answered the Project waits: its closing Task does not start.
     """
     return NoteRaiseRequested(
         kind="decide",

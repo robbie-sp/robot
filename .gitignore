@@ -13,6 +13,7 @@ node_modules/
 platform/ui/dist/
 platform/ui/.dist-previous
 platform/ui/.dist-build-*
+platform/ui/visual-record/
 
 # Tool caches
 .pytest_cache/

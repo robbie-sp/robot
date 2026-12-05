@@ -73,5 +73,5 @@ Each one pull request, in order.
 - **Step Skills for absent Steps.** `project-design` and `task-design` are written before the manifest has those Steps, so they may drift. Mitigation: the owner uses them at once; the Development app project may revise them.
 - **Loading from `apps/development/`.** pi is 0.x and its Skill discovery paths may change. Keep the dependency in one settings file.
 - **CI host.** GitHub Actions or a runner on rob-mini. The check script needs `uv` and Node, and Core's tests may need the host. Choose the simplest in Task 3.
-- **Playwright's home.** Proposed: `platform/ui`, because it tests that UI and the PWA project extends it. The owner confirms before Task 12.
+- **Playwright's home.** Proposed: `platform/ui`, because it tests that UI and the PWA project extends it. Answered in Task 12: it lives in `platform/ui`; the owner may still move it (a directory move).
 - **The name `AGENTS.md`.** Claude Code reads `CLAUDE.md` for the legacy routines, so Task 1 needs a compatibility symlink or a decision on those routines. Settle it before starting Task 1.

@@ -643,3 +643,10 @@ flowchart LR
 8. **Verify.** `platform/check` (with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset) still passes, including `tsc` over the new files and `vitest` ignoring `e2e`; the Skill layout test passes; `npm run e2e` passes twice with byte-stable-enough screenshots (same size, no failures); `git status` shows `visual-record/` ignored.
 
 **Testing.** The spec is the test of the harness (fails without fixtures, passes with); `tsc` types the fixtures against the generated API types; `publish.sh` is run on a scratch bare remote and once for real; `platform/check` proves nothing else moved.
+
+### As built
+
+- Built as planned, with these departures. The harness has a third file, `e2e/label.ts`, so `playwright.config.ts` and the spec share one `VISUAL_LABEL` check (the config sets `outputDir` per label, so each label's traces sit under `visual-record/<label>/trace/`). The spec also mocks the live-update WebSocket with `page.routeWebSocket` (the plan said "left unconnected", but an unanswered socket made Vite's proxy log errors). `@types/node` is added as a dev dependency so `tsc` can check the config, and `vite.config.ts` now imports `defineConfig` from `vitest/config` to carry `test.exclude`. `publish.sh` also copies each trace zip next to the screenshots, as `<test>.zip`, so traces are kept with the images.
+- The fixture Inbox uses `decide` and `review` Notes, because the Inbox groups only `review`, `steer`, `decide` and `info` as open Notes.
+- Checked: the spec failed with no fixtures and passes with them, twice (1280×800 PNGs); `publish.sh` ran on a scratch bare remote (new and repeat run, bad slug rejected) and once for real to `visual-record` (slug `task-12-playwright-visual-record`); a trace zip lists `trace.trace`.
+- Flagged: the harness location (`platform/ui`) was never confirmed by the owner. `publish.sh` prints GitHub URLs only for a github.com remote.

@@ -7,5 +7,5 @@ Explain through visuals wherever a visual is clearer than prose. Prose carries o
 
 1. **Choose the kind of diagram by what it shows**: structure, flow, state or sequence. Use a mockup for anything the owner will see.
 2. **Write Mermaid in Markdown.**
-3. **A change whose behaviour is visible shows it before and after.** Until the Playwright record exists, take screenshots by hand.
+3. **A change whose behaviour is visible shows it before and after.** Capture them with the Playwright visual record (README, "Visual record"); the `pull-request` Skill says how they reach the description.
 4. **Write prose only** for the reasoning the visual cannot carry.

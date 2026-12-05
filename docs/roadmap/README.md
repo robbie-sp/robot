@@ -2,7 +2,7 @@
 
 ## Purpose and how to read this
 
-This folder is a **proposal**. It holds one brief per project, and this overview orders them. Together they take robot from today's state ([platform architecture §24](../../context/platform-architecture.md)) to the full target of the [specification](../../context/specification.md) and [architecture](../../context/platform-architecture.md): standards and Skills first, then Core and the Development app, the Linux and Android client, operations and learning, then migration of the existing domains.
+This folder is a **proposal**. It holds one brief per project, and this overview orders them. Together they take robot from today's state ([platform architecture §24](../../context/platform-architecture.md)) to the full target of the [specification](../../context/specification.md) and [architecture](../../context/platform-architecture.md): standards and Skills first, then Core and the Development app, the Linux and Android client, operations and learning, then migration of the existing domains, and last, isolating Sessions behind a model gateway.
 
 - Each brief states an outcome, scope, dependencies, PR-sized Tasks and a done-when ([`TEMPLATE.md`](TEMPLATE.md)). Briefs are high level and hold no implementation steps.
 - Nothing here is a commitment. The owner reorders, drops or defers anything, and the decisions that matter are collected [below](#decisions-for-the-owner).
@@ -14,7 +14,7 @@ This folder is a **proposal**. It holds one brief per project, and this overview
 | # | Project | Outcome in one line | Depends on | Phase and lane |
 |---|---|---|---|---|
 | 1 | [Standards and Skills foundation](standards-and-skills-foundation.md) | Sessions and owner work follow one written process; every PR is checked; UI changes carry screenshots. | Nothing | 0, Standards |
-| 2 | [Core completion](core-completion.md) | Gates bind: containerised Sessions behind a broker, Sources with trust, manifest-driven Steps, Triggers and state per app, a concurrency limit. | 1 (Task 4) | 1, Core |
+| 2 | [Core completion](core-completion.md) | Sessions behind a broker, Sources with trust, manifest-driven Steps, Triggers and state per app, a concurrency limit. | 1 (Task 4) | 1, Core |
 | 3 | [Development app to target state](development-app.md) | Every layer of the process (design to Project validate) with flags, stacked Tasks and an agent Manager. | 1; 2 for the **[Core]** Tasks | 1, Development |
 | 4 | [Operations](operations.md) | A dead or stuck platform is noticed, backups are off-site and proven, deploys are gated, `doctor` works. | 1 (Task 3); Platform Task 1 | 1, Operations |
 | 5 | [Client UI: PWA, A2UI Views and Linux desktop](client-ui-pwa-views-linux.md) | One installed PWA over the tailnet with push, fingerprint, rich Notes, A2UI Views and Session consoles. | 1 (Tasks 3, 12); 2 for Lane C | 2, UI |
@@ -22,10 +22,11 @@ This folder is a **proposal**. It holds one brief per project, and this overview
 | 7 | [Platform app and front door](platform-app-and-front-door.md) | Owner Notes are understood and routed by an agent; unclaimed items are triaged; one place raises Monitoring and Learnings Notes. | 2, 3 (Task 14), 4, 6 for some Tasks | 3, Platform |
 | 8 | [Client UI: Android](client-ui-android.md) | The PWA proven and laid out on a phone, with a recorded decision on a native shell. | 5 (Tasks 2–11); 2 for OAuth | 3, UI |
 | 9 | [Migrating existing robot domains](migrating-existing-domains.md) | Scheduler, kid-admin and fitness run as apps; Routines, orchestrator, messenger and Drive state are gone. | 2, 3 (Task 14), 4, 5 (Task 6), 6, 7 | 4, Migration |
+| 10 | [Session isolation: containers and model gateway](session-isolation.md) | Gates bind agents: each Session is isolated with network only to the broker and the gateway, and the shell holds no credentials. | 2 (Tasks 1–3), 3, 4 (Task 12) | 5, Core |
 
 [Agentic review](../projects/agentic-review/design.md) runs before project 3. It changes how Development reviews its work: lens subagents with refutation, a review ledger, Steer Notes, a review in the merge Note, and a deep review and refactor closing each Project. It is built outside Development as a stack of pull requests ([plan](../projects/agentic-review/plan.md)), and parts of project 3's Tasks 1, 3, 8 and 11 come from it.
 
-The order follows the goal. Operations sits in phase 1 and not later because backup and the deploy gate guard every project after it, and because migration cannot go live without them.
+The order follows the goal. Session isolation is last: until it lands, Sessions run on the host and the owner accepts that an agent's shell is not confined, and every earlier project holds the rules in [its brief's](session-isolation.md) first risk that keep the later move cheap. Operations sits in phase 1 and not later because backup and the deploy gate guard every project after it, and because migration cannot go live without them.
 
 ## Dependency graph
 
@@ -42,6 +43,7 @@ flowchart LR
   F["7 Platform app and front door"]
   A["8 Client UI: Android"]
   M["9 Migrating domains"]
+  I["10 Session isolation"]
 
   S --> C
   S --> D
@@ -66,6 +68,10 @@ flowchart LR
   K -.-> F
   K --> M
   F --> M
+  C --> I
+  D --> I
+  O -.-> I
+  K -.-> I
 ```
 
 Task-level hard edges:
@@ -76,7 +82,8 @@ Task-level hard edges:
 | Core 1 | Development 11 | Development wires Skills into Sessions and cuts the prompts (Standards 11 moved here). |
 | Core 7 (manifest-driven Steps) | Development 6 | Core runs the sequence the manifest declares. |
 | Core 8 (Triggers as data) | Development 10, Platform 4, Knowledge 13, Migration 3 | Manager, front-door, Learnings and the migrated morning-brief Triggers are rows. |
-| Core 5 (container) | Knowledge 10 | Scoped read-only mounts. |
+| Core 1–3 (profile, broker, trust tracking) | Session isolation 3 | The isolated Session mounts the profile, and the broker is its only route out. |
+| Operations 12 (deploy gate) | Session isolation 3, 4 | Both change how every Step runs. |
 | Core 3 and 10 → Core 11 | Migration 5 | Kid-admin reads untrusted mail through the reaction check. |
 | Core 14 (state files) | Migration 3 | Each app's State is `state/<app>.db`. |
 | Standards 12 (minimal Playwright harness) | PWA 1 | PWA extends the harness. |
@@ -101,7 +108,7 @@ Task-level hard edges:
 Two constraints bind, and both are working assumptions for the owner to correct.
 
 - **Owner review.** Every platform PR is always-ask (Invariant 2), so review time is the real limit. Assumption: **at most two projects in build at once, and at most one of them touching `platform/core/` heavily.** A project's own lanes are serialised by the review rate, not by file conflicts.
-- **rob-mini.** Sessions run on the host until Core Task 9 sets a limit. Sessions, Podman, CI and Playwright share the one machine. Assumption: **two Sessions at a time until Core Task 9, and the limit then set from measured load**, with owner-initiated work first.
+- **rob-mini.** Sessions run on the host until Core Task 9 sets a limit. Sessions, CI and Playwright share the one machine, and later Session isolation's containers or sandboxes. Assumption: **two Sessions at a time until Core Task 9, and the limit then set from measured load**, with owner-initiated work first.
 
 Phases are sequence, not calendar. Within a phase, "lane" means work that can proceed together if capacity allows.
 
@@ -112,6 +119,7 @@ Phases are sequence, not calendar. Within a phase, "lane" means work that can pr
 | 2 | **PWA** Lanes A and B start once its harness lands; Lane C waits for Core's Session Tasks. **Knowledge**: Lane A, then B (documents first), then C. | PWA and Knowledge touch different code, so they pair. |
 | 3 | **Platform app** (agent Tasks wait for Core 8; Tasks 1–2 go in phase 1). **Android** (follows PWA 2, 5, 6; design Tasks start any time). | Android needs owner time on a real device, which is a cost in itself. |
 | 4 | **Migration**: design and harness (Tasks 1–2) can start early because they only read Drive. The pilot waits for the Core, Operations, Knowledge and push Tasks above. | Kid-admin and fitness can then run as separate lanes after the scheduler. |
+| 5 | **Session isolation**: the spike (Task 1) can run at any time; the rest follows every project above. | It touches `platform/core/` and how every Step runs, so it builds alone. |
 
 ## Milestones
 
@@ -119,12 +127,12 @@ Phases are sequence, not calendar. Within a phase, "lane" means work that can pr
 |---|---|---|---|
 | 1 | Process | Standards done. | Development runs from Step Skills behind a PR gate that blocks on failing checks, and UI PRs carry before and after screenshots. |
 | 2 | Safe to leave alone | Operations Tasks 7–10 (with 1–3). | A dead or stuck platform emails the owner, a daily liveness Note arrives and a restore has been proven. |
-| 3 | Gates bind | Core Lane A done (Tasks 1–6). | Agent Sessions run in containers; the shell holds no credentials and everything goes through the broker. |
-| 4 | Full Development process | Development Tasks 1–7. | Design, plan, execute and validate at every layer, flags become Notes, and a Project cannot validate with a flag open. |
-| 5 | Phone and desktop | PWA Tasks 2, 5, 6; then Android done. | The installed PWA with push and fingerprint, then the phone checked on a real device. |
-| 6 | It learns | Knowledge Lane A, then Task 13 onwards. | Gates ratchet from eval cases; Learnings proposes cases, Knowledge changes and Skill changes. |
-| 7 | One door | Platform Task 7. | Owner Notes are understood and routed, with a reply saying where they went. |
-| 8 | Domains moved | Migration Task 11. | The Routines are gone and scheduler, kid-admin and fitness are Notes from Triggers in Core. |
+| 3 | Full Development process | Development Tasks 1–7. | Design, plan, execute and validate at every layer, flags become Notes, and a Project cannot validate with a flag open. |
+| 4 | Phone and desktop | PWA Tasks 2, 5, 6; then Android done. | The installed PWA with push and fingerprint, then the phone checked on a real device. |
+| 5 | It learns | Knowledge Lane A, then Task 13 onwards. | Gates ratchet from eval cases; Learnings proposes cases, Knowledge changes and Skill changes. |
+| 6 | One door | Platform Task 7. | Owner Notes are understood and routed, with a reply saying where they went. |
+| 7 | Domains moved | Migration Task 11. | The Routines are gone and scheduler, kid-admin and fitness are Notes from Triggers in Core. |
+| 8 | Gates bind | Session isolation done. | Agent Sessions run isolated; the shell holds no credentials and everything goes through the broker and the gateway. |
 
 ## Context documents to update
 
@@ -133,7 +141,7 @@ Each project's **last Task updates its rows**, so the context update is part of 
 | Project | Documents and sections that change when it lands |
 |---|---|
 | 1 Standards | `AGENTS.md` and the root `README.md` (check and layout); §13's link to `design/desktop-ui.md`; Development [implementation-decisions](../../context/development/implementation-decisions.md) §1–5 (record what was built). |
-| 2 Core | §24: delete the Session, broker, gateway, Sources, trust, state-file, manifest-Step, Trigger, standalone-Task and concurrency items. §23: concurrency and per-app files answered. §8, §9, §10, §14, §20 (what is no longer deferred). |
+| 2 Core | §24: delete the broker, Sources, trust, state-file, manifest-Step, Trigger, standalone-Task and concurrency items. §23: concurrency and per-app files answered. §8, §9, §14, §20 (what is no longer deferred). |
 | 3 Development | Development [architecture](../../context/development/architecture.md) §2, §3, §6, §7, §10 (the branch-per-Project question answered); §24 "Development short of its architecture", manifest-Step and `apps/` merge items; the specification's wording on Tasks without Projects and standalone Tasks. |
 | 4 Operations | §14, §15, §17, §18; §24 banner, deploy, backups and "not yet built" Monitoring items; the specification's open questions on cost. |
 | 5 PWA | §13 and the gaps against `design/desktop-ui.html`; §24 "A localhost client" and the client items; §12 (Notes, Views); `design/desktop-ui.md`. |
@@ -141,10 +149,11 @@ Each project's **last Task updates its rows**, so the context update is part of 
 | 7 Platform | §7, §12, §15, §23 (one matter versus several Notes), §24 front-door item; every reference to `apps/noticeboard/`. |
 | 8 Android | §13 and §23 (PWA limits); the native-shell decision record; `design/desktop-ui.md` phone section. |
 | 9 Migration | `robot/ARCHITECTURE.md` (replaced by a pointer); `AGENTS.md` layout and README; every mention of the orchestrator, `r-messenger`, Routines and Drive state; the specification if the domain-request vocabulary needs wording. |
+| 10 Session isolation | §10 (what Task 1 decides); §24 "Sessions on the host" and gateway items; §20 seams that name the container. |
 
 ## Reconciliations made in the briefs
 
-The nine briefs were read against each other. Each change below is one edit, keeping Task numbers stable.
+The briefs were read against each other. Each change below is one edit, keeping Task numbers stable.
 
 | Matter | Resolution |
 |---|---|
@@ -157,18 +166,19 @@ The nine briefs were read against each other. Each change below is one edit, kee
 | Operations' lane counts did not match its Task lanes. | Deploy and recovery lane corrected to Tasks 9–12. |
 | Invariant 2's reach is needed by Development 12, Knowledge, Platform and Core. | Recorded once, as Decision 1 below; Development and Knowledge link here. |
 | Platform depends on Development; Operations says it needs nothing from it. | Not a conflict: Platform needs Development Task 14, Operations does not. Both stated. |
+| Containers and the model gateway (Core 4–6) blocked Knowledge 10, Migration and the Ledger's source, though none needs isolation to work. | They form Session isolation, the last project. Core 4–6 are marked moved; Knowledge, Operations and Migration proceed on the host path. |
 
 Other Task-number citations (Migration's many, Platform's, Android's) were checked against their targets and were correct.
 
 ## Cross-cutting risks
 
 - **Owner review capacity** is the limit. Always-ask platform PRs make each project owner-review bound. Mitigation: the two-project assumption above, and small PRs.
-- **rob-mini load.** Sessions, Podman, CI and Playwright share one host. Mitigation: Core Task 9 early in Lane B, and CI on GitHub unless the check needs the host (Decision 2).
+- **rob-mini load.** Sessions, CI and Playwright share one host, and later isolated Sessions. Mitigation: Core Task 9 early in Lane B, and CI on GitHub unless the check needs the host (Decision 2).
 - **Core is the hub.** A slip there stalls Development 6 and 11, Platform, Knowledge and Migration. Each brief names a fallback: Development proceeds without its **[Core]** Tasks, Knowledge uses code Triggers and `core.db`, Migration ships scheduler with a Tool-server read.
-- **Podman is unproven** on rob-mini. Core Task 5 is a spike behind a setting; the host path stays until Task 6's trial passes.
-- **Deploy without a test gate** until Operations 12. Core Tasks 5, 6 and 14 should wait for a pre-flight or add one.
+- **Agents' shells are unconfined** until Session isolation, the last project. Gates bind the Manager and the broker only, and host dependencies pile up for its cut-over. Mitigation: the rules in [Session isolation's](session-isolation.md) first risk, held by every project before it.
+- **Deploy without a test gate** until Operations 12. Core Task 14 should wait for a pre-flight or add one.
 - **Review trial times for migration.** Two weeks for the scheduler pushes the final milestone out regardless of build speed.
-- **Accumulated decisions.** Twelve decisions, below, block work if left late. Each has a proposed answer and the Task that needs it first.
+- **Accumulated decisions.** Thirteen decisions, below, block work if left late. Each has a proposed answer and the Task that needs it first.
 - **Personal data.** Knowledge holds personal pages and the backup holds secrets. The key must live off the host, and each manifest's Knowledge scope needs review.
 - **Unofficial APIs** (Hevy, Garmin) and a young A2UI and pi 0.x can change underneath. Each is kept behind one seam (Tool server, renderer, one settings file).
 - **Drift.** Skills written before their Steps exist (`project-design`, `task-design`) may drift. Mitigation: owner use at once, and Development may revise.
@@ -182,7 +192,7 @@ Ordered by when each is first needed. Each has a proposed answer. Briefs link to
 | 1 | Invariant 2's reach: is the `apps/` pin narrow (manifest Policy, capabilities, Manager only) or does it cover Skills and prompts? | Narrow, so Skill and prompt changes can ratchet. Decide before Core's phase starts; it also constrains Platform 4 and 9 and Knowledge 16. | [Development 12](development-app.md) |
 | 2 | CI host, and Playwright's home. | GitHub Actions, unless Core's tests need the host. Playwright under `platform/ui`. | [Standards 3 and 12](standards-and-skills-foundation.md) |
 | 3 | The `AGENTS.md` and `CLAUDE.md` symlink. | Keep the symlink until the Routines are retired. | [Standards 1](standards-and-skills-foundation.md) |
-| 4 | Concurrency limit and priority, and Podman. | Owner-initiated first, then oldest Ready; limit from measured load, starting at two; Podman after a spike. | [Core 9, 5](core-completion.md) |
+| 4 | Concurrency limit and priority. | Owner-initiated first, then oldest Ready; limit from measured load, starting at two. | [Core 9](core-completion.md) |
 | 5 | Atomicity across per-app state files. | History and Facts stay in `core.db`; app projections rebuild from the log on mismatch. | [Core 14](core-completion.md) |
 | 6 | Off-site store, backup key location and the check-in service. | An encrypted private remote, the key stored off the host, healthchecks.io or similar to an email that reaches the owner. | [Operations 7, 10](operations.md) |
 | 7 | Branch per Project. | Defer until Task-by-Task review is shown to be the bottleneck. | [Development 13](development-app.md) |
@@ -191,5 +201,6 @@ Ordered by when each is first needed. Each has a proposed answer. Briefs link to
 | 10 | Migration: whether it waits for Android, trial lengths, Telegram and WhatsApp removal, and the Hevy and Garmin APIs. | Do not wait; two weeks for the scheduler and one Sunday cycle for fitness; drop Telegram and delete WhatsApp; keep the APIs behind Tool servers. | [Migration 4, 9, 11](migrating-existing-domains.md) |
 | 11 | Where Knowledge's checkout lives and its remote. | A directory outside the worktrees owned by Core's user, with a private remote. | [Knowledge 8](knowledge-evals-ratchet-learnings.md) |
 | 12 | Review and rob-mini capacity assumptions above. | Two projects at once, one in `platform/core/`. | Phase 1 |
+| 13 | How Sessions are isolated, and how model calls authenticate. | Decide from the spike. Credential: an API key, or a long-lived subscription token swapped by the gateway; not a gateway that refreshes pi's login. | [Session isolation 1](session-isolation.md) |
 
 The question of who creates `apps/platform/` is decided in the briefs (Platform Task 1 first), not left to the owner. Each brief's *Risks and open questions* holds the rest, linked from here by project and not repeated.

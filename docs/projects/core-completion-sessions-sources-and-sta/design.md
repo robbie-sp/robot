@@ -712,3 +712,126 @@ As planned, with these small differences:
 - The level tests are in `tests/broker/test_session_trust.py` (a second `test_trust.py` clashes with `tests/policy/test_trust.py`), and the shared item helper is `tests/broker_support.py`.
 - `core/broker/trust.py` also holds `level_of`, which maps a missing or invalid level to Unknown for `read_history`.
 - Three tests that compared a carried Request's payload exactly (`tests/inbox/test_inbox.py`, `apps/development/tests/manager/test_mgr_notes.py`) now expect `source_trust: None`.
+
+
+## Task 8: Model gateway
+
+### Design
+
+**Goal.** A Session reaches the model provider only through a gateway in Core, which holds the credential and records what each call used against the Session. This is roadmap Task 4. It precedes the network lock: the container (Task 13) will let a Session reach only the broker and this gateway. For the platform owner now; the Ledger and Monitoring read what it records later.
+
+**Must be true when done**
+- With `gateway_enabled` on, a Session's pi sends its model calls to the gateway and holds no provider credential: its environment and agent directory contain only a per-Session token that works nowhere else.
+- Every call that returns usage leaves a `ModelUsed` Fact with the Session, model, token counts and cost, and the Session's totals are readable from its row.
+- The token identifies the Session. It is made when the Session starts and dies when it ends; an unknown or ended token is refused with 401 before anything is forwarded.
+- Replies stream through unchanged, and recording never delays or breaks a reply.
+- With `gateway_enabled` off (the default), Core and the host Session path behave exactly as before.
+
+**Constraints.** Core names no app or Step kind (`test_core_is_domain_free`). The credential never reaches a Fact, log line, artifact or Session file. The gateway writes no table itself; a handler does, as for the broker. Tiers and ceilings stay deferred (§20).
+
+**Current state.** pi runs on the host with the owner's own `~/.pi/agent` login (an Anthropic OAuth login), so every Session holds the credential. pi's own `get_session_stats` gives tokens and cost, read once at the end and written to `SessionRow.tokens` and `cost_usd` by `SessionEnded`. Nothing is recorded during a Session or for a Session that dies.
+
+**The result**
+
+```mermaid
+flowchart LR
+  pi["pi in Session<br/>key = Session token"] -- "POST /v1/messages (SSE)" --> G["Gateway<br/>127.0.0.1:8766"]
+  G -- "token to Session" --> T["token table (memory)"]
+  G -- "real key added" --> A["Anthropic API"]
+  A -- "stream" --> G -- "same bytes" --> pi
+  G -. "usage seen in the stream" .-> R["Router: ModelUsageRecordRequested<br/>principal core:gateway"] --> F[("ModelUsed Fact<br/>+ Session totals")]
+```
+
+```mermaid
+sequenceDiagram
+  participant S as pi
+  participant G as Gateway
+  participant P as Provider
+  participant H as Router + History
+  S->>G: POST /v1/messages (x-api-key: token)
+  G->>G: token -> Session, or 401
+  G->>P: same body, real key
+  P-->>G: SSE: message_start (input tokens) ... message_delta (output tokens)
+  G-->>S: same bytes, as they arrive
+  G->>H: ModelUsageRecordRequested (after the stream ends)
+```
+
+What is new: a `core/gateway/` package (token table, proxy app, usage reader, pricing, Request and Fact, handler), a `SessionRow` projection of the totals, three `Config` fields, and a runner hook that gives pi its token and agent directory. What stays: the broker, the router, Policy and the host Session path with the flag off.
+
+**Key interfaces**
+
+```python
+# core/gateway/
+class Gateway:
+    def issue(self, session_id: int) -> str      # a new random token for the Session
+    def revoke(self, session_id: int) -> None
+    def app(self) -> Starlette                   # the proxy; one route, POST /v1/messages
+    async def run(self) -> None                  # serves app() with uvicorn on gateway_port
+
+# Request and Fact (core/gateway/facts.py)
+ModelUsageRecordRequested(session_id, model, input_tokens, output_tokens,
+                          cache_read_tokens, cache_write_tokens, complete: bool)
+ModelUsed(session_id, model, input_tokens, output_tokens, cache_read_tokens,
+          cache_write_tokens, cost_usd: float | None, complete: bool)
+
+# Config
+gateway_enabled: bool = False
+gateway_port: int = 8766
+gateway_credential_file: ExpandedPath | None   # the provider key, read at each call
+```
+
+`SessionRow` gains `model_calls`, `model_tokens` (all four counts added) and `model_cost_usd`, filled by the `ModelUsed` projector. Prices are a small table in `core/gateway/pricing.py` (USD per million tokens by model id and kind of token), with `Config.gateway_prices` overriding it. A model not in the table gets `cost_usd` None, never zero.
+
+**Decisions**
+
+**Anthropic's Messages API only, as a pass-through proxy.** The owner's default provider is Anthropic and the architecture says the gateway "forwards to the provider with the key added and streams the reply back". Rejected: translating between providers, which is the tiers work that is deferred. The proxy forwards the path, body and the headers pi needs, replaces the key and nothing else, and does not parse the request. A second provider is a second route later.
+
+**Identity is a per-Session bearer token, not a socket.** Unlike the broker, the gateway must be reachable by pi as a URL: pi's `baseUrl` takes HTTP, and the container's network permits one host and port. The token is random, held in Core's memory only, sent by pi as its API key, and stands for no credential. If it leaks it is useful only until the Session ends, and only to spend that Session's own budget through the gateway. Rejected: a Unix socket (pi cannot dial one for `baseUrl`), and one shared key (no per-Session record).
+
+**pi is pointed at the gateway with a per-Session agent directory.** When on, the runner writes `<workdir>/../pi-agent/models.json` with `providers.anthropic.baseUrl = http://127.0.0.1:<port>` and `apiKey = "$ROBOT_MODEL_TOKEN"`, and sets `PI_CODING_AGENT_DIR` and `ROBOT_MODEL_TOKEN` in the Session's env. A fresh directory has no `auth.json`, so the owner's OAuth login is not in reach; pi uses `models.json` only when nothing is stored. The agent directory is the only pi setting changed; `pi_args` and the model are untouched. Rejected: environment variables alone, because pi reads a base URL from configuration only.
+
+**The credential is a provider API key in a file Core reads per call.** `gateway_credential_file` (mode 0600, checked at start; Core refuses to enable the gateway otherwise). Reading it each call means rotating the key needs no restart. Flagged: the owner's current login is a subscription OAuth login whose tokens refresh. The gateway does not refresh them; it needs a real API key, which also makes the recorded cost real money instead of notional. Without the file, enabling the gateway fails at start, loudly.
+
+**Usage is recorded as a Request after the stream ends, from a principal `core:gateway`.** The architecture has every instruction on the route. Authorisation (a valid token) happens in the adapter before forwarding. Recording then goes through `Router.submit`, so the handler writes the Fact and the projection in one transaction, and History is the record. Rejected: one Request before the call and one after, which doubles the Facts for no decision that Policy could make here. A `core:gateway` entry in `SCOPE` allows exactly `ModelUsageRecordRequested`.
+
+**The usage reader watches the stream and does not buffer it.** For Anthropic's SSE the reader takes the model and input and cache counts from `message_start` and the final output count from `message_delta`, as bytes pass. Bytes go to pi first. A non-streaming reply is a single JSON body with a `usage` object, read the same way. If the stream breaks, or pi disconnects midway, what was seen is recorded with `complete` false. A reply with no usage records nothing.
+
+**Revocation is by the runner when the Session ends, and by restart.** Tokens live in memory, so a Core restart kills them and `SessionRunner.recover` ends the Sessions anyway. In-flight streams of an ended Session are cancelled.
+
+**pi's end-of-Session stats stay as they are.** `SessionRow.tokens` and `cost_usd` keep pi's numbers for the host path. The gateway's totals are separate columns until the cut-over (Task 14), when the host path goes and one pair can be dropped. Rejected: overwriting one with the other now, which would make a Session's numbers change meaning depending on the flag.
+
+**Failure and edge behaviour**
+- No or unknown token: 401 in the provider's error shape; nothing forwarded, nothing recorded.
+- Provider unreachable: 502 to pi, nothing recorded. A provider error status passes through unchanged, with its body; no usage means no Fact.
+- Credential file missing, unreadable or empty at call time: 503 and a logged error; the key is never in the message.
+- Recording fails (the handler raises): logged, the reply is unaffected, and the call's usage is lost. The failure is visible in the log only; accepted until Monitoring exists.
+- Request bodies over 32 MiB are refused with 413 (pi sends whole conversations, some with images).
+- The gateway binds `127.0.0.1` only. The container Task decides how a container reaches it.
+- The Session's own `session_id` comes from the token; a body or header cannot name another.
+
+**Out of scope.** Model tiers per task type, per-Session cost ceilings, rate limiting, a second provider, refreshing OAuth, the Ledger and any cost view, making the gateway mandatory and removing pi's own credential from the host path (Task 14), and the container's network rule (Task 13).
+
+**Open questions, assumed.** (1) The owner provides an Anthropic API key at `gateway_credential_file`; if only the subscription login is available, this Task still builds but cannot be enabled. (2) Port 8766. (3) `httpx` becomes a runtime dependency of Core for the streaming forward; it is the one new dependency. (4) Prices in `pricing.py` are the published per-million rates, filled in by the execute step from Anthropic's pricing page and checked by the owner.
+
+### Plan
+
+Each step is test first, in `tests/gateway/`, and depends only on earlier ones. A fake provider (a small local Starlette app serving canned SSE and JSON, started by the test fixture) stands in for Anthropic, so no test reaches the network.
+
+1. **Read first, change nothing.** `core/broker/{facts,handlers,__init__,server}.py` (the pattern for a Request, handler and `register`), `core/policy/scope.py`, `core/work/sessions/{runner,models,facts}.py`, `core/wiring.py` (the `run_core` loops, `Core`), `core/config.py`, `tests/fakes/fake_pi.py` and `tests/broker/test_runner_integration.py`. Confirm `Router.submit` accepts a `core:*` principal with no app or Task (Core's own principals already do), and that `httpx` is installed in the dev environment; if not, note it in the As built.
+2. **Config.** Add `gateway_enabled`, `gateway_port`, `gateway_credential_file`, `gateway_prices` to `Config`. Test in `tests/test_config.py`: defaults, and `extra="forbid"` still holds. Add `httpx` to `platform/pyproject.toml`.
+3. **Usage and price.** `core/gateway/usage.py`: a `UsageReader` fed bytes, returning model, the four counts and whether it saw an end; handles SSE split across chunks, a JSON body, and garbage. `core/gateway/pricing.py`: `cost_usd(model, counts, overrides)` returning None for an unknown model. Tests: a canned Anthropic stream read whole and one byte at a time give the same counts; a stream cut before `message_delta` gives the partial counts and `complete` false; a non-streaming body; garbage gives nothing and no exception; cost is computed per kind of token, an override wins, and an unknown model is None.
+4. **Request, Fact, handler, scope, projection.** `core/gateway/facts.py`, `handlers.py` (compute cost, append `ModelUsed`), `register(router)`; the `ModelUsed` projector adds to the new `SessionRow` columns, with an Alembic migration in `platform/migrations`. In `core/policy/scope.py`, allow `core:gateway` exactly `ModelUsageRecordRequested`. Tests on an in-memory database: submitting the Request as `core:gateway` appends `ModelUsed` and raises the totals; two calls add; a Session principal and the owner are denied the Request; `assert_complete` passes; a null cost leaves `model_cost_usd` unchanged rather than adding zero.
+5. **Token table.** `Gateway.issue`, `revoke`, `lookup`. Tests: tokens are unique and long enough (at least 32 bytes of randomness), a revoked token and a never-issued token look up as None, and issuing twice for one Session gives the second token and keeps the first valid until revoke.
+6. **The proxy.** `Gateway.app()`: validate the token, read the credential file, forward with `httpx` as a stream, copy status, content type and body chunks through, feed a `UsageReader`, then submit the Request with `Router.submit` in a thread after the stream ends (also on error, cancellation or disconnect, in a `finally`). Tests with the fake provider and `httpx`'s ASGI transport:
+   - a good token streams the provider's bytes unchanged, the provider got the real key and not the token, and `ModelUsed` is recorded for that Session;
+   - no token, a wrong token and a revoked token each get 401, and the provider received nothing;
+   - a provider 429 or 500 is passed through, with no Fact;
+   - a stream the provider cuts leaves `ModelUsed` with `complete` false;
+   - a client that disconnects midway leaves a partial record;
+   - a missing credential file gives 503, and the key text appears in no response, log record or Fact;
+   - a handler that raises does not alter the reply and is logged;
+   - a body over the limit gets 413.
+7. **Serve it.** `Gateway.run()` runs uvicorn on `127.0.0.1:gateway_port`. In `core/wiring.py`, build the gateway when `gateway_enabled`, check the credential file exists with mode 0600 (refusing to start otherwise), add its `run()` to the loops as the broker's is, and pass it to the runner. Tests in `tests/test_wiring.py`: off by default means no gateway and no loop; on with a missing or group-readable credential file fails at start with a clear message; on with a good file adds the loop.
+8. **Runner hook.** When a gateway is present, after `SessionStarted` the runner calls `issue`, writes the per-Session agent directory (`models.json` as in Design; mode 0700 directory, 0600 file), and adds `PI_CODING_AGENT_DIR` and `ROBOT_MODEL_TOKEN` to the env, beside the broker's hook; `revoke` runs in the same `finally` that closes the broker socket. A failed set-up is logged and the Step fails: unlike the broker, a Session without the gateway would run on the owner's login, which is what this Task prevents. Extend `tests/fakes/fake_pi.py` with a mode that, with a script, reads the agent directory's `models.json` and makes one streaming call to its `baseUrl` with the token, against a real gateway on an ephemeral port and the fake provider. Tests in `test_runner_integration.py`: with the flag on, the Session's env has the token and agent directory but no provider key and no owner `auth.json` path, the call leaves `ModelUsed` and totals on the Session row, and after the Session ends the token is refused; with the flag off, the env is exactly as before; a failed agent-directory write fails the Step.
+9. **Docs.** In `context/platform-architecture.md` §24, narrow the "model gateway" line: it exists behind a flag for Anthropic, records usage per Session, and is not yet mandatory (Task 14) or locked to the network (Task 13); tiers and ceilings remain §20 deferred. In `README.md` (platform setup), add three lines on the credential file and flag. Apply `document-standards`.
+10. **Verify.** Run `platform/check` with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset. Check each "Must be true" bullet against a test: no credential in the Session (step 8), a Fact per call with totals (steps 4 and 6), token life and 401 (steps 5, 6 and 8), unchanged bytes and recording failure harmless (step 6), default unchanged (steps 7 and 8 with the flag off, and the existing suite including `test_core_is_domain_free` passing unmodified).

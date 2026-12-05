@@ -688,7 +688,7 @@ def note_read(db, session, item_id, level) -> None                 # appends the
 
 **Out of scope.** The threshold comparison, the held Request and its Note (Task 11); counting items in Step input, or items read through the not-yet-existing `github` and sweep Tools (the call to `note_read` is what they will use, Tasks 11 and 14); trust of other Facts; any change to Sources, Policy's decision or the originator list.
 
-**Flagged.** The Manager hands a Session items in its Step input, for example review comments from GitHub, and the broker cannot see them. Until Task 14 routes that reading through a Tool, a Development Session's stamp understates what it has seen. This is acceptable only because nothing decides on the stamp until Task 11; Task 11 must not turn the check on for an app before its Sessions' reading goes through the broker. I have left a line for this in the architecture's §24.
+**Flagged.** The Manager hands a Session items in its Step input, for example review comments from GitHub, and the broker cannot see them. Until Task 14 routes that reading through a Tool, a Development Session's stamp understates what it has seen. This is acceptable only because nothing decides on the stamp until Task 11; Task 11 must not turn the check on for an app before its Sessions' reading goes through the broker. The plan's docs step records it in the architecture's §24.
 
 **Open questions, assumed.** (1) `SessionTrustLowered` holds one item per Fact: the item that lowered it, not every item read. (2) `source_trust` is on the base `Request`, not only on the three Tools' Requests, so Task 11 needs no second change. (3) Nothing read means Internal.
 

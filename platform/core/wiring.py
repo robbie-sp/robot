@@ -11,6 +11,7 @@ from fastapi import FastAPI  # noqa: TC002 (the dataclass field type)
 from sqlalchemy import event
 
 from core import broker as broker_package
+from core import gateway as gateway_package
 from core import inbox, sources, work
 from core.broker import Broker
 from core.client import restart
@@ -18,6 +19,7 @@ from core.client.app import create_app
 from core.client.facts import CoreRestartFailed
 from core.client.requests import CoreRestartRequested
 from core.db import make_engine, migrate
+from core.gateway import Gateway, check_credential_file
 from core.history import Bus, FactContext, SubscriberRunner, append, skip
 from core.notifier import Notifier
 from core.policy import Policy, seed_owner
@@ -136,6 +138,7 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
     work.register(router, apps)
     github_tool.register(router, github, config.merge_method, config.core_repo)
     broker_package.register(router, config.runtime_dir)
+    gateway_package.register(router, config.gateway_prices)
     register_triggers(router, apps)
     register_route(router)
 
@@ -182,6 +185,7 @@ class Core:
     notifier: Notifier
     app: FastAPI
     broker: Broker | None = None
+    gateway: Gateway | None = None
 
 
 def build_core(config: Config, github: GitHubTool | None = None) -> Core:
@@ -206,6 +210,10 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
     skip.register(services.router, subscribers)
     services.router.assert_complete()
     session_broker = Broker(services) if config.broker_enabled else None
+    gateway = None
+    if config.gateway_enabled:
+        check_credential_file(config.gateway_credential_file)
+        gateway = Gateway(services)
     return Core(
         services=services,
         subscribers=subscribers,
@@ -216,6 +224,7 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
                 for name, installed in services.apps.items()
             },
             session_broker,
+            gateway,
         ),
         sweeps=SweepSchedule(
             services.engine,
@@ -229,6 +238,7 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
         notifier=notifier,
         app=create_app(services, notifier, subscribers.stopped),
         broker=session_broker,
+        gateway=gateway,
     )
 
 
@@ -278,6 +288,8 @@ async def run_core(core: Core) -> None:
         ]
         if core.broker is not None:
             loops.append(group.create_task(core.broker.run()))
+        if core.gateway is not None:
+            loops.append(group.create_task(core.gateway.run()))
         await server.serve()
         for loop in loops:
             loop.cancel()

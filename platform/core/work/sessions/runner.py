@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 from uuid import uuid4
@@ -18,7 +19,7 @@ from core.work.sessions.facts import (
     SessionInterrupted,
     SessionStarted,
 )
-from core.work.sessions.harness import run_pi
+from core.work.sessions.harness import HarnessResult, run_pi
 from core.work.sessions.models import SessionRow
 from core.work.steps.facts import StepActivated, StepDone, StepFailed, StepInterrupted
 from core.work.steps.models import StepRow
@@ -30,9 +31,9 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from core.broker import Broker
+    from core.gateway import Gateway
     from core.services import Services
     from core.work.sessions.app import SessionApp, SessionSpec
-    from core.work.sessions.harness import HarnessResult
 
 
 logger = logging.getLogger(__name__)
@@ -46,9 +47,24 @@ def _serial_key(step: StepRow) -> tuple[str, int]:
     return ("task", cast("int", step.task_id))
 
 
+def _failed_result(error: str) -> HarnessResult:
+    """Return the result of a Session that never ran pi, failed with `error`."""
+    return HarnessResult(
+        settled=False,
+        aborted=False,
+        timed_out=False,
+        exit_code=None,
+        tokens=None,
+        cost_usd=None,
+        error=error,
+    )
+
+
 class SessionRunner:
     """Runs a Session for each startable Step and records how each one ended.
 
+    With a `gateway`, each Session's pi calls the model through it; a Session whose
+    gateway set-up fails fails its Step rather than run on the owner's login.
     `apps` holds each app's `SessionApp`, keyed by the app's name (`StepRow.app`).
     An app's `prepare_workdir`, `spec` or `parse_outcome` that raises fails the
     Step: `WorkdirFailed` and `OutcomeInvalid` are the documented ways to, and
@@ -60,10 +76,12 @@ class SessionRunner:
         services: Services,
         apps: dict[str, SessionApp],
         broker: Broker | None = None,
+        gateway: Gateway | None = None,
     ) -> None:
         self._services = services
         self._apps = apps
         self._broker = broker
+        self._gateway = gateway
 
     def startable(self, db: Session) -> list[StepRow]:
         """Pending Steps to start now, oldest first; none while a restart drains.
@@ -160,6 +178,28 @@ class SessionRunner:
             return
         session_id, spec, artifacts_dir, outcome_path = started
         spec = await self._with_broker(session_id, spec)
+        if self._gateway is not None:
+            try:
+                spec = await asyncio.to_thread(
+                    self._with_gateway, session_id, spec, artifacts_dir
+                )
+            except Exception as exc:
+                logger.exception(
+                    "setting up the gateway for Session %s failed", session_id
+                )
+                self._gateway.revoke(session_id)
+                if self._broker is not None:
+                    await self._broker.close(session_id)
+                await asyncio.to_thread(
+                    self._finish_in_transaction,
+                    step.id,
+                    session_id,
+                    _failed_result(
+                        f"gateway set-up failed: {type(exc).__name__}: {exc}"
+                    ),
+                    outcome_path,
+                )
+                return
         sessions.create_task(
             self._session(step.id, session_id, spec, artifacts_dir, outcome_path)
         )
@@ -179,6 +219,43 @@ class SessionRunner:
             )
             return spec
         return replace(spec, env=spec.env | {"ROBOT_BROKER_SOCKET": str(path)})
+
+    def _with_gateway(
+        self, session_id: int, spec: SessionSpec, artifacts_dir: Path
+    ) -> SessionSpec:
+        """Give pi the gateway's address and the Session's token, and no other login.
+
+        pi gets its own agent directory, which has no `auth.json`, so the owner's
+        login is out of reach, and a `models.json` that points `anthropic` at the
+        gateway with the token as its key. Raises when the directory cannot be made.
+        """
+        assert self._gateway is not None  # noqa: S101 (only called with a gateway)
+        token = self._gateway.issue(session_id)
+        agent_dir = artifacts_dir / "pi-agent"
+        agent_dir.mkdir(mode=0o700)
+        models = {
+            "providers": {
+                "anthropic": {
+                    "baseUrl": f"http://127.0.0.1:{self._services.config.gateway_port}",
+                    "apiKey": "$ROBOT_MODEL_TOKEN",
+                }
+            }
+        }
+        fd = os.open(
+            agent_dir / "models.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
+        )
+        with os.fdopen(fd, "w") as f:
+            json.dump(models, f)
+        return replace(
+            spec,
+            env=spec.env
+            | {
+                "PI_CODING_AGENT_DIR": str(agent_dir),
+                "ROBOT_MODEL_TOKEN": token,
+                "ANTHROPIC_API_KEY": token,
+                "ANTHROPIC_OAUTH_TOKEN": token,
+            },
+        )
 
     def _record_start(
         self, step_id: int, workdir: Path
@@ -272,6 +349,8 @@ class SessionRunner:
                 config,
             )
         finally:
+            if self._gateway is not None:
+                self._gateway.revoke(session_id)
             if self._broker is not None:
                 await self._broker.close(session_id)
         await asyncio.to_thread(

@@ -9,6 +9,7 @@ from sqlalchemy import select
 from core.client import restart
 from core.client.requests import CoreRestartRequested
 from core.config import Config
+from core.gateway import GatewayNotConfiguredError
 from core.history import FactContext, FactRow
 from core.policy import OriginatorRow
 from core.registry import AppRow
@@ -201,3 +202,46 @@ async def test_once_serving_records_the_rollback_even_when_last_good_fails(
     assert restart_failures(core.services) == [ROLLED_BACK_ERROR]
     assert not (runtime / "last-good.json").exists()
     assert "recording last-good.json failed" in caplog.text
+
+
+def gateway_config(tmp_path, credential_file, **extra):
+    return Config(
+        runtime_dir=tmp_path / "runtime",
+        apps={"development": {"repos": [REPO]}},
+        gateway_enabled=True,
+        gateway_credential_file=credential_file,
+        **extra,
+    )
+
+
+def test_the_gateway_is_off_by_default(core):
+    assert core.gateway is None
+
+
+def test_the_gateway_is_built_from_a_good_credential_file(tmp_path, fake_github):
+    key = tmp_path / "key"
+    key.write_text("sk-x")
+    key.chmod(0o600)
+    config = gateway_config(tmp_path, key)
+    built = build_core(config, github=fake_github.tool(config.runtime_dir))
+    assert built.gateway is not None
+    built.services.engine.dispose()
+
+
+@pytest.mark.parametrize("mode", [0o640, 0o644, 0o604])
+def test_a_group_or_world_readable_credential_file_refuses_to_start(
+    tmp_path, fake_github, mode
+):
+    key = tmp_path / "key"
+    key.write_text("sk-x")
+    key.chmod(mode)
+    config = gateway_config(tmp_path, key)
+    with pytest.raises(GatewayNotConfiguredError, match="0600"):
+        build_core(config, github=fake_github.tool(config.runtime_dir))
+
+
+def test_a_missing_or_unset_credential_file_refuses_to_start(tmp_path, fake_github):
+    for key in (tmp_path / "absent", None):
+        config = gateway_config(tmp_path, key)
+        with pytest.raises(GatewayNotConfiguredError, match="gateway_credential_file"):
+            build_core(config, github=fake_github.tool(config.runtime_dir))

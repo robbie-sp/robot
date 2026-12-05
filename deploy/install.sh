@@ -37,6 +37,10 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # owner_github_login = "robbie-sp"
 # max_sessions = 2
 # broker_enabled = false
+# gateway_enabled = false
+# gateway_port = 8766
+# gateway_credential_file = "<path>"  # unset by default: the provider key, mode 0600
+# gateway_prices = {}
 # github_sweep_minutes = 10
 # trigger_tick_seconds = 30
 # trigger_grace_seconds = 120

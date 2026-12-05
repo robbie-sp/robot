@@ -33,6 +33,9 @@ class SessionRow(Base):
     error: Mapped[str | None] = mapped_column(String)
     tokens: Mapped[int | None]
     cost_usd: Mapped[float | None]
+    model_calls: Mapped[int] = mapped_column(default=0, server_default="0")
+    model_tokens: Mapped[int] = mapped_column(default=0, server_default="0")
+    model_cost_usd: Mapped[float] = mapped_column(default=0.0, server_default="0")
 
 
 def _session_started(db: Session, row: FactRow, payload: SessionStarted) -> None:

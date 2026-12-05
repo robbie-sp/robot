@@ -33,6 +33,9 @@ uv run python -m core
 
 For UI development, run `npm run dev` in `platform/ui`; Vite proxies `/api` to Core on port 8765.
 
+To have Sessions call the model through Core's gateway, which holds the provider key, put an Anthropic API key in a file with mode 0600, set `gateway_credential_file` to its path
+and `gateway_enabled = true` in the config. Core refuses to start if the file is missing or open to the group. The gateway listens on `127.0.0.1:8766` (`gateway_port`).
+
 To run Core as a systemd user unit, use `deploy/install.sh`.
 
 ## Check

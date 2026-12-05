@@ -63,3 +63,17 @@ def test_tilde_expanded_in_file(tmp_path):
 def test_config_rejects_unknown_key():
     with pytest.raises(ValidationError, match="pi_arg"):
         Config.model_validate({"pi_arg": []})
+
+
+def test_gateway_defaults(tmp_path):
+    c = load_config(tmp_path / "none.toml")
+    assert c.gateway_enabled is False
+    assert c.gateway_port == 8766
+    assert c.gateway_credential_file is None
+    assert c.gateway_prices == {}
+
+
+def test_gateway_credential_file_expands_home(tmp_path):
+    p = tmp_path / "c.toml"
+    p.write_text('gateway_credential_file = "~/key"\n')
+    assert load_config(p).gateway_credential_file == Path("~/key").expanduser()

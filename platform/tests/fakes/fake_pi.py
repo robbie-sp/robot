@@ -12,8 +12,11 @@ An entry: `{"behaviour": "normal"|"crash"|"hang"|"no_outcome"|"bad_json"|
 "edits": {path: content}, "commit": bool, "push": bool, "open_pr": bool,
 "comment": str|null, "outcome": {...}, "emit": [raw lines],
 "grandchild_pid_file": path, "broker_calls": [{"tool", "args"}],
-"broker_replies_file": path}`. `broker_calls` are made over `ROBOT_BROKER_SOCKET`
-and the raw JSON-RPC replies written to `broker_replies_file`. `grandchild_pid_file`
+"broker_replies_file": path, "gateway_call_file": path}`. `broker_calls` are made
+over `ROBOT_BROKER_SOCKET` and the raw JSON-RPC replies written to
+`broker_replies_file`. `gateway_call_file` makes the fake read `models.json` in
+`PI_CODING_AGENT_DIR`, call its `anthropic` `baseUrl` with `ROBOT_MODEL_TOKEN` as the
+key, and write `{"env", "files", "status", "body"}` there. `grandchild_pid_file`
 makes the fake leave a `sleep 300` behind that inherits its stdout, and write the
 sleep's pid there.
 In the outcome, the value `"$PR"` becomes the branch's PR number, `"$SHA"` the
@@ -32,6 +35,8 @@ import re
 import socket
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -125,6 +130,8 @@ def act(entry, key):
     if "broker_calls" in entry:
         replies = broker_calls(entry["broker_calls"])
         Path(entry["broker_replies_file"]).write_text(json.dumps(replies))
+    if "gateway_call_file" in entry:
+        Path(entry["gateway_call_file"]).write_text(json.dumps(gateway_call()))
     if entry.get("comment") is not None:
         run("gh", "pr", "comment", str(branch_pr()), "--body", entry["comment"])
 
@@ -156,6 +163,34 @@ def answers(message):
                 }
             )
     return found
+
+
+def gateway_call():
+    """Call the model as pi would: by `models.json`, with the Session's token."""
+    agent_dir = Path(os.environ["PI_CODING_AGENT_DIR"])
+    models = json.loads((agent_dir / "models.json").read_text())
+    base_url = models["providers"]["anthropic"]["baseUrl"]
+    token = os.environ["ROBOT_MODEL_TOKEN"]
+    request = urllib.request.Request(  # noqa: S310
+        f"{base_url}/v1/messages",
+        data=json.dumps({"model": "m", "messages": []}).encode(),
+        headers={"x-api-key": token, "content-type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request) as reply:  # noqa: S310
+            status, body = reply.status, reply.read().decode()
+    except urllib.error.HTTPError as exc:
+        status, body = exc.code, exc.read().decode()
+    return {
+        "env": {
+            k: v
+            for k, v in os.environ.items()
+            if k.startswith(("ROBOT_", "ANTHROPIC_", "PI_"))
+        },
+        "files": sorted(p.name for p in agent_dir.iterdir()),
+        "status": status,
+        "body": body,
+    }
 
 
 def broker_calls(calls):

@@ -31,6 +31,7 @@ SCOPE: dict[str, frozenset[str]] = {
     "TriggerCreateRequested": frozenset({"owner", "manager:*", "core:registry"}),
     "TriggerUpdateRequested": frozenset({"core:registry"}),
     "TriggerRemoveRequested": frozenset({"owner", "manager:*", "core:registry"}),
+    "ModelUsageRecordRequested": frozenset({"core:gateway"}),
     "TriggerFireRequested": frozenset({"owner", "manager:*"}),
 }
 

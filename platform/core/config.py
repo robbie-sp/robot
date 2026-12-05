@@ -20,6 +20,8 @@ class Config(BaseModel):
     """Core configuration; every field has a default.
 
     `backup_dir` of `None` means `<runtime_dir>/backups`.
+    `gateway_credential_file` holds the provider key the model gateway adds to each
+    call; `gateway_prices` overrides its USD-per-million-token price table.
     `apps` holds each app's `[apps.<name>]` table, validated by that app's runtime.
     """
 
@@ -30,6 +32,10 @@ class Config(BaseModel):
     owner_github_login: str = "robbie-sp"
     max_sessions: int = 2
     broker_enabled: bool = False
+    gateway_enabled: bool = False
+    gateway_port: int = 8766
+    gateway_credential_file: ExpandedPath | None = None
+    gateway_prices: dict[str, dict[str, float]] = {}
     github_sweep_minutes: int = 10
     trigger_tick_seconds: int = 30
     trigger_grace_seconds: int = 120

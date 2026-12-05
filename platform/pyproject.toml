@@ -10,6 +10,7 @@ dependencies = [
     "alembic",
     "pydantic>=2",
     "pyyaml",
+    "httpx",
 ]
 
 [build-system]

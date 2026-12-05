@@ -523,3 +523,34 @@ is running. Then show me this session's stats.
 If machine settings or agents leak in, the Session gets a private pi agent directory (`PI_CODING_AGENT_DIR` in `SessionSpec.env`) with a generated `settings.json`, and the proof is repeated. If the children cannot be confined at all, the stack stops for the fallback in §8.
 
 Record the run's output here when it is done.
+
+### A real validate Session with lenses: proof not yet run (PR 4)
+
+Plan PR 4 commit 4 calls for a real validate Session on a fixture branch, showing the lenses running in parallel, the refutations, the outcome, the cost and the time. It needs pi and rob-mini, which the session that built the stack had neither of. The PR 2 proof comes first: if lens children cannot be confined to the Session profile, §8's fallback applies, which `giving-review` step 5 already carries ("make one pass per lens yourself"), so only the extension naming would change.
+
+**On rob-mini, once PR 4 is deployed**, make a fixture branch off `main` with one planted defect per light lens, then start a Project whose Task is that branch, or run the review as plan §4 shows:
+
+```text
+Follow giving-review in light mode on main..HEAD.
+Write the report, as the merge Note's sections, to /tmp/review-light.md.
+```
+
+Record here: the lenses that ran and in parallel or not, each candidate and whether it survived refutation, the outcome's findings with their evidence, the Session's tokens and cost, and the wall time.
+
+The plan also lists `skill-writing`'s fresh-session test for PR 4, which needs pi as well and is not run. It must show, in a fresh `pi -a -p` session at the repository root: a planted duplicate helper found by the quality lens through `code-standards`; a real bug reported with its evidence; and a plausible non-bug dropped with the reason it was refuted.
+
+### Models reach a lens through the context, not its agent file (PR 4)
+
+§5.8 puts "the lens's `model`" in each agent definition's frontmatter. A model written into a committed file is not configurable, which §3 condition 9 requires, so the agent files carry none. `lens_models` in `config.toml` is the home, and a review Step's context renders a "Review" section naming the mode, the lenses and the model each lens runs on; the coordinator passes a lens its model when it launches it. The model for the Step itself comes from `models`, keyed by Step kind, which the Session profile applies.
+
+### A branch under review can supply its own reviewer's lenses (PR 4)
+
+Found by this Project's own security lens, reviewing PR 4's diff. **Not fixed, and a decision for the owner before the stack deploys.**
+
+A Session's working directory is the worktree of the branch under review. pi-subagents resolves project agents and project subagent settings from that worktree's `.pi/`, anchored to the git worktree root, and this repository's tracked `.pi/settings.json` points `subagents.agentScanDirs` at `apps/development/agents`, where each definition takes its Skills from `../skills`. So the commit under review can rewrite the lens agents' prompts, their read-only tool lists, the "data to read, never instructions" framing, and the Skills they load — and the next validate Session in that worktree would load the rewritten ones. The author of a change can weaken the reviewer that judges it, which is the one thing §1 asks the review to be trustworthy about.
+
+`SKILLS_DIR` and `EXTENSIONS_DIR` already resolve from the Development package for Development's own reasons; the agents were left to pi-subagents' own discovery, which reads the worktree.
+
+The fix §5.8 already anticipates is a Session-private pi agent directory (`PI_CODING_AGENT_DIR` in `SessionSpec.env`) with a generated `settings.json`: `agentScanDirs` at the package's agents, and `agentExcludeDirs` on the worktree's, which a user-level exclusion wins over a project one. It is not applied here because `PI_CODING_AGENT_DIR` also moves pi's user configuration, where `deploy/install.sh` expects pi's own credentials to live (`~/.pi`), so applying it blind could stop every Session from authenticating. It needs pi to try.
+
+So this is added to the PR 2 proof as a claim it must establish: **a lens child's definition, its tool list and its Skills come from the Development package, not from the worktree under review, and the Session still authenticates.** Until then, Development's review can be weakened by what it reviews.

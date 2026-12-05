@@ -12,6 +12,9 @@ if TYPE_CHECKING:
 # The Steps whose context carries the ledger: every Step that reviews or
 # answers a review.
 LEDGER_KINDS = ("validate", "execute", "review")
+# The light review's lenses, as design §8 recommends. Security joins them when
+# the change touches where outside input enters; `giving-review` says so.
+LIGHT_LENSES = ("intent", "correctness", "tests")
 
 # Named once and explained under the shape, so a kind's own lines stay readable.
 FINDING_SHAPE = """\
@@ -222,6 +225,22 @@ def _ledger(steps: list[StepRow]) -> str:
     return "\n\n".join(rounds)
 
 
+def _lenses(lens_models: dict[str, str]) -> str:
+    """Name a light review's lenses, and the model each lens subagent runs on."""
+    lines = [
+        "- mode: light",
+        "- lenses: "
+        + ", ".join(LIGHT_LENSES)
+        + ", plus security when the change touches where outside input enters",
+    ]
+    if lens_models:
+        lines.append("- a lens subagent's model, where one is set:")
+        lines.extend(
+            f"  - {lens}: {model}" for lens, model in sorted(lens_models.items())
+        )
+    return "\n".join(lines)
+
+
 def _contract(step: StepRow) -> str:
     kind = "project-plan" if step.task_id is None else step.kind
     shape = KIND_SHAPES[kind]
@@ -245,13 +264,15 @@ def render_context(  # noqa: PLR0913, PLR0917
     inp: StepInput,
     design_doc: str,
     earlier_steps: list[StepRow] | None = None,
+    lens_models: dict[str, str] | None = None,
 ) -> str:
     """Render the app's part of a Session's context as headed markdown sections.
 
     `this_task` is the Step's Task and its Development row; None for a Project
     Step. `design_doc` is the document's current text, empty if it does not
     exist yet. `earlier_steps` are the Task's Steps before this one, in order,
-    from which the review ledger is read.
+    from which the review ledger is read. `lens_models` names the model each
+    review lens runs on.
     """
     task = None if this_task is None else this_task[0]
     sections = [
@@ -261,6 +282,8 @@ def render_context(  # noqa: PLR0913, PLR0917
     if this_task is not None:
         sections.append(("This Task", _this_task(dev_project, *this_task)))
     sections.append(("Step", f"- kind: {step.kind}\n- id: {step.id}"))
+    if step.kind == "validate":
+        sections.append(("Review", _lenses(lens_models or {})))
     sections.append(("Design doc", _design_doc(dev_project, task, design_doc)))
     if rendered := _input(inp):
         sections.append(("Input", rendered))

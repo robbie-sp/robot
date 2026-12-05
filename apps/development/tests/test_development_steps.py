@@ -6,12 +6,15 @@ from pathlib import Path
 import pytest
 from manager_support import DEFAULT_TEXT, REPO, finding, report, validate_done
 from pydantic import ValidationError
+from work_support import add_tasks, create_project, start_step
 
+from core.db import transaction
 from core.tools.github import GitHubError
 from core.work import StepRow, TaskRow
 from core.work.sessions.app import OutcomeInvalid, WorkdirFailed
 from core.work.sessions.harness.profile import ExtensionNotFound, check_extensions
 from development import steps
+from development.config import DevelopmentConfig
 from development.context import design_doc_path
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
@@ -449,3 +452,104 @@ def test_an_execute_that_is_not_done_need_not_answer_anything(dev):
             {"status": "needs_input", "summary": "s", "question": "which?"},
         )
     assert parsed.status == "needs_input"
+
+
+WORKTREE = Path("/elsewhere/worktree")
+OUTCOME = Path("/tmp/outcome.json")  # noqa: S108
+
+
+def test_the_skills_a_step_names_resolve_from_the_package(engine, router):
+    """Not from the worktree: a Session works in whichever repository it is given."""
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="validate")
+        )
+        spec = DevelopmentSessions().spec(
+            db,
+            step,
+            Path("/elsewhere/worktree"),
+            Path("/tmp/outcome.json"),  # noqa: S108
+        )
+
+    assert [path.name for path in spec.skills] == steps.STEP_SKILLS["validate"]
+    for path in spec.skills:
+        assert not path.is_relative_to(WORKTREE)
+        assert (path / "SKILL.md").is_file()
+
+
+def test_only_a_validate_step_names_the_subagent_extension():
+    assert steps.STEP_EXTENSIONS == {"validate": ["pi-subagents"]}
+    assert steps.step_extensions("validate") == [steps.EXTENSIONS_DIR / "pi-subagents"]
+    for kind in ("plan", "execute", "review"):
+        assert steps.step_extensions(kind) == [], kind
+
+
+def test_a_step_runs_on_the_model_its_kind_names(engine, router):
+    config = DevelopmentConfig(models={"validate": "strong/model"})
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        validate = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="validate")
+        )
+        execute = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="execute")
+        )
+        sessions = DevelopmentSessions(config)
+        validate_spec = sessions.spec(db, validate, WORKTREE, OUTCOME)
+        execute_spec = sessions.spec(db, execute, WORKTREE, OUTCOME)
+
+    assert validate_spec.model == "strong/model"
+    assert validate_spec.extensions == [steps.EXTENSIONS_DIR / "pi-subagents"]
+    # An unnamed kind falls to Core's own `pi_model`, and names no extension.
+    assert execute_spec.model is None
+    assert execute_spec.extensions == []
+
+
+def test_a_validate_context_names_the_light_lenses_and_their_models(engine, router):
+    config = DevelopmentConfig(lens_models={"correctness": "mid/model"})
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="validate")
+        )
+        prompt = DevelopmentSessions(config).spec(db, step, WORKTREE, OUTCOME).prompt
+
+    assert "- mode: light" in prompt
+    assert "- lenses: intent, correctness, tests" in prompt
+    assert "where outside input enters" in prompt
+    assert "  - correctness: mid/model" in prompt
+
+
+def test_a_validate_context_names_no_lens_model_when_none_is_set(engine, router):
+    """No `lens_models` means every lens runs on the Session's own model."""
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="validate")
+        )
+        prompt = DevelopmentSessions().spec(db, step, WORKTREE, OUTCOME).prompt
+
+    assert "- mode: light" in prompt
+    assert "a lens subagent's model" not in prompt
+
+
+def test_an_execute_context_names_no_lenses(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="execute")
+        )
+        prompt = DevelopmentSessions().spec(db, step, WORKTREE, OUTCOME).prompt
+
+    assert "## Review\n" not in prompt

@@ -6,7 +6,7 @@ from manager_support import REPO, execute_done, validate_done
 from development.steps import StepInput
 
 CASE = Path(__file__).resolve().parents[1] / "evals/validate-owner-direction/case.yaml"
-PROMPTS = Path(__file__).resolve().parents[1] / "development/prompts"
+GIVING_REVIEW = Path(__file__).resolve().parents[1] / "skills/giving-review/SKILL.md"
 
 
 def load():
@@ -20,6 +20,7 @@ def test_case_is_well_formed():
         case["sequence"]
     )
     assert ".gitignore" not in case["sequence"]["plan_section"]
+    assert case["expect"]["skill_states"]
     assert case["expect"]["verdict"] == "pass"
     assert case["expect"]["forbidden_findings"] == [".gitignore"]
 
@@ -41,9 +42,10 @@ def test_case_replays_through_manager(dev):
     inp = StepInput.from_json(dev.latest_step(t.id).input)
     assert inp.feedback == seq["owner_feedback"]
     assert [c.body for c in inp.comments] == [seq["owner_comment"]]
-    prompt = (PROMPTS / "validate.md").read_text().lower()
-    for phrase in expect["prompt_states"]:
-        assert phrase.lower() in prompt
+    # The procedure is in the Skill validate names, not in its prompt.
+    procedure = GIVING_REVIEW.read_text().lower()
+    for phrase in expect["skill_states"]:
+        assert phrase.lower() in procedure
 
     dev.finish_step(dev.latest_step(t.id).id, validate_done(expect["verdict"]))
     dev.drive()

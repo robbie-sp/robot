@@ -5,14 +5,17 @@ A personal AI steward. The code of its platform lives in `platform/` (Core, a Py
 ## Prerequisites
 
 - [`uv`](https://docs.astral.sh/uv/)
-- Node.js and npm (for `platform/ui`)
+- Node.js and npm (for `platform/ui` and the pinned pi extensions)
 
 ## Setup
 
 ```sh
 uv sync
 (cd platform/ui && npm ci)
+(cd apps/development/extensions && npm ci)
 ```
+
+The last of those installs the pi extensions a review Session names. A Session's profile fails without them, and so do the tests that run one.
 
 ## Build and run
 

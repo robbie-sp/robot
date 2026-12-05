@@ -5,12 +5,13 @@ Importing it imports Development's tables and registers their projectors.
 
 from typing import TYPE_CHECKING, ClassVar
 
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 import development.models
 import development.projectors  # noqa: F401
 from core.inbox import InvalidOwnerNote
 from core.registry import Detail, NoteField
+from development.config import DevelopmentConfig
 from development.github_reader import GitHubReader
 from development.manager import Manager
 from development.models import DevProjectRow, DevTaskRow, OwnerNoteSubject
@@ -26,22 +27,6 @@ if TYPE_CHECKING:
     from core.sources import Reader
 
 
-class DevelopmentConfig(BaseModel):
-    """The `[apps.development]` table of `config.toml`.
-
-    `models` names the model for a kind of Step and `lens_models` for a review
-    lens; a kind or lens that neither names runs on Core's `pi_model`.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    repos: list[str] = ["robbie-sp/robot"]
-    validate_max_rounds: int = 2
-    base_branch: str = "main"
-    models: dict[str, str] = {}
-    lens_models: dict[str, str] = {}
-
-
 class Development:
     """The Development app's runtime: its Manager, Sessions, reader and owner Notes."""
 
@@ -49,7 +34,7 @@ class Development:
 
     def __init__(self, config: DevelopmentConfig) -> None:
         self.config = config
-        self.sessions = DevelopmentSessions()
+        self.sessions = DevelopmentSessions(config)
         self.readers: list[Reader] = [GitHubReader()]
 
     def manager(self, services: Services, manifest: Manifest) -> Manager:

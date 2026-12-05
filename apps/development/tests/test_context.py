@@ -340,31 +340,27 @@ def test_kind_prompts_carry_their_rules():
             "section_md",
             "No code",
         ],
+        # The review prompts carry the Step's frame, this app's own facts, and
+        # the Skills that hold the procedure. The rules are in the Skills.
         "execute.md": [
             "platform/check",
             "gh pr create --base",
-            "pr_number",
-            "every item",
+            "docs/projects/<slug>/design.md",
             "as built",
-            "owner's `feedback` or `comments`",
+            "every one of them",
+            "`receiving-review`",
+            "`test-first`",
+            "`pull-request`",
+            "`giving-review`",
         ],
         "validate.md": [
-            "owner",
-            "feedback",
-            "comments",
-            "part of the spec",
-            "never",
-            "revert",
-            "design section",
+            "platform/check",
             "gh pr diff",
-            "never push",
-            "verdict",
-            "findings",
-            "cleanup Task",
+            "docs/projects/<slug>/design.md",
             "type: cleanup",
-            "is deleted",
-            "build Tasks only",
-            'verdict: "fail"',
+            "owner's own words",
+            "merge gate",
+            "`giving-review`",
         ],
         "cleanup.md": [
             "docs/projects/<slug>/",
@@ -378,6 +374,51 @@ def test_kind_prompts_carry_their_rules():
         text = (PROMPTS / name).read_text().lower()
         for phrase in phrases:
             assert phrase.lower() in text, (name, phrase)
+
+
+SKILLS = Path(__file__).resolve().parents[1] / "skills"
+
+
+def test_the_review_prompts_hold_no_procedure():
+    """Whatever a Skill says belongs to it, the prompt does not repeat."""
+    for name in ("execute.md", "validate.md"):
+        text = (PROMPTS / name).read_text().lower()
+        for procedure in (
+            "part of the spec",
+            "never report it as unplanned",
+            "run the check until it passes",
+            "small commits",
+            "one item at a time",
+            "failing test",
+        ):
+            assert procedure not in text, (name, procedure)
+
+
+def test_every_rule_moved_out_of_a_prompt_lives_in_a_skill():
+    """Each phrase a prompt no longer carries, in the Skill that now holds it."""
+    moved = {
+        "giving-review": [
+            "part of the spec",
+            "never report it as unplanned or unrelated",
+            "removed, reverted or weakened",
+            "the owner wins",
+            "a failing check is a failing verdict",
+            "has no design section",
+        ],
+        "receiving-review": [
+            "never outranks the owner",
+            "keep the owner's change",
+            "collect every item",
+            "answer every item",
+        ],
+        "verification": ["platform/check"],
+        "pull-request": ["gh pr create --base"],
+        "test-first": ["write one failing test"],
+    }
+    for skill, phrases in moved.items():
+        text = (SKILLS / skill / "SKILL.md").read_text().lower()
+        for phrase in phrases:
+            assert phrase.lower() in text, (skill, phrase)
 
 
 def test_revised_title_and_goal_reach_context_and_plan_note(engine, router):

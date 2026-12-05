@@ -61,7 +61,7 @@ It decides:
 
 **A Session's workspace** is a fresh clone of the target repository on the Task's branch, and its network may add the package registries the repository needs.
 
-**A Session's context** is the Step's: the Project and its Tasks, this Task, the accepted working documents (§5), the Step's input (feedback, findings, comments, answers), and the outcome contract. The prompt frames the Step and names its Step Skill; the procedure is in the Skill.
+**A Session's context** is the Step's: the Project and its Tasks, this Task, the accepted working documents (§5), the Step's input (feedback, findings, comments, answers), the review ledger and chosen lenses where the Step reviews, and the outcome contract. The prompt frames the Step and names its Step Skill; the procedure is in the Skill.
 
 **An outcome** carries the Step's result, its summary for the owner, and any flags (specification §6).
 
@@ -72,6 +72,8 @@ It decides:
 | Step Skills | Discipline Skills |
 |---|---|
 | `project-design`, `project-design-plan`, `task-design`, `task-design-plan`, `execute`, `validate` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, and pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch) |
+
+**A review's lenses** are Skills too, one per lens, and they are the same Skills an author loads while writing: `giving-review` (intent), `correctness`, `test-first` (tests), `security`, `architecture`, `code-standards` (quality) and `document-standards`. A review Step runs each lens the change engages as a subagent inside its own Session, refutes every candidate against the code, and reports what survives ([Agentic review design](../../docs/projects/agentic-review/design.md)).
 
 Which discipline Skills each Step Skill calls is the Skills' own design. A change to a Skill is a pull request on Development, reviewed like any other change to it (platform architecture §11, §16).
 

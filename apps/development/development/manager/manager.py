@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from core.route import Request
     from core.services import Services
     from core.work import Judgement
-    from development.app import DevelopmentConfig
+    from development.config import DevelopmentConfig
 
 OWNER = "owner"
 

@@ -16,3 +16,30 @@ Then read the diff once per pass, each looking for that one thing. Report each f
 8. **Findings outside the Step's scope** are flags: follow the `judgement` Skill.
 
 **Changes.** A change is delivered as one pull request per Task. Its description is visual first (before-and-after screenshots for a UI change), then a short summary of what changed and why, a link to the Task's design section, and the checks run; it states any departures from the Task design and why, and stays current as the change evolves. Every review comment and failing check on it is either addressed or answered with a reason.
+## As a lens
+
+This Skill is also the **quality and slop lens** of a review (`giving-review`). Items 3 to 7 above are the standard; this is what else to read a diff for, and it is a deep-review lens: a light review records what it happens to see as deferred rather than as a finding.
+
+### What to look for
+
+1. **A duplicated helper.** For each function the diff adds, `rg` its distinctive terms and its shape elsewhere in the repository; a second near-copy of an existing helper is a candidate, and across Tasks of one Project it is the commonest one.
+2. **Defensive bloat.** A check for a state the caller cannot produce, a `try`/`except` around code that cannot raise, a validation repeated after the boundary that already did it.
+3. **Speculative generality.** A parameter, hook, option or layer with one caller and no second use named in the design.
+4. **Leftovers.** Dead code, an unused import a linter misses because something re-exports it, a commented-out block, a `TODO` with no owner, a scratch file, a debug print, a renamed concept still spelled the old way somewhere.
+5. **A hallucinated API.** A call, keyword or attribute the library does not have, or that it has under another name: read the installed source or its documentation, never memory.
+6. **A narrating comment.** A comment that restates the line below it, or explains what the code already says; `document-standards` holds the rule.
+7. **A long function or a long parameter list** that does more than one thing, where splitting it by responsibility is plainly better.
+
+Seeded, distilled, from [Fowler's code smells](https://refactoring.guru/refactoring/smells) and from the five categories of inefficiency measured in generated Python ([Abbassi et al.](https://arxiv.org/abs/2503.06327)): redundancy, needless work, poor idiom, weak structure, and error handling that hides.
+
+### Known pitfalls
+
+None recorded. One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). An entry that holds for one repository only names that repository. The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
+
+### Do not report
+
+- Anything you cannot show from the code in front of you, and anything you would have to hedge.
+- Another lens's concern: intent, correctness, tests, security, architecture, documents.
+- Style, formatting, naming form, import order and typing: ruff with every rule and pyrefly already report them.
+- Taste. A shape you would have written differently, where the one written is plain and does one thing, is not a candidate.
+- A duplication the Task's accepted design chose on purpose and states.

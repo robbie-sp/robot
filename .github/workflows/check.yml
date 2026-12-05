@@ -52,6 +52,14 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --locked
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: apps/development/extensions/package-lock.json
+      # A review Session names the pinned pi extension, and its profile fails
+      # if it is not installed, so the tests that run Sessions need it.
+      - run: npm ci --prefix apps/development/extensions
       - run: platform/check tests
 
   ui:

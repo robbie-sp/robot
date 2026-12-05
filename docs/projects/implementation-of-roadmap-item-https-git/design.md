@@ -60,3 +60,7 @@ flowchart LR
 4. **Wire the check.** Add `apps/shared/tests` to `testpaths` and `pythonpath` in the root `pyproject.toml`, and `apps/shared/` to the mutmut `also_copy`. Add `apps/shared` to the README layout table row for `apps/` only if the table lists per-directory entries (otherwise adjust the `apps/` row text to mention `apps/shared/`). Update `AGENTS.md` layout comment for `apps/` in the same way.
 5. **Run `platform/check`** (as `verification` says) and confirm it passes with the new test collected (`pytest --collect-only apps/shared` shows it).
 6. **Deliver** the pull request per `execute`.
+
+### As built
+
+As designed. The README layout row and the `AGENTS.md` comment for `apps/` now mention `apps/shared/`.

@@ -40,6 +40,8 @@ also_copy = [
     "apps/development/tests/",
     "apps/noticeboard/manifest.yaml",
     "apps/noticeboard/tests/",
+    "apps/shared/domain-requests.yaml",
+    "apps/shared/tests/",
     "deploy/",
     "README.md",
 ]
@@ -51,6 +53,7 @@ pytest_add_cli_args_test_selection = [
     "platform/tests",
     "apps/development/tests",
     "apps/noticeboard/tests",
+    "apps/shared/tests",
 ]
 
 [tool.importlinter]
@@ -68,8 +71,8 @@ type = "independence"
 modules = ["development", "noticeboard"]
 
 [tool.pytest.ini_options]
-testpaths = ["platform/tests", "apps/development/tests", "apps/noticeboard/tests"]
-pythonpath = ["platform/tests", "apps/development/tests", "apps/noticeboard/tests"]
+testpaths = ["platform/tests", "apps/development/tests", "apps/noticeboard/tests", "apps/shared/tests"]
+pythonpath = ["platform/tests", "apps/development/tests", "apps/noticeboard/tests", "apps/shared/tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

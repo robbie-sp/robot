@@ -49,11 +49,12 @@ BASE_SHAPE = """\
 
 KIND_SHAPES = {
     "project-plan": """\
- "plan_change": {                          // required when done
+ "plan_change": {      // required when done: never omit it; "no change" is {"ops": []}
    "project": {"title": "...", "goal": "..."},   // optional
    "ops": [
      {"op": "create", "title": "...", "description": "...", "after": null},
      {"op": "edit", "task_id": 12, "title": "..." | null, "description": "..." | null},
+                         // an edit always carries both keys, null if unchanged
      {"op": "move", "task_id": 14, "after": 11},
      {"op": "abandon", "task_id": 13, "reason": "..."}]}
 """,

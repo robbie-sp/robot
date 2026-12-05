@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from development.steps import STEP_SKILLS
+from development.steps import session_skills
 
 REPO = Path(__file__).resolve().parents[3]
 SKILLS = REPO / "apps" / "development" / "skills"
@@ -199,43 +199,11 @@ SKILL_NAMES = frozenset(
 BACKTICKED = re.compile(r"`([a-z0-9]+(?:-[a-z0-9]+)*)`")
 
 
-def test_each_step_kind_names_exactly_its_skills():
-    assert STEP_SKILLS == {
-        "review": [
-            "giving-review",
-            "correctness",
-            "test-first",
-            "security",
-            "architecture",
-            "code-standards",
-            "document-standards",
-            "verification",
-            "judgement",
-        ],
-        "validate": [
-            "giving-review",
-            "code-standards",
-            "document-standards",
-            "verification",
-            "judgement",
-        ],
-        "execute": [
-            "test-first",
-            "receiving-review",
-            "code-standards",
-            "document-standards",
-            "pull-request",
-            "verification",
-            "debugging",
-            "judgement",
-        ],
-    }
-
-
-def test_every_skill_a_step_names_exists():
-    for kind, names in STEP_SKILLS.items():
-        for name in names:
-            assert (SKILLS / name / "SKILL.md").is_file(), (kind, name)
+def test_a_session_loads_every_skill():
+    names = [path.name for path in session_skills()]
+    assert names == sorted(p.name for p in SKILLS.iterdir() if p.is_dir())
+    for path in session_skills():
+        assert (path / "SKILL.md").is_file()
 
 
 def test_a_skill_refers_only_to_skills_that_exist():

@@ -35,6 +35,12 @@ Intent (here, step 4), correctness (`correctness`), tests (`test-first`), securi
 8. **Raise nothing the ledger settled.** A finding the ledger records as rebutted or dropped is not raised again, unless you bring evidence the ledger does not hold. Then the finding cites the entry it overturns.
 9. **Give the verdict and the report.** `fail` with at least one finding; `pass` with none. The report says what you ran, what you read, which lenses ran, what was not checked and why, and the risk: blast radius, reversibility, migrations, hot paths.
 
+## Deep mode
+
+Run `platform/check deep <paths...>` over the files the Project changed, for duplication, dead code and mutation findings, and say in the report if the repository has no deep check. Read the Review ledger's findings, deferrals, drops and owner corrections; every finding is a refactor item for the next Step.
+
+Propose a **pitfall entry** for anything that recurred across Tasks or escaped a light review, in the words it would take in the lens Skill's "Known pitfalls". Where a tool could catch it instead, propose the check rule, the ruff rule or the import-linter contract, and say so. Also propose removing a "Known pitfalls" entry that raised nothing true across the Project.
+
 ## The owner's direction is part of the spec
 
 The owner's `feedback` and comments are part of the spec, together with the plan.

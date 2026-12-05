@@ -150,7 +150,7 @@ def test_spec_for_a_project_step(dev, tmp_path):
         spec = sessions_of(dev).spec(db, step, workdir, tmp_path / "out.json")
         slug = db.get_one(DevProjectRow, project_id).slug
     assert spec.cwd == workdir
-    assert spec.skills == []
+    assert spec.skills == steps.session_skills()
     assert spec.name == f"{slug}/project/plan-{step.id}"
     assert spec.system_prompt_files == [
         PROMPTS_DIR / "common.md",
@@ -498,7 +498,8 @@ def test_the_skills_a_step_names_resolve_from_the_package(engine, router):
             Path("/tmp/outcome.json"),  # noqa: S108
         )
 
-    assert [path.name for path in spec.skills] == steps.STEP_SKILLS["validate"]
+    assert spec.skills == steps.session_skills()
+    assert spec.skills
     for path in spec.skills:
         assert not path.is_relative_to(WORKTREE)
         assert (path / "SKILL.md").is_file()

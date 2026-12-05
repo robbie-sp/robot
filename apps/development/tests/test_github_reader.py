@@ -1,5 +1,6 @@
 from github_support import open_pr
 from manager_support import REPO, execute_done
+from reader_support import assert_meets_reader_contract
 
 from core.sources import ItemArrived, ItemBatch, RawItem, ReadResult
 from core.tools.github import GitHubError
@@ -105,6 +106,19 @@ def test_read_returns_a_batch_per_open_pr(dev):
         task_id,
     )
     assert [item.body for item in batch.items] == ["hi"]
+
+
+def test_github_reader_meets_the_reader_contract(dev):
+    _task_id, number = dev.task_validating()
+    dev.github.add_comment(REPO, number, "alice", "hi")
+    dev.github.add_comment(
+        REPO, number, "bob", "rename", "review_comment", path="x", line=3
+    )
+
+    with dev.tx() as db:
+        result = assert_meets_reader_contract(GitHubReader(), db, dev.services)
+
+    assert len([i for b in result.batches for i in b.items]) == 2
 
 
 def test_read_reports_a_pr_github_fails_to_read(dev, monkeypatch):

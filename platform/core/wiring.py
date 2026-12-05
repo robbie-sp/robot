@@ -20,7 +20,7 @@ from core.client.requests import CoreRestartRequested
 from core.db import make_engine, migrate
 from core.history import Bus, FactContext, SubscriberRunner, append, skip
 from core.notifier import Notifier
-from core.policy import Policy
+from core.policy import Policy, seed_owner
 from core.registry import front_door_of, install, load_apps
 from core.route import Router, register_route
 from core.services import Services
@@ -166,7 +166,7 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
         for installed in apps.values():
             install(db, installed.manifest)
             sync_triggers(db, router, installed.manifest)
-        sources.seed_owner(db, config.owner_github_login)
+        seed_owner(db, config.owner_github_login)
     return services
 
 

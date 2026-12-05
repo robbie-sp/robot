@@ -4,8 +4,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from core.inbox import Kind, NoteResponse  # noqa: TC001
+from core.policy import TrustLevel  # noqa: TC001
 from core.registry import Detail, NoteField  # noqa: TC001
-from core.sources import TrustLevel  # noqa: TC001
 
 
 class Out(BaseModel):

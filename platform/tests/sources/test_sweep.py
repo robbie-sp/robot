@@ -1,14 +1,20 @@
 import sqlite3
 from datetime import UTC, datetime
 
-from reader_support import RaisingReader, StubReader, batch, raw
+from reader_support import (
+    RaisingReader,
+    StubReader,
+    assert_meets_reader_contract,
+    batch,
+    raw,
+)
 from sqlalchemy import select
 from work_support import MANAGER
 
 from core import sources
 from core.db import transaction
 from core.history import FactContext, FactRow, payload_of
-from core.policy import Policy
+from core.policy import Policy, seed_owner
 from core.route import Router
 from core.sources import (
     SELF_ECHO_MARKER,
@@ -18,9 +24,9 @@ from core.sources import (
     ItemsMarkHandledRequested,
     SweepHealth,
     SweepRequested,
-    seed_owner,
     sweep,
 )
+from core.sources.sweep import read_all
 
 SOURCES = FactContext(principal="core:sources")
 
@@ -257,3 +263,46 @@ def test_mark_handled(engine, services):
             select(FactRow).where(FactRow.type == "ItemsHandled")
         ).one()
         assert payload_of(handled) == ItemsHandled(item_ids=[first.id])
+
+
+def test_item_breaking_the_contract_is_dropped_and_reported(engine, services):
+    reader = StubReader(
+        [batch(raw("c1", originator=""), raw("", "no id"), raw("c3", "fine"))]
+    )
+    router = routed(services, reader)
+    with transaction(engine) as db:
+        router.submit(db, SweepRequested(), SOURCES)
+
+        assert [item.body for item in db.scalars(select(ItemRow))] == ["fine"]
+    health = services.sweep_health
+    assert health.last_error is not None
+    assert health.last_error.startswith("github: ")
+
+
+def test_contract_errors_are_one_per_dropped_item(engine, services):
+    bad = [raw("c1", originator=""), raw("", "no id"), raw("c3")]
+    reader = StubReader([batch(*bad)])
+    with transaction(engine) as db:
+        reads, errors = read_all(db, [reader], services)
+
+    assert [item.external_id for _, b in reads for item in b.items] == ["c3"]
+    assert len(errors) == 2
+    assert all(error.startswith("github: ") for error in errors)
+
+
+def test_two_channels_may_share_an_external_id(engine, services):
+    github = StubReader([batch(raw("1", "from github"))])
+    mail = StubReader([batch(raw("1", "from mail"))], channel="mail")
+    with transaction(engine) as db:
+        assert sweep(db, [github, mail], services) == 2
+        assert sweep(db, [github, mail], services) == 0
+        assert {(i.channel, i.body) for i in db.scalars(select(ItemRow))} == {
+            ("github", "from github"),
+            ("mail", "from mail"),
+        }
+
+
+def test_stub_reader_meets_the_reader_contract(engine, services):
+    reader = StubReader([batch(raw("c1"), raw("c2"))])
+    with transaction(engine) as db:
+        assert_meets_reader_contract(reader, db, services)

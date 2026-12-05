@@ -1,9 +1,9 @@
-"""sources: items, originators, trust assignment, the sweep and its schedule.
+"""sources: items, trust assignment, the sweep and its schedule.
 
 An item's id is the id of its `ItemArrived` Fact; the payload omits it (the id is
 its own Fact id), as with a Task's id in `work`. Apps bring the readers; readers
 report each item's originator; only `sweep` assigns a trust level, from
-`originators`.
+Policy's originator list.
 
 Importing this package registers the projectors of every sources Fact.
 """
@@ -13,10 +13,9 @@ from core.sources.facts import (
     ItemsHandled,
     ItemsMarkHandledRequested,
     SweepRequested,
-    TrustLevel,
 )
 from core.sources.health import SweepHealth
-from core.sources.models import ItemRow, OriginatorRow
+from core.sources.models import ItemRow
 from core.sources.readers import ItemBatch, RawItem, Reader, ReadResult
 from core.sources.register import register
 from core.sources.schedule import SweepSchedule
@@ -26,7 +25,6 @@ from core.sources.sweep import (
     record_items,
     sweep,
 )
-from core.sources.trust import seed_owner, trust_level
 
 __all__ = [
     "SELF_ECHO_MARKER",
@@ -35,18 +33,14 @@ __all__ = [
     "ItemRow",
     "ItemsHandled",
     "ItemsMarkHandledRequested",
-    "OriginatorRow",
     "RawItem",
     "ReadResult",
     "Reader",
     "SweepHealth",
     "SweepRequested",
     "SweepSchedule",
-    "TrustLevel",
     "installed_readers",
     "record_items",
     "register",
-    "seed_owner",
     "sweep",
-    "trust_level",
 ]

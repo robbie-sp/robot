@@ -542,3 +542,7 @@ flowchart LR
 9. Run `platform/check` bare (`ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset), commit, push and open the pull request as `pull-request` says.
 
 **Testing.** The layout test (`apps/development/tests/test_skill_layout.py`) must pass for both new Skills and the edited one; the listing; the phrase search; the manual tries; `platform/check`.
+
+### As built
+
+Built as planned. `project-design` and `task-design` are new; `validate` gained a "Project validate" section and a wider description. `giving-review` needed no edit. Not run: the `pi -a -p` listing and the model tries of `project-design` and Project validate (no model session in this Step); the layout test and `platform/check` cover the structure.

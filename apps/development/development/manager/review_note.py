@@ -20,6 +20,26 @@ if TYPE_CHECKING:
     from development.outcomes import Answer, Dropped, Finding, ReviewReport
 
 NONE = "None."
+# What defines how a change is reviewed: the lens agents, the Skills they and
+# the coordinator load, the extension that runs them, and the settings that
+# find them. Whole directories, so a Skill or lens added later is covered.
+REVIEWER_DIRS = (
+    ".pi/settings.json",
+    "apps/development/agents/",
+    "apps/development/extensions/",
+    "apps/development/skills/",
+)
+
+
+def reviewer_definitions(touched: list[str]) -> list[str]:
+    """Return the paths in `touched` that define how this change is reviewed.
+
+    A Session works in the worktree of the branch under review, so a change to
+    any of these takes effect for the review that judges it. The owner is the
+    only check on that, so the Note names them rather than leaving them to be
+    found in the diff.
+    """
+    return sorted(path for path in touched if path.startswith(REVIEWER_DIRS))
 
 
 def _rounds(db: Session, task_id: int) -> list[tuple[StepRow, ValidateOutcome]]:
@@ -123,8 +143,39 @@ def _steers(db: Session, task_id: int) -> str:
     )
 
 
-def review_body(db: Session, task_id: int) -> str:
-    """Render the Task's whole review, as the owner reads it at the merge gate."""
+def _reviewer_warning(touched: list[str] | None) -> list[tuple[str, str]]:
+    """Return the section saying this change changes its own reviewer, if it does.
+
+    Unlike the review's own sections, this one is absent when it has nothing to
+    say: a warning that usually reads "None." is one the eye learns to skip.
+    """
+    if touched is None:
+        return [
+            (
+                "⚠ Reviewer's own definitions",
+                "Unknown: GitHub would not say which files this PR changes.",
+            )
+        ]
+    defining = reviewer_definitions(touched)
+    if not defining:
+        return []
+    return [
+        (
+            "⚠ Reviewer's own definitions",
+            "This PR changes how it is itself reviewed. A Session works in the "
+            "worktree of the branch under review, so these took effect for the "
+            "review above:\n\n" + _lines(defining),
+        )
+    ]
+
+
+def review_body(db: Session, task_id: int, touched: list[str] | None) -> str:
+    """Render the Task's whole review, as the owner reads it at the merge gate.
+
+    `touched` are the paths the PR changes, or None where GitHub would not say.
+    It has no default: a caller that did not ask and a GitHub that would not
+    answer are different things, and only the second is worth a warning.
+    """
     rounds = _rounds(db, task_id)
     if not rounds:
         return "**Validation**\n\nNo validate Step has reported."
@@ -163,5 +214,6 @@ def review_body(db: Session, task_id: int) -> str:
             or NONE,
         ),
         ("Steer", _steers(db, task_id)),
+        *_reviewer_warning(touched),
     ]
     return "\n\n".join(f"**{title}**\n\n{body}" for title, body in sections)

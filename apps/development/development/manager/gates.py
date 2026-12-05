@@ -1,5 +1,6 @@
 """Reactions to Policy and the owner deciding the Manager's gated Requests."""
 
+import logging
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -12,7 +13,7 @@ from core.route import (
     RequestDeclined,
     RequestHeld,
 )
-from core.tools.github import PrMergeRequested
+from core.tools.github import GitHubError, PrMergeRequested
 from core.work import (
     ProjectPlanChangeRequested,
     ProjectRow,
@@ -37,6 +38,8 @@ if TYPE_CHECKING:
 
     from core.inbox import NoteRaiseRequested
     from development.manager.manager import Manager
+
+logger = logging.getLogger(__name__)
 
 type TaskGated = StepAcceptRequested | PrMergeRequested
 
@@ -65,7 +68,25 @@ def _gated_task_id(row: FactRow) -> int:
     return row.task_id
 
 
-def _review_note(db: Session, request_id: int, request: Request) -> NoteRaiseRequested:
+def _touched(manager: Manager, request: PrMergeRequested) -> list[str] | None:
+    """Return the paths the PR changes, or None where GitHub would not say.
+
+    Core read them moments ago to set the Request's `touches_*` flags, so this
+    normally comes from a warm cache; a failure is reported in the Note rather
+    than failing the gate.
+    """
+    try:
+        return manager.services.github.pr_files(request.repo, request.pr_number)
+    except GitHubError:
+        logger.exception(
+            "reading the files of %s#%d failed", request.repo, request.pr_number
+        )
+        return None
+
+
+def _review_note(
+    manager: Manager, db: Session, request_id: int, request: Request
+) -> NoteRaiseRequested:
     match request:
         case ProjectPlanChangeRequested():
             project = db.get_one(ProjectRow, request.project_id)
@@ -84,7 +105,7 @@ def _review_note(db: Session, request_id: int, request: Request) -> NoteRaiseReq
                 db.get_one(DevTaskRow, task.id),
                 request_id,
                 request,
-                review_body(db, task.id),
+                review_body(db, task.id, _touched(manager, request)),
                 design_doc_path(db.get_one(DevProjectRow, task.project_id)),
             )
         case _:
@@ -103,7 +124,7 @@ def request_held(
     row, request = _request(db, held.request_id)
     if not schedule.step_is_live(db, db.get_one(StepRow, row.step_id)):
         return
-    manager.note(db, _review_note(db, held.request_id, request))
+    manager.note(db, _review_note(manager, db, held.request_id, request))
     if isinstance(request, ProjectPlanChangeRequested):
         return
     _task_gated(request)

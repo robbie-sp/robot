@@ -553,4 +553,8 @@ A Session's working directory is the worktree of the branch under review. pi-sub
 
 The fix §5.8 already anticipates is a Session-private pi agent directory (`PI_CODING_AGENT_DIR` in `SessionSpec.env`) with a generated `settings.json`: `agentScanDirs` at the package's agents, and `agentExcludeDirs` on the worktree's, which a user-level exclusion wins over a project one. It is not applied here because `PI_CODING_AGENT_DIR` also moves pi's user configuration, where `deploy/install.sh` expects pi's own credentials to live (`~/.pi`), so applying it blind could stop every Session from authenticating. It needs pi to try.
 
-So this is added to the PR 2 proof as a claim it must establish: **a lens child's definition, its tool list and its Skills come from the Development package, not from the worktree under review, and the Session still authenticates.** Until then, Development's review can be weakened by what it reviews.
+So this is added to the PR 2 proof as a claim it must establish: **a lens child's definition, its tool list and its Skills come from the Development package, not from the worktree under review, and the Session still authenticates.**
+
+Until then the merge Note carries the gap rather than leaving it silent. The owner's review is the only check on it, and the change is in the diff they read, so the Note names it: a PR that touches `apps/development/agents/`, `apps/development/skills/`, `apps/development/extensions/` or `.pi/settings.json` gets a "Reviewer's own definitions" section listing exactly which, and saying those took effect for the review above. Where GitHub will not say which files a PR changes, the section says that instead of reading as nothing to see. It is the one section of the Note that is absent when it has nothing to say: a warning that usually reads "None." is one the eye learns to skip.
+
+That makes the weakness visible at the gate; it does not stop it. The fix is still the private agent directory.

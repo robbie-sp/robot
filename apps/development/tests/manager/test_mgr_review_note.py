@@ -8,7 +8,7 @@ that found nothing.
 from manager_support import execute_done, finding, report
 
 from core.work import TaskRow
-from development.manager.review_note import review_body
+from development.manager.review_note import review_body, reviewer_definitions
 from development.outcomes import (
     Answer,
     Dropped,
@@ -211,7 +211,7 @@ def test_a_full_review_renders_every_section(dev):
     dev.drive()
 
     with dev.tx() as db:
-        body = review_body(db, task_id)
+        body = review_body(db, task_id, [])
 
     assert body == FULL
 
@@ -235,7 +235,7 @@ def test_an_empty_pass_says_so_in_every_section(dev):
     dev.drive()
 
     with dev.tx() as db:
-        body = review_body(db, task_id)
+        body = review_body(db, task_id, [])
 
     assert body == CLEAN_VERDICT
 
@@ -244,6 +244,95 @@ def test_a_task_with_no_reported_round_says_so(dev):
     task_id, _number = dev.task_validating()
 
     with dev.tx() as db:
-        body = review_body(db, db.get_one(TaskRow, task_id).id)
+        body = review_body(db, db.get_one(TaskRow, task_id).id, [])
 
     assert body == "**Validation**\n\nNo validate Step has reported."
+
+
+def test_a_pr_that_changes_the_reviewer_says_so(dev):
+    """A Session reviews from the worktree, so this took effect for the review."""
+    task_id, _number = dev.task_validating()
+    dev.finish_step(
+        dev.latest_step(task_id).id,
+        ValidateOutcome(
+            status="done",
+            summary="Nothing to fix",
+            verdict="pass",
+            report=report(lenses=["intent"]),
+        ),
+    )
+    dev.drive()
+
+    with dev.tx() as db:
+        body = review_body(
+            db,
+            task_id,
+            [
+                "apps/development/agents/correctness.md",
+                "apps/development/skills/giving-review/SKILL.md",
+                ".pi/settings.json",
+                "apps/development/extensions/package.json",
+                "apps/development/development/steps.py",
+            ],
+        )
+
+    assert "**⚠ Reviewer's own definitions**" in body
+    # Named, in order, and nothing that does not define the review.
+    assert "- .pi/settings.json" in body
+    assert "- apps/development/agents/correctness.md" in body
+    assert "- apps/development/extensions/package.json" in body
+    assert "- apps/development/skills/giving-review/SKILL.md" in body
+    assert "steps.py" not in body
+
+
+def test_an_ordinary_pr_carries_no_reviewer_warning(dev):
+    """A warning that usually says nothing is one the eye learns to skip."""
+    task_id, _number = dev.task_validating()
+    dev.finish_step(
+        dev.latest_step(task_id).id,
+        ValidateOutcome(
+            status="done",
+            summary="Nothing to fix",
+            verdict="pass",
+            report=report(lenses=["intent"]),
+        ),
+    )
+    dev.drive()
+
+    with dev.tx() as db:
+        body = review_body(db, task_id, ["apps/development/development/steps.py"])
+
+    assert "Reviewer's own definitions" not in body
+
+
+def test_files_github_would_not_say_are_reported_not_assumed_safe(dev):
+    task_id, _number = dev.task_validating()
+    dev.finish_step(
+        dev.latest_step(task_id).id,
+        ValidateOutcome(
+            status="done",
+            summary="Nothing to fix",
+            verdict="pass",
+            report=report(lenses=["intent"]),
+        ),
+    )
+    dev.drive()
+
+    with dev.tx() as db:
+        body = review_body(db, task_id, None)
+
+    assert "Unknown: GitHub would not say which files this PR changes." in body
+
+
+def test_reviewer_definitions_picks_only_what_defines_the_review():
+    assert reviewer_definitions(
+        [
+            "README.md",
+            "apps/development/skills/security/SKILL.md",
+            "platform/core/work/sessions/harness/pi.py",
+            "apps/development/agents/intent.md",
+        ]
+    ) == [
+        "apps/development/agents/intent.md",
+        "apps/development/skills/security/SKILL.md",
+    ]

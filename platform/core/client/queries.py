@@ -37,6 +37,7 @@ def apps(apps: Mapping[str, InstalledApp], front_door: str) -> list[AppOut]:
             name=name,
             note_fields=installed.runtime.owner_note_fields(apps),
             front_door=name == front_door,
+            task_types=list(installed.manifest.task_types),
         )
         for name, installed in apps.items()
     ]

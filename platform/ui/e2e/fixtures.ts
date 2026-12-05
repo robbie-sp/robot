@@ -49,6 +49,7 @@ const apps: AppOut[] = [
     front_door: true,
     name: "noticeboard",
     note_fields: [{ name: "repo", label: "Repository", choices: ["robbie-sp/robot"] }],
+    task_types: [],
   },
 ];
 

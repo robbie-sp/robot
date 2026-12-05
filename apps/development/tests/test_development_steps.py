@@ -517,6 +517,43 @@ def test_only_a_reviewing_step_names_the_subagent_extension():
         assert steps.step_extensions(kind) == [], kind
 
 
+def test_a_validate_session_starts_with_the_subagent_tool_itself(engine, router):
+    """Not behind pi-subagents' loader, which a Session never calls.
+
+    Excluding `subagents_enable` makes pi-subagents expose `subagent` at once.
+    """
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="validate")
+        )
+        spec = DevelopmentSessions().spec(db, step, WORKTREE, OUTCOME)
+
+    assert spec.exclude_tools == ["subagents_enable"]
+
+
+def test_every_step_naming_the_subagent_extension_excludes_its_loader():
+    for kind in ("validate", "review"):
+        assert steps.step_excluded_tools(kind) == ["subagents_enable"], kind
+    for kind in ("plan", "execute"):
+        assert steps.step_excluded_tools(kind) == [], kind
+
+
+def test_a_step_without_the_subagent_extension_excludes_no_tool(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="execute")
+        )
+        spec = DevelopmentSessions().spec(db, step, WORKTREE, OUTCOME)
+
+    assert spec.exclude_tools == []
+
+
 def test_a_step_runs_on_the_model_its_kind_names(engine, router):
     config = DevelopmentConfig(models={"validate": "strong/model"})
     with transaction(engine) as db:

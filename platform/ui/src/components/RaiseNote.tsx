@@ -88,7 +88,7 @@ export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose:
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
-          <div className="row" style={{ marginTop: 12 }}>
+          <div className="row wrap" style={{ marginTop: 12 }}>
             <select
               className="input"
               value={target}
@@ -109,13 +109,14 @@ export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose:
                 onChange={(name, value) => setChosen({ ...chosen, [name]: value })}
               />
             )}
-            <span className="sp" />
-            <button className="btn ghost" onClick={onClose}>
-              Cancel
-            </button>
-            <button className="btn p" disabled={busy || text.trim() === ""} onClick={() => void submit()}>
-              Raise
-            </button>
+            <div className="row end">
+              <button className="btn ghost" onClick={onClose}>
+                Cancel
+              </button>
+              <button className="btn p" disabled={busy || text.trim() === ""} onClick={() => void submit()}>
+                Raise
+              </button>
+            </div>
           </div>
           {error !== null && <div className="err">{error}</div>}
         </div>

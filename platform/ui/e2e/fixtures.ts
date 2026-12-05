@@ -1,4 +1,4 @@
-import type { HealthOut, NoteOut, ProjectOut } from "../src/client";
+import type { AppOut, HealthOut, NoteOut, ProjectOut } from "../src/client";
 
 const note = (fields: Partial<NoteOut> & Pick<NoteOut, "id" | "title">): NoteOut => ({
   answer: null,
@@ -44,8 +44,17 @@ const health: HealthOut = {
   sweep: { failing_since: null, last_error: null, last_error_at: null, last_ok_at: null },
 };
 
+const apps: AppOut[] = [
+  {
+    front_door: true,
+    name: "noticeboard",
+    note_fields: [{ name: "repo", label: "Repository", choices: ["robbie-sp/robot"] }],
+  },
+];
+
 /** Answers to the UI's reads, keyed by path and query. */
 export const fixtures: Record<string, unknown> = {
+  "/api/apps": apps,
   "/api/notes?state=all": notes,
   "/api/health": health,
   "/api/projects": projects,

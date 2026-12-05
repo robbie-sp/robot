@@ -12,10 +12,12 @@ from core.work import (
 )
 from core.work.sessions.app import BaseOutcome
 from development.manager import schedule
-from development.manager.notes import failure_note, steer_note
+from development.manager.notes import failure_note, steer_flag_note, steer_note
+from development.outcomes import StepFlags
 from development.steps import QA, StepInput
 
 if TYPE_CHECKING:
+    from pydantic import JsonValue
     from sqlalchemy.orm import Session
 
     from core.history import FactRow
@@ -38,6 +40,25 @@ def needs_input(
     if task is not None:
         manager.block(db, task, "awaiting an answer")
     manager.note(db, steer_note(project, task, step.id, outcome.question))
+
+
+def steer_flags(
+    manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
+) -> None:
+    """Raise one Steer Note per `steer` flag; the Task carries on either way.
+
+    A flag the Step marked `steer` is a doubt it could finish without, so it
+    never blocks. The owner's guidance reaches the Task's later Steps as owner
+    direction (`tasks.owner_steer`).
+    """
+    flags = StepFlags.model_validate(result).flags
+    if not flags:
+        return
+    project = db.get_one(ProjectRow, step.project_id)
+    task = _task_of(db, step)
+    for flag in flags:
+        if flag.steer:
+            manager.note(db, steer_flag_note(project, task, step.id, flag))
 
 
 def step_failed(
@@ -95,10 +116,16 @@ def note_answered(
 
     Acknowledging an Info Note and answering the restart Decide Note need no
     reaction from the Manager. Answers to Review Notes decide their held
-    Request, and are handled from the Request's own decision Facts.
+    Request, and are handled from the Request's own decision Facts. An answer
+    to a Steer Note raised from a flag reaches the Task's later Steps as owner
+    direction, so it needs no reaction either.
     """
     note = db.get_one(NoteRow, answered.note_id)
     if note.request_id is not None:
+        return
+    if note.provenance.get("steer") == "flag":
+        # Its Step finished and the Task carried on, so there is nothing to
+        # rerun: `tasks.owner_steer` reads the answer off the Note.
         return
     match answered.response:
         case "answer":

@@ -6,6 +6,7 @@ from pydantic import JsonValue  # noqa: TC002 (annotation of a runtime signature
 from sqlalchemy import select
 
 from core.history import FactRow
+from core.inbox import NoteRow
 from core.work import (
     Advance,
     Judgement,
@@ -45,8 +46,35 @@ def _task_plan_done(step: StepRow, result: dict[str, JsonValue]) -> Judgement:
     return Advance(StepInput().to_json())
 
 
+def owner_steer(db: Session, task: TaskRow, *, after_step_id: int | None) -> list[str]:
+    """Return the owner's replies to the Task's Steer Notes after that Step.
+
+    A Steer Note does not stop its Step, so its answer cannot rerun it. It
+    reaches the Task's later Steps instead, as owner direction. `after_step_id`
+    is the passing validate Step that closed the window, or None for all of
+    them.
+    """
+    notes = db.scalars(
+        select(NoteRow)
+        .where(
+            NoteRow.task_id == task.id,
+            NoteRow.kind == "steer",
+            NoteRow.state == "answered",
+        )
+        .order_by(NoteRow.id)
+    )
+    return [
+        note.answer["text"]
+        for note in notes
+        if note.provenance.get("steer") == "flag"
+        and (after_step_id is None or int(note.provenance["step_id"]) > after_step_id)
+        and note.answer is not None
+        and note.answer.get("text")
+    ]
+
+
 def owner_direction(db: Session, task: TaskRow) -> StepInput:
-    """Return the owner's feedback and comments the Task's execute Steps answered.
+    """Return the owner's feedback, comments and steer the Task has not closed.
 
     Only Steps after the latest passing validate count: a pass closes the
     window, since the owner's earlier words were judged by it. Findings,
@@ -58,6 +86,7 @@ def owner_direction(db: Session, task: TaskRow) -> StepInput:
         )
     )
     start = 0
+    closed_at: int | None = None
     for i, step in enumerate(steps):
         if (
             step.kind == "validate"
@@ -65,6 +94,7 @@ def owner_direction(db: Session, task: TaskRow) -> StepInput:
             and (step.result or {}).get("verdict") == "pass"
         ):
             start = i + 1
+            closed_at = step.id
     feedback: list[str] = []
     comments: dict[str, CommentRef] = {}
     for step in steps[start:]:
@@ -76,7 +106,9 @@ def owner_direction(db: Session, task: TaskRow) -> StepInput:
         for comment in inp.comments:
             comments.setdefault(comment.item_id, comment)
     return StepInput(
-        feedback="\n\n".join(feedback) or None, comments=list(comments.values())
+        feedback="\n\n".join(feedback) or None,
+        comments=list(comments.values()),
+        owner_steer=owner_steer(db, task, after_step_id=closed_at),
     )
 
 

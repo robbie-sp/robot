@@ -169,7 +169,14 @@ def test_rounds_exhausted_requests_merge_with_findings(dev):
     assert isinstance(request, PrMergeRequested)
     assert request.findings == [finding("Still F").as_line()]
     assert request_row.state == "held"
-    assert "Still F" in dev.open_note(kind="review", task_id=task_id).body_md
+    body = dev.open_note(kind="review", task_id=task_id).body_md
+    assert "FAIL after 3 round(s)" in body
+    # Every round's findings, in order, each with its evidence.
+    assert [line for line in body.splitlines() if line.startswith("- r")] == [
+        "- r1 tests · a.py:3 — F1",
+        "- r2 tests · a.py:3 — F2",
+        "- r3 tests · a.py:3 — Still F",
+    ]
 
 
 def test_unhandled_comments_before_merge(dev):

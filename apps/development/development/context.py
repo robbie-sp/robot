@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     from core.work import ProjectRow, StepRow, TaskRow
     from development.models import DevProjectRow, DevTaskRow
     from development.outcomes import Answer, Finding
-    from development.steps import StepInput
+    from development.steps import CommentRef, StepInput
 
 # The Steps whose context carries the ledger: every Step that reviews or
 # answers a review.
@@ -135,37 +135,67 @@ def _design_doc(
     return "\n".join(lines)
 
 
+def _comment(comment: CommentRef) -> str:
+    where = ""
+    if comment.path:
+        where = f" on {comment.path}" + (f":{comment.line}" if comment.line else "")
+    return (
+        f"  - [{comment.item_id}] {comment.author}{where} "
+        f"({comment.url}): {comment.body}"
+    )
+
+
+def _listed(inp: StepInput) -> list[tuple[str, list[str]]]:
+    """Return the input's list-shaped fields: a heading and a line per entry."""
+    return [
+        ("comments", [_comment(comment) for comment in inp.comments]),
+        (
+            "findings",
+            [
+                f"  - [{f.id}] {f.as_line()}\n"
+                f"    evidence: {f.evidence}\n"
+                f"    fix: {f.fix}"
+                for f in inp.findings
+            ],
+        ),
+        (
+            "owner steer (the owner's reply to a Steer Note)",
+            [f"  - {steer}" for steer in inp.owner_steer],
+        ),
+        ("qa", [f"  - Q: {qa.question}\n    A: {qa.answer}" for qa in inp.qa]),
+    ]
+
+
 def _input(inp: StepInput) -> str:
+    """Render the Step's input: every field it carries, and no empty one."""
+    single = {
+        "feedback": inp.feedback,
+        "owner_text": inp.owner_text,
+        "merge_error": inp.merge_error,
+        "guidance": inp.guidance,
+        "owner_asked": "true" if inp.owner_asked else None,
+        "breakdown": "true" if inp.breakdown else None,
+    }
+    listed = dict(_listed(inp))
     lines: list[str] = []
-    if inp.feedback:
-        lines.append(f"- feedback: {inp.feedback}")
-    if inp.comments:
-        lines.append("- comments:")
-        lines.extend(
-            f"  - [{c.item_id}] {c.author}"
-            + (f" on {c.path}" + (f":{c.line}" if c.line else "") if c.path else "")
-            + f" ({c.url}): {c.body}"
-            for c in inp.comments
-        )
-    if inp.findings:
-        lines.append("- findings:")
-        lines.extend(
-            f"  - [{f.id}] {f.as_line()}\n    evidence: {f.evidence}\n    fix: {f.fix}"
-            for f in inp.findings
-        )
-    if inp.owner_text:
-        lines.append(f"- owner_text: {inp.owner_text}")
-    if inp.qa:
-        lines.append("- qa:")
-        lines.extend(f"  - Q: {qa.question}\n    A: {qa.answer}" for qa in inp.qa)
-    if inp.merge_error:
-        lines.append(f"- merge_error: {inp.merge_error}")
-    if inp.guidance:
-        lines.append(f"- guidance: {inp.guidance}")
-    if inp.owner_asked:
-        lines.append("- owner_asked: true")
-    if inp.breakdown:
-        lines.append("- breakdown: true")
+    # One order for both, so the rendering reads the same whatever is set.
+    for name in (
+        "feedback",
+        "comments",
+        "findings",
+        "owner_text",
+        "owner steer (the owner's reply to a Steer Note)",
+        "qa",
+        "merge_error",
+        "guidance",
+        "owner_asked",
+        "breakdown",
+    ):
+        if value := single.get(name):
+            lines.append(f"- {name}: {value}")
+        elif entries := listed.get(name):
+            lines.append(f"- {name}:")
+            lines.extend(entries)
     return "\n".join(lines)
 
 

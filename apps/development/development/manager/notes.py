@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from core.client.requests import CoreRestartRequested
 from core.inbox import NoteRaiseRequested, NoteRequest, NoteResponse
 from development.manager.plan_render import render_plan_change
-from development.outcomes import TaskPlanOutcome
+from development.outcomes import Flag, TaskPlanOutcome
 
 if TYPE_CHECKING:
     from core.tools.github import PrMergeRequested
@@ -104,18 +104,21 @@ def task_plan_note(
     )
 
 
-def pr_note(
-    task: TaskRow, dev_task: DevTaskRow, request_id: int, request: PrMergeRequested
+def pr_note(  # noqa: PLR0913, PLR0917
+    task: TaskRow,
+    dev_task: DevTaskRow,
+    request_id: int,
+    request: PrMergeRequested,
+    review: str,
+    design_path: str,
 ) -> NoteRaiseRequested:
-    """Review a PR awaiting approval, with validation findings and a diff link."""
+    """Review a PR awaiting approval, with the whole review and the links.
+
+    `review` is the Task's review as `review_note.review_body` renders it.
+    """
     if dev_task.pr_url is None:
         msg = f"task {task.id} has no PR url"
         raise ValueError(msg)
-    findings = (
-        "\n".join(f"- {finding}" for finding in request.findings)
-        if request.findings
-        else "None."
-    )
     platform = (
         "\n\nThis PR touches `platform/`, so it is held at `merge_platform_pr`."
         if request.touches_platform
@@ -125,8 +128,9 @@ def pr_note(
         kind="review",
         title=f"PR #{request.pr_number} ready: {task.title}",
         body_md=(
-            f"{request.summary}\n\n**Validation findings**\n\n{findings}\n\n"
-            f"Diff: {dev_task.pr_url}/files{platform}"
+            f"**Summary**\n\n{request.summary}\n\n{review}\n\n"
+            f"**Links**\n\n- Design: `{design_path}`\n"
+            f"- Diff: {dev_task.pr_url}/files{platform}"
         ),
         responses=[approve_merge(request.pr_number), REQUEST_CHANGES, ABANDON_TASK],
         provenance=_provenance(
@@ -156,6 +160,36 @@ def steer_note(
             project_id=project.id,
             task_id=None if task is None else task.id,
             step_id=step_id,
+        ),
+        project_id=project.id,
+        task_id=None if task is None else task.id,
+    )
+
+
+def steer_flag_note(
+    project: ProjectRow, task: TaskRow | None, step_id: int, flag: Flag
+) -> NoteRaiseRequested:
+    """Tell the owner what a review Step wants steered, without stopping it.
+
+    A blocking question is `steer_note`: the Step ends `needs_input` and waits.
+    This one is raised as the Step ends, the Task carries on, and the owner's
+    guidance reaches its later Steps as owner direction.
+    """
+    subject = project.title if task is None else task.title
+    return NoteRaiseRequested(
+        kind="steer",
+        title=f"Steer: {subject}",
+        body_md=(
+            f"{flag.what}\n\n**Why it matters**\n\n{flag.why}\n\n"
+            f"**Suggestion**\n\n{flag.suggestion}\n\n"
+            "The Task carries on either way; your reply reaches its next Step."
+        ),
+        responses=[GUIDANCE, ACKNOWLEDGE],
+        provenance=_provenance(
+            project_id=project.id,
+            task_id=None if task is None else task.id,
+            step_id=step_id,
+            steer="flag",
         ),
         project_id=project.id,
         task_id=None if task is None else task.id,

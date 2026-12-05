@@ -1,4 +1,4 @@
-from manager_support import finding
+from manager_support import REPO, execute_done, finding, report
 
 from core.inbox import NoteRequest
 from core.tools.github import PrMergeRequested
@@ -12,7 +12,9 @@ from core.work import (
 )
 from development.manager import notes
 from development.manager.plan_render import render_plan_change
+from development.manager.tasks import owner_direction, owner_steer
 from development.models import DevTaskRow
+from development.outcomes import Answer, Flag, ValidateOutcome
 
 
 def task(task_id, title, position, state="ready", task_type="build"):
@@ -156,6 +158,8 @@ def test_task_plan_and_pr_notes():
             summary="Looks good",
             findings=[finding("Missing test").as_line()],
         ),
+        "**Validate (light)**\n\nPASS after 1 round(s)",
+        "docs/projects/attended/design.md",
     )
 
     assert (plan.kind, plan.title, plan.task_id) == ("review", "Task plan: B", 2)
@@ -165,7 +169,8 @@ def test_task_plan_and_pr_notes():
     assert (pr.kind, pr.title) == ("review", "PR #2 ready: B")
     assert ids(pr) == ["approve", "request_changes", "abandon_task"]
     assert pr.responses[0].label == "Approve & merge PR #2"
-    assert "Missing test" in pr.body_md
+    assert "PASS after 1 round(s)" in pr.body_md
+    assert "docs/projects/attended/design.md" in pr.body_md
     assert "https://github.com/o/r/pull/2/files" in pr.body_md
     assert "platform/" in pr.body_md
     assert pr.provenance["pr"] == "2"
@@ -212,3 +217,151 @@ def test_steer_failure_restart_info_notes():
     assert restart.responses[2].request is None
     assert "- execute Step 9 (Task 'C')" in restart.body_md
     assert (info.kind, ids(info), info.title) == ("info", ["acknowledge"], "Merged: B")
+
+
+STEER = Flag(
+    what="The owner asked to cap the ledger at 3 rounds.",
+    why="Rounds beyond 2 cannot happen: validate_max_rounds is 2.",
+    suggestion="Keep the cap, or raise validate_max_rounds.",
+    steer=True,
+)
+BEYOND = Flag(
+    what="context.py:150 is a near-duplicate of _render_items.",
+    why="Two renderers drift apart.",
+    suggestion="A Task to merge them.",
+)
+
+
+def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
+    task_id, number = dev.task_validating()
+    step_id = dev.latest_step(task_id).id
+
+    dev.finish_step(
+        step_id,
+        ValidateOutcome(
+            status="done",
+            summary="Passed, with a doubt",
+            verdict="pass",
+            flags=[STEER, BEYOND],
+            report=report(),
+        ),
+    )
+    dev.drive()
+
+    # One Note per steer flag, and none for a flag that is merely beyond scope.
+    steers = [n for n in dev.notes(kind="steer", task_id=task_id) if n.state == "open"]
+    assert len(steers) == 1
+    assert steers[0].title == "Steer: One"
+    assert STEER.what in steers[0].body_md
+    assert STEER.why in steers[0].body_md
+    assert STEER.suggestion in steers[0].body_md
+    assert [r["id"] for r in steers[0].responses] == ["guidance", "acknowledge"]
+    assert steers[0].provenance["steer"] == "flag"
+    # The Task carried on: the Note holds no Request, nothing waits on the
+    # answer, and the Task reached its merge gate, where it waits on the owner
+    # for the merge and not for the steer.
+    assert steers[0].request_id is None
+    assert dev.task(task_id).blocked_reason != "awaiting an answer"
+    assert [s.kind for s in dev.steps(task_id=task_id)] == [
+        "plan",
+        "execute",
+        "validate",
+    ]
+    _, _, request = dev.last_request("PrMergeRequested")
+    assert request.state == "held"
+    assert dev.github.pr(REPO, number)["draft"] is False
+
+
+def test_an_answered_steer_reaches_the_tasks_next_step(dev):
+    task_id, number = dev.task_validating()
+    dev.finish_step(
+        dev.latest_step(task_id).id,
+        ValidateOutcome(
+            status="done",
+            summary="Failed, with a doubt",
+            verdict="fail",
+            findings=[finding("No test")],
+            flags=[STEER],
+            report=report(),
+        ),
+    )
+    dev.drive()
+    steer = dev.open_note(kind="steer", task_id=task_id)
+
+    dev.answer(steer.id, "guidance", "Keep the cap; max rounds may rise.")
+    dev.drive()
+
+    # The Step the Note was raised about is done; its answer goes forward.
+    execute = dev.latest_step(task_id)
+    assert execute.kind == "execute"
+    answers = [Answer(to="t:r1:1", disposition="fixed", evidence="4e1c2a0")]
+    dev.finish_step(execute.id, execute_done(number, answers=answers))
+    dev.drive()
+    assert dev.latest_step(task_id).kind == "validate"
+    # Owner direction carries the answer to the Task's next execute Step.
+    with dev.tx() as db:
+        direction = owner_direction(db, db.get_one(TaskRow, task_id))
+    assert direction.owner_steer == ["Keep the cap; max rounds may rise."]
+
+
+def test_acknowledging_a_steer_carries_nothing_forward(dev):
+    task_id, _number = dev.task_validating()
+    dev.finish_step(
+        dev.latest_step(task_id).id,
+        ValidateOutcome(
+            status="done",
+            summary="Passed, with a doubt",
+            verdict="pass",
+            flags=[STEER],
+            report=report(),
+        ),
+    )
+    dev.drive()
+    steer = dev.open_note(kind="steer", task_id=task_id)
+
+    dev.answer(steer.id, "acknowledge")
+    dev.drive()
+
+    with dev.tx() as db:
+        direction = owner_direction(db, db.get_one(TaskRow, task_id))
+    assert direction.owner_steer == []
+
+
+def test_the_steer_window_closes_on_the_step_that_judged_it(dev):
+    """A steer the owner answered before a passing validate stops carrying.
+
+    The window is the one `owner_direction` already uses for feedback and
+    comments: a pass closes it, because the owner's earlier words were judged
+    by it.
+    """
+    task_id, number = dev.task_validating()
+    dev.finish_step(
+        dev.latest_step(task_id).id,
+        ValidateOutcome(
+            status="done",
+            summary="Failed, with a doubt",
+            verdict="fail",
+            findings=[finding("No test")],
+            flags=[STEER],
+            report=report(),
+        ),
+    )
+    dev.drive()
+    steer = dev.open_note(kind="steer", task_id=task_id)
+    dev.answer(steer.id, "guidance", "Keep it.")
+    dev.drive()
+    answers = [Answer(to="t:r1:1", disposition="fixed", evidence="4e1c2a0")]
+    dev.finish_step(dev.latest_step(task_id).id, execute_done(number, answers=answers))
+    dev.drive()
+    raised_on = int(steer.provenance["step_id"])
+
+    with dev.tx() as db:
+        task = db.get_one(TaskRow, task_id)
+        open_window = owner_steer(db, task, after_step_id=None)
+        closed_by_that_step = owner_steer(db, task, after_step_id=raised_on)
+        closed_by_an_earlier_step = owner_steer(db, task, after_step_id=raised_on - 1)
+
+    assert open_window == ["Keep it."]
+    # A Note raised on the Step that closed the window was judged by it.
+    assert closed_by_that_step == []
+    assert closed_by_an_earlier_step == ["Keep it."]

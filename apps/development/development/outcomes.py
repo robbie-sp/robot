@@ -96,6 +96,14 @@ def comment_ref(item_id: str) -> str:
     return f"comment:{item_id}"
 
 
+class StepFlags(BaseModel):
+    """Only the flags of any Step's outcome, whatever else that outcome holds."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    flags: list[Flag] = Field(default_factory=list)
+
+
 def _require(outcome: BaseOutcome, **fields: object) -> None:
     """Raise unless every named field of a done `outcome` is set."""
     if outcome.status != "done":

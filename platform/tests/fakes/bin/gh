@@ -115,9 +115,20 @@ def cmd_pr_create(args):
             "head": head,
             "base": option(args, "--base", "main"),
             "merged_by": None,
+            "draft": "--draft" in args,
             "comments": [],
         }
     print(url_of(repo, number))
+
+
+def cmd_pr_ready(args):
+    repo = option(args, "-R") or repo_from_origin()
+    number = int(args[0])
+    with locked_state() as state:
+        pr = get_pr(state, repo, number)
+        if pr["state"] != "open":
+            raise GhError(f"Pull request #{number} is {pr['state']}")
+        pr["draft"] = False
 
 
 def cmd_pr_view(args):
@@ -246,6 +257,7 @@ def main(argv):
         ("pr", "view"): cmd_pr_view,
         ("pr", "merge"): cmd_pr_merge,
         ("pr", "close"): cmd_pr_close,
+        ("pr", "ready"): cmd_pr_ready,
         ("pr", "comment"): cmd_pr_comment,
     }
     if argv[0] == "api":

@@ -71,6 +71,10 @@ class GitHubTool(Protocol):
         """Close pull request `number` of `repo`."""
         ...
 
+    def pr_ready(self, repo: str, number: int) -> None:
+        """Mark draft pull request `number` of `repo` ready for review."""
+        ...
+
     def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
         """Return the comments, review comments and reviews of a pull request."""
         ...

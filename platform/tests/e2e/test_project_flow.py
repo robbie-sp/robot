@@ -98,7 +98,16 @@ async def test_full_project(start_core):
             (await cut.open_note(title_contains="Task plan: Task one")).id, "approve"
         )
         pr_note = await cut.open_note(title_contains="ready: Task one")
-        assert "**Validation findings**\n\nNone." in pr_note.body_md
+        # The whole review, with the nit deferred rather than raised.
+        assert "PASS after 2 round(s)" in pr_note.body_md
+        assert "**Findings**\n\n- r1 tests · src/one.py:1 — src/one.py has no test" in (
+            pr_note.body_md
+        )
+        assert "→ fixed: see the commit" in pr_note.body_md
+        assert "ONE could be named more clearly (for the Project review)" in (
+            pr_note.body_md
+        )
+        assert "**Steer**\n\nNone." in pr_note.body_md
         assert [s.kind for s in await cut.read(task_steps, "Task one")] == [
             "plan",
             "execute",

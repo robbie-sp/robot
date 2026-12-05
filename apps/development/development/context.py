@@ -42,9 +42,15 @@ FINDING is:
 
 BASE_SHAPE = """\
 {"status": "done" | "needs_input" | "failed",
- "summary": "one paragraph for the owner",
- "question": "...",   // needs_input only
+ "summary": "one paragraph for the owner: what is done so far, if you stop",
+ "question": "...",   // needs_input only: the one answer needed to go on
  "error": "..."       // failed only
+"""
+
+# Every kind's outcome may carry flags: a finding beyond the Step's scope.
+FLAGS_SHAPE = """\
+ "flags": [{"what": "...", "why": "...", "suggestion": "...",
+            "steer": false}]   // optional; steer true asks the owner now, in a Note
 """
 
 KIND_SHAPES = {
@@ -67,15 +73,11 @@ KIND_SHAPES = {
               "disposition": "fixed" | "already_true" | "rejected" | "flagged",
               "evidence": "the commit or line, and the check's result"}],
                     // one per finding and comment in the input, and no others
- "flags": [{"what": "...", "why": "...", "suggestion": "...",
-            "steer": false}]   // steer true asks the owner now, in a Note
 """,
     "review": """\
  "findings": [FINDING],        // each one a refactor item for the next Step
  "pitfalls": ["the entry a lens Skill's Known pitfalls should take, "
               "or the check rule to add instead"],
- "flags": [{"what": "...", "why": "...", "suggestion": "...",
-            "steer": false}],  // steer true asks the owner now, in a Note
  "report": {"ran": ["command: result"], "read": ["what you read"],
             "lenses": [LENS],     // the lenses you ran
             "not_checked": ["a lens you skipped or a file unread, and why"],
@@ -88,8 +90,6 @@ KIND_SHAPES = {
  "deferred": [FINDING],        // observations for the Project review
  "dropped": [{"lens": LENS, "path": "...", "claim": "...",
               "reason": "why you refuted it"}],
- "flags": [{"what": "...", "why": "...", "suggestion": "...",
-            "steer": false}],  // steer true asks the owner now, in a Note
  "report": {"ran": ["command: result"], "read": ["what you read"],
             "lenses": [LENS],     // the lenses you ran
             "not_checked": ["a lens you skipped or a file unread, and why"],
@@ -338,7 +338,9 @@ def _contract(step: StepRow) -> str:
         "When you finish, write one JSON object to the file named by "
         "`$ROBOT_OUTCOME_PATH` as your last act, shaped:\n\n```\n"
         + BASE_SHAPE
-        + shape
+        + shape.rstrip("\n")
+        + ",\n"
+        + FLAGS_SHAPE
         + "}\n```"
         + legend
     )

@@ -132,6 +132,12 @@ def _require(outcome: BaseOutcome, **fields: object) -> None:
             raise ValueError(msg)
 
 
+class DevOutcome(BaseOutcome):
+    """What every Development Step's outcome carries: Core's, and its flags."""
+
+    flags: list[Flag] = Field(default_factory=list)
+
+
 class DevCreateOp(BaseModel):
     """Create a build Task: Core's `CreateOp`, whose Task type is not the agent's."""
 
@@ -174,7 +180,7 @@ class DevPlanChange(BaseModel):
         )
 
 
-class ProjectPlanOutcome(BaseOutcome):
+class ProjectPlanOutcome(DevOutcome):
     """A Project plan Step's outcome: the proposed plan change."""
 
     plan_change: DevPlanChange | None = None
@@ -185,7 +191,7 @@ class ProjectPlanOutcome(BaseOutcome):
         return self
 
 
-class TaskPlanOutcome(BaseOutcome):
+class TaskPlanOutcome(DevOutcome):
     """A Task plan Step's outcome: the pushed commit and the design section."""
 
     commit_sha: str | None = None
@@ -197,7 +203,7 @@ class TaskPlanOutcome(BaseOutcome):
         return self
 
 
-class ExecuteOutcome(BaseOutcome):
+class ExecuteOutcome(DevOutcome):
     """An execute Step's outcome: the open PR, and an answer per input item.
 
     `pr_url` is not the agent's to write: `parse_outcome` sets it from GitHub.
@@ -206,7 +212,6 @@ class ExecuteOutcome(BaseOutcome):
     pr_number: int | None = None
     pr_url: str | None = None
     answers: list[Answer] = Field(default_factory=list)
-    flags: list[Flag] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _done_fields(self) -> Self:
@@ -214,7 +219,7 @@ class ExecuteOutcome(BaseOutcome):
         return self
 
 
-class ValidateOutcome(BaseOutcome):
+class ValidateOutcome(DevOutcome):
     """A validate Step's outcome: the verdict, what it found, and its report.
 
     `findings` must be fixed before merge; `deferred` waits for the Project
@@ -226,7 +231,6 @@ class ValidateOutcome(BaseOutcome):
     findings: list[Finding] = Field(default_factory=list)
     deferred: list[Finding] = Field(default_factory=list)
     dropped: list[Dropped] = Field(default_factory=list)
-    flags: list[Flag] = Field(default_factory=list)
     report: ReviewReport | None = None
 
     @model_validator(mode="after")
@@ -235,7 +239,7 @@ class ValidateOutcome(BaseOutcome):
         return self
 
 
-class ReviewOutcome(BaseOutcome):
+class ReviewOutcome(DevOutcome):
     """The Project review's deep Step: refactor items and proposed pitfalls.
 
     It gives no verdict: every finding is a refactor item for the execute Step
@@ -245,7 +249,6 @@ class ReviewOutcome(BaseOutcome):
 
     findings: list[Finding] = Field(default_factory=list)
     pitfalls: list[str] = Field(default_factory=list)
-    flags: list[Flag] = Field(default_factory=list)
     report: ReviewReport | None = None
 
     @model_validator(mode="after")
@@ -254,7 +257,7 @@ class ReviewOutcome(BaseOutcome):
         return self
 
 
-def outcome_model(step: StepRow, task_type: str | None) -> type[BaseOutcome]:
+def outcome_model(step: StepRow, task_type: str | None) -> type[DevOutcome]:
     """Return the outcome model for `step`; `task_type` is None for a Project Step."""
     if step.kind == "plan":
         return ProjectPlanOutcome if task_type is None else TaskPlanOutcome

@@ -417,3 +417,93 @@ Test-first throughout; each step depends on earlier ones. The pure parts (spec, 
 ### As built
 
 Built as designed, with one addition: an event Trigger also ignores a Fact whose causing Request came from `core:scheduler` (not only Facts with that principal), because the Facts a handler appends for a Scheduler Request carry the handler's principal and would otherwise let a Trigger on `TaskCreated` fire on the Task another Trigger made. The e2e test fires the slot of the latest-created schedule Trigger, as install stamps each Trigger's first slot from its own clock reading. `platform/check` passes except five tests that fail the same on `main` in this environment: four Development e2e tests whose validate Steps fail, and `test_the_pinned_extensions_are_installed` (the `pi-subagents` extension is not installed).
+
+## Task 5: Reader contract and trust assignment (GitHub reader first)
+
+### Design
+
+**Goal.** Make the Sources reader contract the written, tested boundary that every reader meets, with trust assigned from Policy's one list, and give Policy the per-app trust thresholds the reaction check (Task 7, Task 11) will read. This is roadmap Task 10 and platform-architecture §8. GitHub is the proving reader (owner decision); the email reader is Task 12 and is not built here.
+
+**Must be true when done**
+- A reader reports items carrying an originator and a verified flag, and nothing about trust. Sources alone assigns each item's trust level from Policy's single originator list (unverified or unlisted is Unknown), stores the item and records `ItemArrived`.
+- The GitHub reader meets the contract with no change in behaviour: the same items, the same trust levels, the same Facts as today, and its existing tests pass unchanged apart from import paths.
+- The originator list and the `TrustLevel` type belong to Policy; Sources asks Policy and holds no list of its own.
+- Policy holds, per app and optionally per Task type, the lowest trust level a reaction may rest on without the owner. Installing an app seeds it from the manifest; absent a declaration it is the strictest, Internal ("an app is never born trusted"). Nothing reads it for a decision yet.
+- An item that breaks the contract (empty originator or empty id) is dropped and reported as a sweep error; it does not stop the other items. Two channels may use the same `external_id` without one hiding the other.
+
+**Current state.** Most of the contract already exists, which shapes this Task. `core/sources/readers` has `RawItem` (originator and verified, no trust), `ItemBatch`, `ReadResult` and the `Reader` protocol; `sweep.record_items` assigns trust and appends `ItemArrived`; `development.github_reader.GitHubReader` is already a `Reader`. What is missing is: the originator list (`OriginatorRow`, `trust_level`, `seed_owner`) and `TrustLevel` sit in `sources`, not in Policy as §8 says; Policy has no thresholds; the contract is unenforced (a reader's malformed item is stored as it is); and item de-duplication and the unique index use `external_id` alone, so a second channel's ids could collide with GitHub's.
+
+**The result**
+
+```mermaid
+flowchart LR
+  G["GitHub reader<br/>(Development)"] -- "RawItem: originator, verified<br/>no trust" --> S["Sources<br/>read_all: contract check"]
+  S -- "originator, verified, channel" --> P[("Policy<br/>originators list")]
+  P -- "trust level" --> S
+  S -- "ItemArrived (channel, trust_level, ...)" --> L["Fact log, items table"]
+  M["manifest.yaml<br/>trust_threshold"] -- "install: seed" --> T[("Policy<br/>trust_thresholds")]
+  T -. "read by Tasks 7 and 11" .-> X["reaction check (later)"]
+```
+
+What is new: `core/policy/trust.py` (the list, `trust_level`, `seed_owner`, thresholds, `TrustLevel`), a `trust_thresholds` table, a contract check in `read_all`, a `trust_threshold` manifest field and an alembic migration. What moves: `OriginatorRow`, `trust_level`, `seed_owner` and `TrustLevel` from `sources` to `policy`; the `originators` table keeps its name and shape, so no data moves. What stays: `RawItem`, `ItemBatch`, `ReadResult`, `Reader`, the sweep, its schedule and health, `ItemArrived`'s payload, the GitHub reader and its Tool.
+
+**Key interfaces**
+
+```python
+# core/policy/trust.py
+type TrustLevel = Literal["internal", "trusted", "unknown"]
+def trust_level(db, channel, originator, *, verified) -> TrustLevel   # moved, unchanged
+def seed_owner(db, login) -> None                                      # moved, unchanged
+def meets(level: TrustLevel, threshold: TrustLevel) -> bool            # internal > trusted > unknown
+def seed_thresholds(db, app, default, by_task_type) -> None            # missing rows only
+def threshold(db, app, task_type=None) -> TrustLevel                   # task type row, else app row
+
+# core/policy/models.py
+class TrustThresholdRow:   # app, task_type ("" = the app's default), level; primary key (app, task_type)
+```
+
+```yaml
+# manifest.yaml, optional; both default to internal
+trust_threshold: trusted           # the app's default
+task_types:
+  review: {trust_threshold: internal, ...}   # per Task type, where needed
+```
+
+**Decisions**
+
+**The originator list moves to Policy; Sources calls it.** §8 puts "how far each originator is trusted" in Policy and Sources assigns from it. Sources depending on Policy is the permitted direction (Sources already uses Policy's scope through the route). The table is unchanged, so the move is code only. Rejected: leaving it in `sources` and describing it as Policy's (the vocabulary then lies, and Task 11's "trust this sender" Request would live in the wrong component).
+
+**Thresholds are rows in Policy, seeded from the manifest at install, like autonomy.** The specification lists content-trust posture among Policy defaults; the manifest is where an app states defaults. Seeding inserts missing rows only, so a later owner change survives a manifest edit (the same rule as `policy.seed`). The default is Internal, the strictest level: a new app reacts to nothing from outside without asking. Rejected: a column on `autonomy` (a threshold is not a gate), and a threshold per gate (§24 lists that as a future option; per app and Task type is what §8 asks for).
+
+**Changing a threshold or an originator by Request is not built here.** Only seeding exists. The Request that grants trust is Task 11's ("approve and trust this sender"), and a settings view is out of scope. The invariant that only the owner raises trust holds trivially: nothing but `seed_owner` and install writes these tables.
+
+**The contract is enforced by Sources, not trusted to readers.** `read_all` drops an item with an empty originator or id and records an error naming the channel, as it already does for a reader that raises. An unverifiable originator is still allowed: the reader sets `verified=False` and the item is Unknown. Rejected: making `RawItem` raise (a reader's whole read would fail for one bad item, against the existing per-part retry).
+
+**Items are de-duplicated by (channel, `external_id`).** The email reader will bring ids of its own; a global key lets one channel suppress another's item. The contract states ids are unique within a channel and stable across reads. The migration replaces the unique constraint on `external_id` with one on (`channel`, `external_id`) (SQLite batch mode); existing rows satisfy it.
+
+**GitHub stays where it is.** The reader remains in Development (a channel only one app cares about lives in the app, §8). It already meets the contract, so the change to it is none or imports only; a contract test now runs on it.
+
+**Failure and edge behaviour**
+- A reader that raises, or a part of one that fails, behaves as today (error recorded, retried next sweep).
+- An item whose originator is listed but `verified` is false is Unknown (unchanged).
+- A manifest `trust_threshold` that is not a level is rejected at load, as other manifest errors; an app with a threshold for a Task type it does not declare is rejected.
+- Re-installing leaves existing threshold rows alone; a new Task type's override gets its row.
+- A forward or attachment taking its sender's trust (§8) is the email reader's job (Task 12): it reports the verified sender as originator. The contract needs nothing more.
+
+**Out of scope.** The email reader; the reaction check and any use of thresholds in a decision; Requests to grant trust or set a threshold; the broker's tracking of trust (Task 7); a check that a reader's channel appears in its app's `consumed.channels`; moving the readers' protocol out of `core.sources`.
+
+**Open questions, assumed.** (1) The default threshold is Internal, not Trusted. (2) Thresholds are plain rows set at install, not Facts, matching `autonomy`. (3) `RawItem` stays one flat dataclass; email's extra fields (subject, attachments) are folded into `body` by that reader until Task 12 shows what the contract needs.
+
+### Plan
+
+Test-first throughout. Move the code first with the suite green, then add what is new.
+
+1. **Read first, change nothing.** `core/sources/{trust,sweep,models,facts,__init__}.py`, `core/policy/{autonomy,models,__init__}.py`, `core/registry/{manifest,loader}.py`, `core/schema.py`, `migrations/versions/0001_core.py` and `0002_triggers.py`, the tests under `tests/sources`, `tests/policy` and `apps/development/tests/test_github_reader.py`. Find every import of `OriginatorRow`, `trust_level`, `seed_owner` and `TrustLevel` (including `core.history` payload types and `tests/triggers_support.py`).
+2. **Move the list to Policy.** Create `core/policy/trust.py` with `TrustLevel`, `trust_level` and `seed_owner`; move `OriginatorRow` into `core/policy/models.py`; export them from `core.policy`; make `core.sources` import them from Policy and drop its own copies and re-exports; update `wiring.py` and the tests' imports. Move `tests/sources/test_trust.py` to `tests/policy/test_trust.py`. No behaviour change: the full suite passes before anything new is added. Confirm `core.policy` does not import `core.sources` and `test_core_is_domain_free` still passes.
+3. **Contract check.** Tests first in `tests/sources/test_sweep.py`: an item with an empty originator or empty `external_id` is not recorded and its channel's error is in the result and in `sweep_health`; the other items in the batch are recorded; two channels with the same `external_id` both arrive; a repeat of the same (channel, id) is still skipped. Then change `read_all` (the check) and `record_items` (the known-item lookup by channel and id) to pass.
+4. **Migration for the item key.** Alembic `0003_sources_trust.py`: replace the unique constraint on `items.external_id` with one on (`channel`, `external_id`), and in the same revision create `trust_thresholds` (step 5). Update `ItemRow`'s `__table_args__` and add `TrustThresholdRow` so `core.schema` and the migration-matches-models test in `tests/test_db.py` pass; a test upgrades a database holding an item row and checks it survives.
+5. **Thresholds.** Tests first in `tests/policy/test_trust.py`: `meets` orders internal above trusted above unknown; `seed_thresholds` inserts the app row and the Task-type rows, leaves existing rows alone on a second run, and defaults to Internal; `threshold` returns the Task type's row, else the app's. Add `TrustThresholdRow`, `seed_thresholds`, `threshold` and `meets` to `core/policy/trust.py`.
+6. **Manifest and install.** Tests first in `tests/registry/test_manifest.py` and `test_loader.py`: `trust_threshold` on the manifest and on a Task type parse, default to Internal, and a bad level is rejected; install seeds the rows, and a re-install after the owner changes a row keeps it. Add the fields (`TrustLevel` from Policy, `Field` default) and have `install` call `policy.seed_thresholds`. Leave Development's and the noticeboard's manifests without the field (strictest by default) unless a test shows they need it.
+7. **GitHub on the contract.** Add a reusable contract check in `tests/reader_support.py`: given a reader, a database and services, assert that every `RawItem` has a non-empty originator and id, ids are unique within the read, and the result carries no trust. Run it against `GitHubReader` using the existing fake GitHub tool in `apps/development/tests`, and against the sweep's stub reader. Confirm the existing GitHub reader and sweep tests pass unchanged, which is the no-behaviour-change evidence; change `GitHubReader` only if the check finds a real fault.
+8. **Docs.** `context/platform-architecture.md`: §8's "Two settings in Policy" names the list and the thresholds as rows seeded from the manifest, and says items are keyed by channel and id; the §24 "Polling; GitHub the only Source" entry says GitHub now meets the reader contract and the email reader is pending. Update the module docstring of `core/sources/__init__.py` (the list is Policy's). Do not change the specification.
+9. **Verify.** Run `platform/check` with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset. Check each "Must be true" bullet against a test: contract and Sources-only trust (3, 7), GitHub unchanged (7), list in Policy (2), thresholds seeded (5, 6), dropped bad items and channel-scoped ids (3, 4).

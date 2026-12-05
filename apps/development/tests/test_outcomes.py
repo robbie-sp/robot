@@ -21,12 +21,14 @@ from development.models import DevTaskRow
 from development.outcomes import (
     Answer,
     DevCreateOp,
+    DevOutcome,
     DevPlanChange,
     Dropped,
     ExecuteOutcome,
     Finding,
     Flag,
     ProjectPlanOutcome,
+    ReviewOutcome,
     ReviewReport,
     TaskPlanOutcome,
     ValidateOutcome,
@@ -346,3 +348,24 @@ def test_validate_keeps_findings_deferred_dropped_and_flags_apart():
     assert [f.steer for f in outcome.flags] == [True]
     assert outcome.report is not None
     assert outcome.report.ran == ["check: exit 0"]
+
+
+FLAG = {"what": "w", "why": "y", "suggestion": "s"}
+
+
+@pytest.mark.parametrize(
+    ("model", "fields"),
+    [
+        (ProjectPlanOutcome, {"plan_change": {"ops": []}}),
+        (TaskPlanOutcome, {"commit_sha": "abc", "section_md": "s"}),
+        (ExecuteOutcome, {"pr_number": 1}),
+        (ValidateOutcome, {"verdict": "pass", "report": {"risk": "r"}}),
+        (ReviewOutcome, {"report": {"risk": "r"}}),
+    ],
+)
+def test_every_outcome_carries_flags(model, fields):
+    assert issubclass(model, DevOutcome)
+    outcome = model.model_validate(done(flags=[FLAG], **fields))
+    assert [f.what for f in outcome.flags] == ["w"]
+    with pytest.raises(ValidationError):
+        model.model_validate(done(flags=[{"what": "w"}], **fields))

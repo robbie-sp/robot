@@ -146,20 +146,56 @@ def pr_note(  # noqa: PLR0913, PLR0917
 
 
 def steer_note(
-    project: ProjectRow, task: TaskRow | None, step_id: int, question: str
+    project: ProjectRow,
+    task: TaskRow | None,
+    step_id: int,
+    summary: str,
+    question: str,
 ) -> NoteRaiseRequested:
-    """Ask the owner a Session's question."""
+    """Ask the owner a Session's question, with what it had done when it stopped."""
     subject = project.title if task is None else task.title
     return NoteRaiseRequested(
         kind="steer",
         title=f"Question: {subject}",
-        body_md=question,
+        body_md=f"**Done so far**\n\n{summary}\n\n**Question**\n\n{question}",
         responses=[ANSWER],
         priority="high",
         provenance=_provenance(
             project_id=project.id,
             task_id=None if task is None else task.id,
             step_id=step_id,
+        ),
+        project_id=project.id,
+        task_id=None if task is None else task.id,
+    )
+
+
+def _flag_body(flag: Flag) -> str:
+    return (
+        f"{flag.what}\n\n**Why it matters**\n\n{flag.why}\n\n"
+        f"**Suggestion**\n\n{flag.suggestion}\n\n"
+    )
+
+
+def beyond_flag_note(
+    project: ProjectRow, task: TaskRow | None, step_id: int, flag: Flag
+) -> NoteRaiseRequested:
+    """Tell the owner of a finding beyond a Step's scope; it asks for no steer.
+
+    The Note stays open until acknowledged, which is what an open flag is.
+    """
+    subject = project.title if task is None else task.title
+    return NoteRaiseRequested(
+        kind="info",
+        title=f"Flag: {subject}",
+        body_md=_flag_body(flag).rstrip("\n"),
+        responses=[ACKNOWLEDGE],
+        priority="low",
+        provenance=_provenance(
+            project_id=project.id,
+            task_id=None if task is None else task.id,
+            step_id=step_id,
+            flag="beyond",
         ),
         project_id=project.id,
         task_id=None if task is None else task.id,
@@ -180,9 +216,8 @@ def steer_flag_note(
         kind="steer",
         title=f"Steer: {subject}",
         body_md=(
-            f"{flag.what}\n\n**Why it matters**\n\n{flag.why}\n\n"
-            f"**Suggestion**\n\n{flag.suggestion}\n\n"
-            "The Task carries on either way; your reply reaches its next Step."
+            _flag_body(flag)
+            + "The Task carries on either way; your reply reaches its next Step."
         ),
         responses=[GUIDANCE, ACKNOWLEDGE],
         provenance=_provenance(

@@ -12,7 +12,12 @@ from core.work import (
 )
 from core.work.sessions.app import BaseOutcome
 from development.manager import schedule
-from development.manager.notes import failure_note, steer_flag_note, steer_note
+from development.manager.notes import (
+    beyond_flag_note,
+    failure_note,
+    steer_flag_note,
+    steer_note,
+)
 from development.outcomes import StepFlags
 from development.steps import QA, StepInput
 
@@ -39,16 +44,19 @@ def needs_input(
     task = _task_of(db, step)
     if task is not None:
         manager.block(db, task, "awaiting an answer")
-    manager.note(db, steer_note(project, task, step.id, outcome.question))
+    manager.note(
+        db, steer_note(project, task, step.id, outcome.summary, outcome.question)
+    )
 
 
-def steer_flags(
+def raise_flags(
     manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
 ) -> None:
-    """Raise one Steer Note per `steer` flag; the Task carries on either way.
+    """Raise a Note per flag; the Task carries on either way.
 
-    A flag the Step marked `steer` is a doubt it could finish without, so it
-    never blocks. The owner's guidance reaches the Task's later Steps as owner
+    A `steer` flag raises a Steer Note, any other an Info Note to acknowledge.
+    A flag is a doubt the Step could finish without, so it never blocks.
+    The owner's guidance reaches the Task's later Steps as owner
     direction (`tasks.owner_steer`).
     """
     flags = StepFlags.model_validate(result).flags
@@ -57,8 +65,8 @@ def steer_flags(
     project = db.get_one(ProjectRow, step.project_id)
     task = _task_of(db, step)
     for flag in flags:
-        if flag.steer:
-            manager.note(db, steer_flag_note(project, task, step.id, flag))
+        make = steer_flag_note if flag.steer else beyond_flag_note
+        manager.note(db, make(project, task, step.id, flag))
 
 
 def step_failed(

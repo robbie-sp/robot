@@ -115,3 +115,11 @@ flowchart LR
 6. **Contract text** (`context.py`, `tests/test_context.py`): test that the project-plan and plan contracts mention `flags` and that `needs_input` is described as a stop; then add `FLAGS_SHAPE` and use it in the three kinds that have it today.
 7. **Check docs**: `rg "steer_flags|flags"` across `context/development/` and `apps/development/skills/judgement`; change only a statement that is now untrue (for example the Manager's "drops" wording, if any).
 8. **Run `platform/check`** as `verification` says, then deliver the pull request per `execute`.
+
+### As built
+
+- The Info Note builder is `beyond_flag_note`, sharing `_flag_body` with the Steer Note.
+- `FLAGS_SHAPE` is appended to every kind's contract after its own fields, not placed within each.
+- The e2e test `test_needs_input_steer_answer` now expects the Question Note body to end with the question, since it also shows **Done so far**.
+- No separate project-plan flag test: `raise_flags` runs for every Step before the kind split, and the outcome-model test covers the plan outcomes.
+

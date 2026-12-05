@@ -182,7 +182,7 @@ def test_restart_note_says_when_no_session_runs():
 
 
 def test_steer_failure_restart_info_notes():
-    steer = notes.steer_note(PROJECT, TASKS[1], 7, "Which?")
+    steer = notes.steer_note(PROJECT, TASKS[1], 7, "Did A.", "Which?")
     task_failure = notes.failure_note(PROJECT, TASKS[1], 7, "boom")
     project_failure = notes.failure_note(PROJECT, None, 7, "boom")
     restart = notes.restart_note(TASKS[1], ["execute Step 9 (Task 'C')"])
@@ -194,6 +194,8 @@ def test_steer_failure_restart_info_notes():
         "7",
     )
     assert steer.responses[0].takes_text
+    assert "**Done so far**\n\nDid A." in steer.body_md
+    assert steer.body_md.endswith("Which?")
     assert task_failure.kind == "decide"
     assert ids(task_failure) == ["retry", "abandon_task", "guidance"]
     assert ids(project_failure) == ["retry", "abandon_project", "guidance"]
@@ -248,7 +250,7 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     )
     dev.drive()
 
-    # One Note per steer flag, and none for a flag that is merely beyond scope.
+    # A Steer Note for the steer flag, an Info Note for the one beyond scope.
     steers = [n for n in dev.notes(kind="steer", task_id=task_id) if n.state == "open"]
     assert len(steers) == 1
     assert steers[0].title == "Steer: One"
@@ -257,6 +259,13 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     assert STEER.suggestion in steers[0].body_md
     assert [r["id"] for r in steers[0].responses] == ["guidance", "acknowledge"]
     assert steers[0].provenance["steer"] == "flag"
+    infos = [n for n in dev.notes(kind="info", task_id=task_id) if n.state == "open"]
+    beyond = [n for n in infos if n.title == "Flag: One"]
+    assert len(beyond) == 1
+    for part in (BEYOND.what, BEYOND.why, BEYOND.suggestion):
+        assert part in beyond[0].body_md
+    assert [r["id"] for r in beyond[0].responses] == ["acknowledge"]
+    assert beyond[0].provenance["flag"] == "beyond"
     # The Task carried on: the Note holds no Request, nothing waits on the
     # answer, and the Task reached its merge gate, where it waits on the owner
     # for the merge and not for the steer.

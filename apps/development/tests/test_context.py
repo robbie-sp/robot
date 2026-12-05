@@ -17,7 +17,7 @@ from core.work import (
     StepRow,
     TaskRow,
 )
-from development.context import KIND_SHAPES, LEDGER_KINDS, render_context
+from development.context import KIND_SHAPES, LEDGER_KINDS, _contract, render_context
 from development.manager import notes
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
@@ -510,3 +510,14 @@ def test_only_a_reviewing_step_carries_the_ledger(engine, router):
         _, _, step_id = setup(db, router, "plan")
         text = render(db, step_id, StepInput())
     assert "## Review ledger" not in text
+
+
+@pytest.mark.parametrize(
+    "kind", ["project-plan", "plan", "execute", "validate", "review"]
+)
+def test_every_contract_shows_flags_and_a_stop(kind):
+    step = StepRow(task_id=None if kind == "project-plan" else 1, kind=kind)
+    contract = _contract(step)
+    assert '"flags"' in contract
+    assert "what is done so far" in contract
+    assert "the one answer needed" in contract

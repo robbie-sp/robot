@@ -15,8 +15,6 @@ Why: a pipe truncates the pytest summary and a chain can replace the exit code, 
 
 4. Run the script itself, from the repository root. Never assemble it from its parts (`ruff`, `pyrefly`, `pytest`, …): it also prepares the checkout and covers every test path, and the parts do not.
 
-Why: Session 9460 ran the parts from `platform/`, so it skipped the setup and never ran the apps' tests. Four tests failed for the missing setup, `| tail` hid the cause, and it reported "`platform/check` passes except four e2e tests that fail on main", a check it never ran.
-
 **Other test commands** follow the same rule. A narrower run (`platform/check tests`, one test file) is fine for fast feedback while working, but the final claim rests on a full `platform/check`.
 
 **Reporting.** A claim that the check passed quotes its pytest summary line and exit code. If the full check was not run, say which commands were, and never write that `platform/check` passed.

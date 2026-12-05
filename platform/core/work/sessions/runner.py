@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from core.broker import Broker
     from core.services import Services
     from core.work.sessions.app import SessionApp, SessionSpec
     from core.work.sessions.harness import HarnessResult
@@ -54,9 +55,15 @@ class SessionRunner:
     any other exception is logged with its traceback, never stopping Core.
     """
 
-    def __init__(self, services: Services, apps: dict[str, SessionApp]) -> None:
+    def __init__(
+        self,
+        services: Services,
+        apps: dict[str, SessionApp],
+        broker: Broker | None = None,
+    ) -> None:
         self._services = services
         self._apps = apps
+        self._broker = broker
 
     def startable(self, db: Session) -> list[StepRow]:
         """Pending Steps to start now, oldest first; none while a restart drains.
@@ -152,9 +159,26 @@ class SessionRunner:
         if started is None:
             return
         session_id, spec, artifacts_dir, outcome_path = started
+        spec = await self._with_broker(session_id, spec)
         sessions.create_task(
             self._session(step.id, session_id, spec, artifacts_dir, outcome_path)
         )
+
+    async def _with_broker(self, session_id: int, spec: SessionSpec) -> SessionSpec:
+        """Open the Session's broker socket and name it in the env, if enabled.
+
+        A socket that cannot be opened is logged and the Session starts without it.
+        """
+        if self._broker is None:
+            return spec
+        try:
+            path = await self._broker.open(session_id)
+        except Exception:
+            logger.exception(
+                "opening the broker socket of Session %s failed", session_id
+            )
+            return spec
+        return replace(spec, env=spec.env | {"ROBOT_BROKER_SOCKET": str(path)})
 
     def _record_start(
         self, step_id: int, workdir: Path
@@ -240,12 +264,16 @@ class SessionRunner:
         outcome_path: Path,
     ) -> None:
         config = self._services.config
-        result = await run_pi(
-            spec,
-            artifacts_dir,
-            config.session_timeout_minutes * 60,
-            config,
-        )
+        try:
+            result = await run_pi(
+                spec,
+                artifacts_dir,
+                config.session_timeout_minutes * 60,
+                config,
+            )
+        finally:
+            if self._broker is not None:
+                await self._broker.close(session_id)
         await asyncio.to_thread(
             self._finish_in_transaction, step_id, session_id, result, outcome_path
         )

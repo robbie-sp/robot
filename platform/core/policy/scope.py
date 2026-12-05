@@ -1,10 +1,12 @@
+SESSION_WILDCARD = "session:*"
+
 SCOPE: dict[str, frozenset[str]] = {
     "NoteRaiseRequested": frozenset({"owner", "manager:*"}),
     "NoteAnswerRequested": frozenset({"owner"}),
     "NoteClearRequested": frozenset({"manager:*"}),
     "NoteForwardRequested": frozenset({"manager:*"}),
     "ProjectCreateRequested": frozenset({"manager:*"}),
-    "TaskCreateRequested": frozenset({"manager:*"}),
+    "TaskCreateRequested": frozenset({"manager:*", SESSION_WILDCARD}),
     "StepStartRequested": frozenset({"manager:*", "core:sequencer"}),
     "ProjectPlanChangeRequested": frozenset({"manager:*"}),
     "StepAcceptRequested": frozenset({"manager:*", "core:sequencer"}),
@@ -22,6 +24,8 @@ SCOPE: dict[str, frozenset[str]] = {
     "ItemsMarkHandledRequested": frozenset({"manager:*"}),
     "CoreRestartRequested": frozenset({"owner"}),
     "SubscriberSkipRequested": frozenset({"owner"}),
+    "DomainRequestPublishRequested": frozenset({SESSION_WILDCARD}),
+    "DeliverableStageRequested": frozenset({SESSION_WILDCARD}),
 }
 
 # The Request types a Note response may carry; answering submits them as the owner.
@@ -35,8 +39,22 @@ class ScopeDenied(Exception):  # noqa: N818
 
 
 def in_scope(principal: str, request_type: str) -> bool:
-    """Whether `principal` may make `request_type`; an unknown type raises KeyError."""
+    """Whether `principal` may make `request_type`; an unknown type raises KeyError.
+
+    An entry ending in `:*` matches every principal with that prefix.
+    """
     allowed = SCOPE[request_type]
-    return principal in allowed or (
-        MANAGER_WILDCARD in allowed and principal.startswith("manager:")
+    return principal in allowed or any(
+        entry.endswith(":*") and principal.startswith(entry[:-1]) for entry in allowed
     )
+
+
+def may_read_history(principal: str, app: str | None, fact_app: str | None) -> bool:
+    """Whether `principal`, acting for `app`, may read a Fact of `fact_app`.
+
+    A Session reads the Facts of its own app and Core's own (no app), not another
+    app's. Any other principal is not decided here and may not.
+    """
+    if not principal.startswith("session:") or app is None:
+        return False
+    return fact_app is None or fact_app == app

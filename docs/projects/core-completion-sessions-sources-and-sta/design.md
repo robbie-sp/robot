@@ -154,3 +154,129 @@ def input_for(self, db, task, kind) -> dict: ...   # input after an accepted gat
 - Tests: `tests/work/test_sequencer.py` over a new fixture app in `tests/fixture_seq_apps/seq` (a separate directory, as `tests/fixture_apps` is asserted to hold only `echo`); manifest tests; `apps/development/tests/manager/test_mgr_sequence.py` compares the Fact type sequence of a full flow with the one recorded on the old code, and checks the Manager holds no sequencing.
 - Docs: `platform-architecture.md` §24 line removed; Manager rule added to §7. `development/architecture.md` already described the Manager as judging; unchanged.
 
+
+## Task 3: Capability broker core
+
+### Design
+
+**Goal.** A Session reaches Core only through a broker that turns each Tool call into a Request on the ordinary route, so Policy's capability scope decides it and History records it. This is roadmap Task 2. It is for the platform owner now; Task 7 (trust tracking), Task 13 (container) and Task 14 (cut-over) build on it, and Development's agent Sessions use it once the broker is mandatory.
+
+**Must be true when done**
+- A test Session can call four Tools: read History, publish a domain request, create a Task, stage a Deliverable.
+- Every call is a Request from principal `session:<app>` through `Router.submit`; Policy's scope decides it. The broker writes no table itself; only handlers do.
+- Every call, whether allowed, held, denied or failed, leaves a `ToolCalled` Fact tied to the Session, Step and Task.
+- A Session cannot name its own identity or app; both come from the connection it made.
+- With `broker_enabled` off (the default), Core behaves exactly as before.
+
+**Constraints.** Capability scope is Policy's decision and the offered Tool list is only a convenience (architecture §8). Core names no app or Step kind (`test_core_is_domain_free`). A Session is not a Manager and must not pass `manager:*` checks (Invariants 1 and 4).
+
+**Current state.** Sessions run pi on the host with `ROBOT_*` env vars and no route to Core. The route and Policy serve Managers, the owner and Core's own principals. No principal stands for a Session, and no Request exists for a domain request or a Deliverable.
+
+**The result**
+
+```mermaid
+flowchart LR
+  pi["pi in Session"] -- "JSON-RPC, one line per message" --> sock["runtime/broker/SESSION.sock<br/>(identity = which socket)"]
+  sock --> B["Broker<br/>find Tool, validate arguments"]
+  B -- "router.submit(Request)<br/>principal session:APP, Step, Task" --> P["Policy: scope, then autonomy at the gate"]
+  P --> H["Handler"] --> F[("Facts")]
+  B -- "always" --> TC["ToolCalled: ok / denied / error"] --> F
+```
+
+```mermaid
+sequenceDiagram
+  participant S as Session (pi)
+  participant B as Broker
+  participant R as Router + Policy
+  participant D as History
+  S->>B: tools/call create_task {...}
+  B->>R: submit TaskCreateRequested as session:app
+  alt in scope
+    R->>D: TaskCreated + ToolCalled(ok), one transaction
+    B-->>S: result
+  else out of scope
+    R-->>B: ScopeDenied (rolled back)
+    B->>D: ToolCalled(denied), second transaction
+    B-->>S: error result
+  end
+```
+
+What is new: a `core/broker/` package (Tools, server, per-Session identity, client), three Request types, two Facts besides `ToolCalled`, a `session:*` scope entry, and one optional runner hook. What stays: the router, Policy, the host Session path, and every existing principal.
+
+**Key interfaces**
+
+```python
+# Tools (all take the Session's identity from the socket, never from arguments)
+read_history(after_id=0, types=None, limit=50)   # limit <= 200; returns Facts as JSON
+publish_domain_request(need: str, content: dict)  # need in the domain's own terms
+create_task(type: str, title: str, ..., project_id=None)   # app comes from the Session
+stage_deliverable(kind: str, title: str, body: str, gate: str)
+
+# New Requests and Facts (core/broker/facts.py)
+DomainRequestPublishRequested -> DomainRequestPublished
+DeliverableStageRequested     -> DeliverableStaged(artifact_path)
+ToolCalled(tool, outcome: "ok"|"denied"|"error", detail, session_id)
+
+# Policy (core/policy/scope.py)
+may_read_history(principal, app, fact_app) -> bool   # pure, beside in_scope
+```
+
+Wire format: MCP's subset over JSON-RPC 2.0, one message per line, methods `initialize`, `tools/list`, `tools/call`. One Unix socket per Session at `<runtime>/broker/<session_id>.sock`, mode 0600 in a 0700 directory. Configuration: `Config.broker_enabled: bool = False`. The Session's env gains `ROBOT_BROKER_SOCKET`; no Step prompt mentions it.
+
+**Decisions**
+
+**One Unix socket per Session; the socket is the identity.** Chosen so the agent never says who it is and cannot claim another Session's Task or app. Rejected: one shared socket with a token, because the token sits in the agent's environment and can leak from `/proc` or a prompt. Rejected: a TCP port, unneeded on one machine. For the container (Task 13) the Session's socket is bind-mounted in; the host path uses the same socket today.
+
+**MCP's subset, hand-written.** The architecture makes the broker the MCP adapter, so the wire format is MCP's. Three small methods do not justify the official SDK's async server, HTTP transports and dependency. Tools sit behind our own `Tool` type, so the SDK can replace the server later without touching them. Whether pi speaks MCP over a Unix socket directly or needs a bridge is for the container spike (Task 13).
+
+**A `session:<app>` principal with its own scope entries.** `SCOPE` gains the wildcard `session:*` on exactly three Requests: `TaskCreateRequested`, `DomainRequestPublishRequested`, `DeliverableStageRequested`. Scope is an allowlist, so everything else (Notes, pull-request merges, abandoning Tasks) is denied by default. Rejected: reusing `manager:*`, which would let a Session raise Notes or merge. An agent Manager Session (Development Task 10) will get a Manager principal later; that is a one-line change in `session.py`.
+
+**The broker lists the same four Tools to every Session and does not filter by app.** Policy's decision is authoritative. The broker's own checks are argument shape and, for `read_history`, `may_read_history`: a Session reads Facts of its own app and Core's own, not another app's. Widening that needs the trust and Policy work. Manifest-declared Tools (`capabilities.consumed.tools`, such as `github`) arrive with the cut-over (Task 14).
+
+**Domain requests and Deliverables become real Request types, handled by recording.** The roadmap names these Tools, so something must be submitted. Each handler writes an artifact (Deliverable body under `<runtime>/artifacts/deliverables/<request_id>/`; the Request carries the path, not the bytes) and appends a Fact. Creating child Tasks from a domain request and applying a Deliverable are later work. Recording first gives Task 7 a Request to stamp. The Request names its gate (`gate()`), so autonomy applies as for any gated Request.
+
+**Record denials in a second transaction.** A denial raises inside the route and rolls back its transaction, taking an audit record with it. So `ok` is recorded in the same transaction as the effect, and `denied` or `error` in a short second one after rollback. A crash between the two can lose a denial record, never an effect without its record.
+
+**Off by default behind `broker_enabled`.** "Not yet mandatory" means the host path is unchanged. Only the runner touches the flag, and it goes in Task 14.
+
+**Failure and edge behaviour**
+- Socket cannot be opened: the Session starts without `ROBOT_BROKER_SOCKET` and the failure is logged. (Task 13 makes it fail the Step.)
+- Malformed JSON, unknown method or unknown Tool: a JSON-RPC error; the connection stays usable. Invalid arguments: an `error` result, not a crash.
+- A held Request returns `{"held": true}` to the agent, not an error.
+- A handler that raises: transaction rolled back, `ToolCalled(error)` recorded, Core keeps serving.
+- A call after the Session ended: the socket is gone, so the connection fails. After a Core restart, `SessionRunner.recover` ends running Sessions and stale socket files are deleted at start.
+- Lines over 1 MiB are refused; `read_history` returns at most 200 Facts a call.
+
+**Out of scope.** Trust tracking and stamping (Task 7), the model gateway (Task 8), containers and network lock (Tasks 13, 14), manifest-declared Tools, git and GitHub Tools, the sweep Tool, making the broker mandatory, child Tasks for domain requests, applying Deliverables.
+
+**Open questions, assumed.** (1) The principal is named `session:<app>`; renaming is a change in `scope.py` and `session.py`. (2) Sessions may create Tasks without owner approval at the Request level; the trust threshold (Tasks 7 and 11) is what later holds them. (3) History read scope is "own app plus Core".
+
+### Plan
+
+Each step is test-first and depends only on earlier ones. Order puts a working call end to end early (steps 2 to 4) and the runner hook, which touches existing code, after the broker works alone.
+
+1. **Read first, change nothing.** `core/route/router.py` (`submit`, `register`, `assert_complete`), `core/policy/scope.py`, `core/work/handlers.py` (`TaskCreateRequested` handler and its checks), `core/work/sessions/runner.py` (where `ROBOT_*` env is set), `core/wiring.py` (`run_core` loops), `tests/fakes/fake_pi.py`. Confirm `Router.submit` accepts a principal string and a context carrying Session, Step and Task ids; if not, note the smallest change here before step 2.
+2. **Facts, Requests, scope.** Add `core/broker/facts.py` (`ToolCalled`, `DomainRequestPublishRequested`/`DomainRequestPublished`, `DeliverableStageRequested`/`DeliverableStaged`) and `core/broker/handlers.py` (record only, as in Design). In `core/policy/scope.py`, add the `session:*` principal on the three Requests (one more prefix rule in `in_scope`) and `may_read_history`. Tests first, in `tests/broker/test_policy.py`: a `session:app` principal is in scope for the three and denied `NoteRaiseRequested`, `PrMergeRequested`, `TaskAbandonRequested`; `may_read_history` allows own app and Core, refuses another app; `assert_complete` passes.
+3. **Tools and dispatch without a socket.** `core/broker/tools.py` (the `Tool` type and the four Tools), `core/broker/session.py` (`BrokerSession`, loaded from the Session's rows), and a `dispatch(session, tool, args)` in `core/broker/server.py` implementing the order: unknown Tool, argument validation, run in `services.transaction()`, record `ToolCalled`, and on `ScopeDenied` or error roll back and record in a second transaction. Tests first in `tests/broker/test_tools.py` and `test_policy.py` with a real in-memory database:
+   - `read_history` pages by `after_id`, filters by `types`, caps at 200, refuses another app's Facts;
+   - `create_task` makes a Task of the Session's app, with the Session principal, Task id and Step id in the Fact context;
+   - `publish_domain_request` and `stage_deliverable` write their artifact and Facts;
+   - a denied call leaves `ToolCalled(denied)` and no Request Fact; a handler error leaves `ToolCalled(error)`;
+   - an app with a gate pinned at always-ask has `stage_deliverable` held and the result is `{"held": true}`.
+4. **Socket server and client.** Finish `server.py`: `Broker.open(session_id)`, `close(session_id)`, `run()`; one socket per Session, directory 0700, file 0600, stale sockets removed at start, lines over 1 MiB refused, `initialize`/`tools/list`/`tools/call`. Add `core/broker/client.py` (about 40 lines, synchronous, `call(tool, **args)`). Export from `core`. Tests first in `tests/broker/test_server.py`, over a real socket: the three methods; malformed JSON, unknown method and unknown Tool give JSON-RPC errors and the connection still works; modes 0600 and 0700; two Sessions' sockets give each its own identity; after `close` the socket is gone and `call` fails.
+5. **Runner and wiring.** Add `Config.broker_enabled` (default False). When on, `run_core` runs `Broker.run()` in its task group; `SessionRunner` calls `broker.open` after `SessionStarted`, adds `ROBOT_BROKER_SOCKET` to the env, and calls `broker.close` when the Session ends. A failed `open` is logged and the Session starts without the variable. Extend `tests/fakes/fake_pi.py` with a mode that reads `ROBOT_BROKER_SOCKET` and makes the calls a script asks for. Tests first in `tests/broker/test_runner_integration.py`: with the flag on, a fake pi Session reads History, creates a Task and stages a Deliverable, and the Facts, `ToolCalled` records and Step outcome are as expected; with it off, there is no socket and no `ROBOT_BROKER_SOCKET`; a forced `open` failure still starts the Session.
+6. **Docs.** In `context/platform-architecture.md` §24, narrow the "no capability broker" line: the broker exists, is optional and records calls; trust tracking is Task 7 and the mount and network lock are Tasks 13 and 14. Add the Tool list and socket rule to the broker's row in §7 only if absent.
+7. **Verify.** Run `platform/check` with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset. Check against the design's requirements: the four Tools work (steps 3 and 5); every call leaves `ToolCalled` (step 3); identity comes from the socket (step 4); the default is unchanged (step 5, and the existing suite including `test_core_is_domain_free` passing unmodified).
+
+### As built
+
+Built as designed, in `core/broker/` (`facts.py`, `handlers.py`, `session.py`, `tools.py`, `dispatch.py`, `server.py`, `client.py`), with `session:*` scope on the three Requests, `may_read_history` in `core/policy/scope.py`, `Config.broker_enabled`, and the runner and `run_core` hooks. Departures and details:
+
+- **`read_history` is a direct read, not a Request.** It changes nothing, so it has no Request to route. It is limited by `may_read_history` (own app and Core's, filtered in the query so paging stays correct) and still leaves a `ToolCalled`.
+- **The Deliverable body travels in the Request.** The handler writes it to `<runtime>/artifacts/deliverables/<request_id>/body.md` and `DeliverableStaged` carries the path; the Request cannot carry the path, as the id the directory is keyed by is the Request's own. Domain requests write no artifact: their content is a small JSON object kept in `DomainRequestPublished`.
+- **`DeliverableStageRequested` names its gate in `gate_name`**, since `gate()` is the Request's method. The Tool checks the gate is one of the app's manifest `gates` before submitting.
+- **`create_task` also checks** that a given `project_id` belongs to the Session's app.
+- **A held call is `ToolCalled(ok)` with detail `held`.** An unknown Tool is recorded as `error` and answered with a JSON-RPC error.
+- **The Broker deletes stale sockets when it is made**, not in `run()`, so `open` called before `run` starts cannot race with the cleanup. `open` is `async`, called by the runner after `SessionStarted`; `close` runs in a `finally` when the Session's process ends.
+- **`SCOPE` grew from 23 to 25 entries** (`TaskCreateRequested` gained `session:*`; two new Requests).
+- Tests: `tests/broker/` (policy, tools and dispatch, socket server, runner integration with a fake pi mode `broker_calls`).

@@ -436,7 +436,7 @@ OpenClaw and Hermes Agent were studied. Taken from them: a single long-lived dae
 
 Core and two apps are built: `platform/`, `apps/development/`, `apps/noticeboard/` and `deploy/`. Where they and this document differ, the code describes what runs. The main shortcuts against this design:
 
-- **Sessions on the host.** pi runs on rob-mini as the owner, in a worktree per Task, not in a container, with a minimal profile (no prompt templates; each Session names its own Skills and extensions); there is no capability broker, so gates bind the Manager's Requests but not an agent's shell.
+- **Sessions on the host.** pi runs on rob-mini as the owner, in a worktree per Task, not in a container, with a minimal profile (no prompt templates; each Session names its own Skills and extensions); a capability broker exists (`core/broker/`, off by default behind `broker_enabled`): over a socket per Session it serves four Tools (read History, publish a domain request, create a Task, stage a Deliverable) as Requests from `session:<app>` and records each call, but it is not mandatory, does not yet track trust, and the Session's shell, files and network are not confined to it. Gates therefore bind the Manager's Requests and the broker's, not an agent's shell.
 - **Polling.** GitHub is the only Source, swept every 10 minutes while a pull request is open.
 - **A localhost client.** A browser app at `localhost` with browser notifications, not a PWA over Tailscale with Web Push. It renders each app's details for a Project or Task, not A2UI Views.
 - **App tables in `core.db`.** An app's State shares Core's file, not `state/<app>.db` (§14).

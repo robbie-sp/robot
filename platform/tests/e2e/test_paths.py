@@ -189,3 +189,23 @@ async def test_platform_pr_uses_platform_gate(start_core):
         await cut.wait_for(lambda db: task(db, "Task one").state == "done")
         restart = await cut.open_note(kind="decide", title_contains="Core changed")
         await cut.answer(restart.id, "later")
+
+
+async def test_task_with_no_project_is_created_and_listed(start_core):
+    """Development's Manager starts Steps only in a Project, so this Task waits."""
+    async with start_core() as cut:
+        created = await cut.api.post(
+            "/api/tasks",
+            json={
+                "app": "development",
+                "task_type": "build",
+                "title": "Loose task",
+                "description": "No Project.",
+            },
+        )
+        created.raise_for_status()
+        shown = created.json()
+        assert (shown["project_id"], shown["position"]) == (None, None)
+        listed = (await cut.api.get("/api/tasks")).json()
+        assert [t["title"] for t in listed] == ["Loose task"]
+        assert await cut.read(task_steps, "Loose task") == []

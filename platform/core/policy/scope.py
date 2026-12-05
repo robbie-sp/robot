@@ -6,7 +6,9 @@ SCOPE: dict[str, frozenset[str]] = {
     "NoteClearRequested": frozenset({"manager:*"}),
     "NoteForwardRequested": frozenset({"manager:*"}),
     "ProjectCreateRequested": frozenset({"manager:*"}),
-    "TaskCreateRequested": frozenset({"manager:*", SESSION_WILDCARD, "core:scheduler"}),
+    "TaskCreateRequested": frozenset(
+        {"owner", "manager:*", SESSION_WILDCARD, "core:scheduler"}
+    ),
     "StepStartRequested": frozenset({"manager:*", "core:sequencer", "core:scheduler"}),
     "ProjectPlanChangeRequested": frozenset({"manager:*"}),
     "StepAcceptRequested": frozenset({"manager:*", "core:sequencer"}),

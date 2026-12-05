@@ -64,8 +64,18 @@ async def test_apps_lists_note_fields(api):
     r = await api.get("/api/apps")
     assert r.status_code == 200
     assert r.json() == [
-        {"name": "development", "note_fields": [REPO_FIELD], "front_door": False},
-        {"name": "noticeboard", "note_fields": [REPO_FIELD], "front_door": True},
+        {
+            "name": "development",
+            "note_fields": [REPO_FIELD],
+            "front_door": False,
+            "task_types": ["build", "project_review"],
+        },
+        {
+            "name": "noticeboard",
+            "note_fields": [REPO_FIELD],
+            "front_door": True,
+            "task_types": [],
+        },
     ]
 
 
@@ -690,3 +700,45 @@ async def test_revise_project_rejections(api, dev_state):
     await api.post(f"/api/projects/{project_id}/abandon", json={})
     done = await api.post(f"/api/projects/{project_id}/revise", json={"title": "t"})
     assert done.status_code == 422
+
+
+async def test_owner_creates_a_task_with_no_project(api, core):
+    r = await api.post(
+        "/api/tasks",
+        json={
+            "app": "development",
+            "task_type": "build",
+            "title": "  Fix it ",
+            "description": "Now.",
+        },
+    )
+    assert r.status_code == 200
+    task = r.json()
+    assert (task["project_id"], task["position"], task["app"]) == (
+        None,
+        None,
+        "development",
+    )
+    assert (task["title"], task["description"]) == ("Fix it", "Now.")
+    listed = (await api.get("/api/tasks")).json()
+    assert task["id"] in [t["id"] for t in listed]
+    with core.services.transaction() as db:
+        request = db.scalars(
+            select(FactRow).where(FactRow.type == "TaskCreateRequested")
+        ).one()
+        assert (request.principal, request.app) == ("owner", "development")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"app": "nowhere", "task_type": "build", "title": "T"},
+        {"app": "development", "task_type": "chore", "title": "T"},
+        {"app": "noticeboard", "task_type": "build", "title": "T"},
+        {"app": "development", "task_type": "build", "title": "  "},
+    ],
+)
+async def test_create_task_refuses_bad_input(api, core, body):
+    r = await api.post("/api/tasks", json=body)
+    assert r.status_code == 400
+    assert "TaskCreateRequested" not in fact_types(core)

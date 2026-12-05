@@ -586,3 +586,12 @@ Each step is test first, and the check (`platform/check`) passes at the end of e
 6. **Tasks page.** Add a Project column ("No Project" when `project_id` is null) and a "No Project" chip filter. Vitest: the filter keeps only Project-less Tasks, and the column text for each.
 7. **Create form.** Add `CreateTask`, a "New Task" button on the Tasks page and a "Make a Task" button on `NoteDetail` that passes the Note's app, title and body. Vitest, as `RaiseNote.test.tsx`: the form posts the right body, shows an API error, defaults the app from a Note, offers only apps with task types, and navigates to the Task.
 8. **Architecture note.** In `context/platform-architecture.md` §24, replace "Tasks without Projects are not yet usable" with a one-line statement that the owner creates them from the client and sees them in the Tasks page. Leave the rest of §24 for the Project's cleanup Task.
+
+### As built
+
+Built as planned, with these departures.
+
+- **Sequencing.** The design said a Project-less Task's first Step starts under the manifest. It does not for Development: its Manager starts a Task's first Step only through the Project's `pump`, so a Project-less `build` Task is created, listed and shown, and waits with no Step. That is Development's Task 5. The end-to-end test asserts the Task is created and listed and has no Step, not that one starts; the architecture note (§24) says it waits.
+- **Tests.** The client has no DOM test environment, so the form's behaviour is tested through its pure helpers (`offeredApps`, `defaultChoice`, `taskBody`) and the rendered markup of `CreateTaskForm`; landing on `#/tasks/<id>` is not covered by a unit test.
+- **Fixture.** The Playwright fixture for `/api/apps` gained `task_types`, as the generated type now requires it.
+

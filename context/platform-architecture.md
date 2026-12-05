@@ -440,7 +440,7 @@ Core and two apps are built: `platform/`, `apps/development/`, `apps/noticeboard
 - **Polling.** GitHub is the only Source, swept every 10 minutes while a pull request is open. It meets the reader contract (§8); the email reader is pending.
 - **A localhost client.** A browser app at `localhost` with browser notifications, not a PWA over Tailscale with Web Push. It renders each app's details for a Project or Task, not A2UI Views.
 - **App tables in `core.db`.** An app's State shares Core's file, not `state/<app>.db` (§14).
-- **Tasks without Projects are not yet usable.** Tasks may exist without a Project; no app creates one and the UI does not show them.
+- **Tasks without Projects are made by the owner.** The owner creates one from the client and sees it in the Tasks page; Development's Manager starts Steps only inside a Project, so it waits there.
 - **A fixed-code front door.** The noticeboard app (§7) forwards every owner-raised Note not about a Project to Development, until the platform app's agent Manager exists.
 - **`apps/` merges are not pinned.** A pull request touching only `apps/` (an app's manifest Policy, capabilities or Manager) goes through `merge_pr`; only `platform/` changes go through the pinned `merge_platform_pr`. Core derives which from the pull request's files (§6).
 - **A banner, not a Monitoring Note.** A subscriber that raises stops and Core runs on; the UI shows a red banner naming it, with the option to skip the Fact it stopped on. The health view also shows sweep status, running Sessions, and a restart waiting for them to finish.

@@ -249,6 +249,11 @@ async def run_pi(
         *config.pi_args,
         *(arg for path in extensions for arg in ("--extension", str(path))),
         *(
+            ("--exclude-tools", ",".join(spec.exclude_tools))
+            if spec.exclude_tools
+            else ()
+        ),
+        *(
             ("--model", model)
             if (model := spec.model or config.pi_model) is not None
             else ()

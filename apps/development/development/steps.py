@@ -81,9 +81,27 @@ STEP_EXTENSIONS: dict[str, list[str]] = {
 }
 
 
+# The tools to disable when an extension is named. pi-subagents otherwise
+# offers only its `subagents_enable` loader, which an unattended Session never
+# calls, so the lenses never run as subagents; without the loader it exposes
+# `subagent` from the start.
+EXTENSION_EXCLUDED_TOOLS: dict[str, list[str]] = {
+    "pi-subagents": ["subagents_enable"],
+}
+
+
 def step_extensions(kind: str) -> list[Path]:
     """Return the installed paths of the extensions a `kind` of Step names."""
     return [EXTENSIONS_DIR / name for name in STEP_EXTENSIONS.get(kind, [])]
+
+
+def step_excluded_tools(kind: str) -> list[str]:
+    """Return the tools a `kind` of Step disables, for the extensions it names."""
+    return [
+        tool
+        for name in STEP_EXTENSIONS.get(kind, [])
+        for tool in EXTENSION_EXCLUDED_TOOLS.get(name, [])
+    ]
 
 
 class CommentRef(BaseModel):
@@ -267,6 +285,7 @@ class DevelopmentSessions:
             cwd=workdir,
             skills=[SKILLS_DIR / name for name in STEP_SKILLS.get(step.kind, [])],
             extensions=step_extensions(step.kind),
+            exclude_tools=step_excluded_tools(step.kind),
             model=self.config.models.get(step.kind),
             env={},
             name=(

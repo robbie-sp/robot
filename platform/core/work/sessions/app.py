@@ -17,7 +17,8 @@ class SessionSpec:
     """What a Session runs: the prompt, system prompt files, cwd, env and name.
 
     `skills` and `extensions` are the Skill directories and pi extensions the
-    Step names, already resolved by the app. `model` overrides `pi_model`.
+    Step names, already resolved by the app. `exclude_tools` are tool names pi
+    disables after every other selection. `model` overrides `pi_model`.
     """
 
     prompt: str
@@ -27,6 +28,7 @@ class SessionSpec:
     name: str
     skills: list[Path] = field(default_factory=list)
     extensions: list[Path] = field(default_factory=list)
+    exclude_tools: list[str] = field(default_factory=list)
     model: str | None = None
 
 

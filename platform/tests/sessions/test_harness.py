@@ -18,8 +18,14 @@ PI_COMMAND = [sys.executable, str(FAKE_PI)]
 PI_CONFIG = Config(pi_command=PI_COMMAND, pi_args=[])
 
 
-def make_spec(
-    tmp_path, *, system_prompt_files=(), skills=(), extensions=(), model=None
+def make_spec(  # noqa: PLR0913
+    tmp_path,
+    *,
+    system_prompt_files=(),
+    skills=(),
+    extensions=(),
+    exclude_tools=(),
+    model=None,
 ):
     workdir = tmp_path / "work"
     workdir.mkdir(exist_ok=True)
@@ -36,6 +42,7 @@ def make_spec(
         name="proj/1/execute-3",
         skills=list(skills),
         extensions=list(extensions),
+        exclude_tools=list(exclude_tools),
         model=model,
     )
 
@@ -451,6 +458,33 @@ async def test_named_extensions_come_after_the_discovery_off_flags(
     ]
 
 
+async def test_excluded_tools_reach_pi_after_the_named_extensions(
+    tmp_path, monkeypatch
+):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
+    )
+    extension = tmp_path / "pi-subagents"
+    extension.mkdir()
+    spec = make_spec(
+        tmp_path, extensions=[extension], exclude_tools=["subagents_enable", "x"]
+    )
+    artifacts = tmp_path / "artifacts"
+
+    result = await run_pi(spec, artifacts, 20, PI_CONFIG)
+
+    assert result.error is None
+    argv = records(artifacts)[0]["argv"]
+    assert argv[argv.index("--extension") :] == [
+        "--extension",
+        str(extension),
+        "--exclude-tools",
+        "subagents_enable,x",
+    ]
+
+
 async def test_the_specs_model_beats_the_configured_one(tmp_path, monkeypatch):
     write_scenario(
         tmp_path / "scenario.json",
@@ -483,6 +517,7 @@ async def test_no_model_and_no_extension_leaves_the_command_line_as_it_was(
     assert result.error is None
     argv = records(artifacts)[0]["argv"]
     assert "--extension" not in argv
+    assert "--exclude-tools" not in argv
     assert "--model" not in argv
 
 

@@ -553,3 +553,9 @@ So this is added to the PR 2 proof as a claim it must establish: **a lens child'
 Until then the merge Note carries the gap rather than leaving it silent. The owner's review is the only check on it, and the change is in the diff they read, so the Note names it: a PR that touches `apps/development/agents/`, `apps/development/skills/`, `apps/development/extensions/` or `.pi/settings.json` gets a "Reviewer's own definitions" section listing exactly which, and saying those took effect for the review above. Where GitHub will not say which files a PR changes, the section says that instead of reading as nothing to see. It is the one section of the Note that is absent when it has nothing to say: a warning that usually reads "None." is one the eye learns to skip.
 
 That makes the weakness visible at the gate; it does not stop it. The fix is still the private agent directory.
+
+### The first deployed validate Sessions ran no lens subagent (after PR 6)
+
+The first three validate Sessions after the stack deployed called only `read` and `bash`. pi-subagents 0.90.0 starts a Session with only its `subagents_enable` loader, to be called when the request authorises delegation, and holds `subagent` back until then. Nothing in the validate prompt calls it, so every coordinator took `giving-review` step 5's fallback and made one pass per lens itself. A Step that names pi-subagents now also excludes `subagents_enable` (`SessionSpec.exclude_tools`, passed as `--exclude-tools`), and without the loader pi-subagents exposes `subagent` from the start.
+
+Two of the three then failed on their outcome: the coordinator wrote `"security (broker socket …)"` in `report.lenses`, which takes bare lens names only. The outcome contract now names the lens values, read from the schema's `Lens`, and says what goes in `read` and `not_checked` instead.

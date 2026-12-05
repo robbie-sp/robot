@@ -41,7 +41,7 @@ To run Core as a systemd user unit, use `deploy/install.sh`.
 platform/check
 ```
 
-It runs, in order, and stops at the first failure: `ruff check`, `ruff format --check`, `pyrefly check`, `npm ci` for the pinned pi extensions in `apps/development/extensions` (so `platform/check tests` gets it too), `pytest` (in parallel, `-n auto`), `python -m core migrations-check`, and the UI check (`npm ci` then `npm run check` in `platform/ui`: API types, `tsc`, `vitest`, `vite build`).
+It runs, in order, and stops at the first failure: `ruff check`, `ruff format --check`, `pyrefly check`, `npm ci` for the pinned pi extensions in `apps/development/extensions` (so `platform/check tests` and `platform/check deep` get it too), `pytest` (in parallel, `-n auto`), `python -m core migrations-check`, and the UI check (`npm ci` then `npm run check` in `platform/ui`: API types, `tsc`, `vitest`, `vite build`).
 
 To debug a test, run it serially with `uv run pytest -n 0 path::test`; plain `uv run pytest` is also serial.
 

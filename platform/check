@@ -104,6 +104,7 @@ check_deep() {
         echo "usage: platform/check deep <path>..." >&2
         exit 2
     fi
+    check_extensions
     local minutes="${ROBOT_DEEP_MUTATION_MINUTES:-15}" filters=() path
     for path in "$@"; do
         filters+=("$(mutant_filter "$path")")

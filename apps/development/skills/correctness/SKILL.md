@@ -16,7 +16,9 @@ Seeded from two public lists, distilled: generated code miscounts boundaries, in
 
 ## Known pitfalls
 
-None recorded. One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
+- **Check script:** a new prerequisite for the tests (an install, a build) belongs in a shared step that every part running pytest calls (`tests`, `deep`), not only in `check_tests`. Spot it: a prerequisite called from one part while another part also runs pytest. Origin: the extensions install, Project robot-small-fixes.
+
+One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
 
 ## Do not report
 

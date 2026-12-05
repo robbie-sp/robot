@@ -39,6 +39,9 @@ class Stopped:
 class SubscriberRunner:
     """Feeds the log to each subscriber from its cursor, one transaction per Fact.
 
+    A Fact's transaction is immediate, so its reaction sees one state of the
+    log: a Fact committed elsewhere cannot appear between two of its reads.
+
     A subscriber that raises stops at that Fact: it is recorded in `stopped`,
     `on_stop` is called (from the thread that handled the Fact) and Core runs
     on without it until it is resumed or Core restarts.
@@ -94,7 +97,7 @@ class SubscriberRunner:
             return fact.id
 
     def _handle_next(self, sub: Subscriber) -> bool:
-        with transaction(self._engine) as db:
+        with transaction(self._engine, immediate=True) as db:
             cursor = db.get(CursorRow, sub.name)
             after = 0 if cursor is None else cursor.fact_id
             facts = facts_after(db, after, limit=1)

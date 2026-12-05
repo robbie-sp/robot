@@ -1,7 +1,9 @@
 import asyncio
+from contextlib import suppress
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import create_engine, select
+from sqlalchemy.exc import OperationalError
 
 from core.db import transaction
 from core.history import (
@@ -67,6 +69,33 @@ def cursor_of(engine, name):
     with transaction(engine) as db:
         cursor = db.get(CursorRow, name)
         return None if cursor is None else cursor.fact_id
+
+
+class ReadsTwice:
+    """Counts the log, has another writer try to append once, then counts again."""
+
+    name = "reads-twice"
+
+    def __init__(self, other_writer):
+        self.other_writer = other_writer
+        self.counts = []
+
+    def handle(self, db, fact):
+        first = len(facts_after(db, 0))
+        if not self.counts:
+            # The other writer does not wait for the lock: it lands now or never.
+            with suppress(OperationalError):
+                add_things(self.other_writer, 1)
+        self.counts.append((first, len(facts_after(db, 0))))
+
+
+def test_a_reaction_sees_one_state_of_the_log(engine):
+    add_things(engine, 1)
+    other_writer = create_engine(engine.url, connect_args={"timeout": 0})
+    sub = ReadsTwice(other_writer)
+    SubscriberRunner(engine, Bus(), [sub]).catch_up(sub)
+    other_writer.dispose()
+    assert sub.counts == [(1, 1)]
 
 
 def test_subscriber_cursor_advances_with_its_writes(engine):

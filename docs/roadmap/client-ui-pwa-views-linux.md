@@ -35,7 +35,7 @@ The owner uses robot from the Linux desktop through one installed PWA, reached o
 - Android install and its checks, and the Android-specific notification and layout behaviour: Client UI: Android. The PWA built here must work there unchanged; that project verifies it.
 - Offline answering with queued responses, a native Android shell, and MCP Apps for Views the catalog cannot express (§20 deferred).
 - The content of Views for particular apps: Development app (its Project, Task and Step Views), Operations (Monitoring and Ledger Views), Knowledge, Evals, Ratchet and Learnings (Knowledge pages, proposals), Platform app and front door (platform-app Views). This brief delivers the catalog, the renderer and the query mechanism they use.
-- The capability broker behind Sessions, and the Attended Session's server side beyond streaming and steering: Core completion. Isolated Sessions: [Session isolation](session-isolation.md).
+- The capability broker behind Sessions, and the Attended Session's server side beyond streaming and steering: Core completion.
 - The agent that authors Views, and the platform app's front-door behaviour: Platform app and front door.
 - Firefox on desktop (cannot install the PWA, §23).
 
@@ -105,6 +105,6 @@ Each one pull request.
 - **A2UI is young.** It has just reached 1.0 (§23). Keep it behind the renderer and the catalog, and pin its version. If the renderer lags, Tasks 8 to 10 slip but Lane A is unaffected.
 - **Catalog size.** Each new component is a platform change that ratchets under the pinned `platform/` merge (§23). Start with the few components Development needs, and let other briefs request more.
 - **Read-query access.** A read query is served without a Request, so it must be checked against the app's Policy and cannot reach another app's State. Define this in Task 9 and tell the owner if it needs a specification change.
-- **Steering an Attended Session.** What steering means mid-Step (an inserted message, a pause, a stop) depends on pi's RPC mode. Decide it in Task 12 with Core completion, so it holds across Session isolation's boundary.
+- **Steering an Attended Session.** What steering means mid-Step (an inserted message, a pause, a stop) depends on pi's RPC mode. Decide it in Task 12 with Core completion.
 - **Screenshot stability.** Pull-request screenshots must not flake: fixed fixtures, a pinned browser and a fixed clock.
 - **Prototype versus implementation.** `desktop-ui.html` uses fake data and may need updating; whichever the owner prefers is the reference when they differ.

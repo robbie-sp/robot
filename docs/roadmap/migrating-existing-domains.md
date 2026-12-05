@@ -19,7 +19,6 @@ The move also ends a problem that the old design could not fix. `robot/ARCHITECT
 
 **Out:** (with the project that owns each item)
 - Skill layout, manifest conventions and the Standards Skills the ported Skills use: Standards and Skills foundation.
-- Isolated Sessions: [Session isolation](session-isolation.md).
 - The capability broker, the reader contract, trust assignment, the shared email reader, Triggers as data and per-app state files: Core completion. This brief writes the domain readers and Tool servers on top.
 - Knowledge repo, scoped search, Evals, the Ratchet and the Learnings app: Knowledge, Evals, Ratchet and Learnings. This brief supplies the content and the cases from the domains.
 - Platform app shell, route directory and front-door Skill: Platform app and front door.
@@ -166,7 +165,6 @@ Each one pull request, in order. Cut-over Tasks name their parity check and roll
 - **Dual writers.** During a shadow run both the Routine and the app might write the Drive file or the calendar. The harness only reads Drive, and the shadow app never uses the write Tool until cut-over.
 - **Credentials.** Gmail, Calendar, Hevy and Garmin credentials move to Core's secrets file. The Google OAuth scope problem (a 403 on write after a reconnect) must be re-granted once for Core.
 - **Untrusted mail.** Kid-admin reads Unknown senders. It cannot go live until the reaction check (Core Task 11) holds its requests.
-- **Domain Sessions on the host.** Session isolation is the last project, so domain Sessions run on the host and an agent's shell is not confined to the broker. Mitigation: no domain credential is in a Session's shell or environment, because Core holds them and Tool servers use them. The owner may hold kid-admin's go-live for Session isolation instead.
 - **Policy defaults.** Moving to Autonomy per gate may change what the owner is asked about. Seed *act and report* only where the owner's current rules already say so (invite responses and, for now, the diary hand-off), and *propose* otherwise.
 - **Context lost in the move.** `CONTEXT.md` files hold much that the Skills rely on. Task 1's mapping must show each section's destination, and the review pass checks that none is dropped.
 - **Invariant 2.** Nothing here is under `platform/`, but the manifests are always-ask for Policy and capability changes. Each app PR will need the owner's approval, so the pilot has real review time.

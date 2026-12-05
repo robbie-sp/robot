@@ -4,7 +4,7 @@
 
 An agent Session starts with only its named Skills and `AGENTS.md`, and reaches Core through a capability broker that applies Policy's capability scope and records what the Session read and its lowest trust level. Material reaches robot through Sources, with trust assigned by Sources and not only by GitHub polling. Core runs the manifest's Step sequence, holds Triggers as data, gives each app its own state file, shows and creates Tasks without Projects, and schedules Sessions within a concurrency limit and a priority order.
 
-This closes the Core shortcuts in [platform architecture §24](../../context/platform-architecture.md), except Sessions on the host and the model gateway, and answers the §23 concurrency question. Isolating Sessions and the model gateway are [Session isolation](session-isolation.md), the last project; until then Sessions run on the host and gates bind the Manager and the broker but not an agent's shell. This brief owns every change in `platform/core/` except Session isolation's. The Development, Operations and Knowledge briefs name the Core Tasks they need, and this one orders them.
+This closes the Core shortcuts in [platform architecture §24](../../context/platform-architecture.md), except Sessions on the host and the model gateway, and answers the §23 concurrency question. The Development, Operations and Knowledge briefs name the Core Tasks they need, and this one orders them.
 
 ## Scope
 
@@ -18,14 +18,13 @@ This closes the Core shortcuts in [platform architecture §24](../../context/pla
 - Concurrency limit and prioritisation.
 
 **Out:**
-- Isolated Sessions (§10), the model gateway, git and GitHub broker Tools, and removing the host path: [Session isolation](session-isolation.md).
 - Step Skills: Standards and Skills foundation. Thin-prompt text and wiring: Development app (its Task 11). This brief supplies the Session profile.
 - The agent Manager, the Step sequence declared by Development, and the `apps/` merge pin: Development app (its Tasks 6, 10, 11 and 12 name the Core work here; the pin is the owner's decision there).
 - Monitoring Notes, the Ledger, off-site backup, deploy gating and `doctor`: Operations.
 - Knowledge component and the Ratchet: Knowledge, Evals, Ratchet and Learnings. This brief provides the Session profile that carries the scope only.
 - PWA, Web Push and A2UI Views: Client UI briefs. Showing Tasks without Projects in today's client is in; its redesign is theirs.
 - Domain-specific readers (calendar, Garmin, Hevy, chat, school mail rules): Migrating existing robot domains. This brief delivers the reader contract and one proving reader.
-- Deferred items of §20: lead app per item, a second harness. Those that build on isolation or the gateway: Session isolation.
+- Deferred items of §20: lead app per item, a second harness.
 
 ## Depends on
 
@@ -84,9 +83,7 @@ Each one pull request, in order within a lane.
 | Shortcut (§24, §23) | Closed by Task |
 |---|---|
 | No capability broker | 2, 3 |
-| Sessions on the host | [Session isolation](session-isolation.md) |
 | Minimal profile, no skills | 1 |
-| Model gateway (§10, §20) | Session isolation |
 | Polling; GitHub the only Source | 10, 12, 13 |
 | Trust (§8) enforced at the reaction | 3, 11 |
 | App tables in `core.db` | 14 |
@@ -106,7 +103,7 @@ Each one pull request, in order within a lane.
 - Each app has its own `state/<app>.db`, and backup and restore cover them.
 - With the limit at one, two Ready Tasks run in the documented order.
 - The owner creates a Task without a Project and sees it.
-- The §24 items above, except those of Session isolation, can be deleted from platform architecture, and the §23 concurrency question is answered.
+- The §24 items above can be deleted from platform architecture, and the §23 concurrency question is answered.
 
 ## Risks and open questions
 

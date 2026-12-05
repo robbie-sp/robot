@@ -71,7 +71,6 @@ flowchart LR
   C --> I
   D --> I
   O -.-> I
-  K -.-> I
 ```
 
 Task-level hard edges:

@@ -192,15 +192,10 @@ class ProjectPlanOutcome(DevOutcome):
 
 
 class TaskPlanOutcome(DevOutcome):
-    """A Task plan Step's outcome: the pushed commit and the design section."""
+    """A Task plan Step's outcome: its document is a file, not a field.
 
-    commit_sha: str | None = None
-    section_md: str | None = None
-
-    @model_validator(mode="after")
-    def _done_fields(self) -> Self:
-        _require(self, commit_sha=self.commit_sha, section_md=self.section_md)
-        return self
+    `parse_outcome` requires `document.md` in the Step's document directory.
+    """
 
 
 class ExecuteOutcome(DevOutcome):

@@ -10,11 +10,17 @@ from pydantic import BaseModel, JsonValue, ValidationError
 import development.models
 import development.projectors  # noqa: F401
 from core.inbox import InvalidOwnerNote
-from core.registry import Detail, NoteField
+from core.registry import Detail, DocumentOut, NoteField
+from development import documents, imports
 from development.config import DevelopmentConfig
 from development.github_reader import GitHubReader
 from development.manager import Manager
-from development.models import DevProjectRow, DevTaskRow, OwnerNoteSubject
+from development.models import (
+    DevDocumentRow,
+    DevProjectRow,
+    DevTaskRow,
+    OwnerNoteSubject,
+)
 from development.steps import DevelopmentSessions
 
 if TYPE_CHECKING:
@@ -40,10 +46,15 @@ class Development:
     def manager(self, services: Services, manifest: Manifest) -> Manager:
         """Build the Development Manager on this app's config.
 
-        Its Sessions get Core's GitHub Tool here, to check the PRs they report.
+        Its Sessions get Core's GitHub Tool here, to check the PRs they report, and
+        the artifacts directory their documents are stored in. The bundled designs
+        of Projects that predate documents are imported.
         """
         self.sessions.github = services.github
-        return Manager(services, manifest, self.config)
+        manager = Manager(services, manifest, self.config)
+        self.sessions.artifacts = manager.artifacts
+        imports.import_designs(services, manager)
+        return manager
 
     def owner_note_fields(
         self,
@@ -84,3 +95,24 @@ class Development:
                 Detail(label="PR", value=f"#{task.pr_number}", url=task.pr_url)
             )
         return details
+
+    def list_documents(self, db: Session, project_id: int) -> list[DocumentOut]:
+        """List every version of the Project's documents."""
+        return [
+            DocumentOut(
+                id=row.id,
+                task_id=row.task_id,
+                kind=row.kind,
+                version=row.version,
+                state=row.state,
+            )
+            for row in documents.versions(db, project_id)
+        ]
+
+    def read_document(self, db: Session, project_id: int, doc_id: int) -> str | None:
+        """Return the markdown of a version of this Project's; None if it is not."""
+        row = db.get(DevDocumentRow, doc_id)
+        if row is None or row.project_id != project_id:
+            return None
+        artifacts = self.sessions.artifacts
+        return None if artifacts is None else documents.read(artifacts, row)

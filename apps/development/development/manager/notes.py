@@ -5,7 +5,6 @@ from typing import TYPE_CHECKING
 from core.client.requests import CoreRestartRequested
 from core.inbox import NoteRaiseRequested, NoteRequest, NoteResponse
 from development.manager.plan_render import render_plan_change
-from development.outcomes import Flag, TaskPlanOutcome
 
 if TYPE_CHECKING:
     from core.tools.github import PrMergeRequested
@@ -13,10 +12,10 @@ if TYPE_CHECKING:
         ProjectPlanChangeRequested,
         ProjectRow,
         StepAcceptRequested,
-        StepRow,
         TaskRow,
     )
     from development.models import DevTaskRow
+    from development.outcomes import Flag
 
 APPROVE = NoteResponse(id="approve", label="Approve")
 
@@ -82,21 +81,28 @@ def project_plan_note(
 
 
 def task_plan_note(
-    task: TaskRow, step: StepRow, request_id: int, request: StepAcceptRequested
+    task: TaskRow,
+    request_id: int,
+    request: StepAcceptRequested,
+    plan_md: str,
 ) -> NoteRaiseRequested:
-    """Review a Task plan awaiting approval: its plan Step's design section."""
-    plan = TaskPlanOutcome.model_validate(step.result)
+    """Review a Task plan awaiting approval: the staged document's text.
+
+    The Task page lists the document's versions.
+    """
     return NoteRaiseRequested(
         kind="review",
         title=f"Task plan: {task.title}",
-        body_md=f"{request.summary}\n\n{plan.section_md}",
+        body_md=(
+            f"{request.summary}\n\n{plan_md}\n\n"
+            f"**Links**\n\n- Task page: #/tasks/{task.id}"
+        ),
         responses=[APPROVE, REQUEST_CHANGES, ABANDON_TASK],
         provenance=_provenance(
             project_id=task.project_id,
             task_id=task.id,
             step_id=request.step_id,
             request_id=request_id,
-            commit=plan.commit_sha,
         ),
         project_id=task.project_id,
         task_id=task.id,
@@ -104,13 +110,12 @@ def task_plan_note(
     )
 
 
-def pr_note(  # noqa: PLR0913, PLR0917
+def pr_note(
     task: TaskRow,
     dev_task: DevTaskRow,
     request_id: int,
     request: PrMergeRequested,
     review: str,
-    design_path: str,
 ) -> NoteRaiseRequested:
     """Review a PR awaiting approval, with the whole review and the links.
 
@@ -129,7 +134,7 @@ def pr_note(  # noqa: PLR0913, PLR0917
         title=f"PR #{request.pr_number} ready: {task.title}",
         body_md=(
             f"**Summary**\n\n{request.summary}\n\n{review}\n\n"
-            f"**Links**\n\n- Design: `{design_path}`\n"
+            f"**Links**\n\n- Plan: the accepted `task_plan` on #/tasks/{task.id}\n"
             f"- Diff: {dev_task.pr_url}/files{platform}"
         ),
         responses=[approve_merge(request.pr_number), REQUEST_CHANGES, ABANDON_TASK],

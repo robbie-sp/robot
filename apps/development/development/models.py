@@ -20,6 +20,8 @@ class OwnerNoteSubject(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     repo: str
+    # A new Project's design is the Note's text: stored as its design v1.
+    document: Literal["project_design"] | None = None
 
 
 class DevProjectSubject(BaseModel):
@@ -53,8 +55,31 @@ class DevTaskRow(Base):
     pr_number: Mapped[int | None]
     pr_url: Mapped[str | None] = mapped_column(String)
     pr_state: Mapped[PrState | None] = mapped_column(String)
-    plan_commit: Mapped[str | None] = mapped_column(String)
     validate_failures: Mapped[int]
+
+
+type DocumentState = Literal["staged", "accepted", "superseded"]
+
+
+class DevDocumentRow(Base):
+    """One version of a working document: a Project's design or a Task's plan.
+
+    `path` is a directory relative to `artifacts/`, holding `document.md` and
+    its visuals; it is never rewritten, so an accepted version stays fixed.
+    `step_id` is the plan Step that wrote it, None for an imported or owner
+    document.
+    """
+
+    __tablename__ = "dev_documents"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"))
+    kind: Mapped[str] = mapped_column(String)
+    version: Mapped[int]
+    state: Mapped[DocumentState] = mapped_column(String)
+    step_id: Mapped[int | None] = mapped_column(ForeignKey("steps.id"))
+    path: Mapped[str] = mapped_column(String)
 
 
 def project_id_of(row: TaskRow | StepRow) -> int:

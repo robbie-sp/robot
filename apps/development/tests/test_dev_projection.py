@@ -21,7 +21,6 @@ def dev_task_fields(dev, task_id):
         "pr_number": row.pr_number,
         "pr_url": row.pr_url,
         "pr_state": row.pr_state,
-        "plan_commit": row.plan_commit,
         "validate_failures": row.validate_failures,
     }
 
@@ -64,7 +63,6 @@ def test_project_and_task_rows_follow_the_log(dev):
         "pr_number": None,
         "pr_url": None,
         "pr_state": None,
-        "plan_commit": None,
         "validate_failures": 0,
     }
     assert dev_task_fields(dev, dev.closing_task(project_id).id) == created
@@ -74,7 +72,7 @@ def test_project_and_task_rows_follow_the_log(dev):
 
     dev.answer(dev.open_note(kind="review", task_id=task_id).id, "approve")
     dev.drive()
-    accepted = created | {"branch": branch, "plan_commit": "abc123"}
+    accepted = created | {"branch": branch}
     assert dev_task_fields(dev, task_id) == accepted
 
     number = dev.open_pr(task_id, {"docs/one.md": "one\n"})
@@ -151,7 +149,7 @@ def test_branch_set_on_activation(dev):
     assert dev.get(DevTaskRow, untitled.id).branch == branch
 
 
-def test_step_accepted_records_plan_commit_and_resets_validate_failures(dev):
+def test_step_accepted_resets_validate_failures(dev):
     task_id, _ = dev.task_validating()
     dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["bad"]))
     assert dev.get(DevTaskRow, task_id).validate_failures == 1
@@ -172,7 +170,7 @@ def test_step_accepted_records_plan_commit_and_resets_validate_failures(dev):
         )
 
     task = dev.get(DevTaskRow, task_id)
-    assert (task.plan_commit, task.validate_failures) == ("abc123", 0)
+    assert task.validate_failures == 0
 
 
 @pytest.mark.parametrize(

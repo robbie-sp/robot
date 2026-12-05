@@ -26,7 +26,7 @@ None recorded. One line per entry: the pattern, how to spot it in a diff, and it
 - Anything you cannot show from the code in front of you or from a line of an architecture document, and anything you would have to hedge.
 - Another lens's concern: intent, correctness, tests, security, quality, documents.
 - A design the documents already accept, however you would have built it differently. This is the main source of false positives for this lens: the documents are the standard, not your taste. Where a document itself looks wrong, raise it as a flag (`judgement`), never as a candidate.
-- A shape the Task's own accepted design chose, and a departure the design section already states with its reason.
+- A shape the Task's own accepted design chose, and a departure the pull request already states under "Departures from the design" with its reason.
 - Anything a tool already reports: `lint-imports` on the contracts in `pyproject.toml` forbids Core importing an app and the apps importing each other, and ruff covers style, naming and import form.
 
 Candidates go to the coordinator, which merges and decides (`giving-review` has the procedure).

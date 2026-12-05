@@ -7,7 +7,6 @@ from core.work import (
     ProjectPlanChangeRequested,
     ProjectRow,
     StepAcceptRequested,
-    StepRow,
     TaskRow,
 )
 from development.manager import notes
@@ -131,20 +130,8 @@ def test_project_plan_note_breakdown_and_change():
 
 def test_task_plan_and_pr_notes():
     one = TASKS[1]
-    plan_step = StepRow(
-        id=8,
-        project_id=1,
-        task_id=2,
-        kind="plan",
-        result={
-            "status": "done",
-            "summary": "S",
-            "commit_sha": "abc",
-            "section_md": "## B",
-        },
-    )
     plan = notes.task_plan_note(
-        one, plan_step, 11, StepAcceptRequested(step_id=8, summary="S")
+        one, 11, StepAcceptRequested(step_id=8, summary="S"), "## B\n\nThe plan."
     )
     pr = notes.pr_note(
         one,
@@ -159,18 +146,18 @@ def test_task_plan_and_pr_notes():
             findings=[finding("Missing test").as_line()],
         ),
         "**Validate (light)**\n\nPASS after 1 round(s)",
-        "docs/projects/attended/design.md",
     )
 
     assert (plan.kind, plan.title, plan.task_id) == ("review", "Task plan: B", 2)
     assert ids(plan) == ["approve", "request_changes", "abandon_task"]
-    assert plan.provenance["commit"] == "abc"
-    assert "## B" in plan.body_md
+    assert "commit" not in plan.provenance
+    assert "The plan." in plan.body_md
+    assert "#/tasks/2" in plan.body_md
     assert (pr.kind, pr.title) == ("review", "PR #2 ready: B")
     assert ids(pr) == ["approve", "request_changes", "abandon_task"]
     assert pr.responses[0].label == "Approve & merge PR #2"
     assert "PASS after 1 round(s)" in pr.body_md
-    assert "docs/projects/attended/design.md" in pr.body_md
+    assert "accepted `task_plan` on #/tasks/2" in pr.body_md
     assert "https://github.com/o/r/pull/2/files" in pr.body_md
     assert "platform/" in pr.body_md
     assert pr.provenance["pr"] == "2"

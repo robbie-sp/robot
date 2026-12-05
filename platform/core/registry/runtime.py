@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING, ClassVar, Protocol
+from typing import TYPE_CHECKING, ClassVar, Protocol, runtime_checkable
 
 from pydantic import BaseModel
 
@@ -30,6 +30,33 @@ class NoteField(BaseModel):
     name: str
     label: str
     choices: list[str] | None = None
+
+
+class DocumentOut(BaseModel):
+    """One version of an app's working document, as the client lists it."""
+
+    id: int
+    task_id: int | None
+    kind: str
+    version: int
+    state: str
+
+
+@runtime_checkable
+class DocumentSource(Protocol):
+    """An app that keeps working documents for its Projects.
+
+    Optional: an app without it has none, and Core does not learn their kinds
+    or where they are stored.
+    """
+
+    def list_documents(self, db: Session, project_id: int) -> list[DocumentOut]:
+        """List every version of the Project's documents."""
+        ...
+
+    def read_document(self, db: Session, project_id: int, doc_id: int) -> str | None:
+        """Return the markdown of a version of this Project's, or None if absent."""
+        ...
 
 
 class AppRuntime(Protocol):

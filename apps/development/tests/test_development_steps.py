@@ -22,7 +22,6 @@ from core.work.sessions.app import OutcomeInvalid, WorkdirFailed
 from core.work.sessions.harness.profile import ExtensionNotFound, check_extensions
 from development import steps
 from development.config import DevelopmentConfig
-from development.context import design_doc_path
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
     ExecuteOutcome,
@@ -203,23 +202,6 @@ def test_the_closing_tasks_execute_step_uses_the_refactor_prompt(dev, tmp_path):
     assert spec.system_prompt_files[1] == PROMPTS_DIR / "refactor.md"
 
 
-def test_spec_reads_design_doc_from_workdir_when_present(dev, tmp_path):
-    task_id = dev.task_executing()
-    step = dev.latest_step(task_id)
-    with dev.tx() as db:
-        doc = tmp_path / design_doc_path(db.get_one(DevProjectRow, step.project_id))
-        sessions = sessions_of(dev)
-        missing = sessions.spec(db, step, tmp_path, tmp_path / "out.json")
-        doc.parent.mkdir(parents=True)
-        task = db.get_one(TaskRow, task_id)
-        doc.write_text(
-            f"## Task {task.position}: {task.title}\n\nUNIQUE-DESIGN-MARKER\n"
-        )
-        present = sessions.spec(db, step, tmp_path, tmp_path / "out.json")
-    assert "UNIQUE-DESIGN-MARKER" not in missing.prompt
-    assert "UNIQUE-DESIGN-MARKER" in present.prompt
-
-
 # parse_outcome
 
 
@@ -236,17 +218,28 @@ def test_parse_outcome_picks_model_by_step(dev):
             sessions.parse_outcome(db, project_step, "not an object")
 
 
-def test_parse_outcome_for_a_task_plan_step(dev):
+def test_parse_outcome_for_a_task_plan_step_needs_its_document(dev):
     project_id = dev.project_with_tasks("One")
     step = dev.latest_step(dev.build_tasks(project_id)[0].id)
     sessions = sessions_of(dev)
+    with dev.tx() as db, pytest.raises(OutcomeInvalid, match="no Session"):
+        sessions.parse_outcome(db, step, done())
+    dev.write_document(step.id, "")
     with dev.tx() as db:
-        parsed = sessions.parse_outcome(
-            db, step, done(commit_sha="abc", section_md="## One")
-        )
-        assert type(parsed) is TaskPlanOutcome
-        with pytest.raises(OutcomeInvalid, match="commit_sha"):
+        with pytest.raises(OutcomeInvalid, match=r"document\.md"):
             sessions.parse_outcome(db, step, done())
+        assert (
+            type(
+                sessions.parse_outcome(
+                    db, step, done(status="needs_input", question="Q")
+                )
+            )
+            is TaskPlanOutcome
+        )
+    dev.write_document(step.id, "## One")
+    with dev.tx() as db:
+        parsed = sessions.parse_outcome(db, step, done())
+        assert type(parsed) is TaskPlanOutcome
 
 
 def test_parse_outcome_for_a_validate_step(dev):

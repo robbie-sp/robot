@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Details } from "../components/Details";
+import { Documents } from "../components/Documents";
 import { Pill } from "../components/Pill";
 import { SessionLog } from "../components/SessionLog";
 import { type SessionOut, type StepOut, type TaskDetailOut, post, useLiveQuery } from "../client";
@@ -86,6 +87,8 @@ export function Task({ id }: { id: number }) {
         </div>
       )}
       <div className="prose">{task.description}</div>
+
+      {task.project_id !== null && <Documents projectId={task.project_id} taskId={task.id} />}
 
       <h3>Steps</h3>
       {task.steps.map((step) => (

@@ -54,3 +54,12 @@ A change to a user interface is covered by end-to-end tests whose recorded steps
 - **`AGENTS.md` replaces `CLAUDE.md`**, kept light: what the repository is, routing to the README and to `context/`.
 - **A README at the root** says how to build and check the repository.
 - **`docs/superpowers/` is removed.** The desktop UI design notes it holds move first, beside the prototype in `design/` or into platform architecture §13, and §13's link follows them.
+
+## 6. Working documents
+
+- **Identity.** A document is identified by Project, optional Task, `kind` and an integer `version` from 1 within that key. The kinds are `project_design` (Project-level) and `task_plan` (Task-level); a Task's design and plan are one `task_plan` document until the Task design Step splits them. A version is a directory holding `document.md` and its visuals.
+- **Storage.** A version is a directory in `artifacts/`, so it is backed up with them. A Step's version is its Session's output directory, `artifacts/sessions/<run_id>/document/`, referenced in place and never copied or rewritten, which keeps an accepted version fixed. A document with no Step (imported, or captured from the owner) is in `artifacts/documents/<project id>/<kind>[-task-<id>]/v<n>/`.
+- **Index.** Development's `dev_documents` table, projected from Facts: a done plan Step stages a version, its gate accepts it, and `DocumentStored` (declared by Development) creates an accepted version for the two documents with no Step. States are `staged`, `accepted` and `superseded`.
+- **Core stays ignorant of documents.** Core's client API lists and reads them through an optional app protocol (`DocumentSource`); an app without it answers 404.
+- **Steps read them from the worktree.** Context assembly copies the accepted versions a Step needs, read-only, into `.working-documents/` of its worktree, which is excluded from git. A Step writing a plan gets `$ROBOT_DOCUMENT_DIR` beside its outcome file.
+- **The owner's pi sessions use Core's client API on localhost**, not the broker, which is scoped to one Step's Session. They read with `GET /api/projects/<id>/documents` and propose a design by posting an owner Note whose `subject` carries `"document": "project_design"`. The `working-documents` Skill gives the commands.

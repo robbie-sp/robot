@@ -1,5 +1,6 @@
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import httpx
@@ -7,7 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
-from work_support import FIXTURE_APPS, append_fact, create_projectless_task, start_step
+from work_support import (
+    FIXTURE_APPS,
+    add_tasks,
+    append_fact,
+    create_project,
+    create_projectless_task,
+    start_step,
+)
 
 from core.client import restart
 from core.client.app import HELLO, create_app
@@ -21,10 +29,12 @@ from core.inbox import (
     NoteResponse,
     NoteRow,
 )
+from core.policy import AutonomyRow
 from core.route import RequestNotHeld
 from core.tools.github import GitHubError
 from core.wiring import build_core
 from core.work import PlanChangeInvalid, SessionRow, StepDone
+from development import documents
 
 BASE_URL = "http://127.0.0.1:8765"
 WS_URL = "ws://127.0.0.1:8765/api/ws"
@@ -742,3 +752,71 @@ async def test_create_task_refuses_bad_input(api, core, body):
     r = await api.post("/api/tasks", json=body)
     assert r.status_code == 400
     assert "TaskCreateRequested" not in fact_types(core)
+
+
+# Working documents
+
+
+def store_document(core, project_id, text, kind="project_design", task_id=None):
+    with core.services.transaction() as db:
+        documents.store(
+            db,
+            core.services.config.runtime_dir / "artifacts",
+            principal="manager:development",
+            project_id=project_id,
+            kind=kind,
+            text=text,
+            source="import",
+            task_id=task_id,
+        )
+
+
+async def test_documents_are_listed_and_read_as_markdown(core, api):
+    with core.services.transaction() as db:
+        db.query(AutonomyRow).filter_by(
+            app="development", gate="change_project_plan"
+        ).one().level = "act_silently"
+        project_id = create_project(db, core.services.router)
+        (task_id,) = add_tasks(db, core.services.router, project_id, "One")
+    store_document(core, project_id, "# Design\n")
+    store_document(core, project_id, "# Plan\n", "task_plan", task_id)
+
+    listed = (await api.get(f"/api/projects/{project_id}/documents")).json()
+    assert [(d["task_id"], d["kind"], d["version"], d["state"]) for d in listed] == [
+        (None, "project_design", 1, "accepted"),
+        (task_id, "task_plan", 1, "accepted"),
+    ]
+    read = await api.get(f"/api/projects/{project_id}/documents/{listed[1]['id']}")
+    assert read.status_code == 200
+    assert read.headers["content-type"].startswith("text/markdown")
+    assert read.text == "# Plan\n"
+
+
+async def test_a_document_of_another_project_is_not_found(core, api):
+    with core.services.transaction() as db:
+        first = create_project(db, core.services.router, slug="first")
+        second = create_project(db, core.services.router, slug="second")
+    store_document(core, first, "secret")
+    (doc,) = (await api.get(f"/api/projects/{first}/documents")).json()
+
+    assert (
+        await api.get(f"/api/projects/{second}/documents/{doc['id']}")
+    ).status_code == 404
+    assert (await api.get(f"/api/projects/{first}/documents/9999")).status_code == 404
+    assert (await api.get("/api/projects/9999/documents")).status_code == 404
+    assert (await api.get("/api/projects/9999/documents/1")).status_code == 404
+
+
+async def test_an_app_without_a_document_source_answers_404(core, api, monkeypatch):
+    class Bare:
+        """A runtime that keeps no documents."""
+
+    with core.services.transaction() as db:
+        project_id = create_project(db, core.services.router)
+    installed = core.services.apps["development"]
+    monkeypatch.setitem(
+        core.services.apps, "development", replace(installed, runtime=Bare())
+    )
+    for path in ("documents", "documents/1"):
+        response = await api.get(f"/api/projects/{project_id}/{path}")
+        assert response.status_code == 404

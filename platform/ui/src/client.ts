@@ -14,6 +14,7 @@ export type SessionLogEntry = Schemas["SessionLogEntry"];
 export type AppOut = Schemas["AppOut"];
 export type NoteField = Schemas["NoteField"];
 export type HealthOut = Schemas["HealthOut"];
+export type DocumentOut = Schemas["DocumentOut"];
 
 const RECONNECT_MS = 2000;
 
@@ -26,7 +27,7 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+async function request(path: string, init?: RequestInit): Promise<Response> {
   const headers: Record<string, string> =
     init?.body === undefined ? {} : { "Content-Type": "application/json" };
   const response = await fetch(path, { ...init, headers: { ...headers, ...init?.headers } });
@@ -38,8 +39,17 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
         : response.statusText;
     throw new ApiError(response.status, detail);
   }
-  const text = await response.text();
+  return response;
+}
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const text = await (await request(path, init)).text();
   return (text === "" ? undefined : JSON.parse(text)) as T;
+}
+
+/** GET `path` as plain text, for the endpoints that serve markdown. */
+export async function getText(path: string): Promise<string> {
+  return (await request(path)).text();
 }
 
 export function post<T>(path: string, body?: unknown): Promise<T> {

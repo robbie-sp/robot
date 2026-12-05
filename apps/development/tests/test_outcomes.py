@@ -80,15 +80,11 @@ def test_validate_done_requires_verdict_and_report():
     assert [f.problem for f in outcome.findings] == ["No test"]
 
 
-def test_task_plan_done_requires_commit_sha_and_section():
-    with pytest.raises(ValueError, match="commit_sha"):
-        TaskPlanOutcome.model_validate(done(section_md="## Task 1: A"))
-    with pytest.raises(ValueError, match="section_md"):
-        TaskPlanOutcome.model_validate(done(commit_sha="abc"))
-    outcome = TaskPlanOutcome.model_validate(
-        done(commit_sha="abc", section_md="## Task 1: A")
-    )
-    assert outcome.commit_sha == "abc"
+def test_task_plan_outcome_carries_no_document_fields():
+    outcome = TaskPlanOutcome.model_validate(done())
+    assert outcome.status == "done"
+    assert not hasattr(outcome, "commit_sha")
+    assert not hasattr(outcome, "section_md")
 
 
 def test_project_plan_done_requires_plan_change():
@@ -357,7 +353,7 @@ FLAG = {"what": "w", "why": "y", "suggestion": "s"}
     ("model", "fields"),
     [
         (ProjectPlanOutcome, {"plan_change": {"ops": []}}),
-        (TaskPlanOutcome, {"commit_sha": "abc", "section_md": "s"}),
+        (TaskPlanOutcome, {}),
         (ExecuteOutcome, {"pr_number": 1}),
         (ValidateOutcome, {"verdict": "pass", "report": {"risk": "r"}}),
         (ReviewOutcome, {"report": {"risk": "r"}}),

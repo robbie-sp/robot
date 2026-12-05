@@ -23,7 +23,6 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations/versions/0002_project_review.py"
 RENAME = "UPDATE tasks SET task_type = :to WHERE task_type = :from_"
 CASE = ROOT / "evals/review-cross-task-duplication/case.yaml"
-WORKTREE = Path("/elsewhere/worktree")
 OUTCOME = Path("/tmp/outcome.json")  # noqa: S108
 
 
@@ -60,7 +59,7 @@ def test_a_new_project_closes_with_a_project_review(dev):
     assert dev.latest_step(closing.id).kind == "review"
 
 
-def test_the_review_context_lists_the_files_and_the_ledgers(dev):
+def test_the_review_context_lists_the_files_and_the_ledgers(dev, tmp_path):
     """Every file the Project's merged PRs touched, and every Task's ledger."""
     task_id, number = dev.task_validating(files={"src/one.py": "ONE = 1\n"})
     dev.finish_step(
@@ -89,7 +88,7 @@ def test_the_review_context_lists_the_files_and_the_ledgers(dev):
     with dev.tx() as db:
         prompt = (
             dev.services.apps["development"]
-            .runtime.sessions.spec(db, step, WORKTREE, OUTCOME)
+            .runtime.sessions.spec(db, step, tmp_path, OUTCOME)
             .prompt
         )
 

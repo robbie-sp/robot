@@ -16,7 +16,7 @@ from core.work import (
     StepRow,
     TaskCreateRequested,
 )
-from development.context import design_doc_dir
+from development import documents
 from development.manager.notes import empty_breakdown_note, info_note
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import (
@@ -48,11 +48,18 @@ def _unique_slug(db: Session, title: str, note_id: int) -> str:
     return slug
 
 
-def _create_project(
-    manager: Manager, db: Session, note_id: int, repo: str, text: str
+def _create_project(  # noqa: PLR0913
+    manager: Manager,
+    db: Session,
+    note_id: int,
+    repo: str,
+    text: str,
+    *,
+    is_design: bool = False,
 ) -> int:
     """Create a Project from an owner Note's text, with its closing review Task.
 
+    With `is_design` the text is also stored as the Project's design, accepted.
     Return the Project's id.
     """
     title = text.strip().splitlines()[0][:TITLE_MAX].strip()
@@ -81,14 +88,22 @@ def _create_project(
             description=(
                 "Review everything this Project changed, with every lens and "
                 "the deep checks; refactor what the review finds; add the "
-                "pitfall entries it proposes; and delete "
-                f"{design_doc_dir(slug)} after moving what must last into "
-                "code or long-lived documents."
+                "pitfall entries it proposes."
             ),
             closing=True,
         ),
         project_id=project_id,
     )
+    if is_design:
+        documents.store(
+            db,
+            manager.artifacts,
+            principal=manager.name,
+            project_id=project_id,
+            kind=documents.PROJECT_DESIGN,
+            text=text,
+            source="owner_note",
+        )
     return project_id
 
 
@@ -132,8 +147,15 @@ def forwarded_note(
             )
         ).one()
     )
-    repo = OwnerNoteSubject.model_validate(raised.subject).repo
-    project_id = _create_project(manager, db, raised.note_id, repo, raised.body_md)
+    subject = OwnerNoteSubject.model_validate(raised.subject)
+    project_id = _create_project(
+        manager,
+        db,
+        raised.note_id,
+        subject.repo,
+        raised.body_md,
+        is_design=subject.document == documents.PROJECT_DESIGN,
+    )
     inp = StepInput(owner_text=raised.body_md, breakdown=True)
     manager.start_step(db, "plan", project_id, None, inp)
     _clear_note(manager, db, raised.note_id, project_id, "Project created")

@@ -25,7 +25,7 @@ from development.manager.notes import info_note
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
-from development.outcomes import ReviewOutcome, TaskPlanOutcome, ValidateOutcome
+from development.outcomes import ReviewOutcome, ValidateOutcome
 from development.steps import CommentRef, StepInput
 
 if TYPE_CHECKING:
@@ -38,11 +38,8 @@ TASK_COMPLETED = "Task completed"
 TASK_ABANDONED = "Task abandoned"
 
 
-def _task_plan_done(step: StepRow, result: dict[str, JsonValue]) -> Judgement:
-    outcome = TaskPlanOutcome.model_validate(result)
-    if outcome.commit_sha is None or outcome.section_md is None:
-        msg = f"done Task plan Step {step.id} lacks commit_sha or section_md"
-        raise ValueError(msg)
+def _task_plan_done() -> Judgement:
+    """Go on to the gate: the Step's document was staged when it finished."""
     return Advance(StepInput().to_json())
 
 
@@ -152,7 +149,7 @@ def judge(
     if step.kind == "validate":
         return _validate_done(manager, db, step, task, result)
     if step.kind == "plan":
-        return _task_plan_done(step, result)
+        return _task_plan_done()
     if step.kind == "review":
         return _review_done(result)
     if step.kind == "execute":

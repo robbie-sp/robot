@@ -71,7 +71,7 @@ It decides:
 
 | Step Skills | Discipline Skills |
 |---|---|
-| `project-design`, `project-design-plan`, `task-design`, `task-design-plan`, `execute`, `validate` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, and pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch) |
+| `project-design`, `project-design-plan`, `task-design`, `task-design-plan`, `execute`, `validate` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, working documents (reading and proposing them through Core), and pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch) |
 
 **A review's lenses** are Skills too, one per lens, and they are the same Skills an author loads while writing: `giving-review` (intent), `correctness`, `test-first` (tests), `security`, `architecture`, `code-standards` (quality) and `document-standards`. A review Step runs each lens the change engages as a subagent inside its own Session, refutes every candidate against the code, and reports what survives ([Agentic review design](../../docs/projects/agentic-review/design.md)).
 
@@ -116,7 +116,7 @@ Development's verification set holds cases for its checking and planning, grown 
 
 ## 9. Left to planning
 
-How working documents are named and indexed, and how the owner's own Sessions reach them; the outcome and flag schemas; how a Session is limited to Development's Skills and how the owner's Sessions find them; container contents for screenshots and where screenshots are kept; the Manager's instructions; the eval fixture format. Decisions already taken below this document's altitude are in [`implementation-decisions.md`](implementation-decisions.md).
+The outcome and flag schemas; how a Session is limited to Development's Skills and how the owner's Sessions find them; container contents for screenshots and where screenshots are kept; the Manager's instructions; the eval fixture format. Decisions already taken below this document's altitude are in [`implementation-decisions.md`](implementation-decisions.md).
 
 ## 10. Open questions
 

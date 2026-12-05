@@ -18,8 +18,9 @@ from core.work import (
     TaskRow,
 )
 from development.context import KIND_SHAPES, LEDGER_KINDS, _contract, render_context
+from development.documents import Selection, WorkingDocument
 from development.manager import notes
-from development.models import DevProjectRow, DevTaskRow
+from development.models import DevDocumentRow, DevProjectRow, DevTaskRow
 from development.outcomes import (
     Answer,
     Dropped,
@@ -45,7 +46,7 @@ def setup(db, router, step_kind="execute", **step_input):
     return project_id, second, step_id
 
 
-def render(db, step_id, inp, design_doc=""):
+def render(db, step_id, inp, selection=None):
     step = db.get_one(StepRow, step_id)
     project = db.get_one(ProjectRow, step.project_id)
     tasks = list(
@@ -67,7 +68,7 @@ def render(db, step_id, inp, design_doc=""):
         this_task,
         step,
         inp,
-        design_doc,
+        selection or Selection([], []),
     )
 
 
@@ -81,7 +82,7 @@ def test_context_sections_in_order(engine, router):
         "## Tasks",
         "## This Task",
         "## Step",
-        "## Design doc",
+        "## Working documents",
         "## Input",
         "## Outcome contract",
     ]
@@ -139,28 +140,39 @@ def test_context_renders_every_input_field(engine, router):
         assert expected in rendered
 
 
-def test_context_names_design_section(engine, router):
+def test_context_without_documents_says_so(engine, router):
     with transaction(engine) as db:
         _, _, step_id = setup(db, router)
         text = render(db, step_id, StepInput())
-    design = section(text, "Design doc")
-    assert "## Task 2: Session console" in design
-    assert "docs/projects/attended/design.md" in design
+    assert "- none yet" in section(text, "Working documents")
 
 
-def test_context_quotes_current_design_section(engine, router):
-    doc = (
-        "# D\n\n## Task 1: Intake\nold\n\n"
-        "## Task 2: Session console\n### Plan\nbuild it\n\n"
-        "## Task 3: Other\nx\n"
+def test_context_names_each_document_and_what_is_unwritten(engine, router):
+    row = DevDocumentRow(id=1, kind="project_design", version=2, state="accepted")
+    selection = Selection(
+        [WorkingDocument("Project design (accepted, v2)", row, "project_design")],
+        ["- Task 1 (Intake) has no plan document: read its section"],
     )
     with transaction(engine) as db:
         _, _, step_id = setup(db, router)
-        text = render(db, step_id, StepInput(), doc)
-    design = section(text, "Design doc")
-    assert "build it" in design
-    assert "old" not in design
-    assert "## Task 3" not in design
+        text = render(db, step_id, StepInput(), selection)
+    documents = section(text, "Working documents")
+    assert "Project design (accepted, v2): `.working-documents/project_design/" in (
+        documents
+    )
+    assert "Task 1 (Intake) has no plan document" in documents
+    assert "$ROBOT_DOCUMENT_DIR" not in documents
+
+
+def test_a_task_plan_step_is_told_where_to_write_its_document(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router, slug="attended")
+        _, second = add_tasks(db, router, project_id, "Intake", "Session console")
+        step_id = start_step(db, router, project_id, second, kind="plan")
+        text = render(db, step_id, StepInput())
+    assert "$ROBOT_DOCUMENT_DIR/document.md" in section(text, "Working documents")
+    assert "document.md" in section(text, "Outcome contract")
+    assert "commit_sha" not in text
 
 
 def test_context_task_list_marks_this_task_and_base_branch(engine, router):
@@ -307,17 +319,6 @@ def test_spec_name_cwd_and_prompt_files_exist(engine, router):
     assert all(path.is_file() for path in spec.system_prompt_files)
 
 
-def test_spec_reads_design_doc_from_workdir(engine, router, tmp_path):
-    doc_dir = tmp_path / "docs" / "projects" / "attended"
-    doc_dir.mkdir(parents=True)
-    (doc_dir / "design.md").write_text("## Task 2: Session console\nfrom disk\n")
-    with transaction(engine) as db:
-        _, _, step_id = setup(db, router)
-        step = db.get_one(StepRow, step_id)
-        spec = DevelopmentSessions().spec(db, step, tmp_path, OUTCOME_PATH)
-    assert "from disk" in spec.prompt
-
-
 PROMPTS = Path(__file__).resolve().parents[1] / "development" / "prompts"
 
 
@@ -391,7 +392,7 @@ def test_every_rule_moved_out_of_a_prompt_lives_in_a_skill():
             "removed, reverted or weakened",
             "the owner wins",
             "a failing check is a failing verdict",
-            "has no design section",
+            "has no plan document",
             "platform/check deep",
             "pitfall entry",
         ],

@@ -1,8 +1,15 @@
 from core.history import FactPayload
+from core.policy import TrustLevel  # noqa: TC001
 
 
 class Request(FactPayload, abstract=True):
-    """Base of every Request Fact; a subclass behind a gate overrides `gate`."""
+    """Base of every Request Fact; a subclass behind a gate overrides `gate`.
+
+    `source_trust` is the lowest trust among the items the Session behind the
+    Request read; the broker sets it, and None means no Session read behind it.
+    """
+
+    source_trust: TrustLevel | None = None
 
     def gate(self) -> str | None:
         """Return the gate this Request is held at, or None when it names none."""

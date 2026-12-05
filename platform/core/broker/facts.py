@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import JsonValue  # noqa: TC002
 
 from core.history import FactPayload
+from core.policy import TrustLevel  # noqa: TC001
 from core.route import Request
 
 
@@ -49,3 +50,12 @@ class ToolCalled(FactPayload):
     outcome: Literal["ok", "denied", "error"]
     detail: str | None
     session_id: int
+
+
+class SessionTrustLowered(FactPayload):
+    """A Session read an item less trusted than anything it had read before."""
+
+    session_id: int
+    level: TrustLevel
+    previous: TrustLevel
+    item_id: int

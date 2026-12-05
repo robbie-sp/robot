@@ -358,7 +358,7 @@ def test_response_request_submitted_as_owner(engine, router):
 
 def test_note_request_of_names_the_request():
     assert NoteRequest.of(CoreRestartRequested(mode="when_idle")) == NoteRequest(
-        type="CoreRestartRequested", payload={"mode": "when_idle"}
+        type="CoreRestartRequested", payload={"mode": "when_idle", "source_trust": None}
     )
 
 

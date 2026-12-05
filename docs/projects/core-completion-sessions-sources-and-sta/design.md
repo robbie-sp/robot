@@ -595,3 +595,120 @@ Built as planned, with these departures.
 - **Tests.** The client has no DOM test environment, so the form's behaviour is tested through its pure helpers (`offeredApps`, `defaultChoice`, `taskBody`) and the rendered markup of `CreateTaskForm`; landing on `#/tasks/<id>` is not covered by a unit test.
 - **Fixture.** The Playwright fixture for `/api/apps` gained `task_types`, as the generated type now requires it.
 
+
+## Task 7: Trust tracking in the broker
+
+### Design
+
+**Goal.** The broker records the lowest trust level among the items a Session has read, and stamps it on every Request the Session publishes, creates or stages. This is roadmap Task 3 and the first half of platform-architecture §8's "the check is made when material becomes a reaction". The tracking is the broker's, never the agent's. The threshold check, the hold and the Note are Task 11 (the reaction check), so after this Task the stamp is recorded and nothing yet decides on it.
+
+**Must be true when done**
+- A Session that has read no item, or only Internal items, has the level Internal; reading a Trusted item lowers it to Trusted, and an Unknown item to Unknown. It never rises within a Session.
+- A Session's reading is what the broker saw it fetch: the `ItemArrived` Facts `read_history` returns to it, at each item's own `trust_level`. An `ItemArrived` whose level is missing or not a level counts as Unknown.
+- Each `DomainRequestPublishRequested`, `TaskCreateRequested` made by a Session, and `DeliverableStageRequested` carries `source_trust`: the Session's level at the moment of the call, set by the broker. Nothing the agent sends can set or change it; a Tool's arguments still refuse unknown names.
+- Requests from anyone else (owner, Manager, Core) carry `source_trust` None, meaning no Session read behind them.
+- A held Request keeps its stamp, so approving it later does not re-derive it.
+- The level survives a Core restart and is auditable: every lowering is a Fact.
+- With `broker_enabled` off nothing changes.
+
+**Constraints.** Trust is assigned by Sources and only read here (Invariant 4; §8 "Trust is assigned by Sources, never by readers or agents"). Core stays domain-free (`test_core_is_domain_free`). The broker writes no table itself; History is the store. Nothing here changes a Policy decision.
+
+**Current state.** The broker serves four Tools and records `ToolCalled`. `read_history` already returns `ItemArrived` Facts of the Session's app, with `trust_level` in the payload, but forgets what it returned. `Request` has no field for source trust, though §5 says a Request carries it. `Policy.decide` takes no trust. `BrokerSession` is immutable and holds no reading.
+
+**The result**
+
+```mermaid
+flowchart LR
+  S["Session"] -- "read_history" --> T["Tool: select Facts"]
+  T -- "ItemArrived rows returned" --> N["trust.note_read"]
+  N -- "lower than now?" --> F[("SessionTrustLowered Fact<br/>session, level, item")]
+  S -- "create_task / publish / stage" --> U["Tool builds Request"]
+  F -- "session_trust: lowest so far" --> U
+  U -- "source_trust = level" --> R["Router.submit<br/>(stamp is in the Request Fact)"]
+  R -. "read by Task 11" .-> C["reaction check (later)"]
+```
+
+```mermaid
+sequenceDiagram
+  participant S as Session
+  participant B as Broker
+  participant D as History
+  S->>B: read_history (returns an Unknown item)
+  B->>D: SessionTrustLowered(unknown, item 42) + ToolCalled(ok)
+  S->>B: create_task
+  B->>D: TaskCreateRequested(source_trust=unknown) via Router
+```
+
+What is new: `source_trust` on `Request`, a `SessionTrustLowered` Fact, `core/broker/trust.py` (the level of a Session, noting a read), `lowest` in `core/policy/trust.py`, and the Tools' use of both. What stays: the wire format, the Tool list and arguments, Policy's decision, Sources, the host Session path.
+
+**Key interfaces**
+
+```python
+# core/route/requests.py
+class Request(FactPayload, abstract=True):
+    source_trust: TrustLevel | None = None   # set by the broker; None = no Session read behind it
+
+# core/policy/trust.py
+def lowest(a: TrustLevel, b: TrustLevel) -> TrustLevel
+
+# core/broker/facts.py
+class SessionTrustLowered(FactPayload):
+    session_id: int
+    level: TrustLevel         # the new, lower level
+    previous: TrustLevel
+    item_id: int              # the ItemArrived Fact that caused it
+
+# core/broker/trust.py
+def session_trust(db, session_id) -> TrustLevel                    # Internal if never lowered
+def note_read(db, session, item_id, level) -> None                 # appends the Fact only if lower
+```
+
+**Decisions**
+
+**What "read" means: Facts returned by `read_history`.** That is the one way an item reaches a Session through the broker today, and the broker sees it. Rejected: guessing from the Session's prompt or workspace, which the broker cannot see. Later readers (the `github` Tool, the sweep Tool) call `note_read` too; the function is the one place a reading is recorded, so they need no new mechanism. Items the Manager puts in a Step's input (such as pull-request comments) are not yet counted; see Flagged.
+
+**The level is held in History, not in memory.** `SessionTrustLowered` is appended in the same transaction as the read, and `session_trust` finds the Session's latest such Fact (the levels only fall, so the latest is the lowest). Chosen for restart safety and audit, and because it needs no new table or projection. Cost: one indexed query per stamped call. Rejected: an in-memory field on `BrokerSession` (frozen, lost on restart, invisible to the owner) and a projection table (a second copy of what the Facts already say).
+
+**The stamp is a field on `Request`, set only by the Tools.** §5 says a Request carries its source trust, and Task 11's check will read it generically in the Router and Policy, so it belongs on the base. The Tools build the Request and set it; their argument models refuse extra names, so the agent cannot pass one. Rejected: a column on `facts` (migration on the append-only table for one field) and a field on `FactContext` (it describes who and what, not what the content rests on).
+
+**Nothing read is Internal.** The lowest of an empty set is the top of the order, so a Session that read nothing from outside is stamped Internal and will pass any threshold. Rejected: starting at Unknown, which would hold every reaction of every Session that read no outside material and make the threshold meaningless.
+
+**A Tool returns only what the Session may read, and only that counts.** An item filtered out by `may_read_history` was never shown to the Session and does not lower its level.
+
+**Unreadable levels fail closed.** An `ItemArrived` payload without a valid `trust_level` is counted as Unknown.
+
+**No propagation beyond the Request.** A Task or Deliverable that results from a reaction is not itself marked; §8 says the apps that answer act on structured content under their own Policy. A later Session on the same Task starts at Internal again. A Session's own `TaskCreated` description is not "read material".
+
+**Failure and edge behaviour**
+- Reading the same item twice, or a less trusted one after a more trusted one, appends nothing when the level does not fall.
+- A call that is denied or fails rolls back with its transaction, including a `SessionTrustLowered` from the same call. A failed `read_history` returned nothing to the Session, so nothing is lost. The ToolCall's second transaction does not need the trust Fact.
+- A Request denied or held keeps its stamp in the Request Fact.
+- A Session whose rows are missing cannot connect (as today), so there is no unknown-Session case.
+- Old `Request` Facts have no `source_trust`; the field defaults to None, so history still loads.
+
+**Out of scope.** The threshold comparison, the held Request and its Note (Task 11); counting items in Step input, or items read through the not-yet-existing `github` and sweep Tools (the call to `note_read` is what they will use, Tasks 11 and 14); trust of other Facts; any change to Sources, Policy's decision or the originator list.
+
+**Flagged.** The Manager hands a Session items in its Step input, for example review comments from GitHub, and the broker cannot see them. Until Task 14 routes that reading through a Tool, a Development Session's stamp understates what it has seen. This is acceptable only because nothing decides on the stamp until Task 11; Task 11 must not turn the check on for an app before its Sessions' reading goes through the broker. The plan's docs step records it in the architecture's §24.
+
+**Open questions, assumed.** (1) `SessionTrustLowered` holds one item per Fact: the item that lowered it, not every item read. (2) `source_trust` is on the base `Request`, not only on the three Tools' Requests, so Task 11 needs no second change. (3) Nothing read means Internal.
+
+### Plan
+
+Each step is test first, in `tests/broker/` unless said otherwise, and the check passes at the end of each.
+
+1. **Read first, change nothing.** `core/route/requests.py`, `core/policy/trust.py`, `core/broker/{tools,dispatch,facts,session}.py`, `tests/broker/test_tools.py` and its fixtures, `tests/policy/test_trust.py`, `tests/sources/` (how a test appends `ItemArrived`). Search the tests for exact comparisons of Request payloads that a new `source_trust: None` key would change, and for any list of Fact types or of `Request` fields (docs, client rendering).
+2. **`lowest`.** Test in `tests/policy/test_trust.py`: `lowest` returns the less trusted of two levels, in every pairing. Add it beside `meets`, using the same rank, and export it from `core.policy`.
+3. **The stamp field.** Add `source_trust: TrustLevel | None = None` to `Request`. Test: a Request round-trips through `append` and `payload_of` with and without it, and a Fact written without the key still loads as None. Fix any exact-payload tests the step-1 search found. Confirm `core.route` importing `TrustLevel` from `core.policy` creates no cycle.
+4. **Fact and level.** Add `SessionTrustLowered` to `core/broker/facts.py` and `core/broker/trust.py`. Tests in `tests/broker/test_trust.py`, on a real in-memory database with two Sessions: a never-lowered Session is Internal; `note_read` with Trusted then Unknown gives Trusted then Unknown; a less trusted read after Unknown appends nothing; the same item twice appends once; one Session's reading does not move another's; the level is read back from the Facts alone (a fresh `session_trust` call after the objects are gone).
+5. **`read_history` notes what it returns.** Tests in `test_tools.py`: returning an Unknown `ItemArrived` lowers the Session to Unknown, with the item's id in the Fact; Internal items leave it Internal; an `ItemArrived` of another app, filtered out, does not lower it; an `ItemArrived` with a missing or bad `trust_level` lowers it to Unknown; a `read_history` of non-item Facts changes nothing. Change `read_history` to call `note_read` for each returned `ItemArrived`.
+6. **The three Tools stamp.** Tests: after reading an Unknown item, `create_task`, `publish_domain_request` and `stage_deliverable` each leave a Request Fact with `source_trust` unknown; before any read they leave Internal; an app with its gate at always-ask has the Request held and the held Fact still carries the stamp, and approving it leaves the stamp unchanged; an argument named `source_trust` is refused as invalid; a Request submitted by `owner` through the router is stamped None. Change the Tools to set `source_trust=session_trust(...)` when they build the Request.
+7. **End to end.** In `test_runner_integration.py`, using the fake pi's `broker_calls` mode: with the flag on, a Session reads History holding an Unknown `ItemArrived`, then creates a Task, and the `TaskCreateRequested` Fact has `source_trust` unknown and `SessionTrustLowered` is there; with a Session that reads no item it is Internal. Flag off is already covered by the existing test.
+8. **Docs.** In `context/platform-architecture.md` §24's "Sessions on the host" line, change "does not yet track trust" to say it tracks the lowest trust of the items it returned and stamps its Requests, but nothing yet decides on the stamp (Task 11), and that items in Step input are not counted until the reading goes through the broker. Leave §5 and §8, which already describe this. Do not change the specification.
+9. **Verify.** Run `platform/check` with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset. Check each "Must be true" bullet against a test: levels and fall-only (4), read means returned items and fail closed (5), the stamp on all three and not settable by the agent (6), None for others and held keeps it (6), restart-safe and audited (4), default unchanged (the existing suite, including `test_core_is_domain_free`, passes).
+
+### As built
+
+As planned, with these small differences:
+- The level tests are in `tests/broker/test_session_trust.py` (a second `test_trust.py` clashes with `tests/policy/test_trust.py`), and the shared item helper is `tests/broker_support.py`.
+- `core/broker/trust.py` also holds `level_of`, which maps a missing or invalid level to Unknown for `read_history`.
+- Three tests that compared a carried Request's payload exactly (`tests/inbox/test_inbox.py`, `apps/development/tests/manager/test_mgr_notes.py`) now expect `source_trust: None`.

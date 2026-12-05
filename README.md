@@ -75,7 +75,7 @@ e2e/publish.sh <slug>                      # slug: [a-z0-9-]+, e.g. task-12-play
 
 ## Skills
 
-Skills live in `apps/development/skills/<name>/SKILL.md`, with any supporting files beside them. `name` must equal the directory name (lowercase letters, digits, single hyphens, at most 64 characters) and `description` is required (at most 1024 characters). Pi loads them through `.pi/settings.json`, the one file that names this dependency; it takes effect for a pi session started at the repository root (or a worktree root) once the project is trusted. Run `/reload` in a session after editing a Skill, and `platform/check` to validate the layout.
+Skills live in `apps/development/skills/<name>/SKILL.md`, with any supporting files beside them. `name` must equal the directory name (lowercase letters, digits, single hyphens, at most 64 characters) and `description` is required (at most 1024 characters). Pi loads them through `.pi/settings.json`, the one file that names this dependency; it takes effect for a pi session started at the repository root (or a worktree root) once the project is trusted (the owner's trust prompt, or `pi -a` in print mode); an untrusted project loads no Skills. Run `/reload` in a session after editing a Skill, and `platform/check` to validate the layout.
 
 ## Layout
 

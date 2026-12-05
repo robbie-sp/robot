@@ -28,7 +28,7 @@ The owner uses robot from the Linux desktop through one installed PWA, reached o
   - The owner starts an Open Session and ends it by capturing its outcome into one of the four destinations (specification Open Sessions).
 - **Desktop-ui alignment.**
   - Bring the UI in line with `design/desktop-ui.html`.
-  - The design notes move (implementation-decisions §5) is already done: they live in `design/desktop-ui.md`, §13 links to it and `docs/superpowers/` is gone.
+  - The design notes live in `design/desktop-ui.md`, and §13 links to it.
 - **Visual and end-to-end testing** (implementation-decisions §4): a Playwright suite with recorded steps and traces, whose screenshots feed pull-request before-and-after images.
 
 **Out** (with the project that owns each item):
@@ -59,7 +59,7 @@ Each one pull request.
 
 **Foundations**
 
-1. **UI test harness.** Extends the minimal Playwright harness from [Standards and Skills](standards-and-skills-foundation.md) Task 12 (same config and storage convention; it does not start a second one). A Playwright suite that drives the built UI against a Core with fixture apps, recording steps and traces, with screenshot capture for pull requests, wired into `platform/check`. First because every later UI Task is reviewed through it.
+1. **UI test harness.** Extends the minimal Playwright harness from [Standards and Skills](standards-and-skills-foundation.md) Task 12 (same config and storage convention; it does not start a second one). Confirm with the owner that `platform/ui` is its home, and decide whether `publish.sh`, which prints URLs only for a github.com remote, needs other remotes. A Playwright suite that drives the built UI against a Core with fixture apps, recording steps and traces, with screenshot capture for pull requests, wired into `platform/check`. First because every later UI Task is reviewed through it.
 
 **Lane A: shell, transport and auth**
 

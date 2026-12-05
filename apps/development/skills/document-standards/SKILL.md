@@ -37,7 +37,9 @@ This Skill is also the **documents lens** of a review (`giving-review`). The sta
 
 ### Known pitfalls
 
-None recorded. One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). An entry that holds for one repository only names that repository. The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
+- **Facts only in a throwaway design document.** A Task's "As built" notes in a Project design document hold facts nothing else records (tool behaviours, open flags). Before the cleanup deletes the document, check each such fact against a lasting home. Origin: the Standards and Skills foundation Project.
+
+One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). An entry that holds for one repository only names that repository. The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
 
 ### Do not report
 

@@ -422,3 +422,68 @@ flowchart LR
 `apps/development/skills/pull-request/SKILL.md` written as planned (eight sections); `receiving-review` step 5 now points to it. Yolo `git-*` Skills were not available in this worktree, so the Skill was written from the plan and `gh` knowledge. Verified: layout test, `pi -a -p` listing shows `pull-request`, and the `--onto` rebase with `--force-with-lease` on a scratch bare remote (the stacked branch carried only its own commit atop the moved base). `gh` commands were not exercised except `gh pr create` for this Task's PR; the rest are unrun against GitHub.
 
 Owner review changes: the Skill opens with a rule that all GitHub interaction goes through `gh`, then a line naming `code-standards` and `receiving-review` as Skills to load and when (steps 5 and 8 also say "Skill"); a ninth section ("Get it ready for review", a bounded iterate loop, not a babysit/ship loop) was added before "Never"; and `code-standards`' Changes rule now states what the description contains (screenshots, summary, design link, checks, departures), so the description content stays in one place.
+
+## Task 9: Step Skills for today's layers
+
+### Plan
+
+1. **Read the sources.** The five prompts in `apps/development/development/prompts/` (`plan.md`, `execute.md`, `validate.md`, `cleanup.md`, `project-plan.md`; `common.md` for what stays in the prompt), [specification §§5–8](../../../context/development/specification.md), [implementation decisions §1](../../../context/development/implementation-decisions.md), and the thirteen existing Skills, for shape and so that nothing is restated. List the user-level Skill names and confirm the new names do not collide.
+2. **Names.** `task-plan`, `execute`, `validate`, `cleanup`, `project-plan`. (`project-design`, `task-design` and Project validate are Task 10.) Before writing, check which of `execute`, `validate` collide with a user-level Skill; if one does, rename (for example `task-execute`) and say so in "As built".
+3. **Write each Skill** as `apps/development/skills/<name>/SKILL.md`, a short ordered procedure. Each says what the Step is for, what it reads, what it does in order, which Skills it loads and when (by name), what it must not do, and what it reports in words. None states the JSON outcome shape, the unattended rules or the Step context; those stay in the prompt until Task 11. Each says "report as the outcome contract in your context says", and names the fields only as "the verdict", "the pull request number" and so on. Content:
+   - **`task-plan`**: read the repo, the Project goal, the other Tasks and the design document; for a build Task write `### Plan` (load `plan-writing`: ordered small steps, each with how it is tested) and `### Design` (load `design-writing`: what and why, a sketch, how it differs from today), under the heading the context gives; leave other sections untouched; revise for `feedback`, `qa` and `guidance`; apply `document-standards` and `visual-design`; decide, flag and carry on per `judgement`; change only the design document; commit and push; report the commit and the section text.
+   - **`execute`**: the section is the plan, read it first. Collect every item (owner `feedback`, PR `comments`, validation `findings`, a merge error, `guidance`, `qa`) and handle them as `receiving-review` says, including owner-beats-findings. Build with `test-first`, and `debugging` for any failure. Apply `code-standards`. Update the design section to what was built (departures and owner-requested changes under "As built", per `judgement`). Run the check as `verification` says. Commit, push, open or update the pull request and answer feedback as `pull-request` says. Report the pull request number. Never merge or close.
+   - **`validate`**: independent and read-only. The procedure is `giving-review`; this Skill adds only what is Step-specific: the inputs come from the context (the section, the pull request diff, `feedback`, `comments`), a cleanup Task is reviewed by the cleanup checks that `giving-review` names, and the verdict and findings are reported in the form the contract gives. Never commit, push or comment.
+   - **`cleanup`**: the Project's last Task. Read `docs/projects/<slug>/` and the merged code; move each lasting fact to its one home (rationale in docstrings and tests; concept and architecture changes in the long-lived documents; no duplication, `document-standards`) before deleting the directory; handle the same items as `execute` (by reference to `receiving-review`); run the check; commit, push, open or update the pull request per `pull-request`; report the pull request number.
+   - **`project-plan`**: propose, never edit (read-only worktree). Size Tasks to one pull request each, with a title and description that tell a later Session what to build and why (`plan-writing`'s sizing and `document-standards`). Rules for what may be changed: the cleanup Task is untouched and last; only Ready Tasks are edited, moved or abandoned; "no change" is a valid answer and is stated, not omitted. Say what each kind of change is in words (create, edit, move, abandon, revise the Project's title and goal) and defer the op encoding to the outcome contract. The first plan breaks the goal down; an owner steer is followed; `feedback` and `qa` on an earlier proposal are addressed; when the owner asked, the summary answers them directly.
+4. **Cross-references.** Each Step Skill names discipline Skills only by name and trigger ("load `verification` before reporting done"). Step Skills do not name one another except where the flow does (`execute` is followed by `validate`; `cleanup` points to `execute`'s item handling by name only). Add the standards' one-line pointers only if a discipline Skill claims to be called "from Step Skills" and now has the wrong name.
+5. **No duplication.** `rg` for distinctive phrases of the discipline Skills (owner-direction rules, the pull-request marker and rebase recipe, the finding-flag-nothing sort, the standards lists) in the five new Skills: none should appear. The prompts still hold the old text; Task 11 thins them, a known and short-lived duplicate, as Tasks 5 and 7 noted.
+6. **Layout test.** `apps/development/tests/test_skill_layout.py` must pass for all five. Add no case unless a rule is added; if the test checks that cross-references resolve, confirm each Skill name used exists.
+7. **Prove it.** From the worktree root, `pi -a -p` with the listing prompt lists all five with their descriptions (record in "As built"). Where a model session is available, run `task-plan` on a trivial scratch Task and `validate` on a small seeded diff and record the result; if not, say so. These are manual.
+8. Run `platform/check` bare (`ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset) and confirm CI's `gate` is green.
+
+**Testing.** The layout test; the listing; the phrase search; the manual tries; `platform/check`.
+
+### Design
+
+**Decision: Step Skills are the procedure, and no more.** A Step Skill says what the layer does, in what order, with which discipline Skills at which point, and what it must not do (specification §8; decisions §1). It does not restate a discipline Skill, so each way of working has one home. A Step Skill is short because the substance sits in `plan-writing`, `receiving-review`, `giving-review`, `pull-request` and the rest.
+
+**Decision: the outcome contract and unattended rules stay out.** The JSON shape, the "never ask" rules and the Step context are Core's to supply and are the thin prompt's job (decisions §1, Task 11). Writing them here would make a second copy that drifts, and would make the Skills unusable by the owner in pi, who needs the procedure but has no outcome file. So Step Skills are written for the person doing the work: attended or not. Where the two differ, `judgement` already settles it: decide, record and flag, and stop only when blocked. Skills mention results in words ("report the pull request number") and send the shape to the contract.
+
+**Decision: `validate` is a thin wrapper over `giving-review`.** Task 7 put the review procedure into `giving-review` precisely so Step-specific content here would be small: where inputs come from, and that a cleanup Task uses the cleanup checks. The Skill exists so a Session has one name to load per Step, and so Project validate (Task 10) can be added as a mode without touching `giving-review`.
+
+**Decision: `execute` and `cleanup` share item handling by reference.** Both receive feedback, comments, findings and a merge error. The rule is in `receiving-review`; each Step Skill only says to collect the Step's input items and load it. `cleanup` is separate from `execute` because its goal, inputs and checks differ (no design section, a deletion, a lasting-home decision), and the Manager picks Skills per Step kind.
+
+**Decision: `project-plan` carries the plan-change rules, not the encoding.** Which Tasks may be touched, that cleanup is fixed and last, and that no change is a valid answer are procedure and live in the Skill. How ops are shaped (`after` ids, `new:<i>`, null keys) is the wire format of Core's outcome, in the contract, and changes with Core; the Skill describes the kinds of change and defers the format. If the Development app project later wants the Skill to carry ordering rules, it may revise it.
+
+**Decision: names are the layer names.** `task-plan`, `execute`, `validate`, `cleanup` and `project-plan` match the specification's layers and Step kinds. The roadmap's `task-plan`, `execute` and `validate` are fixed; `cleanup` is added because it is a Step kind in the manifest today (the Task description lists it). Task 10 adds the other layers by the same rule.
+
+**Decision: the prompts are not touched.** The existing prompts keep working until Task 11 wires Skills into Sessions and cuts them. Until then the procedure exists twice: the same short-lived exception as in Tasks 5 and 7, recorded for Task 11, which removes the prompt copy. The Step Skills are written from the prompts, so the cut loses nothing.
+
+**Structure.**
+
+```mermaid
+flowchart LR
+    TP[task-plan] --> PW[plan-writing]
+    TP --> DW[design-writing]
+    EX[execute] --> RR[receiving-review]
+    EX --> TF[test-first]
+    EX --> PR[pull-request]
+    VA[validate] --> GR[giving-review]
+    CL[cleanup] --> RR
+    CL --> PR
+    PP[project-plan] --> PW
+    ALL[every Step Skill] --> J[judgement]
+    ALL --> V[verification]
+    ALL --> DS[document-standards]
+    EX --> CS[code-standards]
+```
+
+**Out of scope.** `project-design`, `task-design` and Project validate (Task 10); thin prompts and loading Skills in Sessions (Task 11, Development app project); Core's manifest and outcome changes; evals of the Skills; removing superpowers (Task 13).
+
+### As built
+
+- Wrote the five Skills in `apps/development/skills/` (`task-plan`, `execute`, `validate`, `cleanup`, `project-plan`) as planned. The only user-level Skill is `machine-setup`, so no name collided and none was renamed.
+- Layout test passes unchanged; no case added. `pi -a -p` with the listing prompt lists all five with their descriptions.
+- `platform/check` passes. The manual model tries (`task-plan` on a scratch Task, `validate` on a seeded diff) were not run: no unattended model session was available for them.
+- Owner review changes: `task-plan` is `task-design-plan` and `project-plan` is `project-design-plan`, so the names and bodies say design as well as plan (the Step Skill names in `context/development/architecture.md` and the roadmap follow; the Plan text above keeps the original names). `execute` reads the accepted design and plan. `cleanup` gained a step that removes leftover Project branches and worktrees (excluding its own PR branch and worktree).
+- Second owner review: every Task and Project has a design and an execution plan, design first. `task-design-plan` now writes `### Design` then `### Plan` and calls the plan the execution plan the execute step follows; `execute`, `validate` and `project-design-plan` use the same terms, and `giving-review` lists the section as design, then plan. Each Step Skill opens by saying it is a Step Skill that is loaded first and names disciplines at set points; `skill-writing` defines the two kinds (a Step loads one Step Skill; discipline Skills never name a Step Skill) so agents do not confuse them. Existing sections, including this one, keep their Plan-then-Design order until the design documents are cleaned up (Task 14).

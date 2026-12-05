@@ -33,9 +33,9 @@ flowchart TD
 | Step | On | Follows Skill | Result | Gate |
 |---|---|---|---|---|
 | Project design | Project | `project-design` | The Project design | `accept_project_design` |
-| Project plan | Project | `project-plan` | A change to the Project's Tasks | `change_project_plan` |
+| Project plan | Project | `project-design-plan` | A change to the Project's Tasks | `change_project_plan` |
 | Task design | build Task | `task-design` | The Task design | `accept_task_design` |
-| Task plan | build Task | `task-plan` | The Task plan | `accept_task_plan` |
+| Task plan | build Task | `task-design-plan` | The Task plan | `accept_task_plan` |
 | Execute | build Task | `execute` | A pull request, staged | — |
 | Validate | build Task | `validate` | A verdict and findings, for the Manager | — |
 | Merge | build Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform changes |
@@ -71,7 +71,7 @@ It decides:
 
 | Step Skills | Discipline Skills |
 |---|---|
-| `project-design`, `project-plan`, `task-design`, `task-plan`, `execute`, `validate` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, and pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch) |
+| `project-design`, `project-design-plan`, `task-design`, `task-design-plan`, `execute`, `validate` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, and pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch) |
 
 Which discipline Skills each Step Skill calls is the Skills' own design. A change to a Skill is a pull request on Development, reviewed like any other change to it (platform architecture §11, §16).
 

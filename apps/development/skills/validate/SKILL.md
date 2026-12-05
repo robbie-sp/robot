@@ -1,6 +1,6 @@
 ---
 name: validate
-description: How to validate a Task's pull request as an independent, read-only reviewer and report a verdict with findings. Load when asked to validate a Task or its pull request.
+description: How to validate a Task's pull request, or a whole Project once its Tasks are merged, as an independent, read-only reviewer and report a verdict with findings. Load when asked to validate a Task, its pull request, or a Project.
 ---
 
 The validate step reviews a Task's pull request against the Task's design and execution plan. The procedure is `giving-review`: load it and follow it. This Skill adds only what is specific to the step.
@@ -11,3 +11,11 @@ This is a Step Skill: it gives the order of work for one kind of Step and is loa
 - **A Project's closing Task** (type `project_review`) has no design section; review it by the closing-Task checks `giving-review` names.
 - **Read-only.** Never commit, push or comment, and change no file.
 - **Report** as the outcome contract in your context says: the verdict, and the findings (each a concrete must-fix item; none for a pass). The summary states any owner-versus-plan conflict.
+
+## Project validate
+
+Applies when the context names a Project and no pull request. The question is whether the whole implementation, the merged code on the base branch, meets the accepted Project design, and whether the repository's long-lived documents describe it.
+
+- **Inputs**: the Project design, the merged diff across the Project's Tasks, and the long-lived documents the design touches.
+- **Procedure and rules**: as above; `giving-review` applies, and the step stays read-only.
+- **Findings** are concrete must-fix items, each one that would become a Task. Gaps against the design and out-of-date long-lived documents are findings.

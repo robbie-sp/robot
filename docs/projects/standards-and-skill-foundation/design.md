@@ -487,3 +487,62 @@ flowchart LR
 - `platform/check` passes. The manual model tries (`task-plan` on a scratch Task, `validate` on a seeded diff) were not run: no unattended model session was available for them.
 - Owner review changes: `task-plan` is `task-design-plan` and `project-plan` is `project-design-plan`, so the names and bodies say design as well as plan (the Step Skill names in `context/development/architecture.md` and the roadmap follow; the Plan text above keeps the original names). `execute` reads the accepted design and plan. `cleanup` gained a step that removes leftover Project branches and worktrees (excluding its own PR branch and worktree).
 - Second owner review: every Task and Project has a design and an execution plan, design first. `task-design-plan` now writes `### Design` then `### Plan` and calls the plan the execution plan the execute step follows; `execute`, `validate` and `project-design-plan` use the same terms, and `giving-review` lists the section as design, then plan. Each Step Skill opens by saying it is a Step Skill that is loaded first and names disciplines at set points; `skill-writing` defines the two kinds (a Step loads one Step Skill; discipline Skills never name a Step Skill) so agents do not confuse them. Existing sections, including this one, keep their Plan-then-Design order until the design documents are cleaned up (Task 14).
+
+## Task 10: Step Skills for layers not yet in the manifest
+
+### Design
+
+**Decision: three additions, no new discipline.** `project-design` and `task-design` are Step Skills for the two design layers that [specification §3](../../../context/development/specification.md) names and today's manifest lacks. Project validate is a mode of the existing `validate` Skill, so a Session has one name to load for checking ([implementation decisions §1](../../../context/development/implementation-decisions.md)). Each follows the shape Task 9 set: a short ordered procedure, loaded first, naming discipline Skills at the point of use, never restating them, and never stating the outcome JSON or unattended rules (Task 11's thin prompt carries those). Written for whoever does the work, attended in pi or not; `judgement` settles the difference.
+
+**Decision: `project-design` is the basis of brainstorming, cut to the specification.** Per decisions §2 it is visual first and writes a working document. Order:
+1. Read the request or the captured design, the repository, `context/` and any existing Project design. A captured design (specification §3) is checked against the repository and standards and completed, not redone.
+2. Write the Project design at the altitude of §3: what the Project is for and must do (behaviour, goals, non-goals, anti-goals, constraints), then architecture, main interfaces and key design changes, with the approaches considered. No Task breakdown and no implementation detail; that is the Project plan's job.
+3. Record only real choices (options, the one chosen, why); a choice with one obvious answer is not recorded. A visual (diagram or mockup) comes first where the idea is visual: `visual-design`.
+4. Questions: ask only what the repository cannot answer and the owner must decide. Attended, ask; unattended, `judgement` applies (decide, record, flag; stop only when blocked, with the question). No question-asking loop of its own, unlike brainstorming.
+5. Revise for `feedback`, `qa` and `guidance`; apply `design-writing` and `document-standards`; change only the design document; commit and push as `pull-request` says; report.
+
+**Decision: `task-design` is the design half of `task-design-plan`.** The specification has Task design and Task plan as separate layers with separate gates; today's Skill does both in one Step. `task-design` writes `### Design` only (load `design-writing`: how it is built and why, detailed enough to plan from, departures from existing code or tests said and justified). It stops before the plan, so an owner can accept the design first. It uses the same heading, leaves other sections alone and revises for feedback. To keep one home for the rule, `task-design-plan` is left whole and `task-design` refers to it for the shared mechanics (read, heading, leave others, commit, report) by name rather than copying them; it states only what differs: no `### Plan`. If `task-design-plan` is later split into `task-design` plus a plan-only Skill, that is the Development app project's change.
+
+**Decision: Project validate is a section of `validate`, not a new Skill.** The procedure is still `giving-review`. `validate` gains a short "Project validate" mode, chosen when the context names a Project and no pull request: the question is whether the whole implementation (the merged code on the base branch) meets the accepted Project design, and whether the repository's long-lived documents describe it (specification §3, §5). Inputs: the Project design, the merged diff across the Project's Tasks, the long-lived documents. It remains read-only. Findings are concrete must-fix items, each of which would become a Task. `giving-review` needs a small addition only if its checks assume a single pull request; the plan checks that and edits it minimally, so the review procedure stays in one place.
+
+**Decision: where the Project design lives.** Specification §4 keeps design documents outside the target repository; today they sit in `docs/projects/<slug>/design.md` and the Step's context names the path. The Skills say "the design document the context names" and "the Project design part of it", not a path, so Development's move to artifacts does not invalidate them. In this document the Project design is the part above the Task sections; the Skill says so only as "where the context says".
+
+**Decision: names.** `project-design` and `task-design` match the layer names and the table in architecture §5 (`project-design`, `task-design`). No collision exists with user-level Skills (only `machine-setup`); the plan rechecks.
+
+**Alternatives rejected.**
+- *A separate `project-validate` Skill:* the roadmap says a mode of `validate`, and a second name would duplicate the read-only rules.
+- *Merging `task-design` into `task-design-plan` with a flag:* the Skill would need a conditional on its input, and the manifest picks Skills per Step kind.
+- *Copying brainstorming's interview loop:* it conflicts with Sessions where nobody is present (decisions §2).
+
+**Structure.**
+
+```mermaid
+flowchart LR
+    PD[project-design] --> DW[design-writing]
+    PD --> VD[visual-design]
+    TD[task-design] --> DW
+    VA[validate: Project mode] --> GR[giving-review]
+    ALL[each] --> J[judgement]
+    ALL --> DS[document-standards]
+    ALL --> PR[pull-request]
+```
+
+**Out of scope.** Core and the manifest gaining these Steps and their flags, gates and outcomes (Development app project); thin prompts (Task 11); evals; removing superpowers (Task 13). The Skills may be revised by the Development app project once the Steps run.
+
+### Plan
+
+1. **Read** the specification §§3–5, decisions §§1–2, architecture §5, and `task-design-plan`, `project-design-plan`, `validate`, `giving-review`, `design-writing`, `skill-writing`. List user-level Skill names to confirm no collision.
+2. **Write `apps/development/skills/project-design/SKILL.md`** with the ordering above. Frontmatter `name` equals the directory; the description says what it does and when to load it (design a new Project, revise or complete a Project design after feedback). Include the opening line that it is a Step Skill, as Task 9's do. Test: layout test.
+3. **Write `apps/development/skills/task-design/SKILL.md`**: design only, stops before the plan, refers to `task-design-plan` for the shared mechanics. Test: layout test.
+4. **Extend `validate/SKILL.md`** with a Project validate mode: when it applies, inputs, the question, read-only, findings as must-fix items. Update its description so it also fires on "validate a Project". Read `giving-review` and make a minimal edit only if it assumes a pull request throughout.
+5. **Cross-references.** Confirm each Skill name used exists and that discipline Skills do not name Step Skills (the rule in `skill-writing`). Update the Step Skill table in `context/development/architecture.md` §5 or the roadmap only if a name or description there is now wrong; otherwise leave them.
+6. **No duplication.** `rg` distinctive phrases of `design-writing`, `judgement`, `pull-request` and `giving-review` in the new text; none should appear. Check the new Skills do not state the outcome JSON or unattended rules.
+7. **Prove it.** `pi -a -p` with the listing prompt lists the two new Skills and the revised `validate` description. Where a model session is available, run `project-design` on a small scratch request and `validate` in Project mode on a small merged change, and record the result; if not, say so. These are manual.
+8. **Record** an "As built" subsection with departures, the listing result and what was not run.
+9. Run `platform/check` bare (`ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset), commit, push and open the pull request as `pull-request` says.
+
+**Testing.** The layout test (`apps/development/tests/test_skill_layout.py`) must pass for both new Skills and the edited one; the listing; the phrase search; the manual tries; `platform/check`.
+
+### As built
+
+Built as planned. `project-design` and `task-design` are new; `validate` gained a "Project validate" section and a wider description. `giving-review` needed no edit. Not run: the `pi -a -p` listing and the model tries of `project-design` and Project validate (no model session in this Step); the layout test and `platform/check` cover the structure.

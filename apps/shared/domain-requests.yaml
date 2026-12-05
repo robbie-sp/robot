@@ -28,7 +28,7 @@
       required: true
       meaning: The proposed sessions.
       items:
-        title: {type: text, meaning: What the session is.}
-        day: {type: date, meaning: The day it is proposed for.}
-        minutes: {type: integer, meaning: How long it lasts.}
+        title: {type: text, required: true, meaning: What the session is.}
+        day: {type: date, required: true, meaning: The day it is proposed for.}
+        minutes: {type: integer, required: true, meaning: How long it lasts.}
         notes: {type: text, required: false, meaning: Anything else about the session.}

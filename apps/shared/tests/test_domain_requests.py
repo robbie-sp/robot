@@ -74,3 +74,11 @@ def test_required_defaults_to_false():
     assert (
         PayloadField.model_validate({"type": "text", "meaning": "x"}).required is False
     )
+
+
+def test_session_items_require_title_day_minutes_but_not_notes():
+    entry = next(e for e in _entries() if e.name == "week_of_sessions_proposed")
+    items = entry.payload["sessions"].items
+    assert items is not None
+    assert {k for k, f in items.items() if f.required} == {"title", "day", "minutes"}
+    assert items["notes"].required is False

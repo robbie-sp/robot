@@ -518,3 +518,71 @@ Built as designed. Departures and details:
 - **A contract error names the channel and the missing field**, one error per dropped item, in the sweep's errors and so in `sweep_health`.
 - **The contract check is `assert_meets_reader_contract` in `tests/reader_support.py`**, run on the sweep's stub reader and on `GitHubReader`. It found nothing; `GitHubReader` and its existing tests are unchanged.
 - Development's and the noticeboard's manifests declare no threshold, so both seed Internal.
+
+## Task 6: Tasks without Projects, shown and creatable
+
+### Design
+
+**Goal.** The owner can see Tasks that belong to no Project, and can create one, from the Inbox or from an Open Session's capture, as a Request to the app that owns the work. This is roadmap Task 15 and closes the architecture's §24 line "Tasks without Projects are not yet usable". Redesigning the client is out of scope: this adds to the Tasks page and the Note detail as they are.
+
+**Must be true when done**
+- The Tasks page shows each Task's Project, or "No Project", and can narrow the list to Tasks with none.
+- The owner creates a Task by `POST /api/tasks` with `app`, `task_type`, `title` and `description`. The route submits `TaskCreateRequested(project_id=None, ...)` as `owner` with context `app` set to the owning app. The reply is the new `TaskDetailOut`.
+- Policy's scope lets `owner` make `TaskCreateRequested`. Every other principal's entry is unchanged.
+- A task type its app does not declare, or an unknown app, is refused with a 400, and no Task is created.
+- A Note's detail has a "Make a Task" action that opens the create form filled from the Note (its app, title and body). The Tasks page has the same form, empty. Creating from a Note does not answer or clear the Note.
+- A Task made this way is sequenced like any other: its first Step starts under the manifest, and it appears in the list and at `#/tasks/<id>`.
+- An Open Session's capture reaches the same route and Request. No capture screen exists yet, so none is built here; the route is the capture's path.
+
+**Current state.** Core's route already accepts it: `TaskCreateRequested.project_id` is optional, `make_create_task` takes the app from the Request's context, checks the type and gives the Task no position, and a closing Task with no Project is refused. What stops it being usable is that no one may make the Request (scope names only Managers, Sessions and `core:scheduler`), the client has no route to create a Task, `AppOut` does not say which task types an app has, and the Tasks page does not say which Tasks have no Project. Development's own rule that its Tasks need a Project is Development's Task 5 and is not touched here.
+
+**The result**
+
+```mermaid
+flowchart LR
+  N["Note detail:<br/>Make a Task"] --> F["Create Task form<br/>app, type, title, description"]
+  T["Tasks page:<br/>New Task"] --> F
+  C["Open Session capture"] -. "same route" .-> P
+  F -- "POST /api/tasks" --> P["client route"]
+  P -- "TaskCreateRequested<br/>project_id None, app in context<br/>as owner" --> R["Router + Policy"]
+  R --> H["make_create_task<br/>(checks type, no position)"]
+  H --> TC["TaskCreated"] --> S["Sequencer starts first Step"]
+  TC --> L["Tasks page lists it:<br/>No Project"]
+```
+
+What is new: `owner` in the scope entry, `task_types` on `AppOut`, `CreateTaskIn` and the `POST /api/tasks` route, a `CreateTask` form component, a Project column and a no-Project filter on the Tasks page, and a "Make a Task" button on `NoteDetail`. What stays: the handler, the Fact shapes, the sequencer, the Note and Project flows.
+
+**Key interfaces**
+- `POST /api/tasks` body `CreateTaskIn {app: str, task_type: str, title: str, description: str = ""}`; returns `TaskDetailOut`. Errors: 400 for an unknown app, a type the app does not declare or an empty title. Policy and Router errors map as in the other routes.
+- `AppOut.task_types: list[str]`, from the app's manifest `task_types` keys.
+- Client: `CreateTask({initial?, onClose})` beside `RaiseNote`, with `app` and `task_type` selects fed by `/api/apps`; it lands on `#/tasks/<id>` after creating. The generated `api.ts` is regenerated from the OpenAPI schema.
+
+**Decided**
+- **Owner as principal with the app in context, not a new Request type.** The platform has one Request for creating a Task and one handler that already serves the no-Project case; a second type would duplicate the type check and the sequencing. The cost is that `owner` joins that scope entry, which the owner could already reach through Notes and Manager actions.
+- **The app is chosen by the owner, not inferred.** A Task with no Project has no Project to take its app from. From a Note the app defaults to the Note's app. The front door does no work, so apps with no task types are not offered.
+- **"Make a Task" leaves the Note alone.** The Note's own answer path and its Manager decide when it clears; one action does one thing.
+
+**Flagged:** no Open Session capture UI exists, so that half of the roadmap line is met by the route alone. Development's `build` and `project_review` types are offered as they are; whether a Project-less `build` Task has a repository to work in is for Development's Task 5.
+
+**Edge cases**
+
+| Case | Behaviour |
+|---|---|
+| Unknown app, or a type the app does not declare | 400, no Fact beyond the refused Request |
+| Blank title | 400 from the route; no Request |
+| App with no task types (the noticeboard) | Not in the form's app list; the route refuses it as above |
+| Two creates in quick succession | Two Tasks; no de-duplication |
+| Task with no Project in the list's "No Project" filter, then abandoned | Hidden with the other finished Tasks unless "Show done and abandoned" is on |
+
+### Plan
+
+Each step is test first, and the check (`platform/check`) passes at the end of each.
+
+1. **Scope.** Add `owner` to `TaskCreateRequested` in `core/policy/scope.py`. Test in `tests/policy`: `owner` is in scope; a Session without the wildcard entry and an unknown principal are not, as before.
+2. **App task types.** Add `task_types` to `AppOut` and fill it in `queries.apps`. Test in `tests/client/test_api.py`: `/api/apps` lists development's `build` and `project_review` and the noticeboard's empty list.
+3. **Create route.** Add `CreateTaskIn` and `POST /api/tasks` in `core/client/app.py`, returning `queries.task_detail`. Validate the app, the type and a non-blank title first, so refusals are 400 and write nothing. Tests in `test_api.py`: a Task is created with `project_id` None, no position and the right app; it shows in `GET /api/tasks`; its first Step is started; bad app, bad type and blank title are 400 with no `TaskCreateRequested` Fact; the Request's principal is `owner`.
+4. **End to end.** Extend `tests/e2e/test_paths.py` with one path: create a Project-less Task through the route and see it sequenced to its first Step.
+5. **Regenerate `api.ts`** from the OpenAPI schema, as the UI's existing script does, and commit it.
+6. **Tasks page.** Add a Project column ("No Project" when `project_id` is null) and a "No Project" chip filter. Vitest: the filter keeps only Project-less Tasks, and the column text for each.
+7. **Create form.** Add `CreateTask`, a "New Task" button on the Tasks page and a "Make a Task" button on `NoteDetail` that passes the Note's app, title and body. Vitest, as `RaiseNote.test.tsx`: the form posts the right body, shows an API error, defaults the app from a Note, offers only apps with task types, and navigates to the Task.
+8. **Architecture note.** In `context/platform-architecture.md` §24, replace "Tasks without Projects are not yet usable" with a one-line statement that the owner creates them from the client and sees them in the Tasks page. Leave the rest of §24 for the Project's cleanup Task.

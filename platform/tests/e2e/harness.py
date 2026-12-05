@@ -24,6 +24,7 @@ from core.history import FactRow
 from core.inbox import NoteRow
 from core.wiring import build_core
 from core.work import ProjectRow, StepRow, TaskRow
+from development import steps
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -52,6 +53,17 @@ def e2e_config(tmp_path: Path, github: FakeGitHub) -> Config:
         session_timeout_minutes=1,
         checkout_dir=tmp_path / "checkout",
     )
+
+
+def missing_extensions() -> list[Path]:
+    """Return the pi extensions Development's Steps name that are not installed.
+
+    The end-to-end tests run Development's real Steps, whose Session profile
+    fails on a missing extension; `platform/setup` installs them.
+    """
+    names = {name for names in steps.STEP_EXTENSIONS.values() for name in names}
+    paths = sorted(steps.EXTENSIONS_DIR / name for name in names)
+    return [path for path in paths if not path.exists()]
 
 
 class CoreUnderTest:

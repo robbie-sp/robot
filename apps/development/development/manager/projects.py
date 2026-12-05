@@ -131,6 +131,30 @@ def project_note(
     _clear_note(manager, db, raised.note_id, project_id, "Project plan Step started")
 
 
+def flag_response(manager: Manager, db: Session, note: NoteRow, text: str) -> None:
+    """Start a Project plan Step with the owner's response to a flag Note.
+
+    The Step reads the response with the flag it answers, so it can change the
+    plan or say that nothing needs to change. A finished Project starts no
+    Step, so the owner is told the response was not acted on.
+    """
+    project = db.get_one(ProjectRow, note.project_id)
+    if project.state != "active":
+        manager.note(
+            db,
+            info_note(
+                f"Response not acted on: {project.title}",
+                f"The Project is {project.state}, so no plan Step can start. "
+                f"Your response:\n\n{text}",
+                project_id=project.id,
+            ),
+        )
+        return
+    owner_text = f"{text}\n\nIn response to this flag ({note.title}):\n\n{note.body_md}"
+    inp = StepInput(owner_text=owner_text, owner_asked=True)
+    manager.start_step(db, "plan", project.id, None, inp)
+
+
 def forwarded_note(
     manager: Manager, db: Session, _fact: FactRow, forwarded: NoteForwarded
 ) -> None:

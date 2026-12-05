@@ -46,6 +46,7 @@ RESTART_WHEN_IDLE = NoteResponse(
 )
 LATER = NoteResponse(id="later", label="Later")
 ACKNOWLEDGE = NoteResponse(id="acknowledge", label="Acknowledge")
+RESPOND = NoteResponse(id="respond", label="Respond", takes_text=True)
 
 
 def _provenance(**ids: int | str | None) -> dict[str, str]:
@@ -187,14 +188,15 @@ def beyond_flag_note(
 ) -> NoteRaiseRequested:
     """Tell the owner of a finding beyond a Step's scope; it asks for no steer.
 
-    The Note stays open until acknowledged, which is what an open flag is.
+    The Note stays open until answered, which is what an open flag is. A
+    response starts a Project plan Step (`projects.flag_response`).
     """
     subject = project.title if task is None else task.title
     return NoteRaiseRequested(
         kind="info",
         title=f"Flag: {subject}",
         body_md=_flag_body(flag).rstrip("\n"),
-        responses=[ACKNOWLEDGE],
+        responses=[RESPOND, ACKNOWLEDGE],
         priority="low",
         provenance=_provenance(
             project_id=project.id,

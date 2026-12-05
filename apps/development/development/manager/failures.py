@@ -11,7 +11,7 @@ from core.work import (
     TaskRow,
 )
 from core.work.sessions.app import BaseOutcome
-from development.manager import schedule
+from development.manager import projects, schedule
 from development.manager.notes import (
     beyond_flag_note,
     failure_note,
@@ -117,6 +117,20 @@ def _answer_text(answered: NoteAnswered) -> str:
     return answered.text
 
 
+def _answer_question(
+    manager: Manager, db: Session, note: NoteRow, answered: NoteAnswered
+) -> None:
+    """Rerun the Step that asked the question, with the owner's answer added."""
+    step = db.get_one(StepRow, int(note.provenance["step_id"]))
+    question = BaseOutcome.model_validate(step.result).question
+    if question is None:
+        msg = f"Step {step.id} asked no question"
+        raise ValueError(msg)
+    qa = QA(question=question, answer=_answer_text(answered))
+    inp = StepInput.from_json(step.input)
+    _rerun_from_note(manager, db, note, {"qa": [*inp.qa, qa]})
+
+
 def note_answered(
     manager: Manager, db: Session, _fact: FactRow, answered: NoteAnswered
 ) -> None:
@@ -126,7 +140,8 @@ def note_answered(
     reaction from the Manager. Answers to Review Notes decide their held
     Request, and are handled from the Request's own decision Facts. An answer
     to a Steer Note raised from a flag reaches the Task's later Steps as owner
-    direction, so it needs no reaction either.
+    direction, so it needs no reaction either. A response to any other flag
+    starts a Project plan Step.
     """
     note = db.get_one(NoteRow, answered.note_id)
     if note.request_id is not None:
@@ -137,18 +152,13 @@ def note_answered(
         return
     match answered.response:
         case "answer":
-            step = db.get_one(StepRow, int(note.provenance["step_id"]))
-            question = BaseOutcome.model_validate(step.result).question
-            if question is None:
-                msg = f"Step {step.id} asked no question"
-                raise ValueError(msg)
-            qa = QA(question=question, answer=_answer_text(answered))
-            inp = StepInput.from_json(step.input)
-            _rerun_from_note(manager, db, note, {"qa": [*inp.qa, qa]})
+            _answer_question(manager, db, note, answered)
         case "retry":
             _rerun_from_note(manager, db, note, {})
         case "guidance":
             _rerun_from_note(manager, db, note, {"guidance": _answer_text(answered)})
+        case "respond":
+            projects.flag_response(manager, db, note, _answer_text(answered))
         case "abandon_task":
             task = db.get_one(TaskRow, note.task_id)
             manager.abandon_task(db, task.id, "Owner abandoned the Task after failures")

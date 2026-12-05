@@ -59,7 +59,7 @@ It decides:
 
 ## 4. Sessions and Skills
 
-**A Session's workspace** is a fresh clone of the target repository on the Task's branch, and its network may add the package registries the repository needs.
+**A Session's workspace** is a fresh clone of the target repository on the Task's branch, and its network may add the package registries the repository needs. Before the agent starts, the workspace runs the repository's setup command, named per repository in Development's configuration, so dependencies that are not committed are installed whatever the agent runs; a failed setup fails the Step.
 
 **A Session's context** is the Step's: the Project and its Tasks, this Task, the accepted working documents (§5), the Step's input (feedback, findings, comments, answers), the review ledger and chosen lenses where the Step reviews, and the outcome contract. The prompt frames the Step and names its Step Skill; the procedure is in the Skill.
 

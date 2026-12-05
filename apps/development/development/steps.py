@@ -283,6 +283,7 @@ class DevelopmentSessions:
             extensions=step_extensions(step.kind),
             exclude_tools=step_excluded_tools(step.kind),
             model=self.config.models.get(step.kind),
+            setup=self.config.setup.get(dev_project.repo, []),
             env=env,
             name=(
                 f"{dev_project.slug}/{'project' if task is None else task.position}"

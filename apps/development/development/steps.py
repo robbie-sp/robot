@@ -19,7 +19,7 @@ from core.work.sessions.app import (
     WorkdirFailed,
 )
 from development.config import DevelopmentConfig
-from development.context import design_doc_path, render_context
+from development.context import ProjectChanges, design_doc_path, render_context
 from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import (
     ExecuteOutcome,
@@ -44,6 +44,17 @@ EXTENSIONS_DIR = Path(__file__).resolve().parents[1] / "extensions" / "node_modu
 # The Skills each kind of Step names. The prompt carries the Step's frame and
 # the app's own facts; everything else is in a Skill.
 STEP_SKILLS: dict[str, list[str]] = {
+    "review": [
+        "giving-review",
+        "correctness",
+        "test-first",
+        "security",
+        "architecture",
+        "code-standards",
+        "document-standards",
+        "verification",
+        "judgement",
+    ],
     "validate": [
         "giving-review",
         "code-standards",
@@ -64,7 +75,10 @@ STEP_SKILLS: dict[str, list[str]] = {
 }
 # The pi extensions each kind of Step names. A review Step needs the subagent
 # extension to run its lenses; no other kind needs one.
-STEP_EXTENSIONS: dict[str, list[str]] = {"validate": ["pi-subagents"]}
+STEP_EXTENSIONS: dict[str, list[str]] = {
+    "validate": ["pi-subagents"],
+    "review": ["pi-subagents"],
+}
 
 
 def step_extensions(kind: str) -> list[Path]:
@@ -102,6 +116,7 @@ class StepInput(BaseModel):
     feedback: str | None = None
     comments: list[CommentRef] = []
     findings: list[Finding] = []
+    pitfalls: list[str] = []
     owner_text: str | None = None
     owner_steer: list[str] = []
     qa: list[QA] = []
@@ -157,8 +172,8 @@ def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
         return "project-plan"
     if step.kind == "plan":
         return "plan"
-    if step.kind == "execute" and task.task_type == "cleanup":
-        return "cleanup"
+    if step.kind == "execute" and task.task_type == "project_review":
+        return "refactor"
     return step.kind
 
 
@@ -241,6 +256,7 @@ class DevelopmentSessions:
             design_doc,
             earlier_steps(db, step),
             self.config.lens_models,
+            self.project_changes(db, step),
         )
         return SessionSpec(
             prompt=prompt,
@@ -258,6 +274,41 @@ class DevelopmentSessions:
                 f"/{step.kind}-{step.id}"
             ),
         )
+
+    def project_changes(self, db: Session, step: StepRow) -> ProjectChanges:
+        """Return what the Project's merged PRs touched, and what cannot be read.
+
+        The Project review reads those files at the head of the base branch. A
+        Task whose files GitHub will not say is listed as unread, with the
+        error: the review reports what it could not read rather than guessing.
+        """
+        if step.kind != "review" or step.project_id is None:
+            return [], []
+        if self.github is None:
+            msg = "Development's Sessions have no GitHub Tool: no Manager was built"
+            raise RuntimeError(msg)
+        repo = db.get_one(DevProjectRow, step.project_id).repo
+        tasks = db.scalars(
+            select(TaskRow)
+            .where(TaskRow.project_id == step.project_id)
+            .order_by(TaskRow.position)
+        )
+        files: set[str] = set()
+        unread: list[tuple[str, str]] = []
+        for task in tasks:
+            dev_task = db.get_one(DevTaskRow, task.id)
+            number = dev_task.pr_number
+            # Only what merged is in the base branch the review reads; this
+            # Task's own PR does not exist yet.
+            if number is None or task.id == step.task_id:
+                continue
+            if dev_task.pr_state != "merged":
+                continue
+            try:
+                files.update(self.github.pr_files(repo, number))
+            except GitHubError as error:
+                unread.append((f"{task.title} (PR #{number})", str(error)))
+        return sorted(files), unread
 
     def parse_outcome(self, db: Session, step: StepRow, data: object) -> BaseOutcome:
         """Validate the outcome JSON `data`; raise `OutcomeInvalid` if it is not."""

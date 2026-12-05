@@ -4,7 +4,14 @@
 from pathlib import Path
 
 import pytest
-from manager_support import DEFAULT_TEXT, REPO, finding, report, validate_done
+from manager_support import (
+    DEFAULT_TEXT,
+    REPO,
+    finding,
+    report,
+    review_done,
+    validate_done,
+)
 from pydantic import ValidationError
 from work_support import add_tasks, create_project, start_step
 
@@ -115,11 +122,12 @@ def task_row(task_type):
         ("plan", None, "project-plan"),
         ("execute", None, "project-plan"),
         ("plan", "build", "plan"),
-        ("plan", "cleanup", "plan"),
+        ("plan", "project_review", "plan"),
         ("execute", "build", "execute"),
-        ("execute", "cleanup", "cleanup"),
+        ("execute", "project_review", "refactor"),
+        ("review", "project_review", "review"),
         ("validate", "build", "validate"),
-        ("validate", "cleanup", "validate"),
+        ("validate", "project_review", "validate"),
     ],
 )
 def test_prompt_kind(kind, task_type, expected):
@@ -170,13 +178,29 @@ def test_spec_for_a_task_step_includes_input(dev, tmp_path):
     assert spec.cwd == tmp_path
 
 
-def test_spec_uses_cleanup_prompt_for_the_cleanup_task(dev, tmp_path):
-    project_id = dev.project_at_cleanup()
-    cleanup = dev.cleanup_task(project_id)
-    step = dev.latest_step(cleanup.id)
+def test_the_closing_task_starts_with_its_review_step(dev, tmp_path):
+    project_id = dev.project_at_closing_task()
+    closing = dev.closing_task(project_id)
+    step = dev.latest_step(closing.id)
+    assert step.kind == "review"
     with dev.tx() as db:
         spec = sessions_of(dev).spec(db, step, tmp_path, tmp_path / "out.json")
-    assert spec.system_prompt_files[1] == PROMPTS_DIR / "cleanup.md"
+    assert spec.system_prompt_files[1] == PROMPTS_DIR / "review.md"
+    assert spec.extensions == [steps.EXTENSIONS_DIR / "pi-subagents"]
+    assert "- mode: deep" in spec.prompt
+    assert "- lenses: all seven" in spec.prompt
+
+
+def test_the_closing_tasks_execute_step_uses_the_refactor_prompt(dev, tmp_path):
+    project_id = dev.project_at_closing_task()
+    closing = dev.closing_task(project_id)
+    dev.finish_step(dev.latest_step(closing.id).id, review_done())
+    dev.drive()
+    step = dev.latest_step(closing.id)
+    assert step.kind == "execute"
+    with dev.tx() as db:
+        spec = sessions_of(dev).spec(db, step, tmp_path, tmp_path / "out.json")
+    assert spec.system_prompt_files[1] == PROMPTS_DIR / "refactor.md"
 
 
 def test_spec_reads_design_doc_from_workdir_when_present(dev, tmp_path):
@@ -480,10 +504,16 @@ def test_the_skills_a_step_names_resolve_from_the_package(engine, router):
         assert (path / "SKILL.md").is_file()
 
 
-def test_only_a_validate_step_names_the_subagent_extension():
-    assert steps.STEP_EXTENSIONS == {"validate": ["pi-subagents"]}
-    assert steps.step_extensions("validate") == [steps.EXTENSIONS_DIR / "pi-subagents"]
-    for kind in ("plan", "execute", "review"):
+def test_only_a_reviewing_step_names_the_subagent_extension():
+    assert steps.STEP_EXTENSIONS == {
+        "validate": ["pi-subagents"],
+        "review": ["pi-subagents"],
+    }
+    for kind in ("validate", "review"):
+        assert steps.step_extensions(kind) == [steps.EXTENSIONS_DIR / "pi-subagents"], (
+            kind
+        )
+    for kind in ("plan", "execute"):
         assert steps.step_extensions(kind) == [], kind
 
 

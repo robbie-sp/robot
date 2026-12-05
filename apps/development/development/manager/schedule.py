@@ -61,7 +61,7 @@ def next_task(db: Session, project_id: int) -> TaskRow | None:
 
 
 def ready_tasks_remain(db: Session, project_id: int) -> bool:
-    """Whether the Project has any Ready Task (the cleanup Task included)."""
+    """Whether the Project has any Ready Task (its closing Task included)."""
     return next_task(db, project_id) is not None
 
 

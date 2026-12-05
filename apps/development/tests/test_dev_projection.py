@@ -67,7 +67,7 @@ def test_project_and_task_rows_follow_the_log(dev):
         "plan_commit": None,
         "validate_failures": 0,
     }
-    assert dev_task_fields(dev, dev.cleanup_task(project_id).id) == created
+    assert dev_task_fields(dev, dev.closing_task(project_id).id) == created
 
     branch = "dev/add-widgets/1-one"
     assert dev_task_fields(dev, task_id) == created | {"branch": branch}

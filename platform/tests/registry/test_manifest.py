@@ -34,9 +34,9 @@ def test_development_manifest_valid():
     ]
     assert m.task_types["build"].steps == ["plan", "execute", "validate"]
     assert m.task_types["build"].gates == {"plan": "accept_task_plan"}
-    assert m.task_types["cleanup"].gates == {}
-    assert m.task_types["cleanup"].steps == ["execute", "validate"]
-    assert m.task_types["cleanup"].verification_cost == "medium"
+    assert m.task_types["project_review"].gates == {}
+    assert m.task_types["project_review"].steps == ["review", "execute", "validate"]
+    assert m.task_types["project_review"].verification_cost == "high"
     assert m.task_types["build"].on_failure == "retry_once_then_block"
     assert m.capabilities.consumed.tools == ["github"]
     assert m.capabilities.consumed.channels == ["github"]

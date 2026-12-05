@@ -11,7 +11,7 @@ This is a Step Skill: it gives the order of work for one kind of Step and is loa
 2. **Follow the input.** On the first plan, break the goal into Tasks and propose a title and goal for the Project. Follow the owner's steer. Address `feedback` and `qa` on an earlier proposal. When the owner asked for this plan, the summary answers them directly, even if nothing changes.
 3. **Size each Task to one pull request**: small enough to review, with a title and description that tell a later Session what to build and why. Load `plan-writing` for sizing and `document-standards` for the text.
 4. **Respect the rules for change.**
-   - The cleanup Task is untouched and always last.
+   - The closing Task is untouched and always last.
    - Only Ready Tasks may be edited, moved or abandoned. Leave active, blocked, done and abandoned Tasks alone, even if the plan moved around them.
    - Kinds of change: create a Task, edit a title or description, move a Task, abandon a Task (with a reason), revise the Project's title and goal.
    - "No change" is a valid answer, often the right one. State it; do not invent changes.

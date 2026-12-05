@@ -1,0 +1,38 @@
+name: review-cross-task-duplication
+covers: review Step, quality lens
+origin: design §5.1 (why the split), §5.4 (pitfalls from the Project's ledger)
+notes: >
+  Deterministic part only: the case is well formed, and two Tasks each add a
+  similar helper so that neither Task's own diff shows the duplication. That is
+  the whole reason for a deep review at Project end. The model-graded part (that
+  the review finds it and proposes the pitfall entry) is for the eval runner,
+  which does not exist yet; `expect` holds the answer.
+plant:
+  tasks:
+    - task: 1
+      adds: |
+        + def task_slug(title: str, fallback: str) -> str:
+        +     cleaned = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")
+        +     return cleaned[:40].rstrip("-") or fallback
+      file: apps/development/development/tasks_view.py
+    - task: 2
+      adds: |
+        + def project_slug(name: str, fallback: str) -> str:
+        +     text = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        +     return text[:40].rstrip("-") or fallback
+      file: apps/development/development/projects_view.py
+  already_there: apps/development/development/slug.py::slugify
+expect:
+  lens: quality
+  lens_skill: code-standards
+  disposition: finding             # a deep review's findings are refactor items
+  invisible_to_a_light_review: true
+  why_invisible: >
+    Each Task's diff adds one helper. A light review of either one sees a new
+    function beside no near-copy in its own diff; only the Project's whole
+    change shows three spellings of one concept.
+  proposes_pitfall: >
+    A helper added in one Task and spelled again in another. Spot it by
+    searching the repository for the new function's shape, not only the diff.
+    Origin: this Project's review.
+  deep_check_supports_it: pylint duplicate-code over the Project's files

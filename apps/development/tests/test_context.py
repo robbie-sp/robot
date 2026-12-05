@@ -172,7 +172,7 @@ def test_context_task_list_marks_this_task_and_base_branch(engine, router):
     tasks = section(text, "Tasks")
     assert f"1. Intake (ready, id {first})" in tasks
     assert f"2. Session console (active, id {second}) ← this Task" in tasks
-    assert "Clean up design documents" in tasks
+    assert "Project review: refactor and pitfalls" in tasks
     this_task = section(text, "This Task")
     assert "base branch: main" in this_task
     assert "Session console" in this_task
@@ -249,12 +249,12 @@ def prompt_names(db, step_id):
 def test_prompt_file_choice(engine, router):
     with transaction(engine) as db:
         project_id, second, _ = setup(db, router)
-        cleanup = closing_id(db, project_id)
+        closing = closing_id(db, project_id)
         project_plan = start_step(db, router, project_id)
         task_plan = start_step(db, router, project_id, second, kind="plan")
         execute = start_step(db, router, project_id, second, kind="execute")
         validate = start_step(db, router, project_id, second, kind="validate")
-        cleanup_execute = start_step(db, router, project_id, cleanup, kind="execute")
+        refactor = start_step(db, router, project_id, closing, kind="execute")
         names = {
             label: prompt_names(db, step_id)[0]
             for label, step_id in {
@@ -262,7 +262,7 @@ def test_prompt_file_choice(engine, router):
                 "task_plan": task_plan,
                 "execute": execute,
                 "validate": validate,
-                "cleanup": cleanup_execute,
+                "refactor": refactor,
             }.items()
         }
     assert names == {
@@ -270,7 +270,7 @@ def test_prompt_file_choice(engine, router):
         "task_plan": ["common.md", "plan.md"],
         "execute": ["common.md", "execute.md"],
         "validate": ["common.md", "validate.md"],
-        "cleanup": ["common.md", "cleanup.md"],
+        "refactor": ["common.md", "refactor.md"],
     }
 
 
@@ -319,7 +319,7 @@ def test_common_prompt_has_the_rules():
 def test_kind_prompts_carry_their_rules():
     expected = {
         "project-plan.md": [
-            "cleanup",
+            "closing Task",
             "one PR",
             "Ready",
             "breakdown",
@@ -357,12 +357,12 @@ def test_kind_prompts_carry_their_rules():
             "platform/check",
             "gh pr diff",
             "docs/projects/<slug>/design.md",
-            "type: cleanup",
+            "type: project_review",
             "owner's own words",
             "merge gate",
             "`giving-review`",
         ],
-        "cleanup.md": [
+        "refactor.md": [
             "docs/projects/<slug>/",
             "delete",
             "PR",

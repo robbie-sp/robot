@@ -12,6 +12,7 @@ from e2e.harness import (
     note,
     project,
     project_steps,
+    review,
     revision,
     task,
     task_plan,
@@ -20,7 +21,7 @@ from e2e.harness import (
 )
 
 DOC = "docs/projects/project-demo/design.md"
-CLEANUP = "Clean up design documents"
+CLEANUP = "Project review: refactor and pitfalls"
 
 SCENARIO = {
     "project-plan": [
@@ -44,6 +45,7 @@ SCENARIO = {
         execute("src/two.py", "SECOND = 2\n"),
         execute("NOTES.md", "The design now lives in the code.\n", open_pr=True),
     ],
+    "review": [review(["src/two.py repeats src/one.py"])],
     "validate": [
         validate("fail", ["src/one.py has no test"]),
         # A pass raises no finding: an observation beyond must-fix is deferred.

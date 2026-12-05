@@ -12,7 +12,8 @@ from sqlalchemy import select
 
 from core.inbox import NoteRow
 from core.work import StepRow
-from development.outcomes import ExecuteOutcome, ValidateOutcome
+from development.context import REVIEW_KINDS
+from development.outcomes import ExecuteOutcome, ReviewRound
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -42,23 +43,25 @@ def reviewer_definitions(touched: list[str]) -> list[str]:
     return sorted(path for path in touched if path.startswith(REVIEWER_DIRS))
 
 
-def _rounds(db: Session, task_id: int) -> list[tuple[StepRow, ValidateOutcome]]:
-    """Each round of the Task's review, in Step order, with its outcome.
+def _rounds(db: Session, task_id: int) -> list[tuple[StepRow, ReviewRound]]:
+    """Return each round of the Task's review, in Step order, with its outcome.
 
-    A round is a validate Step that reported a done outcome. The Step's own
-    state is not the test: the Note is rendered while the round that asked for
-    the merge is still being reacted to, so its row may not say `done` yet.
+    A round is a Step that reviewed and reported a done outcome: a validate
+    Step, and the Project review's deep review Step, whose findings and
+    proposed pitfalls the owner reads at the same gate. The Step's own state is
+    not the test: the Note is rendered while the round that asked for the merge
+    is still being reacted to, so its row may not say `done` yet.
     """
     steps = db.scalars(
         select(StepRow)
-        .where(StepRow.task_id == task_id, StepRow.kind == "validate")
+        .where(StepRow.task_id == task_id, StepRow.kind.in_(REVIEW_KINDS))
         .order_by(StepRow.id)
     )
     reported = ((step, step.result) for step in steps if step.result)
     return [
         (step, outcome)
         for step, result in reported
-        if (outcome := ValidateOutcome.model_validate(result)).status == "done"
+        if (outcome := ReviewRound.model_validate(result)).status == "done"
     ]
 
 
@@ -181,7 +184,7 @@ def review_body(db: Session, task_id: int, touched: list[str] | None) -> str:
         return "**Validation**\n\nNo validate Step has reported."
     answers = _answers(db, task_id)
     _, latest = rounds[-1]
-    verdict = latest.verdict or "unknown"
+    verdict = latest.verdict or "no verdict"
     sections = [
         ("Validate (light)", f"{verdict.upper()} after {len(rounds)} round(s)"),
         *_ran_and_read(latest.report),
@@ -212,6 +215,10 @@ def review_body(db: Session, task_id: int, touched: list[str] | None) -> str:
                 for dropped in outcome.dropped
             )
             or NONE,
+        ),
+        (
+            "Pitfalls proposed",
+            _lines([pitfall for _, outcome in rounds for pitfall in outcome.pitfalls]),
         ),
         ("Steer", _steers(db, task_id)),
         *_reviewer_warning(touched),

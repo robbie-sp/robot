@@ -54,7 +54,7 @@ def test_plan_change_create_edit_move_abandon(engine, router):
         assert titles(db, project_id) == [
             "First",
             "Second",
-            "Clean up design documents",
+            "Project review: refactor and pitfalls",
         ]
         change = PlanChange(
             project=ProjectRevision(title="Attended", goal="Attend steps"),
@@ -74,7 +74,7 @@ def test_plan_change_create_edit_move_abandon(engine, router):
             "Gamma",
             "Alpha",
             "Beta",
-            "Clean up design documents",
+            "Project review: refactor and pitfalls",
         ]
         assert positions(db, project_id) == [1, 2, 3, 4, 5, 6]
         tasks = {t.title: t for t in db.scalars(select(TaskRow))}
@@ -124,7 +124,7 @@ def test_new_reference_indexes_ops_when_edit_precedes_creates(engine, router):
             "First!",
             "A",
             "B",
-            "Clean up design documents",
+            "Project review: refactor and pitfalls",
         ]
 
 
@@ -146,7 +146,7 @@ def test_new_reference_names_op_index_not_create_count(engine, router):
             "A",
             "C",
             "B",
-            "Clean up design documents",
+            "Project review: refactor and pitfalls",
         ]
 
 
@@ -164,7 +164,7 @@ def test_plan_change_is_dense_with_closing_last_after_every_op(engine, router):
             "A",
             "C",
             "B",
-            "Clean up design documents",
+            "Project review: refactor and pitfalls",
         ]
         apply_plan(
             db,
@@ -176,7 +176,7 @@ def test_plan_change_is_dense_with_closing_last_after_every_op(engine, router):
             "C",
             "B",
             "A",
-            "Clean up design documents",
+            "Project review: refactor and pitfalls",
         ]
         assert positions(db, project_id) == [1, 2, 3, 4]
         assert ordered(db, project_id)[-1][0] == closing_id(db, project_id)
@@ -320,12 +320,15 @@ def test_held_plan_change_applies_on_approval_with_step_context(engine, router):
             context,
         )
         assert outcome == "held"
-        assert titles(db, project_id) == ["Clean up design documents"]
+        assert titles(db, project_id) == ["Project review: refactor and pitfalls"]
         held = db.scalars(select(FactRow).where(FactRow.type == "RequestHeld")).one()
         assert held.step_id == step_id
         assert db.get_one(StepRow, step_id).state == "held"
         router.approve(db, held.payload["request_id"])
-        assert titles(db, project_id) == ["Later", "Clean up design documents"]
+        assert titles(db, project_id) == [
+            "Later",
+            "Project review: refactor and pitfalls",
+        ]
         approved = db.scalars(
             select(FactRow).where(FactRow.type == "RequestApproved")
         ).one()

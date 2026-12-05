@@ -42,7 +42,7 @@ def tasks():
         task(1, "One", 1),
         task(2, "Two", 2),
         task(3, "Three", 3),
-        task(4, "Cleanup", 4, task_type="cleanup"),
+        task(4, "Cleanup", 4, task_type="project_review"),
     ]
 
 

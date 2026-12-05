@@ -348,6 +348,36 @@ def finding(problem: str, *, number: int = 1) -> dict[str, Any]:
     }
 
 
+def review(findings: list[str] | None = None) -> dict[str, Any]:
+    """A Project review Step: refactor items and a proposed pitfall entry."""
+    return {
+        "outcome": {
+            "status": "done",
+            "summary": "Reviewed the whole Project.",
+            "findings": [
+                finding(problem, number=i)
+                for i, problem in enumerate(findings or [], start=1)
+            ],
+            "pitfalls": ["A duplicated helper, in two Tasks of one Project"],
+            "report": {
+                "ran": ["check: exit 0", "check deep: 1 finding"],
+                "read": ["every file the Project changed"],
+                "lenses": [
+                    "intent",
+                    "correctness",
+                    "tests",
+                    "security",
+                    "architecture",
+                    "quality",
+                    "documents",
+                ],
+                "not_checked": [],
+                "risk": "Low.",
+            },
+        }
+    }
+
+
 def validate(
     verdict: str,
     findings: list[str] | None = None,

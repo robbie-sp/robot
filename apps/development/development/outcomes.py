@@ -96,6 +96,24 @@ def comment_ref(item_id: str) -> str:
     return f"comment:{item_id}"
 
 
+class ReviewRound(BaseModel):
+    """What a ledger and a Note need of any review round, light or deep.
+
+    A validate round carries a verdict and a deep one does not, so this reads
+    whichever reported it without caring which.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    status: Literal["done", "needs_input", "failed"]
+    verdict: Literal["pass", "fail"] | None = None
+    findings: list[Finding] = Field(default_factory=list)
+    deferred: list[Finding] = Field(default_factory=list)
+    dropped: list[Dropped] = Field(default_factory=list)
+    pitfalls: list[str] = Field(default_factory=list)
+    report: ReviewReport | None = None
+
+
 class StepFlags(BaseModel):
     """Only the flags of any Step's outcome, whatever else that outcome holds."""
 
@@ -217,10 +235,31 @@ class ValidateOutcome(BaseOutcome):
         return self
 
 
+class ReviewOutcome(BaseOutcome):
+    """The Project review's deep Step: refactor items and proposed pitfalls.
+
+    It gives no verdict: every finding is a refactor item for the execute Step
+    that follows. `pitfalls` are entries proposed for a lens Skill's "Known
+    pitfalls", or the check rule to add instead.
+    """
+
+    findings: list[Finding] = Field(default_factory=list)
+    pitfalls: list[str] = Field(default_factory=list)
+    flags: list[Flag] = Field(default_factory=list)
+    report: ReviewReport | None = None
+
+    @model_validator(mode="after")
+    def _done_fields(self) -> Self:
+        _require(self, report=self.report)
+        return self
+
+
 def outcome_model(step: StepRow, task_type: str | None) -> type[BaseOutcome]:
     """Return the outcome model for `step`; `task_type` is None for a Project Step."""
     if step.kind == "plan":
         return ProjectPlanOutcome if task_type is None else TaskPlanOutcome
     if step.kind == "execute":
         return ExecuteOutcome
+    if step.kind == "review":
+        return ReviewOutcome
     return ValidateOutcome

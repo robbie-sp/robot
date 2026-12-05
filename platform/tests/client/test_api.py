@@ -342,7 +342,10 @@ async def test_projects_list_and_detail(api, dev_state):
     (listed,) = (await api.get("/api/projects")).json()
     assert listed["id"] == dev_state["project_id"]
     detail = (await api.get(f"/api/projects/{dev_state['project_id']}")).json()
-    assert [t["title"] for t in detail["tasks"]] == ["One", "Clean up design documents"]
+    assert [t["title"] for t in detail["tasks"]] == [
+        "One",
+        "Project review: refactor and pitfalls",
+    ]
     assert detail["tasks"][0]["current_step_kind"] == "plan"
     (plan_step,) = detail["plan_steps"]
     assert (plan_step["kind"], plan_step["task_id"]) == ("plan", None)

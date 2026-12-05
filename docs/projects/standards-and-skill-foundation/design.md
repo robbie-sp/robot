@@ -546,3 +546,52 @@ flowchart LR
 ### As built
 
 Built as planned. `project-design` and `task-design` are new; `validate` gained a "Project validate" section and a wider description. `giving-review` needed no edit. Not run: the `pi -a -p` listing and the model tries of `project-design` and Project validate (no model session in this Step); the layout test and `platform/check` cover the structure.
+
+## Task 11: Thin Step prompts
+
+### Design
+
+**Finding: no Core change is needed, so none lands here.** Architecture §24 says "Sessions load no Skills", but that line is stale. `SessionSpec` already has `skills` and `extensions`, and `run_pi` passes each Skill directory as `--skill` and runs with `--approve`, which is the trust flag Task 4 found print mode needs. Development's `DevelopmentSessions.spec` already fills `skills` from `STEP_SKILLS`, resolved from the app package rather than the worktree (so it works in any target repository). The only gap is the content: `STEP_SKILLS` lists discipline Skills for `review`, `validate` and `execute`, none for the plan Steps, and no Step Skill. This Task therefore changes Development's prompts and its Skill selection only. The small Core Session-profile change the Task description anticipated does not exist; the roadmap's risk about it is closed, and the §24 line is corrected here because this Task is what makes it false.
+
+**Decision: a prompt is four things.** Each of `plan.md`, `project-plan.md`, `execute.md`, `refactor.md`, `validate.md` and `review.md` keeps (1) the unattended rules, which stay in `common.md` once (never ask, `needs_input` carrying the `question`, never merge or close, the `<!-- robot-agent -->` marker, work only in the worktree, the outcome file as the last act and the meaning of the three statuses); (2) a sentence on what the Step's context contains and how to treat its input; (3) a pointer to the outcome contract in the context, naming the fields the Step reports in words only where a rule depends on them; (4) the name of the Step Skill, with "load it first". Nothing else. The result is a few lines per kind.
+
+**Decision: what is cut goes to its existing home, and each cut is checked, not assumed.** Tasks 5 to 10 wrote the Skills from these prompts, so most text is already duplicated; the plan verifies that rather than trusting it. Mapping:
+
+| Prompt text | Home |
+|---|---|
+| "Avoid interactive Skills" | Dropped: no Skill in `apps/development/skills/` is interactive, and a layout test already holds the Skill set |
+| Plan section format, other sections untouched, revise for feedback | `task-design-plan` |
+| Plan-change rules (closing Task fixed, only Ready Tasks, "no change", sizing) | `project-design-plan` |
+| Op encoding (`create` with `after`, `new:<i>`, null keys, `plan_change.project`, "never omit `plan_change`") | The outcome contract in the context, which already carries the shape. If `render_context` does not state a rule the prompt holds (null keys, `plan_change` required when `done`), it moves into the contract text, not a Skill |
+| Execute item handling, owner beats findings | `execute`, `receiving-review` |
+| `gh pr create --draft --base`, base from the context | `pull-request` already says it |
+| Review your own diff before pushing | `execute`, `giving-review` self-review mode |
+| Check command `platform/check` | `verification`, `AGENTS.md` and the README |
+| Validate: closing Task has no design section; summary goes into the Note; feedback and comments are the owner's words | `validate`; the second two to `giving-review` and `receiving-review` if absent |
+| Review: deep mode, no verdict, lens names and models, `platform/check deep`, proposing pitfall entries | `giving-review` (deep mode) and the context's "Review" section for lenses and models; the pitfall-proposal and `platform/check deep` text moves into `giving-review`'s deep section if it is not there |
+| Refactor steps (apply pitfalls, move facts to lasting homes, delete the Project directory, check, PR) | `cleanup` |
+
+Any prompt fact the check finds in no Skill is added to the one Skill that owns it, in the same PR, so the cut loses nothing. This follows no-duplication: Tasks 5 to 9 recorded the prompts as a short-lived second copy and this Task ends it.
+
+**Decision: every Session loads all of Development's Skills; the prompt names the Step Skill.** Today `STEP_SKILLS` is a per-kind list that must mirror what each Skill calls, a second place to keep in step with Skill cross-references (Skills call disciplines by name; a missing one sends the agent nowhere). Skill descriptions are the only text loaded up front, and architecture §5 says a Session loads "exactly Development's Skills", so the table goes and `spec` passes every directory under `SKILLS_DIR` that holds a `SKILL.md`. Which Skill runs a Step is then in one place, the prompt, which is also what the owner reads. Step kinds map to Step Skills: Project plan `project-design-plan`; Task plan `task-design-plan`; execute `execute`; the closing Task's execute `cleanup`; validate `validate`; review `giving-review` (deep mode; there is no separate review Step Skill, and none is added). Extensions stay per kind (`STEP_EXTENSIONS`): the lens subagents are not a Skill concern. Rejected: keeping `STEP_SKILLS` as the Step-to-Skill map (the prompt must name it anyway, so two sources), and a Core-rendered "Step Skill: x" line in the context (a Core change for no gain over a static prompt).
+
+**Why Task 10's Skills are not named by any prompt yet.** `project-design` and `task-design` have no Step in the manifest, so no prompt points to them. They load with the rest and wait for the Development app project to add the Steps.
+
+**Tests.** The prompt-text assertions in `test_context.py` (`test_kind_prompts_carry_their_rules`, `test_common_prompt_has_the_rules`) check exactly the text this Task moves. They are rewritten to the new contract: `common.md` holds the unattended rules; each kind prompt names its Step Skill, which must exist as a Skill directory; and no kind prompt restates the rules (no `gh pr create`, no op encoding), which keeps the duplication from returning. `test_skill_layout.py::test_each_step_kind_names_exactly_its_skills` asserts the table being deleted, and is replaced by one asserting the Session loads every Skill and that each prompt's Step Skill exists. `test_development_steps.py` checks `spec.skills` and the prompt file selection and is updated to match.
+
+**Risks.** A thin prompt depends on the agent loading the Step Skill: nothing in a run proves it did. Mitigation: the first Task after merge is reviewed for it, and the existing evals (`apps/development/evals/validate-*`) run against the thin `validate` prompt before and after, with results recorded in "As built". The other risk is losing a rule in the cut, which the mapping check above addresses; the planned search fixes it by adding to a Skill, never back to a prompt.
+
+**Out of scope.** Core's Session profile (no change needed), adding Steps for the design layers, a review Step Skill, Skill content except to receive text a prompt alone carried, and removing superpowers (Task 13).
+
+### Plan
+
+1. **Read** the six prompts, `render_context` (for what the contract and context already say), `steps.py` (`STEP_SKILLS`, `spec`), the Session profile code in `platform/core/work/sessions/harness/` and the three prompt-related test files. Confirm by running a throwaway Session spec (a test, not committed) that every Skill directory reaches `--skill`.
+2. **Cross-check the cut before cutting.** For each prompt sentence, find where a Skill or the context already says it, using the mapping in Design; list the ones with no home. Add each to the one Skill that owns it (small edits to `giving-review`, `validate`, `task-design-plan`, `project-design-plan` or `cleanup`), and move any contract-shape rule the prompt holds into `render_context`'s outcome-contract text with its test. Test: the existing Skill layout tests, plus the new context test for each moved rule.
+3. **Write the tests first** (`test-first`): rewrite the prompt assertions as in Design (red against today's prompts), and add the test that a Session's `skills` is every Skill directory.
+4. **Thin the prompts.** Cut `common.md` to the unattended rules and outcome ending; cut each kind prompt to context sentence, contract pointer and Step Skill name. Tests go green.
+5. **Select Skills for a Session.** Replace `STEP_SKILLS` in `steps.py` with a function that returns every directory in `SKILLS_DIR` holding a `SKILL.md`, in name order; keep `STEP_EXTENSIONS`. Remove the superseded layout test.
+6. **Correct the documents.** Edit platform architecture §24 (the "Sessions on the host" line says no skills; the "Development short of its architecture" line says prompts carry the whole procedure and Sessions load no Skills) to state what runs: Sessions load Development's Skills and prompts are thin. Check `context/development/architecture.md` §4 to §5 and the README "Skills" section for statements the change makes untrue. Record the roadmap risk as closed.
+7. **Prove it.** Run `platform/check` bare (`ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset). Run the `validate-*` evals against the thin prompt where the eval runner can run, and compare with the earlier results; start a real Session on a scratch Project if available and confirm from its events that it loaded its Step Skill. Record both, or say that no model session was available, in "As built".
+8. Commit, push, open a draft pull request as `pull-request` says, and confirm CI's `gate` is green.
+
+**Testing.** Rewritten prompt and context tests (red then green); the Session-loads-all-Skills test; the existing Skill layout tests; `platform/check`; the evals and the Session check in step 7, which are manual and recorded.

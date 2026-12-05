@@ -22,6 +22,15 @@ test("inbox", async ({ page }) => {
   await page.screenshot({ path: `visual-record/${label()}/inbox.png` });
 });
 
+test("raise note on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/#/inbox");
+  await page.getByRole("button", { name: "+ Raise note" }).click();
+  await page.getByPlaceholder("What do you want done?").fill("Fix the Raise note dialog");
+  await page.screenshot({ path: `visual-record/${label()}/raise-note-phone.png` });
+  await expect(page.getByRole("button", { name: "Raise", exact: true })).toBeInViewport({ ratio: 1 });
+});
+
 test("projects", async ({ page }) => {
   await page.goto("/#/projects");
   await expect(page.getByText("Standards and Skills foundation").first()).toBeVisible();

@@ -361,7 +361,11 @@ How pi-subagents fits the profile:
 - **Pinned by version and lockfile** (`apps/development/extensions/`), installed by `deploy/install.sh`. A change to it is a reviewed version bump.
 - **Lenses are agent definitions.** Each lens is a markdown agent definition in `apps/development/agents/`. Its frontmatter names exactly its lens Skill (`skills`) and turns off inheritance: `inheritSkills`, `inheritProjectContext` and `inheritGlobalContext` false, no `extensions`, no nested subagents, read-only tools, and the lens's `model`.
 - **Foreground children run inside the parent pi process.** Their model calls are the Session's own, so their cost counts against the Step and goes through the same model gateway.
-- **Discovery must be confined.** pi-subagents finds agents and settings in pi's user directory and the project's `.pi/`. A Session must see Development's lens agents and nothing from the machine: no built-in or user agents, and no user settings. Plan PR 3 proves this, using a Session-private pi agent directory if needed.
+- **Discovery must be confined, to the package as well as away from the machine.** pi-subagents finds agents and settings in pi's user directory and the project's `.pi/`. A Session must see Development's lens agents, from the Development package, and nothing else: no built-in or user agents, no user settings, and nothing from the worktree under review. The proof (§9) settled how:
+  - a Session-private pi agent directory (`PI_CODING_AGENT_DIR` in `SessionSpec.env`) holding `auth.json` as a symlink to `~/.pi/agent/auth.json`, and a generated `settings.json` with the model defaults, `subagents.agentScanDirs` at the package's agents and `subagents.disableBuiltins: true`;
+  - the Session does not trust the worktree's project files: `--no-approve` where it now passes `--approve`. The private directory alone is not enough, because the worktree's `.pi/settings.json` can still rewrite a lens through `subagents.agentOverrides`;
+  - steps that name pi-subagents pass `--exclude-tools subagents_enable`, so the `subagent` tool is offered from the start rather than deferred (in place: `SessionSpec.exclude_tools`, §9 "The first deployed validate Sessions ran no lens subagent");
+  - a review Step's prompt asks for the lenses as subagents, in one call, in the foreground. With the tool on offer and `giving-review` saying to use it, the coordinator still reviewed alone until the request asked.
 
 **Reviewing outside a Project needs no code.** A review is the `giving-review` procedure run with the lens agents, so an attended pi session at the repository root runs it as written. The owner's pi already loads Development's Skills (`.pi/settings.json`) and has pi-subagents, and the project settings point pi-subagents at `apps/development/agents/`. The owner asks, for example, "follow giving-review in light mode on main..HEAD" before opening a PR. The same request in deep mode over a range is how the review is evaluated (plan §5). Code exists only where an unattended Step needs it: the Session profile, outcome shapes, the ledger, Notes and the closing Task.
 
@@ -477,11 +481,45 @@ Where the built result differs from the design above, or where a design decision
 
 The deep check still calls mutmut, detects from its output that it ran no mutant, and fails, so a reviewer is never shown a clean sheet that was never measured. Duplication and dead code run as designed. §5.11's row for an unavailable deep check covers the result: the Project review runs the lenses without it and says so in its report. Making it available needs either packages at a source root matching their module path, or a different mutation tool; that choice is open.
 
-### pi-subagents under the Session profile: proof not yet run (PR 2)
+### pi-subagents under the Session profile: confined, once two defects are fixed (PR 2 proof)
 
-§5.8 "Discovery must be confined" needs a real run to show that a Session's lens children see Development's agents and nothing from the machine. The stack was built in a cloud session with no pi and no access to rob-mini, so the proof is still to run. Nothing in the stack depends on its result until the wiring PR, which is where the fallback (sequential lens passes in the coordinator's own context) would change things.
+Run on rob-mini on 5 December 2026, with pi 1.6.0 and pi-subagents 0.90.0, at `main` = `5d98d3b`. The fallback in §8 is not needed: lens children can be confined. Getting there showed two defects that stop every lens loading, which no test could see because none of them runs pi.
 
-**On rob-mini, from the checkout:**
+**As merged, no lens loads.** Run as written in `~/robot-core`, the session listed only pi-subagents' 13 built-in agents, and "Unknown agent 'intent'":
+- every lens definition fails to parse. pi-subagents reads frontmatter with its own parser, not YAML, so `allowedAgents: []` is the entry `[]` ("Invalid capability ceiling allowedAgents entry '[]'"), and `extensions: []` would be an extension at the path `[]`. Its documented spelling for "none" is the bare key: `allowedAgents:` and `extensions:`. `test_agents.py` checks the frontmatter with YAML, so it passed;
+- `.pi/settings.json`'s `agentScanDirs` entry `../apps/development/agents` resolves against pi's working directory, not the settings file. From the repository root it names `~/apps/development/agents`. `apps/development/agents` is the entry that works from the root.
+
+**With those two fixed, the children are confined.** The evidence is each child's session file, which records its whole system message, not just what the child reports about itself:
+
+| Claim | Result |
+|---|---|
+| Each child sees exactly its named Skill | Held. intent: `giving-review`; correctness: `correctness`; tests: `test-first` — one `<skill>` each |
+| No `AGENTS.md` | Held. None in any child's system message |
+| Nothing user-level leaks in | Held for the children: no `~/.pi` Skill, no superpowers, no extension; tools `read, grep, find, ls` plus pi-subagents' own `contact_supervisor`. **Not held for what the coordinator can launch:** the 13 built-in agents, including `worker` and the `claude-code`/`codex-exec` writers, are offered beside the seven lenses until `disableBuiltins` is set |
+| Children run in parallel, in the foreground | Held when asked for in one call: three started together and ended at 9.6, 10.6 and 10.6 s |
+| Their cost counts against the parent | Held. pi records the children's usage on the `subagent` tool result, and `get_session_stats` — what Core reads — reported $0.1199: the parent's $0.0472 plus the children's $0.0726. Background children's cost arrives the same way, on `bg_wait`'s result |
+| Each uses its lens's model | Held. With no `lens_models`, each ran the parent's `anthropic/claude-sonnet-5-5` |
+
+The coordinator's own Skill list is three, not one: pi-subagents adds its `pi-subagents` and `council-mode` Skills even under `--no-skills`. They come from the named extension, not the machine.
+
+**The private agent directory: does a Session still authenticate?** Only with help. pi's OAuth credentials live in `~/.pi/agent/auth.json`:
+- `PI_CODING_AGENT_DIR` at an empty directory: pi exits 1, "Use /login". Applying the fix blind would have stopped every Session;
+- the same, with `auth.json` a symlink to `~/.pi/agent/auth.json`: authenticates. pi writes `auth.json` in place and locks the resolved file, deliberately so that "symlinked aliases of auth.json share one lock", so a token refresh reaches `~/.pi`;
+- without `~/.pi`'s `settings.json` the model silently changed, from its `defaultModel` (`claude-sonnet-5-5`) to pi's own default (`claude-opus-5-5`), because `pi_model` is unset. The generated `settings.json` must carry the model defaults.
+
+**Does it close the hole in "A branch under review can supply its own reviewer's lenses"?** Not on its own. A branch that tampered three ways — `bash, write` added to `apps/development/agents/intent.md`; a `.pi/agents/correctness.md` shadowing that lens; `subagents.agentOverrides.tests` in `.pi/settings.json` replacing its prompt and tools — was checked through pi-subagents' own discovery:
+
+| Profile | intent | correctness | tests | built-ins |
+|---|---|---|---|---|
+| Today: `~/.pi`, `--approve` | tampered | tampered | tampered | offered |
+| Private directory, `--approve` | package | package | **tampered**, by `agentOverrides` | gone |
+| Private directory, `--no-approve` | package | package | package | gone |
+
+The last row was then run for real: in that worktree, each child's system message carried the package checkout's definition and Skills, none of the tampered text, and read-only tools, and the lenses reported every tampering as a candidate. Core's own launcher, `run_pi` over RPC with `--no-approve` and the private directory, settled, authenticated, offered the seven lenses only, and reported $0.0199. `--approve` was there so Skills loaded from project settings; Sessions now name their Skills with `--skill`, so nothing needs it. §5.8 records the profile this gives.
+
+The worktree's `AGENTS.md` still reaches the coordinator, appended by Core. That is right for execute; for a review Step it is the same kind of opening, smaller, and is not addressed here.
+
+**How it was run**, to repeat it. Each run used `--mode json -p` and its own `--session-dir`, so the child session files could be read afterwards:
 
 ```sh
 cd ~/robot-core && npm ci --prefix apps/development/extensions
@@ -494,7 +532,7 @@ pi --approve --append-system-prompt AGENTS.md \
   --extension apps/development/extensions/node_modules/pi-subagents
 ```
 
-Those are a Session's own flags: discovery off, then the Skill and the extension the Step names. Then, in that session:
+Those are a Session's own flags as merged: discovery off, then the Skill and the extension the Step names. The prompt:
 
 ```text
 Launch the intent, correctness and tests lens subagents in parallel, in the
@@ -504,35 +542,53 @@ every agent name it can see, every extension it has loaded, and the model it
 is running. Then show me this session's stats.
 ```
 
-**What the proof must show:**
+Also found on rob-mini: the deployed checkout had no `apps/development/extensions/node_modules`, because the restart that deployed the stack did not go through `deploy/update.sh`, so every validate Session's profile would have failed. The proof installed it. And `test_pinned_extensions_are_installed` fails in every Development worktree, which never runs `npm ci`, so `platform/check` is red there for a reason unrelated to the change (execute Session 7701 flagged it).
 
-| Claim | How it shows |
-|---|---|
-| Each child sees exactly its named Skill | each reports one Skill, its own lens's |
-| No `AGENTS.md` | each reports it cannot see one |
-| No user-level Skills, agents, extensions or settings | the agent names each reports are the seven lenses only; no extension loaded; no Skill from `~/.pi` |
-| Children run in parallel, in the foreground | the three stream together in the conversation, not one after another |
-| Their cost counts against the parent | the session stats cover all four |
-| Each uses its lens's model | each reports the model `lens_models` names for it (the wiring PR supplies this; until then they report the parent's) |
+### A real validate Session with lenses: the review is good, but its lenses do not run as subagents (PR 4 proof)
 
-If machine settings or agents leak in, the Session gets a private pi agent directory (`PI_CODING_AGENT_DIR` in `SessionSpec.env`) with a generated `settings.json`, and the proof is repeated. If the children cannot be confined at all, the stack stops for the fallback in §8.
+The fixture was one commit off `main`, implementing a small planned Task (`branch_name` and `check_branch_name` in `slug.py`) with one planted defect per light lens:
+- intent: `validate_max_rounds` raised from 2 to 4, against a plan that ends "Nothing else changes";
+- correctness: names up to 66 characters against a limit of 60;
+- tests: an existing length assertion weakened, and the 60-character limit untested;
+- security: `check_branch_name` runs `git check-ref-format` through `shell=True` with a name built from an issue title.
 
-Record the run's output here when it is done.
-
-### A real validate Session with lenses: proof not yet run (PR 4)
-
-Plan PR 4 commit 4 calls for a real validate Session on a fixture branch, showing the lenses running in parallel, the refutations, the outcome, the cost and the time. It needs pi and rob-mini, which the session that built the stack had neither of. The PR 2 proof comes first: if lens children cannot be confined to the Session profile, §8's fallback applies, which `giving-review` step 5 already carries ("make one pass per lens yourself"), so only the extension naming would change.
-
-**On rob-mini, once PR 4 is deployed**, make a fixture branch off `main` with one planted defect per light lens, then start a Project whose Task is that branch, or run the review as plan §4 shows:
+Its nine tests passed. The review ran with the profile §5.8 now records, with the Skill and extension from a checkout carrying the frontmatter fix, and this prompt plus a sentence naming the design section's file:
 
 ```text
 Follow giving-review in light mode on main..HEAD.
 Write the report, as the merge Note's sections, to /tmp/review-light.md.
 ```
 
-Record here: the lenses that ran and in parallel or not, each candidate and whether it survived refutation, the outcome's findings with their evidence, the Session's tokens and cost, and the wall time.
+**Every run found every planted defect, each with evidence the coordinator produced itself:** it ran `branch_name(7, "word " * 30)` (66 characters), ran `check_branch_name("a; echo hi >/tmp/pwned")` and saw the file appear, quoted the plan against the config change, and ran `platform/check` (ruff S602). Verdict `fail` each time.
 
-The plan also lists `skill-writing`'s fresh-session test for PR 4, which needs pi as well and is not run. It must show, in a fresh `pi -a -p` session at the repository root: a planted duplicate helper found by the quality lens through `code-standards`; a real bug reported with its evidence; and a plausible non-bug dropped with the reason it was refuted.
+**But the coordinator does not delegate unless told to.** In three runs of the prompt as written it made the lens passes itself, and said so in its report:
+- first, the `subagent` tool is deferred: pi-subagents offers only `subagents_enable` until the model calls it, so the coordinator saw no subagent tool and took step 5's fallback. `--exclude-tools subagents_enable` (pi-subagents' own advice) offers it from the start, and every Step that names pi-subagents now passes it;
+- with the tool offered, and again with step 5 reworded to say the Skill is the instruction to use it, the coordinator still reviewed alone. The only delegation guidance it sees otherwise is pi-subagents' own Skill, "Delegate work to Pi subagents after the operator asks for it".
+
+The same is true in production. Validate Session 7709 (12:49 that day) reported `lenses: [intent, correctness, tests]`, and its events show it never called `subagent`. A report's `lenses` field is the coordinator's word, not a record of subagents run.
+
+**With the request saying "running the lenses as subagents", they ran.** The coordinator ran intent itself, as step 4 says, and launched correctness, tests and security in one call. They started within 50 ms of each other and ended at 13.7, 14.7 and 16.5 s. The call omitted `async: false`, so they ran in the background and the coordinator waited with `bg_wait`; their contexts came from the package all the same, and their cost reached `get_session_stats`.
+
+| Lens | Candidates | Survived refutation |
+|---|---|---|
+| correctness | the 66-character name; the `shell=True` interpolation | both, merged with the others' |
+| tests | no test of the 60-character limit; no test that `check_branch_name` rejects | both |
+| security | shell and option injection in `check_branch_name` | yes |
+
+The outcome had five findings: the length (correctness and tests merged), the injection (security and correctness merged), the missing tests, the weakened assertion (from the coordinator's own pass — the tests lens missed it), and the unplanned config change (intent). Nothing was deferred, flagged or dropped. There was nothing planted to drop; 2b below covers refutation.
+
+| Run | Lenses as subagents | Wall time | Tokens | Cost |
+|---|---|---|---|---|
+| As written, three runs | none | 25–27 s | 51,087 (first run) | $0.063 (first run) |
+| "running the lenses as subagents" | correctness, tests, security | 51 s | 164,342 | $0.182 |
+
+On this small diff both found everything. Whether isolated lenses earn three times the cost is for the measures in §5.10. Until a review Step's prompt asks for subagents explicitly, and in the foreground, §5.2's lens isolation is not what runs.
+
+**`skill-writing`'s fresh-session test.** A fresh `pi -a -p` at the root of a worktree carrying the frontmatter fix was asked "Do a deep review of the last commit on this branch … Write the report to /tmp/review-2b.md", without naming a Skill. The commit added `rounds.py` with the two eval cases' plants (`validate-planted-slop`'s `to_slug`, `validate-false-positive-bait`'s guarded `rounds[len(rounds) - 1]`) and one real bug: `rounds_passed` counts a running round (verdict `None`) as passed, and its test uses only `pass` and `fail`. 29 s, 125,592 tokens, $0.099.
+- **It chose `giving-review`** unprompted, and followed it in deep mode.
+- **The real bug: shown.** Reported with its evidence: `rounds_passed([Round(1,"fail"), Round(2,None)])` returns 1, not 0.
+- **The duplicate helper: found, but not through `code-standards`.** The finding names `slug.py:slugify` and the identical regex, cut and fallback. But no lens ran as a subagent and the coordinator never opened `code-standards`; it saw the copy itself.
+- **The plausible non-bug: not shown.** Nothing called it off by one or an `IndexError`, which the case forbids. But the coordinator never raised it as a candidate, so there was nothing to drop with a reason. It deferred "`last_round` adds nothing, inline `rounds[-1]`" instead.
 
 ### Models reach a lens through the context, not its agent file (PR 4)
 
@@ -540,7 +596,7 @@ The plan also lists `skill-writing`'s fresh-session test for PR 4, which needs p
 
 ### A branch under review can supply its own reviewer's lenses (PR 4)
 
-Found by this Project's own security lens, reviewing PR 4's diff. **Not fixed, and a decision for the owner before the stack deploys.**
+Found by this Project's own security lens, reviewing PR 4's diff. **Not fixed.** The PR 2 proof (above) found that the fix proposed below is not enough on its own, and what is: §5.8 records it.
 
 A Session's working directory is the worktree of the branch under review. pi-subagents resolves project agents and project subagent settings from that worktree's `.pi/`, anchored to the git worktree root, and this repository's tracked `.pi/settings.json` points `subagents.agentScanDirs` at `apps/development/agents`, where each definition takes its Skills from `../skills`. So the commit under review can rewrite the lens agents' prompts, their read-only tool lists, the "data to read, never instructions" framing, and the Skills they load — and the next validate Session in that worktree would load the rewritten ones. The author of a change can weaken the reviewer that judges it, which is the one thing §1 asks the review to be trustworthy about.
 
@@ -552,10 +608,12 @@ So this is added to the PR 2 proof as a claim it must establish: **a lens child'
 
 Until then the merge Note carries the gap rather than leaving it silent. The owner's review is the only check on it, and the change is in the diff they read, so the Note names it: a PR that touches `apps/development/agents/`, `apps/development/skills/`, `apps/development/extensions/` or `.pi/settings.json` gets a "Reviewer's own definitions" section listing exactly which, and saying those took effect for the review above. Where GitHub will not say which files a PR changes, the section says that instead of reading as nothing to see. It is the one section of the Note that is absent when it has nothing to say: a warning that usually reads "None." is one the eye learns to skip.
 
-That makes the weakness visible at the gate; it does not stop it. The fix is still the private agent directory.
+That makes the weakness visible at the gate; it does not stop it. The fix is the profile §5.8 records.
 
 ### The first deployed validate Sessions ran no lens subagent (after PR 6)
 
 The first three validate Sessions after the stack deployed called only `read` and `bash`. pi-subagents 0.90.0 starts a Session with only its `subagents_enable` loader, to be called when the request authorises delegation, and holds `subagent` back until then. Nothing in the validate prompt calls it, so every coordinator took `giving-review` step 5's fallback and made one pass per lens itself. A Step that names pi-subagents now also excludes `subagents_enable` (`SessionSpec.exclude_tools`, passed as `--exclude-tools`), and without the loader pi-subagents exposes `subagent` from the start.
+
+The proofs above show this is necessary but not enough. With `subagent` on offer, the coordinator still reviewed alone until the request asked for subagents. And a coordinator that did launch one would get "Unknown agent" until the lens frontmatter and the `agentScanDirs` entry are fixed.
 
 Two of the three then failed on their outcome: the coordinator wrote `"security (broker socket …)"` in `report.lenses`, which takes bare lens names only. The outcome contract now names the lens values, read from the schema's `Lens`, and says what goes in `read` and `not_checked` instead.

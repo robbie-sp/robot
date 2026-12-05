@@ -64,3 +64,54 @@ flowchart LR
 ### As built
 
 As designed. The README layout row and the `AGENTS.md` comment for `apps/` now mention `apps/shared/`.
+
+## Task 2: Outcome schema: flags, stop and verdict
+
+### Design
+
+**What and why.** Development's outcome schema is mostly built already. The agentic-review Project delivered `Flag` (with `steer`), `Finding`, the validate `verdict` and `ValidateOutcome`, `ReviewOutcome`, and Steer Notes for `steer` flags (`apps/development/development/outcomes.py`, `manager/failures.py`). This Task closes what is left against Development specification §6: *every flag reaches the owner as a Note, and a Project is not validated while a flag is unanswered*, and a stop says what answer is needed and what is done.
+
+Today against §6:
+
+| Need | Today | Gap |
+|---|---|---|
+| Flags on any Step's outcome | `flags` is declared separately on the execute, validate and review outcomes | Project plan and Task plan outcomes cannot carry one; the field is repeated three times |
+| Every flag becomes a Note | Only `steer` flags are raised; a flag "beyond scope" is dropped by the Manager (`steer_flags`) | The non-steer flag is lost |
+| Stop | `needs_input` with `question`; the Note shows only the question | Its `summary` ("what has been done so far", per `judgement`) is not shown to the owner |
+| Verdict and findings | Built | None |
+
+```mermaid
+flowchart LR
+  O[Any Step's outcome<br/>DevOutcome: flags] --> M[Manager: StepDone]
+  M -->|flag.steer| S[Steer Note<br/>guidance reaches next Step]
+  M -->|other flag| I[Info Note: Flag<br/>acknowledge]
+  O -->|needs_input| Q[Question Note<br/>question + done so far]
+```
+
+**Does Core's outcome reader take the app's schema?** Yes, unchanged. Core calls the app's `parse_outcome`, which returns a `BaseOutcome` subclass (`core/work/sessions/app.py`); Development already returns its own models. This Task adds a subclass and changes nothing under `platform/`, so it does not wait for Core completion.
+
+**Changes.**
+- `DevOutcome(BaseOutcome)` in `outcomes.py` holds `flags: list[Flag]`. `ProjectPlanOutcome`, `TaskPlanOutcome`, `ExecuteOutcome`, `ValidateOutcome` and `ReviewOutcome` extend it and drop their own `flags` fields. `StepFlags` (the reader of a stored result) stays.
+- The Manager raises a Note for every flag. `failures.steer_flags` becomes `failures.raise_flags`: a `steer` flag raises the existing Steer Note; any other flag raises an Info Note titled `Flag: <subject>` with the same what, why and suggestion, response `acknowledge`, provenance `flag: "beyond"`. The Task carries on either way, as for steer.
+- The Question Note for a stop (`steer_note`) shows the outcome's `summary` under **Done so far** above the question.
+- The outcome contract in `context.py` shows `flags` for the project-plan and plan kinds, from one shared `FLAGS_SHAPE` replacing the three copies; the base shape says `question` is the one answer needed and `summary` says what is done so far.
+
+**Decisions taken here.**
+- *A stop is `needs_input`, not a new object.* Core's `status` and `question` already carry it, and the Manager's reaction exists. A separate `stop` field would duplicate them and need a Core change.
+- *Non-steer flags are Info Notes, not Steer Notes.* The owner is not asked to steer, but the flag stays open until acknowledged, which is what "open flag" will mean when Project validate (roadmap Task 8) refuses a Project with one. That refusal is not built here.
+- *Verdict and findings are unchanged.* They are the agentic-review Project's; this Task adds tests only if a gap shows.
+
+**Out of scope.** Blocking Project validate on open flags (roadmap Task 8), flag absorption (deferred, platform §7), the Agent Manager, Skill and prompt changes.
+
+**Flags.** None.
+
+### Plan
+
+1. **Test first** (`apps/development/tests/test_outcomes.py`): each of the five outcome models accepts `flags` (plan outcomes fail today); a plan outcome with a malformed flag is rejected; `outcome_model` results are all `DevOutcome` subclasses.
+2. **Add `DevOutcome`** and re-base the five models, deleting their own `flags` fields. Tests pass.
+3. **Test first** (`tests/manager/test_mgr_notes.py`): replace the "none for a flag merely beyond scope" assertion. A done Step with a steer flag and a non-steer flag leaves one open Steer Note and one open Info Note `Flag: One` with what, why, suggestion and `acknowledge`; the Task still reaches its merge gate. A project-plan Step with a flag also raises its Note. Failing first.
+4. **Add the Info flag Note** in `manager/notes.py` (beside `steer_flag_note`, sharing its body text) and rename `steer_flags` to `raise_flags` in `failures.py` and `manager.py`.
+5. **Test first** (`test_mgr_notes.py` or `test_mgr_projects.py`): a `needs_input` outcome's Question Note body contains the summary and the question. Then change `steer_note` to take the summary and update its caller.
+6. **Contract text** (`context.py`, `tests/test_context.py`): test that the project-plan and plan contracts mention `flags` and that `needs_input` is described as a stop; then add `FLAGS_SHAPE` and use it in the three kinds that have it today.
+7. **Check docs**: `rg "steer_flags|flags"` across `context/development/` and `apps/development/skills/judgement`; change only a statement that is now untrue (for example the Manager's "drops" wording, if any).
+8. **Run `platform/check`** as `verification` says, then deliver the pull request per `execute`.

@@ -1,5 +1,6 @@
 """A fake model provider and canned Anthropic replies for the gateway's tests."""
 
+import gzip
 import json
 
 from starlette.applications import Starlette
@@ -68,6 +69,12 @@ class FakeProvider:
         if self.mode == "json":
             return JSONResponse(json_reply())
         text = stream_events(delta=self.mode != "cut")
+        if self.mode == "gzip" and "gzip" in request.headers.get("accept-encoding", ""):
+            return Response(
+                gzip.compress(text.encode()),
+                media_type="text/event-stream",
+                headers={"content-encoding": "gzip"},
+            )
 
         async def body():
             for line in text.split("\n\n"):

@@ -168,6 +168,7 @@ class Gateway:
             if name in request.headers
         }
         headers["x-api-key"] = credential
+        headers["accept-encoding"] = "identity"
         return await self._forward(session_id, body, headers)
 
     @staticmethod

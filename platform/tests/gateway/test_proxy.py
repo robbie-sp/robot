@@ -64,6 +64,16 @@ async def test_a_good_token_streams_the_providers_bytes_and_records(env):
         assert (session.model_calls, session.model_tokens) == (1, 155)
 
 
+async def test_the_provider_is_asked_for_an_uncompressed_reply(env):
+    env.provider.mode = "gzip"
+    response = await call(env, env.gateway.issue(env.session_id))
+    assert response.text == stream_events()
+    assert "content-encoding" not in response.headers
+    assert env.provider.received[0][0]["accept-encoding"] == "identity"
+    (fact,) = facts(env)
+    assert (fact.input_tokens, fact.output_tokens) == (100, 40)
+
+
 async def test_a_bearer_token_works_too(env):
     token = env.gateway.issue(env.session_id)
     async with env.client() as client:

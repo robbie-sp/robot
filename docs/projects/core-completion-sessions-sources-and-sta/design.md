@@ -280,3 +280,140 @@ Built as designed, in `core/broker/` (`facts.py`, `handlers.py`, `session.py`, `
 - **The Broker deletes stale sockets when it is made**, not in `run()`, so `open` called before `run` starts cannot race with the cleanup. `open` is `async`, called by the runner after `SessionStarted`; `close` runs in a `finally` when the Session's process ends.
 - **`SCOPE` grew from 23 to 25 entries** (`TaskCreateRequested` gained `session:*`; two new Requests).
 - Tests: `tests/broker/` (policy, tools and dispatch, socket server, runner integration with a fake pi mode `broker_calls`).
+
+
+## Task 4: Triggers held as data
+
+### Design
+
+**Goal.** A Trigger, the standing rule by which work arises, is a row in `core.db`, created from an app's manifest at install and by Request, and fired by Core's Scheduler under a missed-fire rule. This is roadmap Task 8 and platform-architecture §9. It is for the platform owner now; Development's agent Manager Triggers (Development Task 10), Task 5's Source-trust Triggers and the platform app's Triggers rely on it.
+
+**Must be true when done**
+- An app declares `triggers` in its manifest; install makes them rows. A changed manifest updates the rows and a dropped Trigger's row goes. Nothing is rebuilt from code at startup: after a restart the rows already there are what fires.
+- Three kinds work: **schedule** (every N minutes, or daily at a time), **event** (a Fact of a named type whose payload matches simple filters, such as an `ItemArrived` on a channel from a trusted originator) and **on-request** (fired by a Request).
+- A firing creates a Task or starts a Step, as a Request on the ordinary route from principal `core:scheduler`, so Policy's scope and the gates decide it as for any other principal.
+- A schedule Trigger that fell due while Core was down follows its missed-fire rule: `run_once` (the default) fires once on recovery, `skip` records the miss and waits for the next slot.
+- Every firing, miss and failed firing is a Fact. A firing happens once: its record and its effect commit together.
+- A paused app's Triggers do not fire.
+
+**Current state.** No Trigger exists in code or manifest: `Manifest` has no `triggers`, and the only periodic loop is the sweep's `SweepSchedule`. The architecture's "held in `core.db` and rebuilt at startup" describes something never built (§24: "Triggers are not held as data"). Apps that need work to arise today have a Manager reacting to Facts in code.
+
+**The result**
+
+```mermaid
+flowchart LR
+  M["manifest.yaml<br/>triggers:"] -- "install: TriggerCreate/Update/Remove<br/>as core:registry" --> R["Router + Policy"]
+  O["owner or Manager<br/>TriggerCreateRequested<br/>TriggerFireRequested"] --> R
+  R --> T[("triggers table<br/>core.db")]
+  K["tick every 30 s"] -- "schedule due?" --> S["Scheduler"]
+  L["Fact log"] -- "event: type + filters" --> S
+  T --> S
+  S -- "TriggerFired, then<br/>TaskCreateRequested or StepStartRequested<br/>as core:scheduler" --> R
+```
+
+```mermaid
+sequenceDiagram
+  participant S as Scheduler tick
+  participant D as triggers row
+  participant R as Router
+  S->>D: due rows of live apps (next_fire_at <= now)
+  alt late by more than the grace, rule skip
+    S->>R: TriggerMissed(due_at, next_fire_at)
+  else on time, or late with run_once
+    S->>R: TriggerFired(next_fire_at, late), then the action Request
+    Note over S,R: in a savepoint: a failing action rolls back to<br/>TriggerFailed, and next_fire_at still moves on
+  end
+```
+
+What is new: a `core/triggers/` package (rows, Facts, Requests, the Scheduler, the manifest sync), `triggers` in the manifest, an alembic migration, one loop in `run_core`, one subscriber in `build_core` and scope entries. What stays: the router, the sequencer, `SweepSchedule` (the sweep is not an app Trigger; it stays a Core loop), Task and Step handlers, and every existing manifest, which simply has no Triggers yet.
+
+**Key interfaces**
+
+```yaml
+# manifest.yaml, new optional field (default none)
+triggers:
+  - name: daily-review                 # unique within the app
+    kind: schedule
+    daily_at: "07:00"                  # or every_minutes: 30; tz optional, default UTC
+    missed: run_once                   # or skip; default run_once
+    action: {create_task: {task_type: review, title: "Review for $date", description: "..."}}
+  - name: github-item
+    kind: event
+    fact: ItemArrived
+    where: {channel: github, trust_level: trusted}   # equality on payload fields
+    action: {start_step: {kind: triage}}             # on the Task named by the Fact's context
+  - name: on-demand
+    kind: on_request
+    action: {create_task: {...}}
+```
+
+```python
+# core/triggers/facts.py (Requests, then Facts)
+TriggerCreateRequested(app, name, spec)      -> TriggerCreated(trigger_id, app, name, origin, spec, next_fire_at)
+TriggerUpdateRequested(trigger_id, spec)     -> TriggerUpdated(trigger_id, spec, next_fire_at)
+TriggerRemoveRequested(trigger_id)           -> TriggerRemoved(trigger_id)
+TriggerFireRequested(trigger_id, params)     -> TriggerFired  # on_request only
+TriggerFired(trigger_id, due_at, late, next_fire_at, source_fact_id)
+TriggerMissed(trigger_id, due_at, next_fire_at)
+TriggerFailed(trigger_id, error, next_fire_at)
+
+# core/triggers/scheduler.py
+class Scheduler:                     # a subscriber (events) and a loop (schedules)
+    name = "core:scheduler"
+    def handle(self, db, fact) -> None            # event Triggers, in the Fact's transaction
+    def tick(self, db, now) -> int                # schedule Triggers; returns how many fired
+    async def run(self) -> None                   # tick, sleep Config.trigger_tick_seconds
+
+# core/triggers/sync.py
+def sync(db, router, manifest, now) -> None       # called by build_services after install
+```
+
+`triggers` columns: `id` (the creating Fact's id), `app`, `name`, `kind`, `fact_type` (event only, indexed), `spec` (JSON, the validated spec), `origin` (`manifest` or `request`), `next_fire_at` (schedule only), `last_fired_at`; unique on (`app`, `name`). Projections only: the Facts above are the sole writers. Config gains `trigger_tick_seconds` (default 30) and `trigger_grace_seconds` (default 120).
+
+**Decisions**
+
+**Rows in `core.db`, written by Facts, synced from the manifest at install.** The manifest stays the home of what an app declares; the rows are the live state (next fire time, last fired) and also hold Triggers made by Request, so the table, not the manifest, is what the Scheduler reads. Sync runs through the route (principal `core:registry`) so creation is a Request and a Fact like everything else. A row's `origin` says which it is: the manifest sync updates or removes only `manifest` rows, and a Request cannot remove a `manifest` row (only a manifest change does, or `core:registry`). Rejected: the Scheduler reading manifests directly (no state, no Request-created Triggers), and writing rows outside the route (Invariant: one route).
+
+**Interval and daily-at schedules only; no cron.** The needs are "every N minutes" and a daily time (the morning brief, periodic reviews). Cron would add a dependency and a grammar nobody uses yet. A pure `next_after(spec, instant)` is the only place that knows the forms, so cron can be added there. Slots are anchored (`due + k × interval`), so a late firing does not drift the schedule. A new Trigger's first slot is one interval (or the next daily time) after creation, so installing never fires at once.
+
+**Missed-fire rule for schedules; event Triggers catch up by cursor.** A schedule firing is *late* when `now - due_at` exceeds the grace. A late one follows the Trigger's `missed` rule: `run_once` fires once however many slots passed, `skip` appends `TriggerMissed` and moves to the next future slot. An on-time one fires normally. Event Triggers have no rule: the Scheduler's cursor resumes after a restart, so each matching Fact fires exactly once, late or not; collapsing a backlog into one firing would need a rule per kind of Fact and none is needed now. This narrows the architecture's "each Trigger declares a missed-fire rule" to schedules, and §9 is edited to say so.
+
+**A firing is recorded and acted on together, and a failing action does not stop the Scheduler.** `TriggerFired` and its action Request commit in one transaction. The action runs in a savepoint: if the Request is denied, invalid or raises, the savepoint rolls back and `TriggerFailed` is recorded instead, still advancing `next_fire_at`. Without this an event Trigger whose action fails would stop the subscriber at that Fact (the runner's rule) and a schedule Trigger would retry every tick forever. A held Request (gate at always-ask) is a successful firing: the Request waits for the owner as any other.
+
+**Action: create a Task or start a Step, as `core:scheduler`.** `create_task` submits `TaskCreateRequested` (Project-less, app from the context, so it uses the Task-without-Project path, Task 6 shows and creates them in the UI). `start_step` submits `StepStartRequested` on the Task and Project in the context of the Fact that fired it, so it is valid only for event Triggers; a Fact without a Task fails the firing (`TriggerFailed`). `title` and `description` are `string.Template` text (`$name`) filled from the matched Fact's payload and `date` for schedules, or from `params` for on-request. Missing names fail the firing. `$`-templates, not `str.format`, so no attribute or index access reaches the values. The Scheduler's scope is exactly `TaskCreateRequested` and `StepStartRequested`; it can do nothing else.
+
+**No chains by Trigger.** An event Trigger ignores Facts whose principal is `core:scheduler`, so a Trigger on `TaskCreated` cannot fire on the Task another Trigger made and loop. Work arising from a Trigger's Task reaches other Triggers through its later Facts (Steps, outcomes), which carry other principals.
+
+**Paused apps do not fire.** Event Facts that arrive while an app is not `live` are not fired for later; schedule slots that pass while paused are late on resume and follow `missed`. This is the architecture's "Paused stops an app's Triggers", with the meaning of resume decided by the same rule as downtime.
+
+**Triggers are not the sweep.** `SweepSchedule` reads channels on a Core schedule, not for an app, and Task 5 and 11 change it. Moving it onto a Trigger is not done here; it would put a platform-app manifest in the way of Task 5.
+
+**Failure and edge behaviour**
+- A manifest Trigger that is invalid (unknown Task type or Step kind, `start_step` on a schedule, both or neither of `every_minutes` and `daily_at`, duplicate names, a `fact` not a registered Fact type, a bad `tz`) is rejected at load; Core does not start, as with other manifest errors.
+- A `TriggerCreateRequested` that fails the same checks is denied by its validator. A `manager:<app>` principal may create and fire Triggers only for its own app; the owner for any.
+- Two ticks, or a tick racing a restart: `next_fire_at` moves in the same transaction as `TriggerFired`, and the update is conditional on the row still being due, so a slot fires once.
+- A clock that jumps back does nothing until the time catches up; one that jumps forward is a late firing handled by the rule.
+- `TriggerFireRequested` on a schedule or event Trigger is denied; on a paused app's Trigger it is denied.
+- Trigger removal while a firing is in the same transaction is serialised by SQLite's write lock; a firing of a row that vanished is skipped.
+
+**Out of scope.** Cron, cancelling or editing a Trigger in the client UI, a Triggers view, Monitoring's "trigger gone quiet" measure (the Facts it needs are recorded here), the agent Manager's Triggers (Development Task 10), moving the sweep onto a Trigger, per-Trigger gates, rules for event backlogs.
+
+**Open questions, assumed.** (1) The principal is `core:scheduler`, with `core:registry` for the sync. (2) Event Triggers' `where` is equality on top-level payload fields only. (3) Development's Task 10 can run its Manager Session as a Step on a Task, so `start_step` suits it; if it needs a Step on no Task, that is a change to the action, not the table. (4) An item's body is not templated into a Task by default; Task 7's trust tracking decides how material from untrusted Sources reaches a Task.
+
+### Plan
+
+Test-first throughout; each step depends on earlier ones. The pure parts (spec, `next_after`) come first, the Request route next, the Scheduler last, and Core's wiring after it works alone.
+
+1. **Read first, change nothing.** `core/registry/loader.py` (`install`), `core/wiring.py` (`build_services`, `build_core`, `run_core`), `core/work/handlers.py` (`make_create_task`, `make_task_create_check`, `make_step_start_check`: how a Request with no Project takes its app from the context), `core/history/subscribers.py` and `core/db.py` (transactions: confirm `Session.begin_nested()` works on the engine with its SQLite settings), `core/sources/schedule.py` (the loop pattern), the latest `migrations/versions` file. If savepoints do not work as the Design assumes, record the smallest change in the section's As built and use validate-then-submit with the failure recorded in a second transaction instead, as the broker does.
+2. **Spec and manifest.** `core/triggers/spec.py`: pydantic models for the three kinds and two actions (`extra="forbid"`), and the pure `next_after(spec, instant)` and `due_slots`. Add `triggers: list[TriggerSpec] = []` to `Manifest` and its cross-checks (Task type exists, Step kind in some type's `steps`, `start_step` only on event, unique names). Tests first, `tests/triggers/test_spec.py` and `tests/registry/test_manifest.py`: each invalid form above is rejected; `next_after` for intervals and daily-at across midnight and a DST change in a named zone; the real manifests for `development` and `noticeboard` still load; an anchored slot does not drift.
+3. **Facts, table, projectors, migration.** `core/triggers/facts.py`, `models.py` (`TriggerRow`, projectors, one writer per Fact), migration `0002_triggers.py`, and `core.triggers.models` in `core/schema.py`. Tests first: each Fact updates the row as the table above says, and `test_db`'s migration-matches-models check passes.
+4. **Requests and scope.** `core/triggers/handlers.py` and `register.py`: handlers for the four Requests with validators (spec valid, app installed, a `manager:<app>` principal only for its app, `on_request` only for fire, `request` origin only for removal by owner or Manager), and `SCOPE` entries: `TriggerCreateRequested` and `TriggerRemoveRequested` for owner, `manager:*` and `core:registry`; `TriggerUpdateRequested` for `core:registry`; `TriggerFireRequested` for owner and `manager:*`; `StepStartRequested` and `TaskCreateRequested` gain `core:scheduler`. The Scheduler's shared `fire(db, router, trigger, source_fact, now)` lives in `core/triggers/fire.py`, used by Requests here and by the Scheduler in step 6. Tests first in `tests/triggers/test_requests.py`: scope and validation cases; `TriggerFireRequested` creates the Task with params in the title; denied on a schedule Trigger; `assert_complete` passes.
+5. **Manifest sync.** `core/triggers/sync.py`: for each manifest Trigger, create if absent, update if the stored spec differs (keeping `last_fired_at`; `next_fire_at` recomputed only if the schedule changed), remove `manifest` rows no longer declared. `build_services` calls it after `install`, in the same transaction, with the current time. Tests first in `tests/triggers/test_sync.py`: create, no-op on a second run (no new Facts), update, remove, `request`-origin rows untouched, and a restart keeps `next_fire_at`.
+6. **Scheduler.** `core/triggers/scheduler.py`: `tick(db, now)` selects due rows of live apps and fires, skips (`TriggerMissed`) or records `TriggerFailed` per the Design; `handle(db, fact)` matches event rows by `fact_type` and `where`, ignores `core:scheduler` Facts and non-live apps. The fire runs in a savepoint and `next_fire_at` moves with an update conditional on the row still being due. Tests first in `tests/triggers/test_scheduler.py` with an explicit `now`: on time fires once and moves the slot; a second tick does not refire; late with `run_once` fires once for several missed slots; late with `skip` records `TriggerMissed` and fires nothing; a denied action leaves `TriggerFailed` and an unchanged world; a paused app does not fire and fires late on resume per rule; event match and non-match on `where`; an `ItemArrived` on a trusted channel creates a Task (the roadmap's acceptance); a Trigger on `TaskCreated` does not fire on the Scheduler's own Task; an event Trigger's Fact backlog fires each once after catch-up; `start_step` without a Task in the Fact fails visibly.
+7. **Wiring.** Add `Config.trigger_tick_seconds` and `trigger_grace_seconds`. In `build_core`, add `Scheduler` beside `work.Sequencer` in the subscribers, and give `Core` a `triggers` field; `run_core` runs `Scheduler.run()` in its task group. Tests first in `tests/test_wiring.py` and `tests/test_config.py`: the Scheduler is registered, and a loop failure ends `run_core` as the others do. Add a fixture app with one Trigger of each kind and one end-to-end test in `tests/e2e/`: install, a schedule fires on a stepped clock, an event fires, an on-request fires, then restart Core on the same database and see no duplicates and no rebuilt Facts. `test_core_is_domain_free` must pass unmodified: the Scheduler names no Task type, Step kind or Fact type.
+8. **Docs.** `context/platform-architecture.md`: §9 "held in `core.db` and rebuilt at startup" becomes "held as rows, created from manifests at install and by Request, and fired by the Scheduler"; add the missed-fire rule for schedules and cursor catch-up for events; remove "Triggers are not held as data" from §24; list the Trigger Facts in §5 if Facts are listed there; the manifest line in §260 mentions `triggers`. Do not change the specification.
+9. **Verify.** Run `platform/check` with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset. Check each "Must be true" bullet against a test: the manifest and Request routes (steps 2, 4, 5), three kinds (6, 7), the route and scope (4), missed-fire rules (6), once-only recording (6, 7), paused (6).
+
+### As built
+
+Built as designed, with one addition: an event Trigger also ignores a Fact whose causing Request came from `core:scheduler` (not only Facts with that principal), because the Facts a handler appends for a Scheduler Request carry the handler's principal and would otherwise let a Trigger on `TaskCreated` fire on the Task another Trigger made. The e2e test fires the slot of the latest-created schedule Trigger, as install stamps each Trigger's first slot from its own clock reading. `platform/check` passes except five tests that fail the same on `main` in this environment: four Development e2e tests whose validate Steps fail, and `test_the_pinned_extensions_are_installed` (the `pi-subagents` extension is not installed).

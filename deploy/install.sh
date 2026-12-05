@@ -38,6 +38,8 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # max_sessions = 2
 # broker_enabled = false
 # github_sweep_minutes = 10
+# trigger_tick_seconds = 30
+# trigger_grace_seconds = 120
 # session_timeout_minutes = 120
 # merge_method = "squash"
 # pi_args = ["--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files"]

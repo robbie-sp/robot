@@ -31,6 +31,8 @@ class Config(BaseModel):
     max_sessions: int = 2
     broker_enabled: bool = False
     github_sweep_minutes: int = 10
+    trigger_tick_seconds: int = 30
+    trigger_grace_seconds: int = 120
     session_timeout_minutes: int = 120
     merge_method: str = "squash"
     pi_args: list[str] = [

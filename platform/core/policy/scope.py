@@ -6,8 +6,8 @@ SCOPE: dict[str, frozenset[str]] = {
     "NoteClearRequested": frozenset({"manager:*"}),
     "NoteForwardRequested": frozenset({"manager:*"}),
     "ProjectCreateRequested": frozenset({"manager:*"}),
-    "TaskCreateRequested": frozenset({"manager:*", SESSION_WILDCARD}),
-    "StepStartRequested": frozenset({"manager:*", "core:sequencer"}),
+    "TaskCreateRequested": frozenset({"manager:*", SESSION_WILDCARD, "core:scheduler"}),
+    "StepStartRequested": frozenset({"manager:*", "core:sequencer", "core:scheduler"}),
     "ProjectPlanChangeRequested": frozenset({"manager:*"}),
     "StepAcceptRequested": frozenset({"manager:*", "core:sequencer"}),
     "PrMergeRequested": frozenset({"manager:*"}),
@@ -26,6 +26,10 @@ SCOPE: dict[str, frozenset[str]] = {
     "SubscriberSkipRequested": frozenset({"owner"}),
     "DomainRequestPublishRequested": frozenset({SESSION_WILDCARD}),
     "DeliverableStageRequested": frozenset({SESSION_WILDCARD}),
+    "TriggerCreateRequested": frozenset({"owner", "manager:*", "core:registry"}),
+    "TriggerUpdateRequested": frozenset({"core:registry"}),
+    "TriggerRemoveRequested": frozenset({"owner", "manager:*", "core:registry"}),
+    "TriggerFireRequested": frozenset({"owner", "manager:*"}),
 }
 
 # The Request types a Note response may carry; answering submits them as the owner.

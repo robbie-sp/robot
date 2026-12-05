@@ -3,6 +3,7 @@ from typing import Literal, Self
 from pydantic import BaseModel, ConfigDict, model_validator
 
 from core.policy import Level  # noqa: TC001  (pydantic evaluates field types)
+from core.triggers.spec import TriggerSpec, spec_errors
 
 
 class TaskTypeSpec(BaseModel):
@@ -40,7 +41,8 @@ class Capabilities(BaseModel):
 class Manifest(BaseModel):
     """An app's contract with Core (specification §6).
 
-    `runtime` names the app's `AppRuntime` class as `module:Class`.
+    `runtime` names the app's `AppRuntime` class as `module:Class`. `triggers` are
+    the Triggers the app declares; install makes them rows.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -54,6 +56,7 @@ class Manifest(BaseModel):
     gates: list[str]
     policy_defaults: dict[str, Level]
     capabilities: Capabilities
+    triggers: list[TriggerSpec] = []
 
     @model_validator(mode="after")
     def _check(self) -> Self:
@@ -78,4 +81,17 @@ class Manifest(BaseModel):
             if undeclared:
                 msg = f"task type {name} names gates not in gates: {undeclared}"
                 raise ValueError(msg)
+        names = [trigger.name for trigger in self.triggers]
+        repeated_names = sorted({n for n in names if names.count(n) > 1})
+        if repeated_names:
+            msg = f"triggers repeat names: {repeated_names}"
+            raise ValueError(msg)
+        errors = [
+            error
+            for trigger in self.triggers
+            for error in spec_errors(trigger, self.task_types)
+        ]
+        if errors:
+            msg = "; ".join(errors)
+            raise ValueError(msg)
         return self

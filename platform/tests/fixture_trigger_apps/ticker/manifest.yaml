@@ -1,0 +1,60 @@
+name: ticker
+subject: >
+  A fixture app for the Triggers' tests: a chore Task type, and one Trigger of
+  each kind.
+runtime: fixture_echo:EchoApp
+project_steps: []
+task_types:
+  chore:
+    steps: [work]
+    deliverable: an echo
+    verification_cost: low
+    on_failure: retry_once_then_block
+gates: []
+policy_defaults: {}
+capabilities:
+  consumed:
+    tools: []
+    channels: []
+triggers:
+  - name: daily-review
+    kind: schedule
+    daily_at: "07:00"
+    action:
+      create_task:
+        task_type: chore
+        title: "Review for $date"
+        description: "The daily review."
+  - name: every-thirty
+    kind: schedule
+    every_minutes: 30
+    action:
+      create_task:
+        task_type: chore
+        title: "Tick of $date"
+        description: "Every thirty minutes."
+  - name: skipping
+    kind: schedule
+    every_minutes: 30
+    missed: skip
+    action:
+      create_task:
+        task_type: chore
+        title: "Skipping tick"
+        description: "Skipped when late."
+  - name: github-item
+    kind: event
+    fact: ItemArrived
+    where: {channel: github, trust_level: trusted}
+    action:
+      create_task:
+        task_type: chore
+        title: "Item from $originator"
+        description: "$body"
+  - name: on-demand
+    kind: on_request
+    action:
+      create_task:
+        task_type: chore
+        title: "Demand: $what"
+        description: "On request."

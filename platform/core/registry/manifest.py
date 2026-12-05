@@ -2,7 +2,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from core.policy import Level  # noqa: TC001  (pydantic evaluates field types)
+from core.policy import Level, TrustLevel  # noqa: TC001  (pydantic evaluates types)
 from core.triggers.spec import TriggerSpec, spec_errors
 
 
@@ -19,6 +19,7 @@ class TaskTypeSpec(BaseModel):
     deliverable: str
     verification_cost: Literal["low", "medium", "high"]
     on_failure: Literal["retry_once_then_block"]
+    trust_threshold: TrustLevel | None = None
 
 
 class Consumed(BaseModel):
@@ -42,7 +43,9 @@ class Manifest(BaseModel):
     """An app's contract with Core (specification §6).
 
     `runtime` names the app's `AppRuntime` class as `module:Class`. `triggers` are
-    the Triggers the app declares; install makes them rows.
+    the Triggers the app declares; install makes them rows. `trust_threshold`
+    is the app's default threshold, and a Task type may override it; absent, the
+    strictest, Internal.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -57,6 +60,7 @@ class Manifest(BaseModel):
     policy_defaults: dict[str, Level]
     capabilities: Capabilities
     triggers: list[TriggerSpec] = []
+    trust_threshold: TrustLevel = "internal"
 
     @model_validator(mode="after")
     def _check(self) -> Self:

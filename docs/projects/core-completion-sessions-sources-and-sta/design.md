@@ -507,3 +507,14 @@ Test-first throughout. Move the code first with the suite green, then add what i
 7. **GitHub on the contract.** Add a reusable contract check in `tests/reader_support.py`: given a reader, a database and services, assert that every `RawItem` has a non-empty originator and id, ids are unique within the read, and the result carries no trust. Run it against `GitHubReader` using the existing fake GitHub tool in `apps/development/tests`, and against the sweep's stub reader. Confirm the existing GitHub reader and sweep tests pass unchanged, which is the no-behaviour-change evidence; change `GitHubReader` only if the check finds a real fault.
 8. **Docs.** `context/platform-architecture.md`: §8's "Two settings in Policy" names the list and the thresholds as rows seeded from the manifest, and says items are keyed by channel and id; the §24 "Polling; GitHub the only Source" entry says GitHub now meets the reader contract and the email reader is pending. Update the module docstring of `core/sources/__init__.py` (the list is Policy's). Do not change the specification.
 9. **Verify.** Run `platform/check` with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset. Check each "Must be true" bullet against a test: contract and Sources-only trust (3, 7), GitHub unchanged (7), list in Policy (2), thresholds seeded (5, 6), dropped bad items and channel-scoped ids (3, 4).
+
+### As built
+
+Built as designed. Departures and details:
+
+- **`TrustLevel` and the originator list live in `core/policy/trust.py`; the row classes are in `core/policy/models.py`.** `OriginatorRow` and `TrustThresholdRow` hold their level as `Mapped[str]` (as `AutonomyRow` does) rather than `TrustLevel`, because `trust.py` imports the models and the type must not be imported back. `trust_level` and `threshold` cast the stored string.
+- **The `items` migration rebuilds the table by hand** (rename, create, copy, drop) in `0003_sources_trust.py`, because SQLite reflects the unnamed unique constraint on `external_id` with no name to drop in batch mode. A `test_db` test upgrades a database holding an item and checks the row survives and the key is per channel. The test that names the pre-upgrade backup now expects `0003_sources_trust`.
+- **`trust_threshold` on a Task type is optional** (`None` means the app's), so an override for an undeclared Task type cannot be written: it sits inside `task_types`. No separate check was needed.
+- **A contract error names the channel and the missing field**, one error per dropped item, in the sweep's errors and so in `sweep_health`.
+- **The contract check is `assert_meets_reader_contract` in `tests/reader_support.py`**, run on the sweep's stub reader and on `GitHubReader`. It found nothing; `GitHubReader` and its existing tests are unchanged.
+- Development's and the noticeboard's manifests declare no threshold, so both seed Internal.

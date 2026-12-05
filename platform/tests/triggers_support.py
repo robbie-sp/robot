@@ -13,7 +13,7 @@ from core.wiring import build_services
 from core.work import TaskRow
 
 if TYPE_CHECKING:
-    from core.sources.facts import TrustLevel
+    from core.policy import TrustLevel
 
 TICKER_APPS = Path(__file__).resolve().parent / "fixture_trigger_apps"
 OWNER = FactContext(principal="owner", app="ticker")

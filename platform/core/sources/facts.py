@@ -1,12 +1,12 @@
-from typing import Literal, Self
+from typing import Self
 
 from pydantic import PrivateAttr
 
 from core.history import FactPayload
+from core.policy import TrustLevel  # noqa: TC001  (pydantic evaluates field types)
 from core.route import Request
 from core.sources.readers import ItemBatch
 
-type TrustLevel = Literal["internal", "trusted", "unknown"]
 type ChannelBatch = tuple[str, ItemBatch]
 
 

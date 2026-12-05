@@ -25,10 +25,11 @@ def load_manifests(apps_dir: Path) -> list[Manifest]:
 
 
 def install(db: Session, manifest: Manifest) -> None:
-    """Record the app, or update its hash; seed policy for any gate without a row.
+    """Record the app, or update its hash; seed what has no row yet.
 
-    Rows already seeded keep their level, so a gate added to the manifest later
-    gets its row and the owner's settings stay.
+    Policy is seeded per gate and trust thresholds per app and Task type. Rows
+    already seeded keep their level, so a gate or Task type added to the
+    manifest later gets its row and the owner's settings stay.
     """
     manifest_hash = hashlib.sha256(
         manifest.model_dump_json().encode(),
@@ -41,6 +42,16 @@ def install(db: Session, manifest: Manifest) -> None:
     else:
         app.manifest_hash = manifest_hash
     policy.seed(db, manifest.name, manifest.policy_defaults)
+    policy.seed_thresholds(
+        db,
+        manifest.name,
+        manifest.trust_threshold,
+        {
+            name: spec.trust_threshold
+            for name, spec in manifest.task_types.items()
+            if spec.trust_threshold is not None
+        },
+    )
     db.flush()
 
 

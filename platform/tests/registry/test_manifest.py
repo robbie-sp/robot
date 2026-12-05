@@ -6,7 +6,14 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from core.db import transaction
-from core.policy import AutonomyRow, PolicyRefused, level, set_level
+from core.policy import (
+    AutonomyRow,
+    PolicyRefused,
+    TrustThresholdRow,
+    level,
+    set_level,
+    threshold,
+)
 from core.registry import AppRow, Manifest, import_object, install, load_manifests
 
 REPO = Path(__file__).resolve().parents[3]
@@ -230,3 +237,54 @@ def test_manifest_triggers_are_validated():
 def test_invalid_manifest_triggers_are_rejected(triggers, message):
     with pytest.raises(ValidationError, match=message):
         Manifest.model_validate(manifest_data() | {"triggers": triggers})
+
+
+def test_trust_threshold_defaults_to_internal():
+    m = development()
+    assert m.trust_threshold == "internal"
+    assert all(t.trust_threshold is None for t in m.task_types.values())
+
+
+def test_trust_threshold_parses_on_manifest_and_task_type():
+    data = manifest_data()
+    data["trust_threshold"] = "trusted"
+    data["task_types"]["build"]["trust_threshold"] = "unknown"
+    m = Manifest.model_validate(data)
+    assert m.trust_threshold == "trusted"
+    assert m.task_types["build"].trust_threshold == "unknown"
+
+
+def test_trust_threshold_must_be_a_level():
+    data = manifest_data()
+    data["trust_threshold"] = "friendly"
+    with pytest.raises(ValidationError):
+        Manifest.model_validate(data)
+    data = manifest_data()
+    data["task_types"]["build"]["trust_threshold"] = "friendly"
+    with pytest.raises(ValidationError):
+        Manifest.model_validate(data)
+
+
+def test_install_seeds_trust_thresholds_and_keeps_the_owners_changes(engine):
+    data = manifest_data()
+    data["trust_threshold"] = "trusted"
+    data["task_types"]["build"]["trust_threshold"] = "unknown"
+    m = Manifest.model_validate(data)
+    with transaction(engine) as db:
+        install(db, m)
+        assert threshold(db, "development") == "trusted"
+        assert threshold(db, "development", "build") == "unknown"
+        assert threshold(db, "development", "project_review") == "trusted"
+        db.get_one(TrustThresholdRow, ("development", "")).level = "internal"
+    data["task_types"]["project_review"]["trust_threshold"] = "unknown"
+    with transaction(engine) as db:
+        install(db, Manifest.model_validate(data))
+        assert threshold(db, "development") == "internal"
+        assert threshold(db, "development", "project_review") == "unknown"
+
+
+def test_install_without_a_declaration_seeds_internal(engine):
+    with transaction(engine) as db:
+        install(db, development())
+        row = db.get_one(TrustThresholdRow, ("development", ""))
+        assert row.level == "internal"

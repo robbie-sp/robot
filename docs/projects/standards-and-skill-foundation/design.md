@@ -650,3 +650,59 @@ flowchart LR
 - The fixture Inbox uses `decide` and `review` Notes, because the Inbox groups only `review`, `steer`, `decide` and `info` as open Notes.
 - Checked: the spec failed with no fixtures and passes with them, twice (1280×800 PNGs); `publish.sh` ran on a scratch bare remote (new and repeat run, bad slug rejected) and once for real to `visual-record` (slug `task-12-playwright-visual-record`); a trace zip lists `trace.trace`.
 - Flagged: the harness location (`platform/ui`) was never confirmed by the owner. `publish.sh` prints GitHub URLs only for a github.com remote.
+
+## Task 13: Retire superpowers from owner sessions
+
+### Design
+
+**What and why.** The owner's pi still loads the user-level package `git:github.com/obra/superpowers`, so owner sessions see two competing process sets: upstream's and Development's (implementation-decisions §2, §3). This Task proves nothing upstream is still needed, then removes the package, so owner sessions follow only the Skills in `apps/development/skills/`. It changes no repository file except this section.
+
+**Decision: the checklist is the evidence, and it is the gate.** Every one of the 15 upstream skills is checked against the §2 tables (kept and not used). A kept skill needs a copy in `apps/development/skills/`; a dropped one needs its stated reason to still hold. Result of the check at planning time:
+
+| Superpowers skill | §2 | Development copy or reason |
+|---|---|---|
+| test-driven-development | kept | `test-first` |
+| systematic-debugging | kept | `debugging` |
+| verification-before-completion | kept | `verification` |
+| requesting-code-review | kept | `giving-review`, `validate` |
+| receiving-code-review | kept | `receiving-review` |
+| writing-plans | kept | `plan-writing` |
+| brainstorming | kept | `project-design` (with `design-writing`, `visual-design`) |
+| writing-skills | kept | `skill-writing` |
+| using-superpowers | dropped | asks a person first; no one is present in Sessions |
+| using-git-worktrees, finishing-a-development-branch | dropped | Core and Development own workspaces, pull requests, merges (`pull-request` Skill covers the pull-request part) |
+| executing-plans, subagent-driven-development, dispatching-parallel-agents | dropped | run a whole plan inside one Session, invisible to Core |
+| diagnosing-superpowers | dropped | only about superpowers |
+
+All eight kept skills have a copy, so nothing blocks removal.
+
+**Decision: the removal is the owner's act, not the Session's.** The package is in `~/.pi/agent/settings.json` (`packages`), outside any worktree, and a Session works only inside its worktree. The Task delivers the checklist and the exact steps; the owner edits their own settings. Nothing is committed for the removal, so there is no pull request diff beyond the design document.
+
+**Decision: "fresh session works" has a concrete test.** After removal, a new pi session in the repository lists no skill whose source is superpowers (none of the 15 names above except those that Development also names, which come from the repository) and can load a Development Skill (e.g. `test-first`) and run `platform/check`.
+
+**Flag.** The upstream clone under `~/.pi/agent/git/github.com/obra/superpowers` is left for pi to manage; deleting it is optional. Superpowers is still named in historical docs (`docs/roadmap/`, other Projects' designs, `.gitignore`); these are records and are not edited here.
+
+```mermaid
+flowchart LR
+    C[checklist: 8 kept have copies, 7 dropped reasons hold] --> O[owner removes package from pi settings]
+    O --> F[fresh session: no superpowers skill, Development Skills load, check passes]
+    F --> D[Task done]
+```
+
+**Out of scope.** Any change to Skills, other documents or settings other than the one `packages` entry; the other packages.
+
+### Plan
+
+1. **Checklist.** Re-run the check against the repo at execute time: `ls apps/development/skills/` and confirm each of the eight kept names above exists with a `SKILL.md`; list `~/.pi/agent/git/github.com/obra/superpowers/skills` and confirm every name is in the table (a new upstream skill not in §2 is flagged to the owner, not silently dropped). Record the result in the pull request description or the Step summary.
+2. **Owner removes the package.** Instruct the owner to remove `"git:github.com/obra/superpowers"` from `packages` in `~/.pi/agent/settings.json` (or `pi remove git:github.com/obra/superpowers`). The execute Step does not edit outside its worktree: if it cannot, it ends `needs_input` with that instruction as its `question`, asking the owner to confirm when done.
+3. **Confirm a fresh session.** In a new pi session in the repository: the skill list contains none of the superpowers-only skills (`using-superpowers`, `executing-plans`, `subagent-driven-development`, `dispatching-parallel-agents`, `using-git-worktrees`, `finishing-a-development-branch`, `diagnosing-superpowers`, and each kept name appears only from `apps/development/skills/`); `test-first` loads; `platform/check` passes.
+4. **Report.** Add an "As built" note to this section with the checklist result and the confirmation, and finish. If the owner reports a regression, restore the package entry and record which skill lacked a copy.
+
+**Testing.** The checklist table is the check of coverage; the fresh-session listing and `platform/check` are the check that nothing was lost. No code changes, so no new automated test.
+
+### As built
+
+- Checklist re-run at execute time: all eight kept names (`test-first`, `debugging`, `verification`, `giving-review`, `validate`, `receiving-review`, `plan-writing`, `project-design` with `design-writing` and `visual-design`, `skill-writing`) exist in `apps/development/skills/` with a `SKILL.md`. The seven dropped skills' reasons still hold.
+- The owner removed `git:github.com/obra/superpowers` from pi settings and reported that a fresh pi session lists no superpowers skills. The upstream clone is gone, so its skill list could not be re-listed for new upstream names.
+- No repository file changed except this note.
+

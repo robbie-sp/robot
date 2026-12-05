@@ -209,10 +209,10 @@ def test_steer_failure_restart_info_notes():
         "Later",
     ]
     assert restart.responses[0].request == NoteRequest(
-        type="CoreRestartRequested", payload={"mode": "now"}
+        type="CoreRestartRequested", payload={"mode": "now", "source_trust": None}
     )
     assert restart.responses[1].request == NoteRequest(
-        type="CoreRestartRequested", payload={"mode": "when_idle"}
+        type="CoreRestartRequested", payload={"mode": "when_idle", "source_trust": None}
     )
     assert restart.responses[2].request is None
     assert "- execute Step 9 (Task 'C')" in restart.body_md

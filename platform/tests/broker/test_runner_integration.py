@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 
 from session_support import EchoApp, RunnerEnv, facts_of
 from sqlalchemy import select
@@ -107,3 +108,50 @@ async def test_failed_open_still_starts_the_session(
     env.scenario({"execute": [{}]})
 
     await env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
+
+
+async def test_unknown_reading_is_stamped_end_to_end(
+    make_services, tmp_path, monkeypatch
+):
+    env = make_env(make_services, tmp_path, monkeypatch, Broker, broker_enabled=True)
+    step_id = setup_step(env.services)
+    with env.services.transaction() as db:
+        db.add(
+            FactRow(
+                type="ItemArrived",
+                at=datetime.now(UTC),
+                principal="source:github",
+                app="development",
+                payload={"trust_level": "unknown"},
+            )
+        )
+    replies = tmp_path / "replies.json"
+    env.scenario(
+        {
+            "execute": [
+                {
+                    "broker_replies_file": str(replies),
+                    "broker_calls": [
+                        {"tool": "read_history", "args": {"types": ["ItemArrived"]}},
+                        {
+                            "tool": "create_task",
+                            "args": {"type": "build", "title": "N"},
+                        },
+                    ],
+                }
+            ]
+        }
+    )
+    await env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
+    with env.services.transaction() as db:
+        stamps = db.scalars(
+            select(FactRow.payload).where(
+                FactRow.type == "TaskCreateRequested",
+                FactRow.principal == "session:development",
+            )
+        ).all()
+        lowered = db.scalars(
+            select(FactRow.id).where(FactRow.type == "SessionTrustLowered")
+        ).all()
+    assert [p["source_trust"] for p in stamps] == ["unknown"]
+    assert len(lowered) == 1

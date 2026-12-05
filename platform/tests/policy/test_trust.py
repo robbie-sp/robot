@@ -3,6 +3,7 @@ from core.policy import (
     OriginatorRow,
     TrustLevel,
     TrustThresholdRow,
+    lowest,
     meets,
     seed_owner,
     seed_thresholds,
@@ -82,3 +83,10 @@ def test_seed_thresholds_leaves_existing_rows_alone(engine):
 
         assert threshold(db, "mail") == "unknown"
         assert threshold(db, "mail", "review") == "trusted"
+
+
+def test_lowest_returns_the_less_trusted_in_every_pairing():
+    order: list[TrustLevel] = ["unknown", "trusted", "internal"]
+    for i, a in enumerate(order):
+        for j, b in enumerate(order):
+            assert lowest(a, b) == order[min(i, j)]

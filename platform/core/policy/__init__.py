@@ -18,6 +18,7 @@ from core.policy.scope import (
 )
 from core.policy.trust import (
     TrustLevel,
+    lowest,
     meets,
     seed_owner,
     seed_thresholds,
@@ -41,6 +42,7 @@ __all__ = [
     "has_verification_set",
     "in_scope",
     "level",
+    "lowest",
     "may_read_history",
     "meets",
     "seed",

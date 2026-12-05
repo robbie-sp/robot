@@ -705,3 +705,10 @@ Each step is test first, in `tests/broker/` unless said otherwise, and the check
 7. **End to end.** In `test_runner_integration.py`, using the fake pi's `broker_calls` mode: with the flag on, a Session reads History holding an Unknown `ItemArrived`, then creates a Task, and the `TaskCreateRequested` Fact has `source_trust` unknown and `SessionTrustLowered` is there; with a Session that reads no item it is Internal. Flag off is already covered by the existing test.
 8. **Docs.** In `context/platform-architecture.md` §24's "Sessions on the host" line, change "does not yet track trust" to say it tracks the lowest trust of the items it returned and stamps its Requests, but nothing yet decides on the stamp (Task 11), and that items in Step input are not counted until the reading goes through the broker. Leave §5 and §8, which already describe this. Do not change the specification.
 9. **Verify.** Run `platform/check` with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset. Check each "Must be true" bullet against a test: levels and fall-only (4), read means returned items and fail closed (5), the stamp on all three and not settable by the agent (6), None for others and held keeps it (6), restart-safe and audited (4), default unchanged (the existing suite, including `test_core_is_domain_free`, passes).
+
+### As built
+
+As planned, with these small differences:
+- The level tests are in `tests/broker/test_session_trust.py` (a second `test_trust.py` clashes with `tests/policy/test_trust.py`), and the shared item helper is `tests/broker_support.py`.
+- `core/broker/trust.py` also holds `level_of`, which maps a missing or invalid level to Unknown for `read_history`.
+- Three tests that compared a carried Request's payload exactly (`tests/inbox/test_inbox.py`, `apps/development/tests/manager/test_mgr_notes.py`) now expect `source_trust: None`.

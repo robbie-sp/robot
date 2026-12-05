@@ -42,6 +42,11 @@ def meets(level: TrustLevel, threshold: TrustLevel) -> bool:
     return _RANK[level] >= _RANK[threshold]
 
 
+def lowest(a: TrustLevel, b: TrustLevel) -> TrustLevel:
+    """Return the less trusted of two levels."""
+    return a if _RANK[a] <= _RANK[b] else b
+
+
 def seed_thresholds(
     db: Session,
     app: str,

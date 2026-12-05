@@ -28,6 +28,13 @@ This folder is a **proposal**. It holds one brief per project, and this overview
 
 The order follows the goal. Session isolation is last: until it lands, Sessions run on the host and the owner accepts that an agent's shell is not confined, and every earlier project holds the rules in [its brief's](session-isolation.md) first risk that keep the later move cheap. Operations sits in phase 1 and not later because backup and the deploy gate guard every project after it, and because migration cannot go live without them.
 
+Four small projects improve Development's Skills, as agentic review improved its review. They touch little outside `apps/development/` and can run beside Core and Operations, ideally before project 3's Tasks 4–5 wire in the design Steps:
+
+- [Skill improvements](skill-improvements.md): recommended changes by Skill, mostly to the design Skills, and a new `ui-verification` Skill.
+- [Spike](spike.md): a spike Step the Manager runs when a planning Step needs evidence, and its `spike` Skill.
+- [Skill testing](skill-testing.md): restores superpowers' method for testing a Skill change to `skill-writing`. Best landed before the others, so their changes are tested by it.
+- [Superpowers gap analysis](superpowers-gap-analysis.md): what the other Skills dropped when trimmed from superpowers, and what to restore.
+
 ## Dependency graph
 
 Solid arrows are hard dependencies on named Tasks, dashed arrows are for part of a project only. The table under the graph names the Task-level edges.
@@ -149,6 +156,9 @@ Each project's **last Task updates its rows**, so the context update is part of 
 | 8 Android | §13 and §23 (PWA limits); the native-shell decision record; `design/desktop-ui.md` phone section. |
 | 9 Migration | `robot/ARCHITECTURE.md` (replaced by a pointer); `AGENTS.md` layout and README; every mention of the orchestrator, `r-messenger`, Routines and Drive state; the specification if the domain-request vocabulary needs wording. |
 | 10 Session isolation | §10 (what Task 1 decides); §24 "Sessions on the host" and gateway items; §20 seams that name the container. |
+| Skill improvements | Development [specification](../../context/development/specification.md) §8 and [architecture](../../context/development/architecture.md) §4 (`ui-verification`). |
+| Spike | Development [specification](../../context/development/specification.md) §3 and [architecture](../../context/development/architecture.md) §2 and §4 (the spike Step and its Skill). |
+| Skill testing | Development [implementation decisions](../../context/development/implementation-decisions.md) §2 (the `writing-skills` row). |
 
 ## Reconciliations made in the briefs
 

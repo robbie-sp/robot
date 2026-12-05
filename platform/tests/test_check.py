@@ -217,3 +217,36 @@ def test_deep_is_not_part_of_the_whole_check():
     assert "all) check_python; check_ui ;;" in script
     assert 'deep) check_deep "$@" ;;' in script
     assert script.count("check_deep") == 2
+
+
+SETUP = REPO_ROOT / "platform" / "setup"
+
+
+def test_setup_installs_the_pinned_extensions_from_any_directory(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    log = tmp_path / "npm.log"
+    write_shim(bin_dir, "npm", f'echo "$PWD $*" >> {log}')
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+    result = subprocess.run(
+        [str(SETUP)], cwd=tmp_path, capture_output=True, text=True, check=False
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert log.read_text().splitlines() == [
+        f"{REPO_ROOT} ci --silent --prefix apps/development/extensions"
+    ]
+
+
+def test_setup_fails_when_the_install_fails(tmp_path, monkeypatch):
+    write_shim(tmp_path / "bin", "npm", "exit 7")
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}")
+
+    result = subprocess.run([str(SETUP)], capture_output=True, text=True, check=False)
+
+    assert result.returncode == 7
+
+
+def test_the_check_tests_after_setting_up():
+    text = CHECK.read_text()
+    assert text.index("platform/setup") < text.index("uv run pytest")

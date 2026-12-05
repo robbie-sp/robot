@@ -67,6 +67,8 @@ if [ ! -f "$CONFIG_FILE" ]; then
 #                  # strongest model, e.g. { validate = "<provider>/<model>" }
 # lens_models = {} # per review lens: a mid-tier model, ideally from another
 #                  # provider than execute's, e.g. { correctness = "<p>/<m>" }
+# setup = { "robbie-sp/robot" = ["platform/setup"] } # per repo: run in every
+#                  # Session's worktree before the agent starts
 
 # [apps.noticeboard]
 # route_to = "development"

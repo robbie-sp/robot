@@ -27,10 +27,12 @@ class EchoApp:
     """A trivial SessionApp: prompts with the Step id, accepts any BaseOutcome.
 
     Each Step works in an empty directory; preparing it fails for `failing_steps`.
+    Every Session runs `setup` first.
     """
 
     def __init__(self):
         self.failing_steps: set[int] = set()
+        self.setup: list[str] = []
 
     def prepare_workdir(self, services, step_id):
         if step_id in self.failing_steps:
@@ -48,6 +50,7 @@ class EchoApp:
             cwd=workdir,
             env={"ECHO_APP": "1"},
             name=f"test/{step.kind}-{step.id}",
+            setup=self.setup,
         )
 
     def parse_outcome(self, db, step, data):

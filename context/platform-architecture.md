@@ -243,7 +243,7 @@ Every agent Session runs in its own **rootless container** (Podman) holding:
 - **pi** in RPC mode, driven by the Session runner over stdio;
 - network limited to the broker and the model gateway, plus what its task type adds.
 
-pi's own shell and file tools are therefore confined to the workspace, and everything beyond it goes through the broker, which records what the Session reads and its lowest trust level.
+pi's own shell and file tools are therefore confined to the workspace, and everything beyond it goes through the broker, which records what the Session reads and its lowest trust level. An app may name a setup command for the workspace; the Session runner runs it where pi runs, before pi starts.
 
 **pi is a harness, nothing more.** Core drives it through its RPC mode (JSONL over stdio), not its in-process SDK, which suits a Python Core across a container boundary. Orchestration, durable state, approvals and memory belong to Core (Tasks, the route, held Requests, Knowledge), so no agent framework that brings its own is used. Every platform behaviour a Session needs — staging a Deliverable, publishing a domain request, reading History — is a Tool served through the broker, never a pi extension, so the harness stays replaceable: Core's pi integration is one module, and another harness would be a sibling module.
 

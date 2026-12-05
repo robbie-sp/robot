@@ -12,10 +12,10 @@ A personal AI steward. The code of its platform lives in `platform/` (Core, a Py
 ```sh
 uv sync
 (cd platform/ui && npm ci)
-(cd apps/development/extensions && npm ci)
+platform/setup
 ```
 
-The last of those installs the pi extensions a review Session names. A Session's profile fails without them, and so do the tests that run one.
+`platform/setup` installs the pinned pi extensions a review Session names (`apps/development/extensions`). A Session's profile fails without them, and so do the tests that run one. Development runs it in every Session's worktree before the agent starts.
 
 ## Build and run
 
@@ -41,7 +41,7 @@ To run Core as a systemd user unit, use `deploy/install.sh`.
 platform/check
 ```
 
-It runs, in order, and stops at the first failure: `ruff check`, `ruff format --check`, `pyrefly check`, `npm ci` for the pinned pi extensions in `apps/development/extensions` (so `platform/check tests` gets it too), `pytest` (in parallel, `-n auto`), `python -m core migrations-check`, and the UI check (`npm ci` then `npm run check` in `platform/ui`: API types, `tsc`, `vitest`, `vite build`).
+It runs, in order, and stops at the first failure: `ruff check`, `ruff format --check`, `pyrefly check`, `platform/setup` (so `platform/check tests` gets it too), `pytest` (in parallel, `-n auto`), `python -m core migrations-check`, and the UI check (`npm ci` then `npm run check` in `platform/ui`: API types, `tsc`, `vitest`, `vite build`).
 
 To debug a test, run it serially with `uv run pytest -n 0 path::test`; plain `uv run pytest` is also serial.
 

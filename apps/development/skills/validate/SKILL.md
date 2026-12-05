@@ -3,7 +3,9 @@ name: validate
 description: How to validate a Task's pull request as an independent, read-only reviewer and report a verdict with findings. Load when asked to validate a Task or its pull request.
 ---
 
-The validate step reviews a Task's pull request. The procedure is `giving-review`: load it and follow it. This Skill adds only what is specific to the step.
+The validate step reviews a Task's pull request against the Task's design and execution plan. The procedure is `giving-review`: load it and follow it. This Skill adds only what is specific to the step.
+
+This is a Step Skill: it gives the order of work for one kind of Step and is loaded first. The discipline Skills it names are loaded at the points it names, and hold the how.
 
 - **Inputs** come from the context: the Task's design section, the pull request diff (`gh pr diff` with the number given), and the owner's `feedback` and `comments`, if any.
 - **A cleanup Task** (type `cleanup`) has no design section; review it by the cleanup checks `giving-review` names.

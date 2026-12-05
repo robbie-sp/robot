@@ -5,6 +5,8 @@ description: How to do a Project's last Task - move what must last from its work
 
 The cleanup step is the Project's last Task. It removes the working design documents and keeps what must last.
 
+This is a Step Skill: it gives the order of work for one kind of Step and is loaded first. The discipline Skills it names are loaded at the points it names, and hold the how.
+
 1. **Collect the input items** (owner `feedback`, pull request `comments`, validation `findings`, a merge error). Load `receiving-review` and handle them as it says, as the execute step does. Skip none.
 2. **Read** `docs/projects/<slug>/` (the design document and anything beside it) and the merged Tasks' code.
 3. **Move each lasting fact to its one home** before deleting: rationale and constraints into docstrings and tests; changes to concepts or architecture into the long-lived documents. Apply `document-standards`: each fact lives in exactly one place, nothing is copied.

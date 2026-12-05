@@ -5,7 +5,7 @@ description: How to review a change against its design as an independent, read-o
 
 Review the change against the design. You read and run; you change nothing, and you never commit, push or comment on the pull request.
 
-1. **Gather the inputs**: the Task's design section (`### Plan`, `### Design`), the diff, and the owner's `feedback` and `comments`, if any.
+1. **Gather the inputs**: the Task's design section (`### Design`, then `### Plan`), the diff, and the owner's `feedback` and `comments`, if any.
 2. **Treat the owner's direction as part of the spec**, together with the plan.
    - A change the owner asked for that the plan omits is correct. Check that it was made, does what was said, has a test where one is expected, and that the design section records it. A missing or unrecorded request is a finding. Never report it as unplanned or unrelated.
    - Never ask for an owner-requested change to be removed, reverted or weakened. If the request looks wrong, say so in the summary and still pass.

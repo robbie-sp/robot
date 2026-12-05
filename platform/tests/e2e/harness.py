@@ -1,10 +1,10 @@
 """Real Core against the fake GitHub and fake pi, driven through its HTTP API.
 
 `CoreUnderTest` runs what `run_core` runs except the server and the notifier:
-the subscribers, the Session runner and the sweep schedule. Tests command Core
-only through `api` (and GitHub through the fake), and observe State through
-`wait_for` and `read`. The scenario builders write fake pi entries (see
-`fakes/fake_pi.py`).
+the subscribers, the Session runner, the sweep schedule and the Scheduler.
+Tests command Core only through `api` (and GitHub through the fake), and observe
+State through `wait_for` and `read`. The scenario builders write fake pi entries
+(see `fakes/fake_pi.py`).
 """
 
 import asyncio
@@ -79,6 +79,7 @@ class CoreUnderTest:
                 self.core.subscribers.run(),
                 self.core.sessions.run(),
                 self.core.sweeps.run(),
+                self.core.triggers.run(),
             )
         ]
         self.api = httpx.AsyncClient(

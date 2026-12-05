@@ -80,6 +80,7 @@ def test_build_core_wires_manager(core):
         "manager:development",
         "manager:noticeboard",
         "core:sequencer",
+        "core:scheduler",
     ]
 
 
@@ -170,6 +171,23 @@ async def test_run_core_fails_when_a_loop_raises(core, serve, monkeypatch):
         await asyncio.wait_for(run_core(core), 10)
 
     assert raised.group_contains(RuntimeError, match="sessions died")
+
+
+async def test_run_core_fails_when_the_scheduler_loop_raises(core, serve, monkeypatch):
+    async def boom():
+        msg = "scheduler died"
+        raise RuntimeError(msg)
+
+    async def behaviour():
+        await asyncio.sleep(30)
+
+    monkeypatch.setattr(core.triggers, "run", boom)
+    serve(behaviour)
+
+    with pytest.raises(ExceptionGroup) as raised:
+        await asyncio.wait_for(run_core(core), 10)
+
+    assert raised.group_contains(RuntimeError, match="scheduler died")
 
 
 async def test_run_core_records_last_good_once_serving(

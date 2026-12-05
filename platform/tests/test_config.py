@@ -28,6 +28,7 @@ def test_implementation_defaults(tmp_path):
     assert c.owner_github_login == "robbie-sp"
     assert c.apps == {}
     assert c.session_timeout_minutes == 120
+    assert (c.trigger_tick_seconds, c.trigger_grace_seconds) == (30, 120)
     assert c.pi_args == [
         "--no-extensions",
         "--no-skills",

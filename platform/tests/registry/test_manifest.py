@@ -171,3 +171,62 @@ def test_every_installed_manifest_has_consistent_steps_and_gates():
         for spec in manifest.task_types.values():
             assert spec.steps
             assert set(spec.gates) <= set(spec.steps)
+
+
+def trigger(**fields):
+    return {
+        "name": "t",
+        "kind": "on_request",
+        "action": {
+            "create_task": {"task_type": "build", "title": "t", "description": "d"}
+        },
+    } | fields
+
+
+def test_triggers_default_to_none_and_the_real_manifests_load():
+    assert development().triggers == []
+    assert all(m.triggers == [] for m in load_manifests(REPO / "apps"))
+
+
+def test_manifest_triggers_are_validated():
+    data = manifest_data() | {
+        "triggers": [trigger(), trigger(name="e", kind="event", fact="ItemArrived")]
+    }
+    assert [t.name for t in Manifest.model_validate(data).triggers] == ["t", "e"]
+
+
+@pytest.mark.parametrize(
+    ("triggers", "message"),
+    [
+        ([trigger(), trigger()], "repeat names"),
+        (
+            [
+                trigger(
+                    action={
+                        "create_task": {
+                            "task_type": "nope",
+                            "title": "t",
+                            "description": "d",
+                        }
+                    }
+                )
+            ],
+            "Task type 'nope'",
+        ),
+        (
+            [
+                trigger(
+                    kind="event",
+                    fact="ItemArrived",
+                    action={"start_step": {"kind": "nope"}},
+                )
+            ],
+            "Step kind 'nope'",
+        ),
+        ([trigger(kind="schedule")], "exactly one"),
+        ([trigger(action={"start_step": {"kind": "plan"}})], "only an event"),
+    ],
+)
+def test_invalid_manifest_triggers_are_rejected(triggers, message):
+    with pytest.raises(ValidationError, match=message):
+        Manifest.model_validate(manifest_data() | {"triggers": triggers})

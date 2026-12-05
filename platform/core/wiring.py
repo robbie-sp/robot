@@ -27,6 +27,9 @@ from core.services import Services
 from core.sources import SweepHealth, SweepSchedule
 from core.tools import github as github_tool
 from core.tools.github import GhCli, GitHubTool
+from core.triggers.register import register as register_triggers
+from core.triggers.scheduler import Scheduler
+from core.triggers.sync import sync as sync_triggers
 from core.work.sessions.runner import SessionRunner
 
 if TYPE_CHECKING:
@@ -133,6 +136,7 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
     work.register(router, apps)
     github_tool.register(router, github, config.merge_method, config.core_repo)
     broker_package.register(router, config.runtime_dir)
+    register_triggers(router, apps)
     register_route(router)
 
     def record_restart_failure(error: str) -> None:
@@ -161,6 +165,7 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
     with services.transaction() as db:
         for installed in apps.values():
             install(db, installed.manifest)
+            sync_triggers(db, router, installed.manifest)
         sources.seed_owner(db, config.owner_github_login)
     return services
 
@@ -173,6 +178,7 @@ class Core:
     subscribers: SubscriberRunner
     sessions: SessionRunner
     sweeps: SweepSchedule
+    triggers: Scheduler
     notifier: Notifier
     app: FastAPI
     broker: Broker | None = None
@@ -190,10 +196,11 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
         for name, installed in services.apps.items()
     }
     notifier = Notifier(services.engine, services.bus)
+    scheduler = Scheduler(services)
     subscribers = SubscriberRunner(
         services.engine,
         services.bus,
-        [*managers.values(), work.Sequencer(services, managers)],
+        [*managers.values(), work.Sequencer(services, managers), scheduler],
         on_stop=notifier.health_changed,
     )
     skip.register(services.router, subscribers)
@@ -218,6 +225,7 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
             sources.installed_readers(services.apps),
             services.sweep_health,
         ),
+        triggers=scheduler,
         notifier=notifier,
         app=create_app(services, notifier, subscribers.stopped),
         broker=session_broker,
@@ -263,6 +271,7 @@ async def run_core(core: Core) -> None:
                 core.subscribers.run(),
                 core.sessions.run(),
                 core.sweeps.run(),
+                core.triggers.run(),
                 core.notifier.run(),
                 _once_serving(core, server),
             )

@@ -335,7 +335,7 @@ def _step_done(manager: Manager, db: Session, _fact: FactRow, done: StepDone) ->
     if not schedule.step_is_live(db, step):
         return
     outcome = BaseOutcome.model_validate(done.result)
-    failures.steer_flags(manager, db, step, done.result)
+    failures.raise_flags(manager, db, step, done.result)
     if outcome.status == "needs_input":
         failures.needs_input(manager, db, step, outcome)
     elif step.task_id is None:

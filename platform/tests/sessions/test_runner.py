@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sys
 import threading
 from dataclasses import replace
 from uuid import uuid4
@@ -402,6 +403,58 @@ async def test_workdir_failure_fails_the_step(runner_env):
         assert facts_of(db, "StepActivated")[0] == StepActivated(step_id=broken_step)
         sessions = db.scalars(select(SessionRow)).all()
         assert [session.step_id for session in sessions] == [healthy_step]
+
+
+async def test_setup_runs_in_the_workdir_before_the_session(runner_env):
+    with runner_env.services.transaction() as db:
+        project_id = create_project(db, runner_env.services.router)
+        step_id = start_step(db, runner_env.services.router, project_id)
+    runner_env.app.setup = [
+        sys.executable,
+        "-c",
+        "import pathlib; pathlib.Path('installed').write_text('yes')",
+    ]
+    runner_env.scenario({"project-plan": [{"behaviour": "normal"}]})
+
+    await runner_env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
+
+    workdir = runner_env.services.config.runtime_dir / "workdirs" / str(step_id)
+    assert (workdir / "installed").read_text() == "yes"
+
+
+async def test_a_failing_setup_fails_the_step_and_pi_never_starts(runner_env):
+    with runner_env.services.transaction() as db:
+        project_id = create_project(db, runner_env.services.router)
+        step_id = start_step(db, runner_env.services.router, project_id)
+    runner_env.app.setup = [
+        sys.executable,
+        "-c",
+        "import sys; print('npm ERR! offline'); sys.exit(1)",
+    ]
+    runner_env.scenario({"project-plan": [{"behaviour": "normal"}]})
+
+    await runner_env.run_until(
+        lambda db: db.get_one(StepRow, step_id).state == "failed"
+    )
+
+    with runner_env.services.transaction() as db:
+        session = db.scalars(
+            select(SessionRow).where(SessionRow.step_id == step_id)
+        ).one()
+        (failed,) = facts_of(db, "StepFailed")
+    assert isinstance(failed, StepFailed)
+    assert failed.error.startswith("setup failed: setup `")
+    assert "exited with code 1" in failed.error
+    assert "npm ERR! offline" in failed.error
+    assert session.error == failed.error
+    artifacts = (
+        runner_env.services.config.runtime_dir
+        / "artifacts"
+        / "sessions"
+        / session.run_id
+    )
+    assert (artifacts / "setup.log").is_file()
+    assert not (artifacts / "events.jsonl").exists()
 
 
 async def test_reused_session_id_starts(runner_env):

@@ -28,14 +28,14 @@ The owner uses robot from the Linux desktop through one installed PWA, reached o
   - The owner starts an Open Session and ends it by capturing its outcome into one of the four destinations (specification Open Sessions).
 - **Desktop-ui alignment.**
   - Bring the UI in line with `design/desktop-ui.html`.
-  - The design notes move (implementation-decisions §5) is already done: they live in `design/desktop-ui.md`, §13 links to it and `docs/superpowers/` is gone.
+  - The design notes live in `design/desktop-ui.md`, and §13 links to it.
 - **Visual and end-to-end testing** (implementation-decisions §4): a Playwright suite with recorded steps and traces, whose screenshots feed pull-request before-and-after images.
 
 **Out** (with the project that owns each item):
 - Android install and its checks, and the Android-specific notification and layout behaviour: Client UI: Android. The PWA built here must work there unchanged; that project verifies it.
 - Offline answering with queued responses, a native Android shell, and MCP Apps for Views the catalog cannot express (§20 deferred).
 - The content of Views for particular apps: Development app (its Project, Task and Step Views), Operations (Monitoring and Ledger Views), Knowledge, Evals, Ratchet and Learnings (Knowledge pages, proposals), Platform app and front door (platform-app Views). This brief delivers the catalog, the renderer and the query mechanism they use.
-- The container and capability broker behind Sessions, and the Attended Session's server side beyond streaming and steering: Core completion.
+- The capability broker behind Sessions, and the Attended Session's server side beyond streaming and steering: Core completion.
 - The agent that authors Views, and the platform app's front-door behaviour: Platform app and front door.
 - Firefox on desktop (cannot install the PWA, §23).
 
@@ -59,7 +59,7 @@ Each one pull request.
 
 **Foundations**
 
-1. **UI test harness.** Extends the minimal Playwright harness from [Standards and Skills](standards-and-skills-foundation.md) Task 12 (same config and storage convention; it does not start a second one). A Playwright suite that drives the built UI against a Core with fixture apps, recording steps and traces, with screenshot capture for pull requests, wired into `platform/check`. First because every later UI Task is reviewed through it.
+1. **UI test harness.** Extends the minimal Playwright harness from [Standards and Skills](standards-and-skills-foundation.md) Task 12 (same config and storage convention; it does not start a second one). Confirm with the owner that `platform/ui` is its home, and decide whether `publish.sh`, which prints URLs only for a github.com remote, needs other remotes. A Playwright suite that drives the built UI against a Core with fixture apps, recording steps and traces, with screenshot capture for pull requests, wired into `platform/check`. First because every later UI Task is reviewed through it.
 
 **Lane A: shell, transport and auth**
 
@@ -105,6 +105,6 @@ Each one pull request.
 - **A2UI is young.** It has just reached 1.0 (§23). Keep it behind the renderer and the catalog, and pin its version. If the renderer lags, Tasks 8 to 10 slip but Lane A is unaffected.
 - **Catalog size.** Each new component is a platform change that ratchets under the pinned `platform/` merge (§23). Start with the few components Development needs, and let other briefs request more.
 - **Read-query access.** A read query is served without a Request, so it must be checked against the app's Policy and cannot reach another app's State. Define this in Task 9 and tell the owner if it needs a specification change.
-- **Steering an Attended Session.** What steering means mid-Step (an inserted message, a pause, a stop) depends on pi's RPC mode and the container work. Decide it in Task 12 with Core completion.
+- **Steering an Attended Session.** What steering means mid-Step (an inserted message, a pause, a stop) depends on pi's RPC mode. Decide it in Task 12 with Core completion.
 - **Screenshot stability.** Pull-request screenshots must not flake: fixed fixtures, a pinned browser and a fixed clock.
 - **Prototype versus implementation.** `desktop-ui.html` uses fake data and may need updating; whichever the owner prefers is the reference when they differ.

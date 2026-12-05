@@ -12,6 +12,7 @@ from core.broker.facts import (
     DeliverableStageRequested,
     DomainRequestPublished,
     DomainRequestPublishRequested,
+    SessionTrustLowered,
     ToolCalled,
 )
 from core.broker.handlers import BROKER_PRINCIPAL, register
@@ -30,6 +31,7 @@ __all__ = [
     "DeliverableStaged",
     "DomainRequestPublishRequested",
     "DomainRequestPublished",
+    "SessionTrustLowered",
     "Tool",
     "ToolCalled",
     "ToolResult",

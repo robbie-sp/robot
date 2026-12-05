@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Markdown from "react-markdown";
 import { ApiError, type NoteOut, post } from "../client";
+import { CreateTask } from "./CreateTask";
 import { Pill } from "./Pill";
 
 function answerError(error: unknown): string {
@@ -117,6 +118,7 @@ function Provenance({ provenance }: { provenance: NoteOut["provenance"] }) {
 }
 
 export function NoteDetail({ note }: { note: NoteOut }) {
+  const [making, setMaking] = useState(false);
   return (
     <div className="det">
       <div className="meta">
@@ -133,6 +135,17 @@ export function NoteDetail({ note }: { note: NoteOut }) {
       </div>
       <Provenance provenance={note.provenance} />
       {note.state === "open" && note.kind !== null ? <Responses key={note.id} note={note} /> : <Outcome note={note} />}
+      <div className="acts">
+        <button className="btn" onClick={() => setMaking(true)}>
+          Make a Task
+        </button>
+      </div>
+      {making && (
+        <CreateTask
+          initial={{ app: note.app, title: note.title, description: note.body_md }}
+          onClose={() => setMaking(false)}
+        />
+      )}
     </div>
   );
 }

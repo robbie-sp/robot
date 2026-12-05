@@ -1,10 +1,11 @@
 import sqlite3
 
 import pytest
+from alembic import command
 from sqlalchemy import inspect, text
 
 from core.config import DEFAULT_APPS_DIR
-from core.db import make_engine, migrate, transaction
+from core.db import alembic_config, make_engine, migrate, transaction
 
 
 def test_transaction_commits_and_wakes(tmp_path):
@@ -90,7 +91,7 @@ def test_migrate_copies_with_sqlite_backup_before_upgrading(tmp_path):
     keep.close()
 
     (copy,) = tmp_path.glob("core.db.pre-*")
-    assert copy.name == "core.db.pre-0002_triggers"
+    assert copy.name == "core.db.pre-0003_sources_trust"
     backup = sqlite3.connect(copy)
     assert backup.execute("select name from apps").fetchall() == [("x",)]
     tables = {name for (name,) in backup.execute("select name from sqlite_master")}
@@ -103,3 +104,30 @@ def test_engine_waits_a_minute_for_the_write_lock(tmp_path):
     with eng.connect() as conn:
         assert conn.execute(text("PRAGMA busy_timeout")).scalar_one() == 60_000
     eng.dispose()
+
+
+def test_items_migration_keeps_rows_and_scopes_ids_to_the_channel(tmp_path):
+    no_apps = tmp_path / "no-apps"
+    no_apps.mkdir()
+    db_path = tmp_path / "core.db"
+    command.upgrade(alembic_config(f"sqlite:///{db_path}", no_apps), "0002_triggers")
+    conn = sqlite3.connect(db_path)
+    insert = (
+        "insert into items (id, channel, external_id, originator, verified, "
+        "trust_level, kind, body, url, handled) "
+        "values (?, ?, 'x1', 'a', 1, 'unknown', 'comment', 'b', 'u', 0)"
+    )
+    conn.execute(insert, (1, "github"))
+    conn.commit()
+    conn.close()
+
+    migrate(db_path, no_apps)
+
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("select id, channel, external_id from items").fetchall() == [
+        (1, "github", "x1")
+    ]
+    conn.execute(insert, (2, "mail"))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(insert, (3, "mail"))
+    conn.close()

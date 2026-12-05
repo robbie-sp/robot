@@ -417,3 +417,298 @@ Test-first throughout; each step depends on earlier ones. The pure parts (spec, 
 ### As built
 
 Built as designed, with one addition: an event Trigger also ignores a Fact whose causing Request came from `core:scheduler` (not only Facts with that principal), because the Facts a handler appends for a Scheduler Request carry the handler's principal and would otherwise let a Trigger on `TaskCreated` fire on the Task another Trigger made. The e2e test fires the slot of the latest-created schedule Trigger, as install stamps each Trigger's first slot from its own clock reading. `platform/check` passes except five tests that fail the same on `main` in this environment: four Development e2e tests whose validate Steps fail, and `test_the_pinned_extensions_are_installed` (the `pi-subagents` extension is not installed).
+
+## Task 5: Reader contract and trust assignment (GitHub reader first)
+
+### Design
+
+**Goal.** Make the Sources reader contract the written, tested boundary that every reader meets, with trust assigned from Policy's one list, and give Policy the per-app trust thresholds the reaction check (Task 7, Task 11) will read. This is roadmap Task 10 and platform-architecture §8. GitHub is the proving reader (owner decision); the email reader is Task 12 and is not built here.
+
+**Must be true when done**
+- A reader reports items carrying an originator and a verified flag, and nothing about trust. Sources alone assigns each item's trust level from Policy's single originator list (unverified or unlisted is Unknown), stores the item and records `ItemArrived`.
+- The GitHub reader meets the contract with no change in behaviour: the same items, the same trust levels, the same Facts as today, and its existing tests pass unchanged apart from import paths.
+- The originator list and the `TrustLevel` type belong to Policy; Sources asks Policy and holds no list of its own.
+- Policy holds, per app and optionally per Task type, the lowest trust level a reaction may rest on without the owner. Installing an app seeds it from the manifest; absent a declaration it is the strictest, Internal ("an app is never born trusted"). Nothing reads it for a decision yet.
+- An item that breaks the contract (empty originator or empty id) is dropped and reported as a sweep error; it does not stop the other items. Two channels may use the same `external_id` without one hiding the other.
+
+**Current state.** Most of the contract already exists, which shapes this Task. `core/sources/readers` has `RawItem` (originator and verified, no trust), `ItemBatch`, `ReadResult` and the `Reader` protocol; `sweep.record_items` assigns trust and appends `ItemArrived`; `development.github_reader.GitHubReader` is already a `Reader`. What is missing is: the originator list (`OriginatorRow`, `trust_level`, `seed_owner`) and `TrustLevel` sit in `sources`, not in Policy as §8 says; Policy has no thresholds; the contract is unenforced (a reader's malformed item is stored as it is); and item de-duplication and the unique index use `external_id` alone, so a second channel's ids could collide with GitHub's.
+
+**The result**
+
+```mermaid
+flowchart LR
+  G["GitHub reader<br/>(Development)"] -- "RawItem: originator, verified<br/>no trust" --> S["Sources<br/>read_all: contract check"]
+  S -- "originator, verified, channel" --> P[("Policy<br/>originators list")]
+  P -- "trust level" --> S
+  S -- "ItemArrived (channel, trust_level, ...)" --> L["Fact log, items table"]
+  M["manifest.yaml<br/>trust_threshold"] -- "install: seed" --> T[("Policy<br/>trust_thresholds")]
+  T -. "read by Tasks 7 and 11" .-> X["reaction check (later)"]
+```
+
+What is new: `core/policy/trust.py` (the list, `trust_level`, `seed_owner`, thresholds, `TrustLevel`), a `trust_thresholds` table, a contract check in `read_all`, a `trust_threshold` manifest field and an alembic migration. What moves: `OriginatorRow`, `trust_level`, `seed_owner` and `TrustLevel` from `sources` to `policy`; the `originators` table keeps its name and shape, so no data moves. What stays: `RawItem`, `ItemBatch`, `ReadResult`, `Reader`, the sweep, its schedule and health, `ItemArrived`'s payload, the GitHub reader and its Tool.
+
+**Key interfaces**
+
+```python
+# core/policy/trust.py
+type TrustLevel = Literal["internal", "trusted", "unknown"]
+def trust_level(db, channel, originator, *, verified) -> TrustLevel   # moved, unchanged
+def seed_owner(db, login) -> None                                      # moved, unchanged
+def meets(level: TrustLevel, threshold: TrustLevel) -> bool            # internal > trusted > unknown
+def seed_thresholds(db, app, default, by_task_type) -> None            # missing rows only
+def threshold(db, app, task_type=None) -> TrustLevel                   # task type row, else app row
+
+# core/policy/models.py
+class TrustThresholdRow:   # app, task_type ("" = the app's default), level; primary key (app, task_type)
+```
+
+```yaml
+# manifest.yaml, optional; both default to internal
+trust_threshold: trusted           # the app's default
+task_types:
+  review: {trust_threshold: internal, ...}   # per Task type, where needed
+```
+
+**Decisions**
+
+**The originator list moves to Policy; Sources calls it.** §8 puts "how far each originator is trusted" in Policy and Sources assigns from it. Sources depending on Policy is the permitted direction (Sources already uses Policy's scope through the route). The table is unchanged, so the move is code only. Rejected: leaving it in `sources` and describing it as Policy's (the vocabulary then lies, and Task 11's "trust this sender" Request would live in the wrong component).
+
+**Thresholds are rows in Policy, seeded from the manifest at install, like autonomy.** The specification lists content-trust posture among Policy defaults; the manifest is where an app states defaults. Seeding inserts missing rows only, so a later owner change survives a manifest edit (the same rule as `policy.seed`). The default is Internal, the strictest level: a new app reacts to nothing from outside without asking. Rejected: a column on `autonomy` (a threshold is not a gate), and a threshold per gate (§24 lists that as a future option; per app and Task type is what §8 asks for).
+
+**Changing a threshold or an originator by Request is not built here.** Only seeding exists. The Request that grants trust is Task 11's ("approve and trust this sender"), and a settings view is out of scope. The invariant that only the owner raises trust holds trivially: nothing but `seed_owner` and install writes these tables.
+
+**The contract is enforced by Sources, not trusted to readers.** `read_all` drops an item with an empty originator or id and records an error naming the channel, as it already does for a reader that raises. An unverifiable originator is still allowed: the reader sets `verified=False` and the item is Unknown. Rejected: making `RawItem` raise (a reader's whole read would fail for one bad item, against the existing per-part retry).
+
+**Items are de-duplicated by (channel, `external_id`).** The email reader will bring ids of its own; a global key lets one channel suppress another's item. The contract states ids are unique within a channel and stable across reads. The migration replaces the unique constraint on `external_id` with one on (`channel`, `external_id`) (SQLite batch mode); existing rows satisfy it.
+
+**GitHub stays where it is.** The reader remains in Development (a channel only one app cares about lives in the app, §8). It already meets the contract, so the change to it is none or imports only; a contract test now runs on it.
+
+**Failure and edge behaviour**
+- A reader that raises, or a part of one that fails, behaves as today (error recorded, retried next sweep).
+- An item whose originator is listed but `verified` is false is Unknown (unchanged).
+- A manifest `trust_threshold` that is not a level is rejected at load, as other manifest errors; an app with a threshold for a Task type it does not declare is rejected.
+- Re-installing leaves existing threshold rows alone; a new Task type's override gets its row.
+- A forward or attachment taking its sender's trust (§8) is the email reader's job (Task 12): it reports the verified sender as originator. The contract needs nothing more.
+
+**Out of scope.** The email reader; the reaction check and any use of thresholds in a decision; Requests to grant trust or set a threshold; the broker's tracking of trust (Task 7); a check that a reader's channel appears in its app's `consumed.channels`; moving the readers' protocol out of `core.sources`.
+
+**Open questions, assumed.** (1) The default threshold is Internal, not Trusted. (2) Thresholds are plain rows set at install, not Facts, matching `autonomy`. (3) `RawItem` stays one flat dataclass; email's extra fields (subject, attachments) are folded into `body` by that reader until Task 12 shows what the contract needs.
+
+### Plan
+
+Test-first throughout. Move the code first with the suite green, then add what is new.
+
+1. **Read first, change nothing.** `core/sources/{trust,sweep,models,facts,__init__}.py`, `core/policy/{autonomy,models,__init__}.py`, `core/registry/{manifest,loader}.py`, `core/schema.py`, `migrations/versions/0001_core.py` and `0002_triggers.py`, the tests under `tests/sources`, `tests/policy` and `apps/development/tests/test_github_reader.py`. Find every import of `OriginatorRow`, `trust_level`, `seed_owner` and `TrustLevel` (including `core.history` payload types and `tests/triggers_support.py`).
+2. **Move the list to Policy.** Create `core/policy/trust.py` with `TrustLevel`, `trust_level` and `seed_owner`; move `OriginatorRow` into `core/policy/models.py`; export them from `core.policy`; make `core.sources` import them from Policy and drop its own copies and re-exports; update `wiring.py` and the tests' imports. Move `tests/sources/test_trust.py` to `tests/policy/test_trust.py`. No behaviour change: the full suite passes before anything new is added. Confirm `core.policy` does not import `core.sources` and `test_core_is_domain_free` still passes.
+3. **Contract check.** Tests first in `tests/sources/test_sweep.py`: an item with an empty originator or empty `external_id` is not recorded and its channel's error is in the result and in `sweep_health`; the other items in the batch are recorded; two channels with the same `external_id` both arrive; a repeat of the same (channel, id) is still skipped. Then change `read_all` (the check) and `record_items` (the known-item lookup by channel and id) to pass.
+4. **Migration for the item key.** Alembic `0003_sources_trust.py`: replace the unique constraint on `items.external_id` with one on (`channel`, `external_id`), and in the same revision create `trust_thresholds` (step 5). Update `ItemRow`'s `__table_args__` and add `TrustThresholdRow` so `core.schema` and the migration-matches-models test in `tests/test_db.py` pass; a test upgrades a database holding an item row and checks it survives.
+5. **Thresholds.** Tests first in `tests/policy/test_trust.py`: `meets` orders internal above trusted above unknown; `seed_thresholds` inserts the app row and the Task-type rows, leaves existing rows alone on a second run, and defaults to Internal; `threshold` returns the Task type's row, else the app's. Add `TrustThresholdRow`, `seed_thresholds`, `threshold` and `meets` to `core/policy/trust.py`.
+6. **Manifest and install.** Tests first in `tests/registry/test_manifest.py` and `test_loader.py`: `trust_threshold` on the manifest and on a Task type parse, default to Internal, and a bad level is rejected; install seeds the rows, and a re-install after the owner changes a row keeps it. Add the fields (`TrustLevel` from Policy, `Field` default) and have `install` call `policy.seed_thresholds`. Leave Development's and the noticeboard's manifests without the field (strictest by default) unless a test shows they need it.
+7. **GitHub on the contract.** Add a reusable contract check in `tests/reader_support.py`: given a reader, a database and services, assert that every `RawItem` has a non-empty originator and id, ids are unique within the read, and the result carries no trust. Run it against `GitHubReader` using the existing fake GitHub tool in `apps/development/tests`, and against the sweep's stub reader. Confirm the existing GitHub reader and sweep tests pass unchanged, which is the no-behaviour-change evidence; change `GitHubReader` only if the check finds a real fault.
+8. **Docs.** `context/platform-architecture.md`: §8's "Two settings in Policy" names the list and the thresholds as rows seeded from the manifest, and says items are keyed by channel and id; the §24 "Polling; GitHub the only Source" entry says GitHub now meets the reader contract and the email reader is pending. Update the module docstring of `core/sources/__init__.py` (the list is Policy's). Do not change the specification.
+9. **Verify.** Run `platform/check` with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset. Check each "Must be true" bullet against a test: contract and Sources-only trust (3, 7), GitHub unchanged (7), list in Policy (2), thresholds seeded (5, 6), dropped bad items and channel-scoped ids (3, 4).
+
+### As built
+
+Built as designed. Departures and details:
+
+- **`TrustLevel` and the originator list live in `core/policy/trust.py`; the row classes are in `core/policy/models.py`.** `OriginatorRow` and `TrustThresholdRow` hold their level as `Mapped[str]` (as `AutonomyRow` does) rather than `TrustLevel`, because `trust.py` imports the models and the type must not be imported back. `trust_level` and `threshold` cast the stored string.
+- **The `items` migration rebuilds the table by hand** (rename, create, copy, drop) in `0003_sources_trust.py`, because SQLite reflects the unnamed unique constraint on `external_id` with no name to drop in batch mode. A `test_db` test upgrades a database holding an item and checks the row survives and the key is per channel. The test that names the pre-upgrade backup now expects `0003_sources_trust`.
+- **`trust_threshold` on a Task type is optional** (`None` means the app's), so an override for an undeclared Task type cannot be written: it sits inside `task_types`. No separate check was needed.
+- **A contract error names the channel and the missing field**, one error per dropped item, in the sweep's errors and so in `sweep_health`.
+- **The contract check is `assert_meets_reader_contract` in `tests/reader_support.py`**, run on the sweep's stub reader and on `GitHubReader`. It found nothing; `GitHubReader` and its existing tests are unchanged.
+- Development's and the noticeboard's manifests declare no threshold, so both seed Internal.
+
+## Task 6: Tasks without Projects, shown and creatable
+
+### Design
+
+**Goal.** The owner can see Tasks that belong to no Project, and can create one, from the Inbox or from an Open Session's capture, as a Request to the app that owns the work. This is roadmap Task 15 and closes the architecture's §24 line "Tasks without Projects are not yet usable". Redesigning the client is out of scope: this adds to the Tasks page and the Note detail as they are.
+
+**Must be true when done**
+- The Tasks page shows each Task's Project, or "No Project", and can narrow the list to Tasks with none.
+- The owner creates a Task by `POST /api/tasks` with `app`, `task_type`, `title` and `description`. The route submits `TaskCreateRequested(project_id=None, ...)` as `owner` with context `app` set to the owning app. The reply is the new `TaskDetailOut`.
+- Policy's scope lets `owner` make `TaskCreateRequested`. Every other principal's entry is unchanged.
+- A task type its app does not declare, or an unknown app, is refused with a 400, and no Task is created.
+- A Note's detail has a "Make a Task" action that opens the create form filled from the Note (its app, title and body). The Tasks page has the same form, empty. Creating from a Note does not answer or clear the Note.
+- A Task made this way is sequenced like any other: its first Step starts under the manifest, and it appears in the list and at `#/tasks/<id>`.
+- An Open Session's capture reaches the same route and Request. No capture screen exists yet, so none is built here; the route is the capture's path.
+
+**Current state.** Core's route already accepts it: `TaskCreateRequested.project_id` is optional, `make_create_task` takes the app from the Request's context, checks the type and gives the Task no position, and a closing Task with no Project is refused. What stops it being usable is that no one may make the Request (scope names only Managers, Sessions and `core:scheduler`), the client has no route to create a Task, `AppOut` does not say which task types an app has, and the Tasks page does not say which Tasks have no Project. Development's own rule that its Tasks need a Project is Development's Task 5 and is not touched here.
+
+**The result**
+
+```mermaid
+flowchart LR
+  N["Note detail:<br/>Make a Task"] --> F["Create Task form<br/>app, type, title, description"]
+  T["Tasks page:<br/>New Task"] --> F
+  C["Open Session capture"] -. "same route" .-> P
+  F -- "POST /api/tasks" --> P["client route"]
+  P -- "TaskCreateRequested<br/>project_id None, app in context<br/>as owner" --> R["Router + Policy"]
+  R --> H["make_create_task<br/>(checks type, no position)"]
+  H --> TC["TaskCreated"] --> S["Sequencer starts first Step"]
+  TC --> L["Tasks page lists it:<br/>No Project"]
+```
+
+What is new: `owner` in the scope entry, `task_types` on `AppOut`, `CreateTaskIn` and the `POST /api/tasks` route, a `CreateTask` form component, a Project column and a no-Project filter on the Tasks page, and a "Make a Task" button on `NoteDetail`. What stays: the handler, the Fact shapes, the sequencer, the Note and Project flows.
+
+**Key interfaces**
+- `POST /api/tasks` body `CreateTaskIn {app: str, task_type: str, title: str, description: str = ""}`; returns `TaskDetailOut`. Errors: 400 for an unknown app, a type the app does not declare or an empty title. Policy and Router errors map as in the other routes.
+- `AppOut.task_types: list[str]`, from the app's manifest `task_types` keys.
+- Client: `CreateTask({initial?, onClose})` beside `RaiseNote`, with `app` and `task_type` selects fed by `/api/apps`; it lands on `#/tasks/<id>` after creating. The generated `api.ts` is regenerated from the OpenAPI schema.
+
+**Decided**
+- **Owner as principal with the app in context, not a new Request type.** The platform has one Request for creating a Task and one handler that already serves the no-Project case; a second type would duplicate the type check and the sequencing. The cost is that `owner` joins that scope entry, which the owner could already reach through Notes and Manager actions.
+- **The app is chosen by the owner, not inferred.** A Task with no Project has no Project to take its app from. From a Note the app defaults to the Note's app. The front door does no work, so apps with no task types are not offered.
+- **"Make a Task" leaves the Note alone.** The Note's own answer path and its Manager decide when it clears; one action does one thing.
+
+**Flagged:** no Open Session capture UI exists, so that half of the roadmap line is met by the route alone. Development's `build` and `project_review` types are offered as they are; whether a Project-less `build` Task has a repository to work in is for Development's Task 5.
+
+**Edge cases**
+
+| Case | Behaviour |
+|---|---|
+| Unknown app, or a type the app does not declare | 400, no Fact beyond the refused Request |
+| Blank title | 400 from the route; no Request |
+| App with no task types (the noticeboard) | Not in the form's app list; the route refuses it as above |
+| Two creates in quick succession | Two Tasks; no de-duplication |
+| Task with no Project in the list's "No Project" filter, then abandoned | Hidden with the other finished Tasks unless "Show done and abandoned" is on |
+
+### Plan
+
+Each step is test first, and the check (`platform/check`) passes at the end of each.
+
+1. **Scope.** Add `owner` to `TaskCreateRequested` in `core/policy/scope.py`. Test in `tests/policy`: `owner` is in scope; a Session without the wildcard entry and an unknown principal are not, as before.
+2. **App task types.** Add `task_types` to `AppOut` and fill it in `queries.apps`. Test in `tests/client/test_api.py`: `/api/apps` lists development's `build` and `project_review` and the noticeboard's empty list.
+3. **Create route.** Add `CreateTaskIn` and `POST /api/tasks` in `core/client/app.py`, returning `queries.task_detail`. Validate the app, the type and a non-blank title first, so refusals are 400 and write nothing. Tests in `test_api.py`: a Task is created with `project_id` None, no position and the right app; it shows in `GET /api/tasks`; its first Step is started; bad app, bad type and blank title are 400 with no `TaskCreateRequested` Fact; the Request's principal is `owner`.
+4. **End to end.** Extend `tests/e2e/test_paths.py` with one path: create a Project-less Task through the route and see it sequenced to its first Step.
+5. **Regenerate `api.ts`** from the OpenAPI schema, as the UI's existing script does, and commit it.
+6. **Tasks page.** Add a Project column ("No Project" when `project_id` is null) and a "No Project" chip filter. Vitest: the filter keeps only Project-less Tasks, and the column text for each.
+7. **Create form.** Add `CreateTask`, a "New Task" button on the Tasks page and a "Make a Task" button on `NoteDetail` that passes the Note's app, title and body. Vitest, as `RaiseNote.test.tsx`: the form posts the right body, shows an API error, defaults the app from a Note, offers only apps with task types, and navigates to the Task.
+8. **Architecture note.** In `context/platform-architecture.md` §24, replace "Tasks without Projects are not yet usable" with a one-line statement that the owner creates them from the client and sees them in the Tasks page. Leave the rest of §24 for the Project's cleanup Task.
+
+### As built
+
+Built as planned, with these departures.
+
+- **Sequencing.** The design said a Project-less Task's first Step starts under the manifest. It does not for Development: its Manager starts a Task's first Step only through the Project's `pump`, so a Project-less `build` Task is created, listed and shown, and waits with no Step. That is Development's Task 5. The end-to-end test asserts the Task is created and listed and has no Step, not that one starts; the architecture note (§24) says it waits.
+- **Tests.** The client has no DOM test environment, so the form's behaviour is tested through its pure helpers (`offeredApps`, `defaultChoice`, `taskBody`) and the rendered markup of `CreateTaskForm`; landing on `#/tasks/<id>` is not covered by a unit test.
+- **Fixture.** The Playwright fixture for `/api/apps` gained `task_types`, as the generated type now requires it.
+
+
+## Task 7: Trust tracking in the broker
+
+### Design
+
+**Goal.** The broker records the lowest trust level among the items a Session has read, and stamps it on every Request the Session publishes, creates or stages. This is roadmap Task 3 and the first half of platform-architecture §8's "the check is made when material becomes a reaction". The tracking is the broker's, never the agent's. The threshold check, the hold and the Note are Task 11 (the reaction check), so after this Task the stamp is recorded and nothing yet decides on it.
+
+**Must be true when done**
+- A Session that has read no item, or only Internal items, has the level Internal; reading a Trusted item lowers it to Trusted, and an Unknown item to Unknown. It never rises within a Session.
+- A Session's reading is what the broker saw it fetch: the `ItemArrived` Facts `read_history` returns to it, at each item's own `trust_level`. An `ItemArrived` whose level is missing or not a level counts as Unknown.
+- Each `DomainRequestPublishRequested`, `TaskCreateRequested` made by a Session, and `DeliverableStageRequested` carries `source_trust`: the Session's level at the moment of the call, set by the broker. Nothing the agent sends can set or change it; a Tool's arguments still refuse unknown names.
+- Requests from anyone else (owner, Manager, Core) carry `source_trust` None, meaning no Session read behind them.
+- A held Request keeps its stamp, so approving it later does not re-derive it.
+- The level survives a Core restart and is auditable: every lowering is a Fact.
+- With `broker_enabled` off nothing changes.
+
+**Constraints.** Trust is assigned by Sources and only read here (Invariant 4; §8 "Trust is assigned by Sources, never by readers or agents"). Core stays domain-free (`test_core_is_domain_free`). The broker writes no table itself; History is the store. Nothing here changes a Policy decision.
+
+**Current state.** The broker serves four Tools and records `ToolCalled`. `read_history` already returns `ItemArrived` Facts of the Session's app, with `trust_level` in the payload, but forgets what it returned. `Request` has no field for source trust, though §5 says a Request carries it. `Policy.decide` takes no trust. `BrokerSession` is immutable and holds no reading.
+
+**The result**
+
+```mermaid
+flowchart LR
+  S["Session"] -- "read_history" --> T["Tool: select Facts"]
+  T -- "ItemArrived rows returned" --> N["trust.note_read"]
+  N -- "lower than now?" --> F[("SessionTrustLowered Fact<br/>session, level, item")]
+  S -- "create_task / publish / stage" --> U["Tool builds Request"]
+  F -- "session_trust: lowest so far" --> U
+  U -- "source_trust = level" --> R["Router.submit<br/>(stamp is in the Request Fact)"]
+  R -. "read by Task 11" .-> C["reaction check (later)"]
+```
+
+```mermaid
+sequenceDiagram
+  participant S as Session
+  participant B as Broker
+  participant D as History
+  S->>B: read_history (returns an Unknown item)
+  B->>D: SessionTrustLowered(unknown, item 42) + ToolCalled(ok)
+  S->>B: create_task
+  B->>D: TaskCreateRequested(source_trust=unknown) via Router
+```
+
+What is new: `source_trust` on `Request`, a `SessionTrustLowered` Fact, `core/broker/trust.py` (the level of a Session, noting a read), `lowest` in `core/policy/trust.py`, and the Tools' use of both. What stays: the wire format, the Tool list and arguments, Policy's decision, Sources, the host Session path.
+
+**Key interfaces**
+
+```python
+# core/route/requests.py
+class Request(FactPayload, abstract=True):
+    source_trust: TrustLevel | None = None   # set by the broker; None = no Session read behind it
+
+# core/policy/trust.py
+def lowest(a: TrustLevel, b: TrustLevel) -> TrustLevel
+
+# core/broker/facts.py
+class SessionTrustLowered(FactPayload):
+    session_id: int
+    level: TrustLevel         # the new, lower level
+    previous: TrustLevel
+    item_id: int              # the ItemArrived Fact that caused it
+
+# core/broker/trust.py
+def session_trust(db, session_id) -> TrustLevel                    # Internal if never lowered
+def note_read(db, session, item_id, level) -> None                 # appends the Fact only if lower
+```
+
+**Decisions**
+
+**What "read" means: Facts returned by `read_history`.** That is the one way an item reaches a Session through the broker today, and the broker sees it. Rejected: guessing from the Session's prompt or workspace, which the broker cannot see. Later readers (the `github` Tool, the sweep Tool) call `note_read` too; the function is the one place a reading is recorded, so they need no new mechanism. Items the Manager puts in a Step's input (such as pull-request comments) are not yet counted; see Flagged.
+
+**The level is held in History, not in memory.** `SessionTrustLowered` is appended in the same transaction as the read, and `session_trust` finds the Session's latest such Fact (the levels only fall, so the latest is the lowest). Chosen for restart safety and audit, and because it needs no new table or projection. Cost: one indexed query per stamped call. Rejected: an in-memory field on `BrokerSession` (frozen, lost on restart, invisible to the owner) and a projection table (a second copy of what the Facts already say).
+
+**The stamp is a field on `Request`, set only by the Tools.** §5 says a Request carries its source trust, and Task 11's check will read it generically in the Router and Policy, so it belongs on the base. The Tools build the Request and set it; their argument models refuse extra names, so the agent cannot pass one. Rejected: a column on `facts` (migration on the append-only table for one field) and a field on `FactContext` (it describes who and what, not what the content rests on).
+
+**Nothing read is Internal.** The lowest of an empty set is the top of the order, so a Session that read nothing from outside is stamped Internal and will pass any threshold. Rejected: starting at Unknown, which would hold every reaction of every Session that read no outside material and make the threshold meaningless.
+
+**A Tool returns only what the Session may read, and only that counts.** An item filtered out by `may_read_history` was never shown to the Session and does not lower its level.
+
+**Unreadable levels fail closed.** An `ItemArrived` payload without a valid `trust_level` is counted as Unknown.
+
+**No propagation beyond the Request.** A Task or Deliverable that results from a reaction is not itself marked; §8 says the apps that answer act on structured content under their own Policy. A later Session on the same Task starts at Internal again. A Session's own `TaskCreated` description is not "read material".
+
+**Failure and edge behaviour**
+- Reading the same item twice, or a less trusted one after a more trusted one, appends nothing when the level does not fall.
+- A call that is denied or fails rolls back with its transaction, including a `SessionTrustLowered` from the same call. A failed `read_history` returned nothing to the Session, so nothing is lost. The ToolCall's second transaction does not need the trust Fact.
+- A Request denied or held keeps its stamp in the Request Fact.
+- A Session whose rows are missing cannot connect (as today), so there is no unknown-Session case.
+- Old `Request` Facts have no `source_trust`; the field defaults to None, so history still loads.
+
+**Out of scope.** The threshold comparison, the held Request and its Note (Task 11); counting items in Step input, or items read through the not-yet-existing `github` and sweep Tools (the call to `note_read` is what they will use, Tasks 11 and 14); trust of other Facts; any change to Sources, Policy's decision or the originator list.
+
+**Flagged.** The Manager hands a Session items in its Step input, for example review comments from GitHub, and the broker cannot see them. Until Task 14 routes that reading through a Tool, a Development Session's stamp understates what it has seen. This is acceptable only because nothing decides on the stamp until Task 11; Task 11 must not turn the check on for an app before its Sessions' reading goes through the broker. The plan's docs step records it in the architecture's §24.
+
+**Open questions, assumed.** (1) `SessionTrustLowered` holds one item per Fact: the item that lowered it, not every item read. (2) `source_trust` is on the base `Request`, not only on the three Tools' Requests, so Task 11 needs no second change. (3) Nothing read means Internal.
+
+### Plan
+
+Each step is test first, in `tests/broker/` unless said otherwise, and the check passes at the end of each.
+
+1. **Read first, change nothing.** `core/route/requests.py`, `core/policy/trust.py`, `core/broker/{tools,dispatch,facts,session}.py`, `tests/broker/test_tools.py` and its fixtures, `tests/policy/test_trust.py`, `tests/sources/` (how a test appends `ItemArrived`). Search the tests for exact comparisons of Request payloads that a new `source_trust: None` key would change, and for any list of Fact types or of `Request` fields (docs, client rendering).
+2. **`lowest`.** Test in `tests/policy/test_trust.py`: `lowest` returns the less trusted of two levels, in every pairing. Add it beside `meets`, using the same rank, and export it from `core.policy`.
+3. **The stamp field.** Add `source_trust: TrustLevel | None = None` to `Request`. Test: a Request round-trips through `append` and `payload_of` with and without it, and a Fact written without the key still loads as None. Fix any exact-payload tests the step-1 search found. Confirm `core.route` importing `TrustLevel` from `core.policy` creates no cycle.
+4. **Fact and level.** Add `SessionTrustLowered` to `core/broker/facts.py` and `core/broker/trust.py`. Tests in `tests/broker/test_trust.py`, on a real in-memory database with two Sessions: a never-lowered Session is Internal; `note_read` with Trusted then Unknown gives Trusted then Unknown; a less trusted read after Unknown appends nothing; the same item twice appends once; one Session's reading does not move another's; the level is read back from the Facts alone (a fresh `session_trust` call after the objects are gone).
+5. **`read_history` notes what it returns.** Tests in `test_tools.py`: returning an Unknown `ItemArrived` lowers the Session to Unknown, with the item's id in the Fact; Internal items leave it Internal; an `ItemArrived` of another app, filtered out, does not lower it; an `ItemArrived` with a missing or bad `trust_level` lowers it to Unknown; a `read_history` of non-item Facts changes nothing. Change `read_history` to call `note_read` for each returned `ItemArrived`.
+6. **The three Tools stamp.** Tests: after reading an Unknown item, `create_task`, `publish_domain_request` and `stage_deliverable` each leave a Request Fact with `source_trust` unknown; before any read they leave Internal; an app with its gate at always-ask has the Request held and the held Fact still carries the stamp, and approving it leaves the stamp unchanged; an argument named `source_trust` is refused as invalid; a Request submitted by `owner` through the router is stamped None. Change the Tools to set `source_trust=session_trust(...)` when they build the Request.
+7. **End to end.** In `test_runner_integration.py`, using the fake pi's `broker_calls` mode: with the flag on, a Session reads History holding an Unknown `ItemArrived`, then creates a Task, and the `TaskCreateRequested` Fact has `source_trust` unknown and `SessionTrustLowered` is there; with a Session that reads no item it is Internal. Flag off is already covered by the existing test.
+8. **Docs.** In `context/platform-architecture.md` §24's "Sessions on the host" line, change "does not yet track trust" to say it tracks the lowest trust of the items it returned and stamps its Requests, but nothing yet decides on the stamp (Task 11), and that items in Step input are not counted until the reading goes through the broker. Leave §5 and §8, which already describe this. Do not change the specification.
+9. **Verify.** Run `platform/check` with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset. Check each "Must be true" bullet against a test: levels and fall-only (4), read means returned items and fail closed (5), the stamp on all three and not settable by the agent (6), None for others and held keeps it (6), restart-safe and audited (4), default unchanged (the existing suite, including `test_core_is_domain_free`, passes).
+
+### As built
+
+As planned, with these small differences:
+- The level tests are in `tests/broker/test_session_trust.py` (a second `test_trust.py` clashes with `tests/policy/test_trust.py`), and the shared item helper is `tests/broker_support.py`.
+- `core/broker/trust.py` also holds `level_of`, which maps a missing or invalid level to Unknown for `read_history`.
+- Three tests that compared a carried Request's payload exactly (`tests/inbox/test_inbox.py`, `apps/development/tests/manager/test_mgr_notes.py`) now expect `source_trust: None`.

@@ -13,6 +13,10 @@ Before saying work is done, fixed or passing, run the command that proves it and
 
 Why: a pipe truncates the pytest summary and a chain can replace the exit code, so the session cannot tell whether the check passed and reruns it. Session 947 ran the check piped to `tail`, chained to a `grep` that exited 1, lost the summary, and ran the whole check again, about 85s.
 
+4. Run the script itself, from the repository root. Never assemble it from its parts (`ruff`, `pyrefly`, `pytest`, …): it also prepares the checkout and covers every test path, and the parts do not.
+
 **Other test commands** follow the same rule. A narrower run (`platform/check tests`, one test file) is fine for fast feedback while working, but the final claim rests on a full `platform/check`.
 
-**If it fails**, the claim is "fails", with the failing output. Fix the cause (see `debugging`), then run the full check again.
+**Reporting.** A claim that the check passed quotes its pytest summary line and exit code. If the full check was not run, say which commands were, and never write that `platform/check` passed.
+
+**If it fails**, the claim is "fails", with the failing output. Fix the cause (see `debugging`), then run the full check again. Before calling a failure pre-existing, read its whole error, then run the full check on the base branch in a fresh checkout and see the same error there. A failure the base branch's full check does not show is not pre-existing.

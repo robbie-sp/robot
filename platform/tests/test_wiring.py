@@ -10,8 +10,8 @@ from core.client import restart
 from core.client.requests import CoreRestartRequested
 from core.config import Config
 from core.history import FactContext, FactRow
+from core.policy import OriginatorRow
 from core.registry import AppRow
-from core.sources import OriginatorRow
 from core.tools.github import GhCli
 from core.wiring import _once_serving, build_core, build_services, record_rollback
 

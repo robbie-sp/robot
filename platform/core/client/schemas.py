@@ -4,8 +4,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, JsonValue
 
 from core.inbox import Kind, NoteResponse  # noqa: TC001
+from core.policy import TrustLevel  # noqa: TC001
 from core.registry import Detail, NoteField  # noqa: TC001
-from core.sources import TrustLevel  # noqa: TC001
 
 
 class Out(BaseModel):
@@ -15,7 +15,7 @@ class Out(BaseModel):
 
 
 class AppOut(BaseModel):
-    """An installed app: the fields of an owner Note raised to it.
+    """An installed app: the fields of an owner Note raised to it, and its task types.
 
     `front_door` marks the app that receives owner Notes not about a Project.
     """
@@ -23,6 +23,7 @@ class AppOut(BaseModel):
     name: str
     note_fields: list[NoteField]
     front_door: bool
+    task_types: list[str]
 
 
 class StoppedOut(BaseModel):
@@ -224,6 +225,15 @@ class RaiseNoteIn(BaseModel):
     text: str
     project_id: int | None = None
     subject: dict[str, JsonValue] = {}
+
+
+class CreateTaskIn(BaseModel):
+    """The owner creates a Task with no Project, of one of `app`'s task types."""
+
+    app: str
+    task_type: str
+    title: str
+    description: str = ""
 
 
 class AnswerNoteIn(BaseModel):

@@ -8,13 +8,21 @@ from core.work import (
     ProjectRow,
     StepAcceptRequested,
     StepRow,
+    TaskAbandonRequested,
     TaskRow,
 )
 from development.manager import notes
 from development.manager.plan_render import render_plan_change
 from development.manager.tasks import owner_direction, owner_steer
 from development.models import DevTaskRow
-from development.outcomes import Answer, Flag, ValidateOutcome
+from development.outcomes import (
+    Answer,
+    DevPlanChange,
+    Flag,
+    ProjectPlanOutcome,
+    ValidateOutcome,
+)
+from development.steps import StepInput
 
 
 def task(task_id, title, position, state="ready", task_type="build"):
@@ -182,7 +190,7 @@ def test_restart_note_says_when_no_session_runs():
 
 
 def test_steer_failure_restart_info_notes():
-    steer = notes.steer_note(PROJECT, TASKS[1], 7, "Which?")
+    steer = notes.steer_note(PROJECT, TASKS[1], 7, "Did A.", "Which?")
     task_failure = notes.failure_note(PROJECT, TASKS[1], 7, "boom")
     project_failure = notes.failure_note(PROJECT, None, 7, "boom")
     restart = notes.restart_note(TASKS[1], ["execute Step 9 (Task 'C')"])
@@ -194,6 +202,8 @@ def test_steer_failure_restart_info_notes():
         "7",
     )
     assert steer.responses[0].takes_text
+    assert "**Done so far**\n\nDid A." in steer.body_md
+    assert steer.body_md.endswith("Which?")
     assert task_failure.kind == "decide"
     assert ids(task_failure) == ["retry", "abandon_task", "guidance"]
     assert ids(project_failure) == ["retry", "abandon_project", "guidance"]
@@ -209,10 +219,10 @@ def test_steer_failure_restart_info_notes():
         "Later",
     ]
     assert restart.responses[0].request == NoteRequest(
-        type="CoreRestartRequested", payload={"mode": "now"}
+        type="CoreRestartRequested", payload={"mode": "now", "source_trust": None}
     )
     assert restart.responses[1].request == NoteRequest(
-        type="CoreRestartRequested", payload={"mode": "when_idle"}
+        type="CoreRestartRequested", payload={"mode": "when_idle", "source_trust": None}
     )
     assert restart.responses[2].request is None
     assert "- execute Step 9 (Task 'C')" in restart.body_md
@@ -248,7 +258,7 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     )
     dev.drive()
 
-    # One Note per steer flag, and none for a flag that is merely beyond scope.
+    # A Steer Note for the steer flag, an Info Note for the one beyond scope.
     steers = [n for n in dev.notes(kind="steer", task_id=task_id) if n.state == "open"]
     assert len(steers) == 1
     assert steers[0].title == "Steer: One"
@@ -257,6 +267,13 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     assert STEER.suggestion in steers[0].body_md
     assert [r["id"] for r in steers[0].responses] == ["guidance", "acknowledge"]
     assert steers[0].provenance["steer"] == "flag"
+    infos = [n for n in dev.notes(kind="info", task_id=task_id) if n.state == "open"]
+    beyond = [n for n in infos if n.title == "Flag: One"]
+    assert len(beyond) == 1
+    for part in (BEYOND.what, BEYOND.why, BEYOND.suggestion):
+        assert part in beyond[0].body_md
+    assert [r["id"] for r in beyond[0].responses] == ["respond", "acknowledge"]
+    assert beyond[0].provenance["flag"] == "beyond"
     # The Task carried on: the Note holds no Request, nothing waits on the
     # answer, and the Task reached its merge gate, where it waits on the owner
     # for the merge and not for the steer.
@@ -302,6 +319,76 @@ def test_an_answered_steer_reaches_the_tasks_next_step(dev):
     with dev.tx() as db:
         direction = owner_direction(db, db.get_one(TaskRow, task_id))
     assert direction.owner_steer == ["Keep the cap; max rounds may rise."]
+
+
+def _flag_on_validate(dev, task_id):
+    dev.finish_step(
+        dev.latest_step(task_id).id,
+        ValidateOutcome(
+            status="done",
+            summary="Passed, with a finding beyond scope",
+            verdict="pass",
+            flags=[BEYOND],
+            report=report(),
+        ),
+    )
+    dev.drive()
+    return next(n for n in dev.notes(kind="info") if n.title.startswith("Flag:"))
+
+
+def test_a_response_to_a_flag_starts_a_project_plan_step(dev):
+    task_id, _number = dev.task_validating()
+    project_id = dev.task(task_id).project_id
+    flag = _flag_on_validate(dev, task_id)
+
+    dev.answer(flag.id, "respond", "Yes: add a Task to merge them.")
+    dev.drive()
+
+    step = dev.latest_project_step(project_id)
+    assert (step.kind, step.state, step.task_id) == ("plan", "pending", None)
+    inp = StepInput.from_json(step.input)
+    assert inp.owner_asked
+    # The plan Step reads the owner's words with the flag they answer.
+    assert inp.owner_text is not None
+    for part in ("Yes: add a Task to merge them.", BEYOND.what, BEYOND.suggestion):
+        assert part in inp.owner_text
+    assert dev.note(flag.id).state == "answered"
+
+
+def test_a_response_to_a_flag_of_a_finished_project_is_not_lost(dev):
+    project_id = dev.new_project()
+    dev.finish_step(
+        dev.latest_project_step(project_id).id,
+        ProjectPlanOutcome(
+            status="done",
+            summary="Nothing to plan",
+            plan_change=DevPlanChange(),
+            flags=[BEYOND],
+        ),
+    )
+    dev.drive()
+    cleanup = dev.closing_task(project_id)
+    dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
+    dev.drive()
+    assert dev.project(project_id).state == "done"
+    (flag,) = [
+        n
+        for n in dev.notes(state="open", kind="info", project_id=project_id)
+        if n.title.startswith("Flag:")
+    ]
+    steps_before = len(dev.project_steps(project_id))
+
+    dev.answer(flag.id, "respond", "Add a Task to merge them.")
+    dev.drive()
+
+    # No Step can start in a finished Project, so the owner is told.
+    assert len(dev.project_steps(project_id)) == steps_before
+    (told,) = [
+        n
+        for n in dev.notes(kind="info", project_id=project_id)
+        if n.title.startswith("Response not acted on")
+    ]
+    assert "Add a Task to merge them." in told.body_md
 
 
 def test_acknowledging_a_steer_carries_nothing_forward(dev):

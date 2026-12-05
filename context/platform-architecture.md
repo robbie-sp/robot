@@ -197,7 +197,7 @@ A **sweep** of a channel starts in one of four ways: on a schedule, run by Sourc
 - An attachment takes its item's trust. A link followed from an item is a new item from the web, and Unknown.
 - Something in the owner's own accounts written by someone else — an invitation, a shared document — takes its author's trust.
 
-**Two settings in Policy.** How far each originator is trusted (one list, across all apps); and, per app and where needed per task type, how much trust is needed to react without the owner.
+**Two settings in Policy.** How far each originator is trusted (one list, across all apps); and, per app and where needed per task type, how much trust is needed to react without the owner. The list is a table of originators per channel; the thresholds are rows seeded from the app's manifest at install (Internal, the strictest, when it declares none), which a later install does not overwrite. Items are keyed by channel and the channel's own id, so two channels may use the same id.
 
 **The check is made when material becomes a reaction.** When a Session publishes a domain request, creates a Task or stages a Deliverable, the Request carries the lowest trust level that Session has read — tracked by the broker, not reported by the agent. If it is below the app's threshold, Policy says *ask* and the reaction is held for the owner (§6). Once a reaction is allowed or approved, the work that follows from it is not marked: the apps answering a domain request act on its structured content, under their own Policy.
 
@@ -243,7 +243,7 @@ Every agent Session runs in its own **rootless container** (Podman) holding:
 - **pi** in RPC mode, driven by the Session runner over stdio;
 - network limited to the broker and the model gateway, plus what its task type adds.
 
-pi's own shell and file tools are therefore confined to the workspace, and everything beyond it goes through the broker, which records what the Session reads and its lowest trust level.
+pi's own shell and file tools are therefore confined to the workspace, and everything beyond it goes through the broker, which records what the Session reads and its lowest trust level. An app may name a setup command for the workspace; the Session runner runs it where pi runs, before pi starts.
 
 **pi is a harness, nothing more.** Core drives it through its RPC mode (JSONL over stdio), not its in-process SDK, which suits a Python Core across a container boundary. Orchestration, durable state, approvals and memory belong to Core (Tasks, the route, held Requests, Knowledge), so no agent framework that brings its own is used. Every platform behaviour a Session needs — staging a Deliverable, publishing a domain request, reading History — is a Tool served through the broker, never a pi extension, so the harness stays replaceable: Core's pi integration is one module, and another harness would be a sibling module.
 
@@ -436,11 +436,11 @@ OpenClaw and Hermes Agent were studied. Taken from them: a single long-lived dae
 
 Core and two apps are built: `platform/`, `apps/development/`, `apps/noticeboard/` and `deploy/`. Where they and this document differ, the code describes what runs. The main shortcuts against this design:
 
-- **Sessions on the host.** pi runs on rob-mini as the owner, in a worktree per Task, not in a container, with a minimal profile (no prompt templates; each Session names its own Skills and extensions); a capability broker exists (`core/broker/`, off by default behind `broker_enabled`): over a socket per Session it serves four Tools (read History, publish a domain request, create a Task, stage a Deliverable) as Requests from `session:<app>` and records each call, but it is not mandatory, does not yet track trust, and the Session's shell, files and network are not confined to it. Gates therefore bind the Manager's Requests and the broker's, not an agent's shell.
-- **Polling.** GitHub is the only Source, swept every 10 minutes while a pull request is open.
+- **Sessions on the host.** pi runs on rob-mini as the owner, in a worktree per Task, not in a container, with a minimal profile (no prompt templates; each Session names its own Skills and extensions); a capability broker exists (`core/broker/`, off by default behind `broker_enabled`): over a socket per Session it serves four Tools (read History, publish a domain request, create a Task, stage a Deliverable) as Requests from `session:<app>` and records each call, but it is not mandatory, tracks the lowest trust of the items it returned and stamps its Requests with it (nothing yet decides on the stamp, and items in a Step's input are not counted until that reading goes through the broker), and the Session's shell, files and network are not confined to it. Gates therefore bind the Manager's Requests and the broker's, not an agent's shell.
+- **Polling.** GitHub is the only Source, swept every 10 minutes while a pull request is open. It meets the reader contract (§8); the email reader is pending.
 - **A localhost client.** A browser app at `localhost` with browser notifications, not a PWA over Tailscale with Web Push. It renders each app's details for a Project or Task, not A2UI Views.
 - **App tables in `core.db`.** An app's State shares Core's file, not `state/<app>.db` (§14).
-- **Tasks without Projects are not yet usable.** Tasks may exist without a Project; no app creates one and the UI does not show them.
+- **Tasks without Projects are made by the owner.** The owner creates one from the client and sees it in the Tasks page; Development's Manager starts Steps only inside a Project, so it waits there.
 - **A fixed-code front door.** The noticeboard app (§7) forwards every owner-raised Note not about a Project to Development, until the platform app's agent Manager exists.
 - **`apps/` merges are not pinned.** A pull request touching only `apps/` (an app's manifest Policy, capabilities or Manager) goes through `merge_pr`; only `platform/` changes go through the pinned `merge_platform_pr`. Core derives which from the pull request's files (§6).
 - **A banner, not a Monitoring Note.** A subscriber that raises stops and Core runs on; the UI shows a red banner naming it, with the option to skip the Fact it stopped on. The health view also shows sweep status, running Sessions, and a restart waiting for them to finish.

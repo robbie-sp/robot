@@ -46,3 +46,10 @@ def test_history_read_scope():
     assert not may_read_history("session:development", "development", "echo")
     assert not may_read_history("owner", "development", "development")
     assert not may_read_history("manager:development", "development", None)
+
+
+def test_the_owner_may_create_a_task_and_an_unknown_principal_may_not():
+    assert in_scope("owner", "TaskCreateRequested")
+    assert in_scope("manager:development", "TaskCreateRequested")
+    assert in_scope("core:scheduler", "TaskCreateRequested")
+    assert not in_scope("stranger", "TaskCreateRequested")

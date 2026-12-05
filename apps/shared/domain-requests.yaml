@@ -1,0 +1,34 @@
+# The vocabulary of domain requests. The rule for adding an entry is in README.md.
+- name: dated_commitment_exists
+  meaning: >-
+    Something with a date is committed to. The publisher expects a handler to
+    make sure it is on the calendar, once.
+  payload:
+    title: {type: text, required: true, meaning: What the commitment is.}
+    starts_on: {type: date, required: true, meaning: The day it starts.}
+    starts_at: {type: datetime, meaning: "When it starts; absent means all day."}
+    ends_at: {type: datetime, meaning: When it ends.}
+    people:
+      type: list
+      meaning: Who it involves.
+      items:
+        person: {type: text, meaning: A person's name.}
+    place: {type: text, meaning: Where it happens.}
+    source: {type: text, meaning: "Where the publisher found it, so the handler can avoid adding it twice."}
+    notes: {type: text, meaning: Anything else a person needs to know.}
+
+- name: week_of_sessions_proposed
+  meaning: >-
+    A week of sessions is proposed. The publisher expects a handler to fit
+    them into the week, or say why it cannot.
+  payload:
+    week_starting: {type: date, required: true, meaning: The first day of the week.}
+    sessions:
+      type: list
+      required: true
+      meaning: The proposed sessions.
+      items:
+        title: {type: text, required: true, meaning: What the session is.}
+        day: {type: date, required: true, meaning: The day it is proposed for.}
+        minutes: {type: integer, required: true, meaning: How long it lasts.}
+        notes: {type: text, required: false, meaning: Anything else about the session.}

@@ -29,6 +29,7 @@ fitness/         # Workouts, goals, progress tracking
 robot/           # Core robot files: architecture, orchestrator, skills, cross-domain context
 platform/        # Core, the new platform (Python package `core`) and its client UI
 apps/            # Platform apps, one directory each (apps/development/, apps/noticeboard/ — the front door)
+                 # apps/shared/ holds what apps share: the domain-request vocabulary (README.md there)
                  # apps/development/skills/ holds Development's Skills; layout rules: README.md → Skills
 deploy/          # Installer and systemd user unit for running Core
 ```

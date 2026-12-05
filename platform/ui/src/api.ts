@@ -236,7 +236,8 @@ export interface paths {
         /** List Tasks */
         get: operations["list_tasks_api_tasks_get"];
         put?: never;
-        post?: never;
+        /** Create Task */
+        post: operations["create_task_api_tasks_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -301,7 +302,7 @@ export interface components {
         };
         /**
          * AppOut
-         * @description An installed app: the fields of an owner Note raised to it.
+         * @description An installed app: the fields of an owner Note raised to it, and its task types.
          *
          *     `front_door` marks the app that receives owner Notes not about a Project.
          */
@@ -312,6 +313,25 @@ export interface components {
             name: string;
             /** Note Fields */
             note_fields: components["schemas"]["NoteField"][];
+            /** Task Types */
+            task_types: string[];
+        };
+        /**
+         * CreateTaskIn
+         * @description The owner creates a Task with no Project, of one of `app`'s task types.
+         */
+        CreateTaskIn: {
+            /** App */
+            app: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Task Type */
+            task_type: string;
+            /** Title */
+            title: string;
         };
         /**
          * Detail
@@ -1255,6 +1275,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaskOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_task_api_tasks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTaskIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskDetailOut"];
                 };
             };
             /** @description Validation Error */

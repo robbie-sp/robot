@@ -16,6 +16,7 @@ check_types() {
 }
 
 check_tests() {
+    platform/setup
     uv run pytest -q -n auto
     uv run python -m core migrations-check
 }

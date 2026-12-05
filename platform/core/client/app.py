@@ -19,6 +19,7 @@ from core.client.schemas import (
     AbandonIn,
     AnswerNoteIn,
     AppOut,
+    CreateTaskIn,
     HealthOut,
     NoteOut,
     ProjectDetailOut,
@@ -56,6 +57,7 @@ from core.work import (
     ProjectRow,
     SessionRow,
     TaskAbandonRequested,
+    TaskCreateRequested,
     TaskNotOpen,
     TaskRow,
 )
@@ -281,8 +283,40 @@ def _project_routes(app: FastAPI, services: Services) -> None:
             return _project(db, services.apps, project_id)
 
 
+def _checked_new_task(apps: Mapping[str, InstalledApp], body: CreateTaskIn) -> str:
+    """Return the new Task's trimmed title, or raise a 400 if it cannot be made."""
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(400, "A Task needs a title")
+    installed = apps.get(body.app)
+    if installed is None:
+        raise HTTPException(400, f"{body.app} is not an installed app")
+    if body.task_type not in installed.manifest.task_types:
+        declared = list(installed.manifest.task_types)
+        detail = f"{body.app} has no task type {body.task_type!r}: {declared}"
+        raise HTTPException(400, detail)
+    return title
+
+
 def _task_routes(app: FastAPI, services: Services) -> None:
     router = services.router
+
+    @app.post("/api/tasks")
+    def create_task(body: CreateTaskIn) -> TaskDetailOut:
+        title = _checked_new_task(services.apps, body)
+        with services.transaction() as db:
+            router.submit(
+                db,
+                TaskCreateRequested(
+                    project_id=None,
+                    task_type=body.task_type,
+                    title=title,
+                    description=body.description,
+                ),
+                FactContext(principal=OWNER, app=body.app),
+            )
+            task_id = db.scalars(select(TaskRow.id).order_by(TaskRow.id.desc())).one()
+            return _task(db, services.apps, task_id)
 
     @app.get("/api/tasks")
     def list_tasks(state: str | None = None) -> list[TaskOut]:

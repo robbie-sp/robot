@@ -1,14 +1,16 @@
 # Standards and Skills foundation
 
+**Status: built.** Step Skill loading in a Session is unproven until the first Task after merge (no model session was available to test it). `publish.sh` prints URLs only for a github.com remote. The Playwright harness location `platform/ui` was never confirmed by the owner.
+
 ## Outcome
 
 The owner's pi sessions and Development's Sessions follow one written process: the Step Skills, the discipline Skills and the standards of [Development specification §7](../../context/development/specification.md). The repository describes itself lightly (`AGENTS.md`, a README), every pull request is checked automatically, and a UI change carries a visual record. Step prompts shrink to framing, which the Development app project does (Task 11 is moved there).
 
-This project lands before any other. Every later project is built by Development Steps and the owner's sessions, so building it to these standards means fewer fixes afterwards. Today (platform architecture §24):
+This project lands before any other. Every later project is built by Development Steps and the owner's sessions, so building it to these standards means fewer fixes afterwards. As it stood before the project (platform architecture §24):
 
 - Step prompts in `apps/development/development/prompts/` carry the whole procedure, and Sessions load no Skills.
 - The standards exist only as prose.
-- The repository has `CLAUDE.md`, no root README and a leftover `docs/superpowers/`.
+- The repository had `CLAUDE.md`, no root README and a leftover `docs/superpowers/`.
 - `platform/check` exists, but nothing runs it on a pull request and there is no test gate before deploy.
 
 ## Scope

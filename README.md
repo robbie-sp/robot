@@ -12,10 +12,10 @@ A personal AI steward. The code of its platform lives in `platform/` (Core, a Py
 ```sh
 uv sync
 (cd platform/ui && npm ci)
-(cd apps/development/extensions && npm ci)
+platform/setup
 ```
 
-The last of those installs the pi extensions a review Session names. A Session's profile fails without them, and so do the tests that run one.
+`platform/setup` installs the pinned pi extensions a review Session names (`apps/development/extensions`). A Session's profile fails without them, and so do the tests that run one. Development runs it in every Session's worktree before the agent starts.
 
 ## Build and run
 
@@ -41,7 +41,7 @@ To run Core as a systemd user unit, use `deploy/install.sh`.
 platform/check
 ```
 
-It runs, in order, and stops at the first failure: `ruff check`, `ruff format --check`, `pyrefly check`, `pytest` (in parallel, `-n auto`), `python -m core migrations-check`, and the UI check (`npm ci` then `npm run check` in `platform/ui`: API types, `tsc`, `vitest`, `vite build`).
+It runs, in order, and stops at the first failure: `ruff check`, `ruff format --check`, `pyrefly check`, `platform/setup` (so `platform/check tests` gets it too), `pytest` (in parallel, `-n auto`), `python -m core migrations-check`, and the UI check (`npm ci` then `npm run check` in `platform/ui`: API types, `tsc`, `vitest`, `vite build`).
 
 To debug a test, run it serially with `uv run pytest -n 0 path::test`; plain `uv run pytest` is also serial.
 
@@ -75,7 +75,7 @@ e2e/publish.sh <slug>                      # slug: [a-z0-9-]+, e.g. task-12-play
 
 ## Skills
 
-Skills live in `apps/development/skills/<name>/SKILL.md`, with any supporting files beside them. `name` must equal the directory name (lowercase letters, digits, single hyphens, at most 64 characters) and `description` is required (at most 1024 characters). Pi loads them through `.pi/settings.json`, the one file that names this dependency; it takes effect for a pi session started at the repository root (or a worktree root) once the project is trusted. Run `/reload` in a session after editing a Skill, and `platform/check` to validate the layout.
+Skills live in `apps/development/skills/<name>/SKILL.md`, with any supporting files beside them. `name` must equal the directory name (lowercase letters, digits, single hyphens, at most 64 characters) and `description` is required (at most 1024 characters). Pi loads them through `.pi/settings.json`, the one file that names this dependency; it takes effect for a pi session started at the repository root (or a worktree root) once the project is trusted (the owner's trust prompt, or `pi -a` in print mode); an untrusted project loads no Skills. Run `/reload` in a session after editing a Skill, and `platform/check` to validate the layout.
 
 ## Layout
 
@@ -84,7 +84,7 @@ Skills live in `apps/development/skills/<name>/SKILL.md`, with any supporting fi
 | [`AGENTS.md`](AGENTS.md) | Orientation for agents; routes to the documents below |
 | [`context/`](context/) | Platform and Development specifications, architecture, decisions |
 | [`platform/`](platform/) | Core and its client UI |
-| [`apps/`](apps/) | Platform apps, one directory each |
+| [`apps/`](apps/) | Platform apps, one directory each, and `apps/shared/` (what apps share) |
 | [`deploy/`](deploy/) | Installer and systemd units |
 | [`docs/`](docs/) | Roadmap, Project design documents and research notes |
 | [`robot/`](robot/) | Legacy system: architecture, orchestrator, skills |

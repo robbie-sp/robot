@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from core.broker.facts import DeliverableStageRequested, DomainRequestPublishRequested
 from core.broker.session import BrokerSession  # noqa: TC001
+from core.broker.trust import level_of, note_read, session_trust
 from core.history import FactRow
 from core.policy import may_read_history
 from core.work.projects.models import ProjectRow
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.orm import Session
 
+    from core.policy import TrustLevel
     from core.route import Request
     from core.services import Services
 
@@ -125,7 +127,16 @@ def read_history(env: ToolEnv, args: ReadHistoryArgs) -> dict[str, JsonValue]:
         for row in env.db.scalars(query)
         if may_read_history(env.session.principal, env.session.app, row.app)
     ]
+    for row in rows:
+        if row.type == "ItemArrived":
+            level = level_of(row.payload.get("trust_level"))
+            note_read(env.db, env.session, row.id, level)
     return {"facts": [_fact_json(row) for row in rows]}
+
+
+def _stamp(env: ToolEnv) -> TrustLevel:
+    """Return the Session's trust now; only the broker sets it on a Request."""
+    return session_trust(env.db, env.session.session_id)
 
 
 def _submit(env: ToolEnv, request: Request) -> bool:
@@ -161,7 +172,12 @@ def publish_domain_request(
 ) -> dict[str, JsonValue]:
     """Publish a domain request."""
     held = _submit(
-        env, DomainRequestPublishRequested(need=args.need, content=args.content)
+        env,
+        DomainRequestPublishRequested(
+            need=args.need,
+            content=args.content,
+            source_trust=_stamp(env),
+        ),
     )
     request_id = _latest(env, "DomainRequestPublishRequested")
     return (
@@ -183,6 +199,7 @@ def create_task(env: ToolEnv, args: CreateTaskArgs) -> dict[str, JsonValue]:
             task_type=args.type,
             title=args.title,
             description=args.description,
+            source_trust=_stamp(env),
         ),
     )
     request_id = _latest(env, "TaskCreateRequested")
@@ -205,7 +222,11 @@ def stage_deliverable(env: ToolEnv, args: StageDeliverableArgs) -> dict[str, Jso
     held = _submit(
         env,
         DeliverableStageRequested(
-            kind=args.kind, title=args.title, body=args.body, gate_name=args.gate
+            kind=args.kind,
+            title=args.title,
+            body=args.body,
+            gate_name=args.gate,
+            source_trust=_stamp(env),
         ),
     )
     request_id = _latest(env, "DeliverableStageRequested")

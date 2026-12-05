@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Installs what a checkout needs to run the check that `uv run` does not
+# install itself: the pinned pi extensions the Development Steps load, which
+# are gitignored. Development runs it in every Session's worktree first.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+npm ci --silent --prefix apps/development/extensions

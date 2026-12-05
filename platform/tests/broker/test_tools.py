@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from broker_support import add_item
 from sqlalchemy import select
 
 from core.broker import (
@@ -10,9 +11,10 @@ from core.broker import (
     UnknownToolError,
     dispatch,
 )
-from core.history import FactRow
+from core.history import FactContext, FactRow
 from core.policy import SCOPE
 from core.route import RequestRow
+from core.work.tasks.facts import TaskCreateRequested
 
 
 def call(env, tool, session=None, **args):
@@ -177,3 +179,108 @@ def test_unknown_tool_raises_and_is_recorded(env):
 
 def test_result_data_is_json(env):
     json.dumps(call(env, "read_history").data)
+
+
+def lowered(env):
+    return env.facts("SessionTrustLowered")
+
+
+def test_read_history_of_unknown_item_lowers_the_session(env):
+    item = add_item(env, "unknown")
+    call(env, "read_history", types=["ItemArrived"])
+    (fact,) = lowered(env)
+    assert (fact.level, fact.item_id) == ("unknown", item)
+
+
+def test_read_history_of_internal_item_leaves_internal(env):
+    add_item(env, "internal")
+    call(env, "read_history", types=["ItemArrived"])
+    assert not lowered(env)
+
+
+def test_read_history_filtered_item_does_not_lower(env):
+    add_item(env, "unknown", app="other")
+    call(env, "read_history", types=["ItemArrived"])
+    assert not lowered(env)
+
+
+@pytest.mark.parametrize("bad", [None, "bogus"])
+def test_unreadable_level_counts_as_unknown(env, bad):
+    add_item(env, bad)
+    call(env, "read_history", types=["ItemArrived"])
+    (fact,) = lowered(env)
+    assert fact.level == "unknown"
+
+
+def test_read_history_of_other_facts_changes_nothing(env):
+    call(env, "read_history")
+    assert not lowered(env)
+
+
+def _make_all(env):
+    call(env, "create_task", type="build", title="T")
+    call(env, "publish_domain_request", need="n")
+    call(env, "stage_deliverable", kind="pr", title="T", body="b", gate="merge_pr")
+
+
+def _stamps(env):
+    return [
+        row.payload["source_trust"]
+        for row in env.session_rows(
+            "TaskCreateRequested",
+            "DomainRequestPublishRequested",
+            "DeliverableStageRequested",
+        )
+    ]
+
+
+def test_tools_stamp_internal_before_any_read(env):
+    _make_all(env)
+    assert _stamps(env) == ["internal"] * 3
+
+
+def test_tools_stamp_the_level_after_reading_unknown(env):
+    add_item(env, "unknown")
+    call(env, "read_history", types=["ItemArrived"])
+    _make_all(env)
+    assert _stamps(env) == ["unknown"] * 3
+
+
+def test_held_request_keeps_its_stamp_when_approved(env):
+    add_item(env, "trusted")
+    call(env, "read_history", types=["ItemArrived"])
+    result = call(
+        env, "stage_deliverable", kind="pr", title="T", body="b", gate="merge_pr"
+    )
+    assert result.data["held"] is True
+    (row,) = env.session_rows("DeliverableStageRequested")
+    assert row.payload["source_trust"] == "trusted"
+    with env.services.transaction() as db:
+        env.services.router.approve(db, result.data["request_id"])
+    (row,) = env.session_rows("DeliverableStageRequested")
+    assert row.payload["source_trust"] == "trusted"
+
+
+def test_a_session_cannot_set_source_trust(env):
+    for tool, args in (
+        ("create_task", {"type": "build", "title": "x"}),
+        ("publish_domain_request", {"need": "n"}),
+        ("stage_deliverable", {"kind": "k", "title": "t", "body": "b", "gate": "g"}),
+    ):
+        result = call(env, tool, source_trust="internal", **args)
+        assert result.is_error
+        assert "source_trust" in result.data["error"]
+
+
+def test_a_request_from_the_owner_is_stamped_none(env):
+    with env.services.transaction() as db:
+        env.services.router.submit(
+            db,
+            TaskCreateRequested(
+                project_id=None, task_type="build", title="t", description=""
+            ),
+            FactContext(principal="owner", app="development"),
+        )
+    row = env.rows("TaskCreateRequested")[-1]
+    assert row.principal == "owner"
+    assert row.payload["source_trust"] is None

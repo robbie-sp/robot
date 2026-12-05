@@ -699,3 +699,10 @@ flowchart LR
 4. **Report.** Add an "As built" note to this section with the checklist result and the confirmation, and finish. If the owner reports a regression, restore the package entry and record which skill lacked a copy.
 
 **Testing.** The checklist table is the check of coverage; the fresh-session listing and `platform/check` are the check that nothing was lost. No code changes, so no new automated test.
+
+### As built
+
+- Checklist re-run at execute time: all eight kept names (`test-first`, `debugging`, `verification`, `giving-review`, `validate`, `receiving-review`, `plan-writing`, `project-design` with `design-writing` and `visual-design`, `skill-writing`) exist in `apps/development/skills/` with a `SKILL.md`. The seven dropped skills' reasons still hold.
+- The owner removed `git:github.com/obra/superpowers` from pi settings and reported that a fresh pi session lists no superpowers skills. The upstream clone is gone, so its skill list could not be re-listed for new upstream names.
+- No repository file changed except this note.
+

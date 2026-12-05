@@ -1,1 +1,10 @@
-{ "skills": ["../apps/development/skills"] }
+{
+  "skills": [
+    "../apps/development/skills"
+  ],
+  "subagents": {
+    "agentScanDirs": [
+      "../apps/development/agents"
+    ]
+  }
+}

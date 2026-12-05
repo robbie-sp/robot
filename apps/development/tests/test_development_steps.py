@@ -1,6 +1,8 @@
 # Named `test_development_steps.py`, not `test_steps.py`: test directories have no
 # `__init__.py`, so `platform/tests/work/test_steps.py` would share the basename
 # and pytest would fail collection with "import file mismatch".
+from pathlib import Path
+
 import pytest
 from manager_support import DEFAULT_TEXT
 from pydantic import ValidationError
@@ -8,6 +10,8 @@ from pydantic import ValidationError
 from core.tools.github import GitHubError
 from core.work import StepRow, TaskRow
 from core.work.sessions.app import OutcomeInvalid, WorkdirFailed
+from core.work.sessions.harness.profile import ExtensionNotFound, check_extensions
+from development import steps
 from development.context import design_doc_path
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
@@ -335,3 +339,23 @@ def test_prepare_workdir_github_error_is_workdir_failed(dev, monkeypatch):
     monkeypatch.setattr(dev.services.github, "ensure_worktree", fail)
     with pytest.raises(WorkdirFailed, match="clone exploded"):
         sessions_of(dev).prepare_workdir(dev.services, step.id)
+
+
+def test_step_extensions_resolve_from_the_package_not_the_worktree(monkeypatch):
+    monkeypatch.setitem(steps.STEP_EXTENSIONS, "validate", ["pi-subagents"])
+
+    paths = steps.step_extensions("validate")
+
+    assert paths == [steps.EXTENSIONS_DIR / "pi-subagents"]
+    assert paths[0].is_relative_to(Path(steps.__file__).resolve().parents[1])
+    assert steps.step_extensions("execute") == []
+
+
+def test_a_missing_node_modules_is_a_clear_profile_error(monkeypatch):
+    monkeypatch.setattr(
+        steps, "EXTENSIONS_DIR", Path("/nonexistent/extensions/node_modules")
+    )
+    monkeypatch.setitem(steps.STEP_EXTENSIONS, "validate", ["pi-subagents"])
+
+    with pytest.raises(ExtensionNotFound, match="'pi-subagents' not found at"):
+        check_extensions(steps.step_extensions("validate"))

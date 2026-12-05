@@ -9,6 +9,93 @@ if TYPE_CHECKING:
     from core.work import StepRow
 
 
+type Lens = Literal[
+    "intent", "correctness", "tests", "security", "architecture", "quality", "documents"
+]
+# A string that says nothing is the same as a missing one, and a Finding that
+# says nothing is what the review is meant to stop producing.
+type Said = Annotated[str, Field(min_length=1)]
+
+
+class Finding(BaseModel):
+    """One must-fix problem a review found, with what in the code shows it.
+
+    `id` is `<task>:<round>:<n>`, so a later round can name an earlier
+    finding. `line` is absent only for a whole-file or a missing-file finding.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: Said
+    lens: Lens
+    path: Said
+    line: int | None = None
+    problem: Said
+    evidence: Said
+    fix: Said
+
+    def as_line(self) -> str:
+        """Render the finding as one line, for a Note or a ledger entry."""
+        where = self.path if self.line is None else f"{self.path}:{self.line}"
+        return f"{self.lens} · {where} — {self.problem}"
+
+
+class Dropped(BaseModel):
+    """A candidate the coordinator refuted, and why; a later round reads it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    lens: Lens
+    path: Said
+    claim: Said
+    reason: Said
+
+
+class ReviewReport(BaseModel):
+    """What a review ran, read and looked through, and what it did not."""
+
+    model_config = ConfigDict(frozen=True)
+
+    ran: list[str] = Field(default_factory=list)
+    read: list[str] = Field(default_factory=list)
+    lenses: list[Lens] = Field(default_factory=list)
+    not_checked: list[str] = Field(default_factory=list)
+    risk: Said
+
+
+class Flag(BaseModel):
+    """A finding beyond the Step's scope, as `judgement` writes one.
+
+    `steer` marks the ones the owner is asked about at once, in a Steer Note,
+    rather than at the merge gate.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    what: Said
+    why: Said
+    suggestion: Said
+    steer: bool = False
+
+
+class Answer(BaseModel):
+    """How a Step answered one finding or comment in its input.
+
+    `to` is a `Finding` id, or `comment:<item id>` for a pull request comment.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    to: Said
+    disposition: Literal["fixed", "already_true", "rejected", "flagged"]
+    evidence: Said
+
+
+def comment_ref(item_id: str) -> str:
+    """Return the `Answer.to` that names the comment item `item_id`."""
+    return f"comment:{item_id}"
+
+
 def _require(outcome: BaseOutcome, **fields: object) -> None:
     """Raise unless every named field of a done `outcome` is set."""
     if outcome.status != "done":
@@ -85,13 +172,15 @@ class TaskPlanOutcome(BaseOutcome):
 
 
 class ExecuteOutcome(BaseOutcome):
-    """An execute Step's outcome: the open PR.
+    """An execute Step's outcome: the open PR, and an answer per input item.
 
     `pr_url` is not the agent's to write: `parse_outcome` sets it from GitHub.
     """
 
     pr_number: int | None = None
     pr_url: str | None = None
+    answers: list[Answer] = Field(default_factory=list)
+    flags: list[Flag] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _done_fields(self) -> Self:
@@ -100,14 +189,23 @@ class ExecuteOutcome(BaseOutcome):
 
 
 class ValidateOutcome(BaseOutcome):
-    """A validate Step's outcome: the verdict and its must-fix findings."""
+    """A validate Step's outcome: the verdict, what it found, and its report.
+
+    `findings` must be fixed before merge; `deferred` waits for the Project
+    review; `dropped` records what was refuted, so a later round does not
+    raise it again.
+    """
 
     verdict: Literal["pass", "fail"] | None = None
-    findings: list[str] = Field(default_factory=list)
+    findings: list[Finding] = Field(default_factory=list)
+    deferred: list[Finding] = Field(default_factory=list)
+    dropped: list[Dropped] = Field(default_factory=list)
+    flags: list[Flag] = Field(default_factory=list)
+    report: ReviewReport | None = None
 
     @model_validator(mode="after")
     def _done_fields(self) -> Self:
-        _require(self, verdict=self.verdict)
+        _require(self, verdict=self.verdict, report=self.report)
         return self
 
 

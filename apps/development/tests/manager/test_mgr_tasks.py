@@ -2,6 +2,7 @@ from manager_support import (
     REPO,
     create_ops,
     execute_done,
+    finding,
     needs_input,
     plan_done,
     task_plan_done,
@@ -115,7 +116,7 @@ def test_validate_fail_reruns_execute(dev):
 
     step = dev.latest_step(task_id)
     assert (step.kind, step.state) == ("execute", "pending")
-    assert StepInput.from_json(step.input) == StepInput(findings=["No tests"])
+    assert StepInput.from_json(step.input) == StepInput(findings=[finding("No tests")])
 
 
 def test_validate_pass_requests_merge(dev):
@@ -166,7 +167,7 @@ def test_rounds_exhausted_requests_merge_with_findings(dev):
     assert dev.latest_step(task_id).kind == "validate"
     _, request, request_row = dev.last_request("PrMergeRequested")
     assert isinstance(request, PrMergeRequested)
-    assert request.findings == ["Still F"]
+    assert request.findings == [finding("Still F").as_line()]
     assert request_row.state == "held"
     assert "Still F" in dev.open_note(kind="review", task_id=task_id).body_md
 
@@ -698,7 +699,9 @@ def test_owner_direction_survives_a_failed_round(dev):
     _finish_execute(dev, t)
     dev.finish_step(dev.latest_step(t.id).id, validate_done("fail", ["Missing test"]))
     dev.drive()
-    assert StepInput.from_json(dev.latest_step(t.id).input).findings == ["Missing test"]
+    assert StepInput.from_json(dev.latest_step(t.id).input).findings == [
+        finding("Missing test")
+    ]
 
     _finish_execute(dev, t)
 

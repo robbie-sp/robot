@@ -4,7 +4,7 @@
 from pathlib import Path
 
 import pytest
-from manager_support import DEFAULT_TEXT
+from manager_support import DEFAULT_TEXT, REPO, finding, report, validate_done
 from pydantic import ValidationError
 
 from core.tools.github import GitHubError
@@ -62,12 +62,12 @@ def test_step_input_round_trip_with_comments_qa_and_findings():
     inp = StepInput(
         feedback="f",
         comments=[CommentRef(**COMMENT), CommentRef(**COMMENT, path="a.py", line=4)],
-        findings=["one", "two"],
+        findings=[finding("one"), finding("two", finding_id="t:r1:2")],
         qa=[QA(question="q", answer="a")],
         owner_asked=True,
     )
     data = inp.to_json()
-    assert data["findings"] == ["one", "two"]
+    assert [f.problem for f in StepInput.from_json(data).findings] == ["one", "two"]
     assert StepInput.from_json(data) == inp
 
 
@@ -226,7 +226,9 @@ def test_parse_outcome_for_a_validate_step(dev):
     task_id, _ = dev.task_validating()
     step = dev.latest_step(task_id)
     with dev.tx() as db:
-        parsed = sessions_of(dev).parse_outcome(db, step, done(verdict="pass"))
+        parsed = sessions_of(dev).parse_outcome(
+            db, step, done(verdict="pass", report=report().model_dump())
+        )
         assert type(parsed) is ValidateOutcome
 
 
@@ -359,3 +361,91 @@ def test_a_missing_node_modules_is_a_clear_profile_error(monkeypatch):
 
     with pytest.raises(ExtensionNotFound, match="'pi-subagents' not found at"):
         check_extensions(steps.step_extensions("validate"))
+
+
+def execute_after_failed_validate(dev, findings):
+    """The execute Step the Manager starts with a failed validate's findings."""
+    task_id, number = dev.task_validating()
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", findings))
+    dev.drive()
+    return dev.latest_step(task_id), number
+
+
+def test_a_failed_validate_hands_its_findings_to_execute_intact(dev):
+    raised = finding("No test")
+    step, _number = execute_after_failed_validate(dev, [raised])
+
+    assert StepInput.from_json(step.input).findings == [raised]
+
+
+def test_a_done_execute_must_answer_every_input_finding(dev):
+    step, number = execute_after_failed_validate(dev, [finding("No test")])
+
+    with dev.tx() as db:
+        with pytest.raises(OutcomeInvalid, match="leaves t:r1:1 unanswered"):
+            sessions_of(dev).parse_outcome(db, step, done(pr_number=number))
+        parsed = sessions_of(dev).parse_outcome(
+            db,
+            step,
+            done(
+                pr_number=number,
+                answers=[
+                    {"to": "t:r1:1", "disposition": "fixed", "evidence": "4e1c2a0"}
+                ],
+            ),
+        )
+    assert isinstance(parsed, ExecuteOutcome)
+    assert [a.disposition for a in parsed.answers] == ["fixed"]
+
+
+def test_a_done_execute_must_answer_every_input_comment(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(REPO, t.pr_number, "robbie-sp", "rename this")
+    dev.answer(
+        dev.open_note(kind="review", task_id=t.id).id, "request_changes", "please"
+    )
+    dev.drive()
+    step = dev.latest_step(t.id)
+    (comment,) = StepInput.from_json(step.input).comments
+
+    with (
+        dev.tx() as db,
+        pytest.raises(
+            OutcomeInvalid, match=f"leaves comment:{comment.item_id} unanswered"
+        ),
+    ):
+        sessions_of(dev).parse_outcome(db, step, done(pr_number=t.pr_number))
+
+
+def test_an_execute_may_not_answer_what_it_was_not_asked(dev):
+    step, number = execute_after_failed_validate(dev, [finding("No test")])
+
+    with (
+        dev.tx() as db,
+        pytest.raises(
+            OutcomeInvalid, match="t:r9:9 is not an item of this Step's input"
+        ),
+    ):
+        sessions_of(dev).parse_outcome(
+            db,
+            step,
+            done(
+                pr_number=number,
+                answers=[
+                    {"to": "t:r1:1", "disposition": "fixed", "evidence": "x"},
+                    {"to": "t:r9:9", "disposition": "fixed", "evidence": "x"},
+                ],
+            ),
+        )
+
+
+def test_an_execute_that_is_not_done_need_not_answer_anything(dev):
+    step, _number = execute_after_failed_validate(dev, [finding("No test")])
+
+    with dev.tx() as db:
+        parsed = sessions_of(dev).parse_outcome(
+            db,
+            step,
+            {"status": "needs_input", "summary": "s", "question": "which?"},
+        )
+    assert parsed.status == "needs_input"

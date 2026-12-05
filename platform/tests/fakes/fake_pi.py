@@ -13,8 +13,9 @@ An entry: `{"behaviour": "normal"|"crash"|"hang"|"no_outcome"|"bad_json"|
 "comment": str|null, "outcome": {...}, "emit": [raw lines],
 "grandchild_pid_file": path}`. `grandchild_pid_file` makes the fake leave a
 `sleep 300` behind that inherits its stdout, and write the sleep's pid there.
-In the outcome, the value `"$PR"` becomes the branch's PR number and `"$SHA"`
-the HEAD commit.
+In the outcome, the value `"$PR"` becomes the branch's PR number, `"$SHA"` the
+HEAD commit, and `"$ANSWERS"` an answer per finding and comment the prompt
+lists, which a done execute outcome must carry.
 An emitted dialog `extension_ui_request` must be answered by exactly
 `{"type": "extension_ui_response", "id": <its id>, "cancelled": true}`, or the
 fake exits with code 3 without settling. `handled` answers the prompt with
@@ -24,6 +25,7 @@ disposition `handled` and starts no run.
 import fcntl
 import json
 import os
+import re
 import subprocess
 import sys
 from contextlib import contextmanager
@@ -117,16 +119,47 @@ def act(entry, key):
         run("gh", "pr", "comment", str(branch_pr()), "--body", entry["comment"])
 
 
-def resolve(value):
-    """Replace the `$PR` and `$SHA` placeholders anywhere in an outcome."""
+ITEM = re.compile(r"\s+- \[([^\]]+)\]")
+
+
+def answers(message):
+    """An answer per finding and comment the prompt's Input section lists.
+
+    The ids of comment items are database ids, so a scenario cannot name them;
+    reading them off the prompt is what a real Session does too.
+    """
+    prefix = None
+    found = []
+    for line in message.splitlines():
+        if line.startswith("- findings:"):
+            prefix = ""
+        elif line.startswith("- comments:"):
+            prefix = "comment:"
+        elif line.startswith("- "):
+            prefix = None
+        elif prefix is not None and (item := ITEM.match(line)):
+            found.append(
+                {
+                    "to": prefix + item.group(1),
+                    "disposition": "fixed",
+                    "evidence": "see the commit",
+                }
+            )
+    return found
+
+
+def resolve(value, message):
+    """Replace the `$PR`, `$SHA` and `$ANSWERS` placeholders in an outcome."""
     if value == "$PR":
         return branch_pr()
     if value == "$SHA":
         return run("git", "rev-parse", "HEAD")
+    if value == "$ANSWERS":
+        return answers(message)
     if isinstance(value, dict):
-        return {k: resolve(v) for k, v in value.items()}
+        return {k: resolve(v, message) for k, v in value.items()}
     if isinstance(value, list):
-        return [resolve(v) for v in value]
+        return [resolve(v, message) for v in value]
     return value
 
 
@@ -173,7 +206,7 @@ def prompt(command):
     act(entry, key)
     outcome_path = Path(os.environ["ROBOT_OUTCOME_PATH"])
     if behaviour == "normal":
-        outcome = resolve(entry.get("outcome", DEFAULT_OUTCOME))
+        outcome = resolve(entry.get("outcome", DEFAULT_OUTCOME), command["message"])
         outcome_path.write_text(json.dumps(outcome))
     elif behaviour == "bad_json":
         outcome_path.write_text("{not json")

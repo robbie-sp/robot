@@ -24,7 +24,9 @@ from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
     DevPlanChange,
     ExecuteOutcome,
+    Finding,
     ProjectPlanOutcome,
+    ReviewReport,
     TaskPlanOutcome,
     ValidateOutcome,
 )
@@ -57,13 +59,32 @@ def task_plan_done(sha="abc123", section="## One\n\n### Plan\nDo it."):
     )
 
 
-def execute_done(pr_number):
+def execute_done(pr_number, answers=()):
     return ExecuteOutcome(
         status="done",
         summary="Executed",
         pr_number=pr_number,
         pr_url=f"https://github.com/{REPO}/pull/{pr_number}",
+        answers=list(answers),
     )
+
+
+def finding(problem="Missing test", *, finding_id="t:r1:1", path="a.py", line=3):
+    """A tests-lens Finding with every required field, for a test that needs one."""
+    return Finding(
+        id=finding_id,
+        lens="tests",
+        path=path,
+        line=line,
+        problem=problem,
+        evidence=f"{path}:{line} asserts nothing",
+        fix="Assert the behaviour",
+    )
+
+
+def report(risk="Low. Reversible by revert.", **fields):
+    """A ReviewReport with every required field, for a test that needs one."""
+    return ReviewReport(risk=risk, **fields)
 
 
 def validate_done(verdict, findings=()):
@@ -71,7 +92,8 @@ def validate_done(verdict, findings=()):
         status="done",
         summary=f"Validated: {verdict}",
         verdict=verdict,
-        findings=list(findings),
+        findings=[finding(f) if isinstance(f, str) else f for f in findings],
+        report=report(),
     )
 
 

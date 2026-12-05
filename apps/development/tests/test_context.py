@@ -1,6 +1,7 @@
 import re
 from pathlib import Path
 
+from manager_support import REPO, finding, report, validate_done
 from sqlalchemy import select
 from work_support import add_tasks, closing_id, create_project, start_step
 
@@ -14,9 +15,15 @@ from core.work import (
     StepRow,
     TaskRow,
 )
-from development.context import render_context
+from development.context import LEDGER_KINDS, render_context
 from development.manager import notes
 from development.models import DevProjectRow, DevTaskRow
+from development.outcomes import (
+    Answer,
+    Dropped,
+    ExecuteOutcome,
+    ValidateOutcome,
+)
 from development.steps import CommentRef, DevelopmentSessions, StepInput
 
 OUTCOME_PATH = Path("/tmp/outcome.json")  # noqa: S108
@@ -100,7 +107,7 @@ def test_context_renders_every_input_field(engine, router):
                 line=3,
             )
         ],
-        findings=["missing test"],
+        findings=[finding("missing test")],
         owner_text="steer me",
         qa=[{"question": "which db?", "answer": "sqlite"}],
         merge_error="conflict",
@@ -199,6 +206,38 @@ def test_outcome_contract_depends_on_kind(engine, router):
     contract = section(text, "Outcome contract")
     assert "verdict" in contract
     assert "plan_change" not in contract
+
+
+def test_validate_contract_renders_every_review_shape(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router, "validate")
+        text = render(db, step_id, StepInput())
+    contract = section(text, "Outcome contract")
+    for shape in ("findings", "deferred", "dropped", "flags", "report"):
+        assert shape in contract, shape
+    # The Finding shape is named once and explained under the outcome.
+    assert contract.count("FINDING is:") == 1
+    for field in ("evidence", "fix", "problem", '"line": 12'):
+        assert field in contract, field
+    assert '"steer": false' in contract
+    assert "not_checked" in contract
+
+
+def test_an_execute_contract_names_no_finding_shape(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router, "execute")
+        text = render(db, step_id, StepInput())
+    assert "FINDING is:" not in section(text, "Outcome contract")
+
+
+def test_an_input_finding_renders_with_its_evidence_and_fix(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router, "execute")
+        text = render(db, step_id, StepInput(findings=[finding("No test")]))
+    rendered = section(text, "Input")
+    assert "[t:r1:1] tests · a.py:3 — No test" in rendered
+    assert "evidence: a.py:3 asserts nothing" in rendered
+    assert "fix: Assert the behaviour" in rendered
 
 
 def prompt_names(db, step_id):
@@ -363,3 +402,78 @@ def test_revised_title_and_goal_reach_context_and_plan_note(engine, router):
         note = notes.project_plan_note(project, [], 1, change)
     assert section(text, "Project goal").strip() == "A fresh goal"
     assert note.title == "Plan for Renamed"
+
+
+def ledger_of(dev, task_id):
+    """The context the Task's latest Step carries, ledger and all."""
+    sessions = dev.services.apps["development"].runtime.sessions
+    with dev.tx() as db:
+        step = db.get_one(StepRow, dev.latest_step(task_id).id)
+        return sessions.spec(db, step, WORKDIR, OUTCOME_PATH).prompt
+
+
+def test_a_task_with_no_earlier_round_renders_no_ledger(dev):
+    task_id, _number = dev.task_validating()
+
+    assert "## Review ledger" not in ledger_of(dev, task_id)
+
+
+def test_two_rounds_render_in_order_joined_by_finding_id(dev):
+    task_id, number = dev.task_validating()
+    first = finding("No test", finding_id="t:r1:1")
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", [first]))
+    dev.drive()
+    execute_step = dev.latest_step(task_id)
+    dev.finish_step(
+        execute_step.id,
+        ExecuteOutcome(
+            status="done",
+            summary="Fixed it",
+            pr_number=number,
+            pr_url=f"https://github.com/{REPO}/pull/{number}",
+            answers=[
+                Answer(to="t:r1:1", disposition="fixed", evidence="4e1c2a0"),
+            ],
+        ),
+    )
+    dev.drive()
+    second = finding("Still thin", finding_id="t:r2:1")
+    dev.finish_step(
+        dev.latest_step(task_id).id,
+        ValidateOutcome(
+            status="done",
+            summary="Round 2",
+            verdict="fail",
+            findings=[second],
+            deferred=[finding("A near-duplicate helper", finding_id="t:r2:2")],
+            dropped=[
+                Dropped(
+                    lens="correctness",
+                    path="a.py",
+                    claim="off by one",
+                    reason="the loop is exclusive",
+                )
+            ],
+            report=report(),
+        ),
+    )
+    dev.drive()
+
+    ledger = section(ledger_of(dev, task_id), "Review ledger")
+    assert ledger.index("[t:r1:1]") < ledger.index("[t:r2:1]")
+    # Round 1's finding carries the answer execute gave it.
+    assert "answered fixed: 4e1c2a0" in ledger
+    assert "evidence: a.py:3 asserts nothing" in ledger
+    assert "- deferred: [t:r2:2] tests · a.py:3 — A near-duplicate helper" in ledger
+    assert (
+        "- dropped: correctness · a.py claimed 'off by one' — "
+        "refuted: the loop is exclusive"
+    ) in ledger
+
+
+def test_only_a_reviewing_step_carries_the_ledger(engine, router):
+    assert set(LEDGER_KINDS) == {"validate", "execute", "review"}
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router, "plan")
+        text = render(db, step_id, StepInput())
+    assert "## Review ledger" not in text

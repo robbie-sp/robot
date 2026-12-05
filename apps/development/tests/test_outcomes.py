@@ -1,6 +1,7 @@
 import pytest
 from github_support import open_pr
-from manager_support import REPO
+from manager_support import REPO, finding, report
+from pydantic import ValidationError
 from work_support import add_tasks, create_project, start_step
 
 from core.db import transaction
@@ -18,10 +19,15 @@ from core.work import (
 from core.work.sessions.app import OutcomeInvalid
 from development.models import DevTaskRow
 from development.outcomes import (
+    Answer,
     DevCreateOp,
     DevPlanChange,
+    Dropped,
     ExecuteOutcome,
+    Finding,
+    Flag,
     ProjectPlanOutcome,
+    ReviewReport,
     TaskPlanOutcome,
     ValidateOutcome,
     outcome_model,
@@ -56,11 +62,20 @@ def test_execute_needs_input_does_not_require_pr_number():
     assert outcome.question == "which?"
 
 
-def test_validate_done_requires_verdict():
+def test_validate_done_requires_verdict_and_report():
     with pytest.raises(ValueError, match="verdict"):
-        ValidateOutcome.model_validate(done())
-    outcome = ValidateOutcome.model_validate(done(verdict="fail", findings=["x"]))
-    assert (outcome.verdict, outcome.findings) == ("fail", ["x"])
+        ValidateOutcome.model_validate(done(report=report().model_dump()))
+    with pytest.raises(ValueError, match="report"):
+        ValidateOutcome.model_validate(done(verdict="pass"))
+    outcome = ValidateOutcome.model_validate(
+        done(
+            verdict="fail",
+            findings=[finding("No test").model_dump()],
+            report=report().model_dump(),
+        )
+    )
+    assert outcome.verdict == "fail"
+    assert [f.problem for f in outcome.findings] == ["No test"]
 
 
 def test_task_plan_done_requires_commit_sha_and_section():
@@ -225,3 +240,107 @@ def test_step_input_json_round_trip():
     )
     assert StepInput.from_json(inp.to_json()) == inp
     assert StepInput.from_json({}) == StepInput()
+
+
+FINDING_JSON = {
+    "id": "487:r1:1",
+    "lens": "tests",
+    "path": "tests/test_context.py",
+    "line": 88,
+    "problem": "Asserts the key exists, not its content.",
+    "evidence": "tests/test_context.py:88 asserts `'Input' in text` only.",
+    "fix": "Assert the rendered finding.",
+}
+
+
+def test_a_finding_needs_a_location_a_problem_evidence_and_a_fix():
+    assert Finding.model_validate(FINDING_JSON).line == 88
+    for required in ("id", "lens", "path", "problem", "evidence", "fix"):
+        with pytest.raises(ValidationError, match=required):
+            Finding.model_validate(
+                {k: v for k, v in FINDING_JSON.items() if k != required}
+            )
+
+
+def test_a_finding_whose_evidence_says_nothing_is_invalid():
+    """An empty string is no evidence, and evidence is what precision rests on."""
+    for empty in ("evidence", "problem", "fix", "path", "id"):
+        with pytest.raises(ValidationError, match=empty):
+            Finding.model_validate(FINDING_JSON | {empty: ""})
+
+
+def test_a_finding_of_an_unknown_lens_is_invalid():
+    with pytest.raises(ValidationError, match="lens"):
+        Finding.model_validate(FINDING_JSON | {"lens": "vibes"})
+
+
+def test_a_whole_file_finding_may_have_no_line():
+    without = {k: v for k, v in FINDING_JSON.items() if k != "line"}
+    assert Finding.model_validate(without).line is None
+
+
+def test_a_finding_renders_as_one_line_with_or_without_a_line():
+    assert Finding.model_validate(FINDING_JSON).as_line() == (
+        "tests · tests/test_context.py:88 — Asserts the key exists, not its content."
+    )
+    whole_file = Finding.model_validate(FINDING_JSON | {"line": None})
+    assert whole_file.as_line() == (
+        "tests · tests/test_context.py — Asserts the key exists, not its content."
+    )
+
+
+def test_a_dropped_candidate_needs_its_reason():
+    claim = {"lens": "correctness", "path": "a.py", "claim": "off by one"}
+    with pytest.raises(ValidationError, match="reason"):
+        Dropped.model_validate(claim)
+    assert Dropped.model_validate(claim | {"reason": "the loop is exclusive"}).reason
+
+
+def test_a_report_needs_its_risk_and_defaults_the_rest_to_empty():
+    with pytest.raises(ValidationError, match="risk"):
+        ReviewReport.model_validate({})
+    built = ReviewReport.model_validate({"risk": "Low."})
+    assert (built.ran, built.read, built.lenses, built.not_checked) == ([], [], [], [])
+
+
+def test_a_flag_is_not_a_steer_unless_it_says_so():
+    flag = {"what": "w", "why": "y", "suggestion": "s"}
+    assert Flag.model_validate(flag).steer is False
+    assert Flag.model_validate(flag | {"steer": True}).steer is True
+    with pytest.raises(ValidationError, match="why"):
+        Flag.model_validate({"what": "w", "suggestion": "s"})
+
+
+def test_an_answer_needs_a_target_a_disposition_and_evidence():
+    answer = {"to": "487:r1:1", "disposition": "fixed", "evidence": "4e1c2a0"}
+    assert Answer.model_validate(answer).to == "487:r1:1"
+    with pytest.raises(ValidationError, match="disposition"):
+        Answer.model_validate(answer | {"disposition": "ignored"})
+    with pytest.raises(ValidationError, match="evidence"):
+        Answer.model_validate(answer | {"evidence": ""})
+
+
+def test_validate_keeps_findings_deferred_dropped_and_flags_apart():
+    outcome = ValidateOutcome.model_validate(
+        done(
+            verdict="fail",
+            findings=[FINDING_JSON],
+            deferred=[FINDING_JSON | {"id": "487:r1:2", "lens": "quality"}],
+            dropped=[
+                {
+                    "lens": "correctness",
+                    "path": "a.py",
+                    "claim": "off by one",
+                    "reason": "the loop is exclusive",
+                }
+            ],
+            flags=[{"what": "w", "why": "y", "suggestion": "s", "steer": True}],
+            report=report(ran=["check: exit 0"]).model_dump(),
+        )
+    )
+    assert [f.lens for f in outcome.findings] == ["tests"]
+    assert [f.lens for f in outcome.deferred] == ["quality"]
+    assert [d.reason for d in outcome.dropped] == ["the loop is exclusive"]
+    assert [f.steer for f in outcome.flags] == [True]
+    assert outcome.report is not None
+    assert outcome.report.ran == ["check: exit 0"]

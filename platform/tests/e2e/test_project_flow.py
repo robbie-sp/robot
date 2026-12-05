@@ -46,7 +46,8 @@ SCENARIO = {
     ],
     "validate": [
         validate("fail", ["src/one.py has no test"]),
-        validate("pass", ["nit: ONE could be named more clearly"]),
+        # A pass raises no finding: an observation beyond must-fix is deferred.
+        validate("pass", deferred=["ONE could be named more clearly"]),
         validate("pass"),
         validate("pass"),
         validate("pass"),
@@ -97,7 +98,7 @@ async def test_full_project(start_core):
             (await cut.open_note(title_contains="Task plan: Task one")).id, "approve"
         )
         pr_note = await cut.open_note(title_contains="ready: Task one")
-        assert "nit: ONE could be named more clearly" in pr_note.body_md
+        assert "**Validation findings**\n\nNone." in pr_note.body_md
         assert [s.kind for s in await cut.read(task_steps, "Task one")] == [
             "plan",
             "execute",

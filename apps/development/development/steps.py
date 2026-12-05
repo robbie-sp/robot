@@ -20,7 +20,13 @@ from core.work.sessions.app import (
 )
 from development.context import design_doc_path, render_context
 from development.models import DevProjectRow, DevTaskRow, project_id_of
-from development.outcomes import ExecuteOutcome, ProjectPlanOutcome, outcome_model
+from development.outcomes import (
+    ExecuteOutcome,
+    Finding,
+    ProjectPlanOutcome,
+    comment_ref,
+    outcome_model,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -74,7 +80,7 @@ class StepInput(BaseModel):
 
     feedback: str | None = None
     comments: list[CommentRef] = []
-    findings: list[str] = []
+    findings: list[Finding] = []
     owner_text: str | None = None
     qa: list[QA] = []
     merge_error: str | None = None
@@ -90,6 +96,37 @@ class StepInput(BaseModel):
     def from_json(cls, data: dict[str, JsonValue]) -> Self:
         """Return the input stored on a Step."""
         return cls.model_validate(data)
+
+
+def earlier_steps(db: Session, step: StepRow) -> list[StepRow]:
+    """Return the Steps of `step`'s Task before it, in Step order."""
+    if step.task_id is None:
+        return []
+    return list(
+        db.scalars(
+            select(StepRow)
+            .where(StepRow.task_id == step.task_id, StepRow.id < step.id)
+            .order_by(StepRow.id)
+        )
+    )
+
+
+def _check_answers(outcome: ExecuteOutcome, inp: StepInput) -> None:
+    """Raise `OutcomeInvalid` unless the outcome answers its input, and only it.
+
+    An unanswered finding or comment is a finding the Step skipped, and an
+    answer to nothing is an answer the owner cannot check.
+    """
+    asked = {finding.id for finding in inp.findings} | {
+        comment_ref(comment.item_id) for comment in inp.comments
+    }
+    answered = {answer.to for answer in outcome.answers}
+    for item in sorted(asked - answered):
+        msg = f"a done execute outcome leaves {item} unanswered"
+        raise OutcomeInvalid(msg)
+    for item in sorted(answered - asked):
+        msg = f"{item} is not an item of this Step's input"
+        raise OutcomeInvalid(msg)
 
 
 def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
@@ -174,6 +211,7 @@ class DevelopmentSessions:
             step,
             StepInput.from_json(step.input),
             design_doc,
+            earlier_steps(db, step),
         )
         return SessionSpec(
             prompt=prompt,
@@ -210,12 +248,11 @@ class DevelopmentSessions:
             )
             if errors:
                 raise OutcomeInvalid("; ".join(errors))
-        if (
-            isinstance(outcome, ExecuteOutcome)
-            and outcome.status != "failed"
-            and outcome.pr_number is not None
-        ):
-            outcome.pr_url = self._open_pr_url(db, step, outcome.pr_number)
+        if isinstance(outcome, ExecuteOutcome):
+            if outcome.status == "done":
+                _check_answers(outcome, StepInput.from_json(step.input))
+            if outcome.status != "failed" and outcome.pr_number is not None:
+                outcome.pr_url = self._open_pr_url(db, step, outcome.pr_number)
         return outcome
 
     def _open_pr_url(self, db: Session, step: StepRow, number: int) -> str:

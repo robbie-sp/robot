@@ -595,3 +595,10 @@ Any prompt fact the check finds in no Skill is added to the one Skill that owns 
 8. Commit, push, open a draft pull request as `pull-request` says, and confirm CI's `gate` is green.
 
 **Testing.** Rewritten prompt and context tests (red then green); the Session-loads-all-Skills test; the existing Skill layout tests; `platform/check`; the evals and the Session check in step 7, which are manual and recorded.
+
+### As built
+
+- Prompts, `session_skills()` (replacing `STEP_SKILLS`) and tests are as designed. The prompts were already part-thinned by Tasks 5 to 9; each is now a frame sentence, the context contents and the Step Skill's name.
+- The cross-check found four texts in no home, now added: the plan-change encoding rules (`never omit plan_change`, `"no change"` is `{"ops": []}`, edits carry both keys) in the outcome contract in `context.py`; deep mode (`platform/check deep`, pitfall proposals and removals) in `giving-review`; "the summary goes into the Note" in `validate`; applying the review's pitfalls in `cleanup`. "Avoid interactive Skills" is dropped as designed.
+- Architecture §24 is corrected in both places. I left `docs/roadmap/` alone: those statements are the owner's planning record, and Task 14 cleans design documents.
+- Not done: the `validate-*` evals and a real Session on a scratch Project need a model session, which was unavailable here, so the Step Skill loading is unproven until the first Task after merge. `test_agents.py::test_the_pinned_extensions_are_installed` and four e2e tests fail on main too (extensions not installed here); no other check failure.

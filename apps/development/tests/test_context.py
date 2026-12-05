@@ -15,7 +15,7 @@ from core.work import (
     StepRow,
     TaskRow,
 )
-from development.context import LEDGER_KINDS, render_context
+from development.context import KIND_SHAPES, LEDGER_KINDS, render_context
 from development.manager import notes
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
@@ -316,82 +316,51 @@ def test_common_prompt_has_the_rules():
         assert expected.lower() in text.lower()
 
 
-def test_kind_prompts_carry_their_rules():
-    expected = {
-        "project-plan.md": [
-            "closing Task",
-            "one PR",
-            "Ready",
-            "breakdown",
-            "owner_text",
-            "empty",
-            '"plan_change": {"ops": []}',
-            "never omit",
-            "null if unchanged",
-            "do not commit",
-            "push",
-        ],
-        "plan.md": [
-            "## Task <position>: <title>",
-            "### Plan",
-            "### Design",
-            "docs/projects/<slug>/design.md",
-            "commit_sha",
-            "section_md",
-            "No code",
-        ],
-        # The review prompts carry the Step's frame, this app's own facts, and
-        # the Skills that hold the procedure. The rules are in the Skills.
-        "execute.md": [
-            "platform/check",
-            "gh pr create --draft --base",
-            "docs/projects/<slug>/design.md",
-            "as built",
-            "every one of them",
-            "`receiving-review`",
-            "`test-first`",
-            "`pull-request`",
-            "`giving-review`",
-        ],
-        "validate.md": [
-            "platform/check",
+STEP_SKILL_OF = {
+    "project-plan.md": "project-design-plan",
+    "plan.md": "task-design-plan",
+    "execute.md": "execute",
+    "refactor.md": "cleanup",
+    "validate.md": "validate",
+    "review.md": "giving-review",
+}
+
+
+def test_each_kind_prompt_names_its_step_skill_first():
+    assert {p.name for p in PROMPTS.glob("*.md")} == {"common.md", *STEP_SKILL_OF}
+    for name, skill in STEP_SKILL_OF.items():
+        text = (PROMPTS / name).read_text()
+        assert f"Load the `{skill}` Skill first" in text, name
+        assert (SKILLS / skill / "SKILL.md").is_file(), skill
+
+
+def test_kind_prompts_do_not_restate_the_rules():
+    """What a Skill or the outcome contract says is not said again here."""
+    for name in STEP_SKILL_OF:
+        text = (PROMPTS / name).read_text()
+        for restated in (
+            "gh pr create",
             "gh pr diff",
-            "docs/projects/<slug>/design.md",
-            "type: project_review",
-            "owner's own words",
-            "merge gate",
-            "`giving-review`",
-        ],
-        "refactor.md": [
-            "docs/projects/<slug>/",
-            "delete",
-            "PR",
-            "every item",
-            "merge_error",
-        ],
-    }
-    for name, phrases in expected.items():
-        text = (PROMPTS / name).read_text().lower()
-        for phrase in phrases:
-            assert phrase.lower() in text, (name, phrase)
+            "platform/check",
+            "new:<i>",
+            "null if unchanged",
+            "never omit",
+            '"ops": []',
+            "## Task <position>",
+            "### Plan",
+            "one PR",
+            "Ready Tasks",
+        ):
+            assert restated not in text, (name, restated)
+        assert len(text.splitlines()) <= 8, name
+
+
+def test_the_contract_states_the_plan_change_rules_the_prompt_dropped():
+    assert 'never omit it; "no change" is {"ops": []}' in KIND_SHAPES["project-plan"]
+    assert "both keys, null if unchanged" in KIND_SHAPES["project-plan"]
 
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
-
-
-def test_the_review_prompts_hold_no_procedure():
-    """Whatever a Skill says belongs to it, the prompt does not repeat."""
-    for name in ("execute.md", "validate.md"):
-        text = (PROMPTS / name).read_text().lower()
-        for procedure in (
-            "part of the spec",
-            "never report it as unplanned",
-            "run the check until it passes",
-            "small commits",
-            "one item at a time",
-            "failing test",
-        ):
-            assert procedure not in text, (name, procedure)
 
 
 def test_every_rule_moved_out_of_a_prompt_lives_in_a_skill():
@@ -404,6 +373,8 @@ def test_every_rule_moved_out_of_a_prompt_lives_in_a_skill():
             "the owner wins",
             "a failing check is a failing verdict",
             "has no design section",
+            "platform/check deep",
+            "pitfall entry",
         ],
         "receiving-review": [
             "never outranks the owner",
@@ -411,6 +382,8 @@ def test_every_rule_moved_out_of_a_prompt_lives_in_a_skill():
             "collect every item",
             "answer every item",
         ],
+        "validate": ["the summary goes into the note"],
+        "cleanup": ["known pitfalls"],
         "verification": ["platform/check"],
         "pull-request": ["gh pr create --draft --base"],
         "test-first": ["write one failing test"],

@@ -41,38 +41,17 @@ PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 # with it, and a Session works in whichever repository the Project names.
 SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills"
 EXTENSIONS_DIR = Path(__file__).resolve().parents[1] / "extensions" / "node_modules"
-# The Skills each kind of Step names. The prompt carries the Step's frame and
-# the app's own facts; everything else is in a Skill.
-STEP_SKILLS: dict[str, list[str]] = {
-    "review": [
-        "giving-review",
-        "correctness",
-        "test-first",
-        "security",
-        "architecture",
-        "code-standards",
-        "document-standards",
-        "verification",
-        "judgement",
-    ],
-    "validate": [
-        "giving-review",
-        "code-standards",
-        "document-standards",
-        "verification",
-        "judgement",
-    ],
-    "execute": [
-        "test-first",
-        "receiving-review",
-        "code-standards",
-        "document-standards",
-        "pull-request",
-        "verification",
-        "debugging",
-        "judgement",
-    ],
-}
+
+
+def session_skills() -> list[Path]:
+    """Return every Skill of Development, in name order.
+
+    Every Session loads all of them: descriptions are all that load up front,
+    and the Step's prompt names the Step Skill that runs first.
+    """
+    return sorted(path.parent for path in SKILLS_DIR.glob("*/SKILL.md"))
+
+
 # The pi extensions each kind of Step names. A review Step needs the subagent
 # extension to run its lenses; no other kind needs one.
 STEP_EXTENSIONS: dict[str, list[str]] = {
@@ -265,7 +244,7 @@ class DevelopmentSessions:
                 PROMPTS_DIR / f"{_prompt_kind(step, task)}.md",
             ],
             cwd=workdir,
-            skills=[SKILLS_DIR / name for name in STEP_SKILLS.get(step.kind, [])],
+            skills=session_skills(),
             extensions=step_extensions(step.kind),
             model=self.config.models.get(step.kind),
             env={},

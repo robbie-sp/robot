@@ -602,3 +602,51 @@ Any prompt fact the check finds in no Skill is added to the one Skill that owns 
 - The cross-check found four texts in no home, now added: the plan-change encoding rules (`never omit plan_change`, `"no change"` is `{"ops": []}`, edits carry both keys) in the outcome contract in `context.py`; deep mode (`platform/check deep`, pitfall proposals and removals) in `giving-review`; "the summary goes into the Note" in `validate`; applying the review's pitfalls in `cleanup`. "Avoid interactive Skills" is dropped as designed.
 - Architecture §24 is corrected in both places. I left `docs/roadmap/` alone: those statements are the owner's planning record, and Task 14 cleans design documents.
 - Not done: the `validate-*` evals and a real Session on a scratch Project need a model session, which was unavailable here, so the Step Skill loading is unproven until the first Task after merge. `test_agents.py::test_the_pinned_extensions_are_installed` and four e2e tests fail on main too (extensions not installed here); no other check failure.
+
+## Task 12: Playwright visual record
+
+### Design
+
+**Decision: the harness lives in `platform/ui`.** It tests that UI, shares its `package.json`, lockfile, Vite server and TypeScript config, and the PWA project's Task 1 extends it there. A root-level harness would need its own Node project and a way to start the UI. The roadmap proposed this and asked the owner to confirm; no answer was recorded, so this is the working decision (flagged in the Step summary). Moving it later is a directory move.
+
+**Decision: a fixture app, not Core.** The test starts `vite` (Playwright's `webServer`) and answers `/api/*` with `page.route` fixtures, and the WebSocket is left unconnected. It needs no Core, database or Python, so it runs in any worktree and gives the same pixels each time. The PWA project adds richer fixture apps; this Task supplies one.
+
+**Decision: before and after come from the same spec.** The spec takes screenshots of the Inbox and Projects pages, and a run is labelled by `VISUAL_LABEL` (`before` or `after`, default `after`). A Session captures `before` on the unchanged base (in a `git worktree` of the base, or before the first edit), makes its change, then captures `after`. Same spec and fixtures, so a difference is the change.
+
+**Decision: record is not part of `platform/check`.** `npm run check` stays as it is. The visual record is a Session tool, not a gate, and needs a downloaded browser, which would slow and destabilise CI. The PWA project's Task 1 decides the wiring. `vitest` is told to ignore the Playwright spec directory so the two runners do not collide.
+
+**Decision: where it is kept, per pull request.** Output goes to the gitignored `platform/ui/visual-record/<label>/` (PNGs, plus a Playwright trace zip, `trace: "on"`). A helper script, `platform/ui/e2e/publish.sh <pr-or-branch-slug>`, commits those files to an orphan branch `visual-record` under `<slug>/before|after/` and pushes it, then prints blob URLs pinned to the commit with `?raw=true`. The pull-request description embeds those URLs. Why an orphan branch: the images are kept per pull request and survive the merge, but binaries never enter `main` or the PR diff and never bloat the history that code review reads. Cost: a second branch to know about; images are visible only to those who can read the repo (right for a private repo). The trace is opened with `npx playwright show-trace`.
+
+**Decision: pattern in the Skill.** `pull-request` §2 replaces its `<!-- Task 12 -->` stub with: for a UI change capture `before`, change, capture `after`, publish, embed the URLs in the description (`code-standards` already says the description leads with them). `visual-design`'s line "Until the Playwright record exists, take screenshots by hand" is updated to point at it. The commands live in the README's visual-record section, which the Skill references.
+
+**Structure.**
+
+```mermaid
+flowchart LR
+    B[before: run on base] --> R[(platform/ui/visual-record)]
+    A[after: run on change] --> R
+    R -->|publish.sh| O[(orphan branch visual-record/slug)]
+    O -->|blob URLs| D[PR description]
+```
+
+**Out of scope.** CI wiring and `platform/check` integration, extra fixture apps, a per-component test suite and visual diffing (PWA project Task 1); automatic capture by Core; changing any UI source.
+
+### Plan
+
+1. **Install.** In `platform/ui`: `npm i -D @playwright/test` (pin in the lockfile); `npx playwright install chromium` locally. Do not add the browser download to `platform/check` or CI.
+2. **Config.** `platform/ui/playwright.config.ts`: `testDir: "e2e"`, one chromium project, fixed viewport 1280×800, `webServer` running `npm run dev -- --port 4173 --strictPort` with `reuseExistingServer`, `outputDir` `visual-record/.pw` , `use.trace: "on"`. Add `npm` scripts `e2e` (`playwright test`). Add `playwright.config.ts` and `e2e` to `tsconfig.json` `include` so `tsc` checks them; exclude `e2e/**` in vitest (`test.exclude`) and `visual-record/` in `.gitignore`.
+3. **Failing test first.** `e2e/visual.spec.ts`: a `beforeEach` that routes `/api/**` to fixtures in `e2e/fixtures.ts` (derive shapes from `src/api.ts` types so a schema change breaks `tsc`). Test: open `#/`, wait for the Inbox heading, `page.screenshot` to `visual-record/${label}/inbox.png`; open the Projects route and do the same. Run it with no fixtures to see it fail, then add them.
+4. **Label handling.** Read `process.env.VISUAL_LABEL ?? "after"`; reject any value other than `before`/`after`. Trace zips are copied to the same label folder via `testInfo.attach` / `outputDir` set per label.
+5. **`e2e/publish.sh`.** Takes a slug and a label folder root; uses a temporary `git worktree` on the orphan branch `visual-record` (created if absent, never touching the working tree), copies `before/` and `after/` into `<slug>/`, commits, `git push origin visual-record`, prints `https://github.com/<owner>/<repo>/blob/<sha>/<slug>/<label>/<file>?raw=true` lines (owner/repo from `git remote get-url origin`). Slug is validated (`[a-z0-9-]+`). Test by running it in a scratch repository with a local bare remote.
+6. **Exercise it.** Capture `before` and `after` on this very branch (no UI change, so identical), run `publish.sh` against the real remote with slug `task-12-playwright-visual-record`, open one URL, and open one trace with `show-trace` (or check the zip lists its `trace.trace`). Put the URLs in the pull request description as the first exercise.
+7. **Skills and docs.** Replace the `pull-request` stub (§2) with the before/after/publish/embed pattern and the commands; update `visual-design` item 3; add a short "Visual record" section to `README.md` (setup `npx playwright install chromium`, `npm run e2e`, `VISUAL_LABEL`, `publish.sh`). Each fact appears once; the Skill refers to the README for commands it does not need to repeat. Update the roadmap's open question on Playwright's home as answered.
+8. **Verify.** `platform/check` (with `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` unset) still passes, including `tsc` over the new files and `vitest` ignoring `e2e`; the Skill layout test passes; `npm run e2e` passes twice with byte-stable-enough screenshots (same size, no failures); `git status` shows `visual-record/` ignored.
+
+**Testing.** The spec is the test of the harness (fails without fixtures, passes with); `tsc` types the fixtures against the generated API types; `publish.sh` is run on a scratch bare remote and once for real; `platform/check` proves nothing else moved.
+
+### As built
+
+- Built as planned, with these departures. The harness has a third file, `e2e/label.ts`, so `playwright.config.ts` and the spec share one `VISUAL_LABEL` check (the config sets `outputDir` per label, so each label's traces sit under `visual-record/<label>/trace/`). The spec also mocks the live-update WebSocket with `page.routeWebSocket` (the plan said "left unconnected", but an unanswered socket made Vite's proxy log errors). `@types/node` is added as a dev dependency so `tsc` can check the config, and `vite.config.ts` now imports `defineConfig` from `vitest/config` to carry `test.exclude`. `publish.sh` also copies each trace zip next to the screenshots, as `<test>.zip`, so traces are kept with the images.
+- The fixture Inbox uses `decide` and `review` Notes, because the Inbox groups only `review`, `steer`, `decide` and `info` as open Notes.
+- Checked: the spec failed with no fixtures and passes with them, twice (1280×800 PNGs); `publish.sh` ran on a scratch bare remote (new and repeat run, bad slug rejected) and once for real to `visual-record` (slug `task-12-playwright-visual-record`); a trace zip lists `trace.trace`.
+- Flagged: the harness location (`platform/ui`) was never confirmed by the owner. `publish.sh` prints GitHub URLs only for a github.com remote.

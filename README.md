@@ -59,6 +59,20 @@ Mutation testing does not work in this repository yet: mutmut names a mutant aft
 
 `platform/check` also takes `python`, `lint`, `types`, `tests` or `ui` to run one part. CI runs the same checks as separate jobs (using the official ruff, pyrefly and gitleaks actions where they exist, and `platform/check tests` / `ui` otherwise), plus a CI-only secrets scan and a `gate` job that succeeds only if all the others do.
 
+## Visual record
+
+A Playwright harness in `platform/ui` captures screenshots and a trace of the UI against fixture data (no Core, database or Python). It is a Session tool, not part of `platform/check`.
+
+```sh
+cd platform/ui
+npx playwright install chromium            # once per machine
+VISUAL_LABEL=before npm run e2e            # on the unchanged base
+VISUAL_LABEL=after npm run e2e             # on the change (the default label)
+e2e/publish.sh <slug>                      # slug: [a-z0-9-]+, e.g. task-12-playwright-visual-record
+```
+
+`npm run e2e` writes PNGs to `platform/ui/visual-record/<label>/` (gitignored) and a trace per test under `visual-record/<label>/trace/`; open one with `npx playwright show-trace <trace.zip>`. `publish.sh` commits the files to the orphan branch `visual-record` under `<slug>/before|after/`, so images are kept per pull request and survive the merge without entering `main` or the diff, pushes it, and prints blob URLs (`?raw=true`) for the pull request description. Fixtures are in `platform/ui/e2e/fixtures.ts`, typed from the API types, so a schema change breaks `tsc`.
+
 ## Skills
 
 Skills live in `apps/development/skills/<name>/SKILL.md`, with any supporting files beside them. `name` must equal the directory name (lowercase letters, digits, single hyphens, at most 64 characters) and `description` is required (at most 1024 characters). Pi loads them through `.pi/settings.json`, the one file that names this dependency; it takes effect for a pi session started at the repository root (or a worktree root) once the project is trusted. Run `/reload` in a session after editing a Skill, and `platform/check` to validate the layout.

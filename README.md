@@ -84,7 +84,7 @@ Skills live in `apps/development/skills/<name>/SKILL.md`, with any supporting fi
 | [`AGENTS.md`](AGENTS.md) | Orientation for agents; routes to the documents below |
 | [`context/`](context/) | Platform and Development specifications, architecture, decisions |
 | [`platform/`](platform/) | Core and its client UI |
-| [`apps/`](apps/) | Platform apps, one directory each |
+| [`apps/`](apps/) | Platform apps, one directory each, and `apps/shared/` (what apps share) |
 | [`deploy/`](deploy/) | Installer and systemd units |
 | [`docs/`](docs/) | Roadmap, Project design documents and research notes |
 | [`robot/`](robot/) | Legacy system: architecture, orchestrator, skills |

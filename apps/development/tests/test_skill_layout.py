@@ -266,7 +266,8 @@ def test_every_lens_skill_has_the_three_lens_sections():
         text = (SKILLS / name / "SKILL.md").read_text()
         for heading in ("What to look for", "Known pitfalls", "Do not report"):
             assert f"# {heading}" in text, (name, heading)
-        assert "None recorded." in text, name
+        pitfalls = text.split("Known pitfalls", 1)[1].split("Do not report", 1)[0]
+        assert "None recorded." in pitfalls or "\n- **" in pitfalls, name
 
 
 def test_receiving_review_holds_answering_only():

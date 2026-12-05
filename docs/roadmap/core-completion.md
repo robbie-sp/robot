@@ -51,7 +51,7 @@ Each one pull request, in order within a lane.
 
 **Lane A: Sessions**
 
-1. **Session profile: named Skills and `AGENTS.md`.** The Session runner starts pi with exactly the Skills the Step names (from the Standards layout) and the repository's `AGENTS.md`, nothing else from the machine. It works on the host today. It comes first because it unblocks Development's thin prompts at once.
+1. **Session profile: named Skills and `AGENTS.md`.** The Session runner starts pi with exactly the Skills the Step names (from the Standards layout) and the repository's `AGENTS.md`, nothing else from the machine. The profile must approve the project, because pi loads `.pi/settings.json` Skills only for a trusted project ([README](../../README.md#skills)). It works on the host today. It comes first because it unblocks Development's thin prompts at once.
 2. **Capability broker core.** A broker process in Core serves Tools to a Session over a socket: read History, publish a domain request, create a Task, stage a Deliverable. Each call is checked against Policy's capability scope and recorded. A test Session uses it first; it is not yet mandatory.
 3. **Trust tracking in the broker.** The broker records the lowest trust level among items a Session read, and stamps it on the Requests the Session publishes, creates or stages (§8). Depends on Task 2. The check against the app's threshold lands with Task 11.
 4. **Model gateway.** A local service holds the model credentials; Sessions call it, not the provider. It records per-Session tokens and cost against the Session, which feeds the Ledger. Tiers and ceilings stay deferred. It precedes the network lock.

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+import os
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 from uuid import uuid4
@@ -18,8 +19,9 @@ from core.work.sessions.facts import (
     SessionInterrupted,
     SessionStarted,
 )
-from core.work.sessions.harness import run_pi
+from core.work.sessions.harness import HarnessResult, run_pi
 from core.work.sessions.models import SessionRow
+from core.work.sessions.setup import run_setup
 from core.work.steps.facts import StepActivated, StepDone, StepFailed, StepInterrupted
 from core.work.steps.models import StepRow
 from core.work.tasks.models import TaskRow
@@ -32,7 +34,6 @@ if TYPE_CHECKING:
     from core.broker import Broker
     from core.services import Services
     from core.work.sessions.app import SessionApp, SessionSpec
-    from core.work.sessions.harness import HarnessResult
 
 
 logger = logging.getLogger(__name__)
@@ -264,18 +265,41 @@ class SessionRunner:
         outcome_path: Path,
     ) -> None:
         config = self._services.config
+        timeout_s = config.session_timeout_minutes * 60
         try:
-            result = await run_pi(
-                spec,
-                artifacts_dir,
-                config.session_timeout_minutes * 60,
-                config,
-            )
+            result = await self._set_up(spec, artifacts_dir, timeout_s)
+            if result is None:
+                result = await run_pi(spec, artifacts_dir, timeout_s, config)
         finally:
             if self._broker is not None:
                 await self._broker.close(session_id)
         await asyncio.to_thread(
             self._finish_in_transaction, step_id, session_id, result, outcome_path
+        )
+
+    async def _set_up(
+        self, spec: SessionSpec, artifacts_dir: Path, timeout_s: float
+    ) -> HarnessResult | None:
+        """Run the spec's setup; return the failed result if it fails, else None."""
+        if not spec.setup:
+            return None
+        error = await run_setup(
+            spec.setup,
+            spec.cwd,
+            os.environ | spec.env,
+            artifacts_dir / "setup.log",
+            timeout_s,
+        )
+        if error is None:
+            return None
+        return HarnessResult(
+            settled=False,
+            aborted=False,
+            timed_out=False,
+            exit_code=None,
+            tokens=None,
+            cost_usd=None,
+            error=f"setup failed: {error}",
         )
 
     def _finish_in_transaction(

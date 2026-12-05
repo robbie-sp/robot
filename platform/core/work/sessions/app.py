@@ -19,6 +19,8 @@ class SessionSpec:
     `skills` and `extensions` are the Skill directories and pi extensions the
     Step names, already resolved by the app. `exclude_tools` are tool names pi
     disables after every other selection. `model` overrides `pi_model`.
+    `setup` is a command the runner runs in `cwd` before the Session starts,
+    to install what the workdir needs; a failing setup fails the Step.
     """
 
     prompt: str
@@ -30,6 +32,7 @@ class SessionSpec:
     extensions: list[Path] = field(default_factory=list)
     exclude_tools: list[str] = field(default_factory=list)
     model: str | None = None
+    setup: list[str] = field(default_factory=list)
 
 
 class WorkdirFailed(Exception):  # noqa: N818

@@ -578,6 +578,30 @@ def test_a_step_runs_on_the_model_its_kind_names(engine, router):
     assert execute_spec.extensions == []
 
 
+def test_a_step_runs_the_setup_its_projects_repo_names(engine, router):
+    config = DevelopmentConfig(
+        repos=["robbie-sp/robot", "robbie-sp/other"],
+        setup={"robbie-sp/robot": ["platform/setup"]},
+    )
+    with transaction(engine) as db:
+        named = create_project(db, router, slug="named", repo="robbie-sp/robot")
+        unnamed = create_project(db, router, slug="unnamed", repo="robbie-sp/other")
+        sessions = DevelopmentSessions(config)
+        named_spec = sessions.spec(
+            db, db.get_one(StepRow, start_step(db, router, named)), WORKTREE, OUTCOME
+        )
+        unnamed_spec = sessions.spec(
+            db, db.get_one(StepRow, start_step(db, router, unnamed)), WORKTREE, OUTCOME
+        )
+
+    assert named_spec.setup == ["platform/setup"]
+    assert unnamed_spec.setup == []
+
+
+def test_this_repo_is_set_up_with_its_setup_script_by_default():
+    assert DevelopmentConfig().setup == {"robbie-sp/robot": ["platform/setup"]}
+
+
 def test_a_validate_context_names_the_light_lenses_and_their_models(engine, router):
     config = DevelopmentConfig(lens_models={"correctness": "mid/model"})
     with transaction(engine) as db:

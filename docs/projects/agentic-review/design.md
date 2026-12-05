@@ -471,3 +471,13 @@ These numbers also settle the open choices in §8. For example: does a different
 | **Steer versus blocking** | Steer by default. Block only when the verdict cannot be given without the answer. | The owner's attention is the scarce resource. A non-blocking Note costs a glance; a blocked Task costs a wait. |
 | **Vulture in `all`** | After two Project reviews in which it raised nothing false, with a whitelist file | It is then a cheap per-Task gate for leftovers, proven quiet first |
 | **Mutation testing scope** | Project review only, on the Project's changed files, time-boxed | It is slow. At Project end it audits the whole Project's tests at once. |
+
+## 9. As built
+
+Where the built result differs from the design above, or where a design decision needed a proof, it is recorded here. Each entry names the pull request that added it.
+
+### Mutation testing is not available in this repository (PR 1)
+
+§5.8 "Checks" and §8 "Mutation testing scope" assume `platform/check deep` can run mutmut over a Project's changed files. It cannot, in this repository: mutmut names each mutant after its file's path from the repository root (`apps.development.development.slug`) and matches that against the module path the tests import (`development.slug`). Every package here has a file path deeper than its module path, so mutmut stops before running a mutant, saying so itself.
+
+The deep check still calls mutmut, detects from its output that it ran no mutant, and fails, so a reviewer is never shown a clean sheet that was never measured. Duplication and dead code run as designed. §5.11's row for an unavailable deep check covers the result: the Project review runs the lenses without it and says so in its report. Making it available needs either packages at a source root matching their module path, or a different mutation tool; that choice is open.

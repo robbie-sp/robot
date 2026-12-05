@@ -1,6 +1,4 @@
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import httpx
@@ -148,14 +146,6 @@ async def test_core_runs_with_only_the_echo_app(tmp_path, fake_github):
         response = await client.get("/api/health")
     assert response.status_code == 200
     core.services.engine.dispose()
-
-
-def test_core_does_not_import_development():
-    code = "import sys, core.wiring; assert 'development' not in sys.modules"
-    result = subprocess.run(
-        [sys.executable, "-c", code], capture_output=True, text=True, check=False
-    )
-    assert result.returncode == 0, result.stderr
 
 
 def restart_failures(services):

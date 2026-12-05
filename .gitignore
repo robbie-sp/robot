@@ -17,6 +17,7 @@ platform/ui/.dist-build-*
 # Tool caches
 .pytest_cache/
 .ruff_cache/
+mutants/
 
 # Retired; superpowers workflow output must not return
 docs/superpowers/

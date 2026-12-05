@@ -47,7 +47,7 @@ class Development:
         """Build the Development Manager on this app's config.
 
         Its Sessions get Core's GitHub Tool here, to check the PRs they report, and
-        the artifacts directory their documents are stored in. The bundled designs
+        the artifacts directory their documents are read from. The bundled designs
         of Projects that predate documents are imported.
         """
         self.sessions.github = services.github
@@ -114,5 +114,4 @@ class Development:
         row = db.get(DevDocumentRow, doc_id)
         if row is None or row.project_id != project_id:
             return None
-        artifacts = self.sessions.artifacts
-        return None if artifacts is None else documents.read(artifacts, row)
+        return row.body

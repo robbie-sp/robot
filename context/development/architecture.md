@@ -81,7 +81,7 @@ Which discipline Skills each Step Skill calls is the Skills' own design. A chang
 
 ## 5. Working documents
 
-Working documents are kept by Development, never in the target repository (specification §4). The Project design and each Task's design and plan are separate documents: markdown, with their visuals — diagrams, images, HTML mockups — beside them. They are stored as artifacts and indexed in Development's State by Project, Task, kind and version (platform architecture §14).
+Working documents are kept by Development, never in the target repository (specification §4). The Project design and each Task's design and plan are separate documents: markdown, with their visuals as diagrams inside. They are stored in Development's State, one row per version, by Project, Task, kind and version, with the version's state (platform architecture §14).
 
 ```mermaid
 flowchart LR
@@ -92,12 +92,12 @@ flowchart LR
     A --> C[Client: Project and Task pages]
 ```
 
-- **Written as a Step's result.** A design or plan Step writes its document and visuals to its Session's output, outside the workspace. When the Step ends, Development stores them as a new version, staged at the Step's gate. Nothing is committed to a branch.
+- **Written as a Step's result.** A design or plan Step writes its document to its Session's output, outside the workspace. When the Step ends, Development stores them as a new version, staged at the Step's gate. Nothing is committed to a branch.
 - **Fixed once accepted.** Passing the gate marks the version accepted, and it is never edited. Feedback produces a new version; earlier versions are kept.
 - **Read by later Steps.** A Session gets the accepted versions its Step needs, read-only beside its workspace. A Step revising a document also gets the version under revision and the feedback on it.
 - **Read by the owner** on the Project's and each Task's page in the client, rendered, with earlier versions and what changed between them, and in the Review Note at each gate (§7).
 - **Shared with the owner's own Sessions** through Core, so an Open Session that settles a design captures it as the new Project's first Project design version (specification §3).
-- **Kept after the Project.** When the Project is Done or Abandoned its working documents stay as its read-only record, backed up with the artifacts.
+- **Kept after the Project.** When the Project is Done or Abandoned its working documents stay as its read-only record, backed up with the database.
 
 ## 6. A pull request's life
 

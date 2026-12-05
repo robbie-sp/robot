@@ -66,15 +66,14 @@ def test_a_done_plan_step_stages_version_one_and_a_second_supersedes_it(dev):
     ]
 
 
-def test_the_index_points_into_the_sessions_artifacts_without_copying(dev):
+def test_the_version_holds_the_document_text_in_the_database(dev):
     project_id = dev.project_with_tasks("One")
     task = dev.build_tasks(project_id)[0]
     step = dev.latest_step(task.id)
     dev.finish_step(step.id, task_plan_done())
     with dev.tx() as db:
         (row,) = documents.versions(db, project_id)
-    assert row.path == f"sessions/run-{step.id}/document"
-    assert (dev.artifacts / row.path / "document.md").read_text() == PLAN_TEXT
+    assert row.body == PLAN_TEXT
 
 
 def test_accepting_the_step_accepts_its_version(dev):
@@ -99,7 +98,6 @@ def test_a_stored_document_is_accepted_and_numbers_within_its_key(dev):
         with dev.tx() as db:
             documents.store(
                 db,
-                dev.artifacts,
                 principal="manager:development",
                 project_id=project_id,
                 kind="project_design",
@@ -113,8 +111,7 @@ def test_a_stored_document_is_accepted_and_numbers_within_its_key(dev):
     with dev.tx() as db:
         latest = documents.latest(db, project_id, None, "project_design", "accepted")
         assert latest is not None
-        assert documents.read(dev.artifacts, latest) == "two"
-        assert latest.path == f"documents/{project_id}/project_design/v2"
+        assert latest.body == "two"
 
 
 # The owner's design
@@ -126,7 +123,7 @@ def test_an_owner_note_with_a_design_creates_the_project_with_it_accepted(dev):
     assert rows(dev, project_id) == [(None, "project_design", 1, "accepted", None)]
     with dev.tx() as db:
         (row,) = documents.versions(db, project_id)
-        assert documents.read(dev.artifacts, row) == text
+        assert row.body == text
 
 
 def test_an_owner_note_without_a_design_creates_none(dev):
@@ -169,7 +166,6 @@ def store_design(dev, project_id, text="DESIGN"):
     with dev.tx() as db:
         documents.store(
             db,
-            dev.artifacts,
             principal="manager:development",
             project_id=project_id,
             kind="project_design",
@@ -246,17 +242,15 @@ def test_place_copies_read_only_and_replaces_what_was_there(dev, tmp_path):
     store_design(dev, project_id, "FIRST")
     with dev.tx() as db:
         (row,) = documents.versions(db, project_id)
-        (dev.artifacts / row.path / "diagram.svg").write_text("<svg/>")
         doc = documents.WorkingDocument("d", row, "project_design")
     work = tmp_path / "work"
     work.mkdir()
-    documents.place(work, dev.artifacts, [doc])
+    documents.place(work, [doc])
     copy = work / doc.relative
     assert copy.read_text() == "FIRST"
-    assert (copy.parent / "diagram.svg").read_text() == "<svg/>"
     assert not copy.stat().st_mode & stat.S_IWUSR
-    documents.place(work, dev.artifacts, [doc])
-    documents.place(work, dev.artifacts, [])
+    documents.place(work, [doc])
+    documents.place(work, [])
     assert not (work / ".working-documents").exists()
 
 
@@ -331,7 +325,7 @@ def test_import_stores_each_bundle_once_and_skips_unknown_slugs(dev, tmp_path):
     assert rows(dev, project_id) == [(None, "project_design", 1, "accepted", None)]
     with dev.tx() as db:
         (row,) = documents.versions(db, project_id)
-        assert documents.read(dev.artifacts, row) == "# Imported design\n"
+        assert row.body == "# Imported design\n"
         assert len(db.query(DevDocumentRow).all()) == 1
 
 
@@ -343,7 +337,7 @@ def test_import_leaves_a_project_that_has_a_design(dev, tmp_path):
     import_designs(dev.services, dev.manager, tmp_path)
     with dev.tx() as db:
         (row,) = documents.versions(db, project_id)
-        assert documents.read(dev.artifacts, row) == "OWN"
+        assert row.body == "OWN"
 
 
 def test_the_bundled_designs_are_the_three_projects_with_a_development_design():

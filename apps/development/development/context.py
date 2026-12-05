@@ -132,12 +132,12 @@ def _working_documents(selection: Selection, step: StepRow) -> str:
         lines.append("- none yet")
     head = (
         f"Read-only copies are in `{WORKING_DOCUMENTS_DIR}/` of your worktree, "
-        "which you never commit; visuals sit beside each document."
+        "which you never commit; a document holds its visuals as diagrams in it."
     )
     if step.kind == "plan" and step.task_id is not None:
         head += (
-            " Write your document to `$ROBOT_DOCUMENT_DIR/document.md`, with its "
-            "visuals beside it; the system stores it, you do not commit it."
+            " Write your document to `$ROBOT_DOCUMENT_DIR/document.md`, visuals as "
+            "diagrams in it; the system stores it, you do not commit it."
         )
     return head + "\n\n" + "\n".join(lines)
 

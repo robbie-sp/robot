@@ -248,10 +248,12 @@ class Dev:
     def finish_step(self, step_id, outcome):
         """Record the Step as done with `outcome`.
 
-        A done Task plan Step has written `PLAN_TEXT` first, as a Session would.
+        A done Task plan Step has written `PLAN_TEXT` first, as a Session would,
+        and `parse_outcome` has put it in the outcome.
         """
         if isinstance(outcome, TaskPlanOutcome) and outcome.status == "done":
             self.write_document(step_id)
+            outcome = outcome.model_copy(update={"document": PLAN_TEXT})
         with self.tx() as db:
             append(
                 db,

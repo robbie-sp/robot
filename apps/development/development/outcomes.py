@@ -192,10 +192,14 @@ class ProjectPlanOutcome(DevOutcome):
 
 
 class TaskPlanOutcome(DevOutcome):
-    """A Task plan Step's outcome: its document is a file, not a field.
+    """A Task plan Step's outcome: its document is a file, not the agent's field.
 
-    `parse_outcome` requires `document.md` in the Step's document directory.
+    `parse_outcome` requires `document.md` in the Step's document directory and
+    sets `document` to its text, so the StepDone Fact, and then the database,
+    holds the document.
     """
+
+    document: str | None = None
 
 
 class ExecuteOutcome(DevOutcome):

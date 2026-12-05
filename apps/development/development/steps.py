@@ -254,7 +254,7 @@ class DevelopmentSessions:
             )
         )
         selection = documents.select_for_step(db, step, tasks, task)
-        documents.place(workdir, self.artifacts, selection.documents)
+        documents.place(workdir, selection.documents)
         env: dict[str, str] = {}
         if step.kind == "plan" and task is not None:
             document_dir = outcome_path.parent / documents.DOCUMENT_DIR_NAME
@@ -343,7 +343,7 @@ class DevelopmentSessions:
             if errors:
                 raise OutcomeInvalid("; ".join(errors))
         if isinstance(outcome, TaskPlanOutcome) and outcome.status == "done":
-            self._check_document(db, step)
+            outcome.document = self._read_document(db, step)
         if isinstance(outcome, ExecuteOutcome):
             if outcome.status == "done":
                 _check_answers(outcome, StepInput.from_json(step.input))
@@ -357,8 +357,11 @@ class DevelopmentSessions:
             raise RuntimeError(msg)
         return self.artifacts
 
-    def _check_document(self, db: Session, step: StepRow) -> None:
-        """Raise `OutcomeInvalid` unless the Step's Session wrote its document."""
+    def _read_document(self, db: Session, step: StepRow) -> str:
+        """Return the text of the Step's `document.md`.
+
+        Raise `OutcomeInvalid` unless the Step's Session wrote one.
+        """
         run_id = db.scalars(
             select(SessionRow.run_id)
             .where(SessionRow.step_id == step.id)
@@ -372,12 +375,14 @@ class DevelopmentSessions:
             / documents.step_document_path(run_id)
             / documents.DOCUMENT_FILE
         )
-        if not path.is_file() or not path.read_text().strip():
+        text = path.read_text() if path.is_file() else ""
+        if not text.strip():
             msg = (
                 "a done plan outcome requires a non-empty document.md in "
                 "$ROBOT_DOCUMENT_DIR"
             )
             raise OutcomeInvalid(msg)
+        return text
 
     def _open_pr_url(self, db: Session, step: StepRow, number: int) -> str:
         """Return the URL of PR `number`, if it is open on the Step's Task branch.

@@ -7,7 +7,7 @@ The owner states a goal and Development carries it through every layer of the ta
 Today (platform architecture §24, checked against `apps/development/`):
 
 - The manifest lists `project_steps: [plan]`, and `build` has Steps `plan, execute, validate` with one gate, on the plan.
-- Working documents are kept by Development as versions in `artifacts/`, indexed in its State, and shown on the Project and Task pages. The plan Step writes its document to its Session's output, and execute states departures in the pull request, so no pull request carries a design. The Task design and Project design Steps, and the diffs and rendering between versions, are not built.
+- Working documents are kept by Development as versions in its State (the text, state and Step in one row), and shown on the Project and Task pages. The plan Step writes its document to its Session's output, and execute states departures in the pull request, so no pull request carries a design. The Task design and Project design Steps, and the diffs and rendering between versions, are not built.
 - The Manager is fixed code in `development/manager/` and decides the sequence.
 - Outcomes carry no flags, and check results are not read.
 - Tasks do not stack.

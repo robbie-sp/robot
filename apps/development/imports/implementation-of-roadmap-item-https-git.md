@@ -132,7 +132,7 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  P[plan Step] -->|writes $ROBOT_DOCUMENT_DIR/document.md + visuals| D[(Session artifacts dir)]
+  P[plan Step] -->|writes $ROBOT_DOCUMENT_DIR/document.md| D[(Session output)]
   P -->|StepDone| X[dev_documents: version staged]
   G[gate accepted] -->|StepAccepted| X2[version accepted]
   X --> X2
@@ -145,8 +145,8 @@ flowchart LR
 **Decisions taken here.**
 
 - *Naming.* A document is identified by Project, optional Task, `kind` and an integer `version` counted from 1 within that key. Kinds are `project_design` (Project-level) and `task_plan` (Task-level). Today's plan Step writes the Task's design and plan as one document, so `task_plan` holds both until Task 4 adds a `task_design` kind and narrows `task_plan` to the plan. Kinds are data, so that needs no migration. The document is `document.md`; visuals sit beside it in the same directory.
-- *Storage.* A version is a directory in artifacts, so it is backed up with them. A Step's version is its Session's output directory, `artifacts/sessions/<run_id>/document/`, referenced in place and never copied or written again, which is what makes an accepted version fixed. Documents without a Step (imported, captured from the owner) go to `artifacts/documents/<project id>/<kind>[-task-<id>]/v<n>/`. The index stores the path relative to `artifacts/`.
-- *Index.* `dev_documents` (id, project_id, task_id, kind, version, state, step_id, path), projected from Facts as the rest of Development's State is. State is `staged`, `accepted` or `superseded`. `StepDone` of a plan Step with a Task creates a staged version and supersedes the earlier staged one; `StepAccepted` accepts it. A Fact `DocumentStored(kind, task_id, path, source)`, declared in Development, creates an accepted version for the two cases without a Step.
+- *Storage.* The text of a version is a column of its `dev_documents` row, so the version, its state and its text are one record, backed up with the database (changed after owner feedback; the first build kept files in artifacts). A Step's document is still written to `$ROBOT_DOCUMENT_DIR/document.md` by its Session; `parse_outcome` reads it into the outcome, so the `StepDone` Fact carries it. Documents without a Step (imported, captured from the owner) carry their text in `DocumentStored`. Files beside a document are not kept; visuals are diagrams in the markdown.
+- *Index.* `dev_documents` (id, project_id, task_id, kind, version, state, step_id, body), projected from Facts as the rest of Development's State is. State is `staged`, `accepted` or `superseded`. `StepDone` of a plan Step with a Task creates a staged version and supersedes the earlier staged one; `StepAccepted` accepts it. A Fact `DocumentStored(kind, task_id, text, source)`, declared in Development, creates an accepted version for the two cases without a Step.
 - *The owner's pi sessions use Core's client API on localhost.* The broker is scoped to one Step's Session, so it is no use to them. Reading: two new generic routes, `GET /api/projects/{id}/documents` (every version of the Project's documents, with Task id, kind, version, state) and `GET /api/projects/{id}/documents/{doc_id}` (the markdown). Proposing: the existing `POST /api/notes`, whose subject may now carry `document: "project_design"`; the Note's text is then the design, and the Project it starts gets it as design v1, accepted. A new Skill, `working-documents`, gives the commands, and the owner's sessions load it with the rest of Development's Skills (implementation decisions §3).
 - *Core stays ignorant of documents.* The routes call an optional runtime protocol, `DocumentSource` (`list_documents`, `read_document`), which Development implements; an app without it answers 404. Core does not learn the kinds or the storage.
 - *Imported design is accepted at once.* An owner's captured design has no gate to pass until Task 5 adds one; Task 5 may route it through that gate.

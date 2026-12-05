@@ -761,7 +761,6 @@ def store_document(core, project_id, text, kind="project_design", task_id=None):
     with core.services.transaction() as db:
         documents.store(
             db,
-            core.services.config.runtime_dir / "artifacts",
             principal="manager:development",
             project_id=project_id,
             kind=kind,

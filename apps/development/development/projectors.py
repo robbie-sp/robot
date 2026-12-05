@@ -13,7 +13,6 @@ from core.sources import ItemArrived
 from core.tools.github import PrClosed, PrMerged, PrMergeRequested
 from core.work import (
     ProjectCreated,
-    SessionRow,
     StepAccepted,
     StepDone,
     StepRow,
@@ -32,6 +31,8 @@ from development.models import (
 from development.slug import slugify
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sqlalchemy.orm import Session
 
 APP = "development"
@@ -105,18 +106,17 @@ def _step_accepted(db: Session, _row: FactRow, payload: StepAccepted) -> None:
     task.validate_failures = 0
 
 
-def _stage_plan_document(db: Session, step: StepRow) -> None:
-    """Stage the document a done Task plan Step wrote, in its Session's directory.
+def _stage_plan_document(
+    db: Session, step: StepRow, result: Mapping[str, object]
+) -> None:
+    """Stage the document a done Task plan Step wrote, from its outcome.
 
-    `parse_outcome` checked that the file exists. A Step without a Session
-    (Core's own tests append `StepDone` directly) wrote none, so stages none.
+    `parse_outcome` put the text of the Session's `document.md` in the outcome.
+    A Step whose outcome has none (Core's own tests append `StepDone` directly)
+    wrote none, so stages none.
     """
-    run_id = db.scalars(
-        select(SessionRow.run_id)
-        .where(SessionRow.step_id == step.id)
-        .order_by(SessionRow.id.desc())
-    ).first()
-    if run_id is None:
+    text = result.get("document")
+    if not text:
         return
     project_id, task_id = cast("int", step.project_id), cast("int", step.task_id)
     documents.supersede(db, project_id, task_id, documents.TASK_PLAN, "staged")
@@ -130,7 +130,7 @@ def _stage_plan_document(db: Session, step: StepRow) -> None:
             ),
             state="staged",
             step_id=step.id,
-            path=documents.step_document_path(run_id),
+            body=cast("str", text),
         )
     )
 
@@ -150,7 +150,7 @@ def _document_stored(db: Session, row: FactRow, payload: DocumentStored) -> None
             ),
             state="accepted",
             step_id=None,
-            path=payload.path,
+            body=payload.text,
         )
     )
 
@@ -164,7 +164,7 @@ def _step_done(db: Session, _row: FactRow, payload: StepDone) -> None:
     if step.task_id is None or (task := _dev_task(db, step.task_id)) is None:
         return
     if step.kind == "plan" and payload.result["status"] == "done":
-        _stage_plan_document(db, step)
+        _stage_plan_document(db, step, payload.result)
         return
     if step.kind == "execute" and payload.result.get("pr_url") is not None:
         task.pr_number = cast("int", payload.result["pr_number"])

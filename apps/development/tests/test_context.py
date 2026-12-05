@@ -148,7 +148,9 @@ def test_context_without_documents_says_so(engine, router):
 
 
 def test_context_names_each_document_and_what_is_unwritten(engine, router):
-    row = DevDocumentRow(id=1, kind="project_design", version=2, state="accepted")
+    row = DevDocumentRow(
+        id=1, kind="project_design", version=2, state="accepted", body="B"
+    )
     selection = Selection(
         [WorkingDocument("Project design (accepted, v2)", row, "project_design")],
         ["- Task 1 (Intake) has no plan document: read its section"],

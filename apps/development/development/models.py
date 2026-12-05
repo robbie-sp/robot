@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import ForeignKey, String
+from sqlalchemy import ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.db import Base
@@ -64,8 +64,8 @@ type DocumentState = Literal["staged", "accepted", "superseded"]
 class DevDocumentRow(Base):
     """One version of a working document: a Project's design or a Task's plan.
 
-    `path` is a directory relative to `artifacts/`, holding `document.md` and
-    its visuals; it is never rewritten, so an accepted version stays fixed.
+    `body` is the markdown itself, kept in this table with the version's state;
+    it is never rewritten, so an accepted version stays fixed.
     `step_id` is the plan Step that wrote it, None for an imported or owner
     document.
     """
@@ -79,7 +79,7 @@ class DevDocumentRow(Base):
     version: Mapped[int]
     state: Mapped[DocumentState] = mapped_column(String)
     step_id: Mapped[int | None] = mapped_column(ForeignKey("steps.id"))
-    path: Mapped[str] = mapped_column(String)
+    body: Mapped[str] = mapped_column(Text)
 
 
 def project_id_of(row: TaskRow | StepRow) -> int:

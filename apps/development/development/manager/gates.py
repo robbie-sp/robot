@@ -21,7 +21,6 @@ from core.work import (
     StepRow,
     TaskRow,
 )
-from development import documents
 from development.manager import github, schedule
 from development.manager.notes import (
     info_note,
@@ -84,16 +83,12 @@ def _touched(manager: Manager, request: PrMergeRequested) -> list[str] | None:
         return None
 
 
-def _staged_plan(manager: Manager, db: Session, step: StepRow) -> str:
+def _staged_plan(db: Session, step: StepRow) -> str:
     """Return the text of the document the plan Step wrote."""
     version = db.scalars(
         select(DevDocumentRow).where(DevDocumentRow.step_id == step.id)
     ).one()
-    text = documents.read(manager.artifacts, version)
-    if text is None:
-        msg = f"the document of plan Step {step.id} is missing from {version.path}"
-        raise FileNotFoundError(msg)
-    return text
+    return version.body
 
 
 def _review_note(
@@ -109,9 +104,7 @@ def _review_note(
         case StepAcceptRequested():
             step = db.get_one(StepRow, request.step_id)
             task = db.get_one(TaskRow, step.task_id)
-            return task_plan_note(
-                task, request_id, request, _staged_plan(manager, db, step)
-            )
+            return task_plan_note(task, request_id, request, _staged_plan(db, step))
         case PrMergeRequested():
             task = db.get_one(TaskRow, _gated_task_id(db.get_one(FactRow, request_id)))
             return pr_note(

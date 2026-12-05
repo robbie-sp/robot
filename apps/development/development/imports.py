@@ -48,7 +48,6 @@ def import_designs(
             if has_design is None:
                 documents.store(
                     db,
-                    manager.artifacts,
                     principal=manager.name,
                     project_id=project_id,
                     kind=documents.PROJECT_DESIGN,

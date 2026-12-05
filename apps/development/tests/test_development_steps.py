@@ -240,6 +240,7 @@ def test_parse_outcome_for_a_task_plan_step_needs_its_document(dev):
     with dev.tx() as db:
         parsed = sessions.parse_outcome(db, step, done())
         assert type(parsed) is TaskPlanOutcome
+        assert parsed.document == "## One"
 
 
 def test_parse_outcome_for_a_validate_step(dev):

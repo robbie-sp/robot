@@ -8,7 +8,7 @@ Each Task has a design and an execution plan in one working document, its `task_
 This is a Step Skill: it gives the order of work for one kind of Step and is loaded first. The discipline Skills it names are loaded at the points it names, and hold the how.
 
 1. **Read** the repo, the Project goal, the other Tasks and the working documents the context lists: the Project design, earlier Tasks' plans and, on a revision, your staged plan.
-2. **Write the document** to `$ROBOT_DOCUMENT_DIR/document.md` (visuals beside it), replacing any earlier version of this Task's plan, with two sections, design first and then plan:
+2. **Write the document** to `$ROBOT_DOCUMENT_DIR/document.md` (visuals as diagrams in it), replacing any earlier version of this Task's plan, with two sections, design first and then plan:
    - `### Design`: what is built and why. Load `design-writing`.
    - `### Plan`: the execution plan, ordered small steps that the execute step follows to build the design. Write it only once the design stands. Load `plan-writing`.
 3. **Revise** for any `feedback`, `qa` or `guidance` in the input; each must visibly change the document or be answered in it.

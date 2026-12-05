@@ -5,7 +5,7 @@ description: How to read and propose Development's working documents (a Project'
 
 Working documents live in Development, not in the target repository. Each is a series of versions (`project_design` for a Project, `task_plan` for a Task) that is `staged`, `accepted` or `superseded`. Never commit one.
 
-**In a Step.** Read the accepted versions the context lists, read-only, under `.working-documents/` in your worktree. A Task plan Step writes its own document to `$ROBOT_DOCUMENT_DIR/document.md`, with visuals beside it; the system stores it as the next version.
+**In a Step.** Read the accepted versions the context lists, read-only, under `.working-documents/` in your worktree. A Task plan Step writes its own document to `$ROBOT_DOCUMENT_DIR/document.md`, visuals as diagrams in it; the system stores its text as the next version in the database.
 
 **From the owner's session.** Core listens on localhost; the port is `port` in `~/.config/robot/config.toml`, else 8765. Do not use the broker socket: it belongs to one Step.
 

@@ -1,8 +1,10 @@
 """Working documents: a Project's design and its Tasks' plans, as versions.
 
 A document is identified by its Project, optional Task, `kind` and an integer
-`version` counted from 1 within that key. A version is a directory under
-`artifacts/` holding `document.md` and its visuals, indexed by `DevDocumentRow`.
+`version` counted from 1 within that key. A version is a `DevDocumentRow` in
+Development's State: its markdown, its state and the Step that wrote it. A plan
+Step writes `document.md` to its Session's output; the version takes its text
+from the done outcome, so the database holds it.
 """
 
 import os
@@ -34,25 +36,19 @@ WORKING_DOCUMENTS_DIR: Final = ".working-documents"
 class DocumentStored(FactPayload):
     """A document version that no Step wrote: imported, or the owner's own.
 
-    `path` is the version's directory relative to `artifacts/`; the version is
-    accepted at once. `source` says where it came from (`import`, `owner_note`).
+    `text` is the markdown; the version is accepted at once. `source` says where
+    it came from (`import`, `owner_note`).
     """
 
     kind: str
     task_id: int | None
-    path: str
+    text: str
     source: str
 
 
 def step_document_path(run_id: str) -> str:
     """Return the artifacts-relative directory a Session writes its document to."""
     return f"sessions/{run_id}/{DOCUMENT_DIR_NAME}"
-
-
-def stored_path(project_id: int, kind: str, task_id: int | None, version: int) -> str:
-    """Return the artifacts-relative directory of a version with no Step."""
-    key = kind if task_id is None else f"{kind}-task-{task_id}"
-    return f"documents/{project_id}/{key}/v{version}"
 
 
 def next_version(db: Session, project_id: int, task_id: int | None, kind: str) -> int:
@@ -113,12 +109,6 @@ def latest(
     ).first()
 
 
-def read(artifacts: Path, row: DevDocumentRow) -> str | None:
-    """Return the version's markdown, or None if its file is gone."""
-    path = artifacts / row.path / DOCUMENT_FILE
-    return path.read_text() if path.is_file() else None
-
-
 @dataclass(frozen=True)
 class WorkingDocument:
     """A version a Step may read, and where it is copied to in the worktree."""
@@ -141,21 +131,18 @@ def _writable(path: Path) -> None:
     path.chmod(stat.S_IRWXU)
 
 
-def place(
-    workdir: Path, artifacts: Path | None, documents: list[WorkingDocument]
-) -> None:
-    """Copy `documents` read-only into the worktree, replacing what was there."""
+def place(workdir: Path, documents: list[WorkingDocument]) -> None:
+    """Write `documents` read-only into the worktree, replacing what was there."""
     target = workdir / WORKING_DOCUMENTS_DIR
     if target.exists():
         _writable(target)
         shutil.rmtree(target)
     if not documents:
         return
-    if artifacts is None:
-        msg = "no artifacts directory to copy working documents from"
-        raise RuntimeError(msg)
     for document in documents:
-        shutil.copytree(artifacts / document.row.path, target / document.name)
+        directory = target / document.name
+        directory.mkdir(parents=True)
+        (directory / DOCUMENT_FILE).write_text(document.row.body)
     for root, dirs, files in os.walk(target):
         for name in files:
             (Path(root) / name).chmod(stat.S_IRUSR)
@@ -266,7 +253,6 @@ def select_for_step(
 
 def store(  # noqa: PLR0913
     db: Session,
-    artifacts: Path,
     *,
     principal: str,
     project_id: int,
@@ -277,17 +263,11 @@ def store(  # noqa: PLR0913
 ) -> None:
     """Store `text` as the next version of a document with no Step, accepted.
 
-    It writes the version's directory, then appends `DocumentStored`.
+    It appends `DocumentStored`, which the projector turns into the version.
     """
-    path = stored_path(
-        project_id, kind, task_id, next_version(db, project_id, task_id, kind)
-    )
-    directory = artifacts / path
-    directory.mkdir(parents=True)
-    (directory / DOCUMENT_FILE).write_text(text)
     append(
         db,
-        DocumentStored(kind=kind, task_id=task_id, path=path, source=source),
+        DocumentStored(kind=kind, task_id=task_id, text=text, source=source),
         FactContext(principal=principal, app="development", project_id=project_id),
     )
 

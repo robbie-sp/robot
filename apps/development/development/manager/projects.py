@@ -97,7 +97,6 @@ def _create_project(  # noqa: PLR0913
     if is_design:
         documents.store(
             db,
-            manager.artifacts,
             principal=manager.name,
             project_id=project_id,
             kind=documents.PROJECT_DESIGN,

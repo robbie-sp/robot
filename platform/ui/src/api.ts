@@ -427,13 +427,19 @@ export interface components {
         };
         /**
          * HealthOut
-         * @description Core's health: stopped subscribers, the sweeps, and the running Sessions.
+         * @description Core's health: stopped subscribers, the sweeps, and the Sessions.
          *
-         *     `draining` is true while a restart waits for running Sessions to finish.
+         *     `max_sessions` is the Session limit; `queued` lists the Steps waiting behind
+         *     it, in the order they will start. `draining` is true while a restart waits
+         *     for running Sessions to finish.
          */
         HealthOut: {
             /** Draining */
             draining: boolean;
+            /** Max Sessions */
+            max_sessions: number;
+            /** Queued */
+            queued: components["schemas"]["QueuedStepOut"][];
             /** Sessions */
             sessions: components["schemas"]["RunningSessionOut"][];
             /** Stopped */
@@ -637,6 +643,24 @@ export interface components {
             goal?: string | null;
             /** Title */
             title?: string | null;
+        };
+        /**
+         * QueuedStepOut
+         * @description A Step that could start but for the Session limit, or a draining restart.
+         */
+        QueuedStepOut: {
+            /** App */
+            app: string;
+            /** Kind */
+            kind: string;
+            /** Owner Initiated */
+            owner_initiated: boolean;
+            /** Project Id */
+            project_id: number | null;
+            /** Step Id */
+            step_id: number;
+            /** Task Id */
+            task_id: number | null;
         };
         /**
          * RaiseNoteIn

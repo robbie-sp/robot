@@ -73,6 +73,7 @@ from core.work.sessions.facts import (
     SessionStarted,
 )
 from core.work.sessions.models import SessionRow
+from core.work.sessions.priority import owner_initiated, split
 from core.work.steps.facts import (
     StepAccepted,
     StepAcceptRequested,
@@ -167,6 +168,8 @@ __all__ = [
     "TaskUnblocked",
     "active_project_app",
     "first_step",
+    "owner_initiated",
     "plan_change_errors",
     "register",
+    "split",
 ]

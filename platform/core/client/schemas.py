@@ -53,15 +53,30 @@ class RunningSessionOut(Out):
     started_at: datetime
 
 
-class HealthOut(BaseModel):
-    """Core's health: stopped subscribers, the sweeps, and the running Sessions.
+class QueuedStepOut(Out):
+    """A Step that could start but for the Session limit, or a draining restart."""
 
-    `draining` is true while a restart waits for running Sessions to finish.
+    step_id: int
+    app: str
+    kind: str
+    project_id: int | None
+    task_id: int | None
+    owner_initiated: bool
+
+
+class HealthOut(BaseModel):
+    """Core's health: stopped subscribers, the sweeps, and the Sessions.
+
+    `max_sessions` is the Session limit; `queued` lists the Steps waiting behind
+    it, in the order they will start. `draining` is true while a restart waits
+    for running Sessions to finish.
     """
 
     stopped: dict[str, StoppedOut]
     sweep: SweepHealthOut
     sessions: list[RunningSessionOut]
+    max_sessions: int
+    queued: list[QueuedStepOut]
     draining: bool
 
 

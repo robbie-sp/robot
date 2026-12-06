@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type HealthOut, type NoteOut, post, useLiveQuery } from "./client";
 import { HistoryNav } from "./components/HistoryNav";
 import { RaiseNote } from "./components/RaiseNote";
-import { drainingBanner, type StoppedSubscriber, stoppedSubscribers, sweepFailingBanner } from "./lib/health";
+import { drainingBanner, queuedBanner, type StoppedSubscriber, stoppedSubscribers, sweepFailingBanner } from "./lib/health";
 import { jump, load, type Nav, save, visit } from "./lib/history";
 import { parseRoute, type Route } from "./lib/route";
 import { useNotifications } from "./notify";
@@ -106,7 +106,8 @@ function HealthBanner({ health }: { health: HealthOut | undefined }) {
   const stopped = stoppedSubscribers(health);
   const sweepFailing = sweepFailingBanner(health);
   const draining = drainingBanner(health);
-  if (stopped.length === 0 && sweepFailing === null && draining === null) {
+  const queued = queuedBanner(health);
+  if (stopped.length === 0 && sweepFailing === null && draining === null && queued === null) {
     return null;
   }
 
@@ -129,6 +130,7 @@ function HealthBanner({ health }: { health: HealthOut | undefined }) {
       ))}
       {sweepFailing !== null && <div>{sweepFailing}</div>}
       {draining !== null && <div>{draining}</div>}
+      {queued !== null && <div>{queued}</div>}
       {error !== null && <div>{error}</div>}
     </div>
   );

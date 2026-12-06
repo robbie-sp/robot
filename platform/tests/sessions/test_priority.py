@@ -1,0 +1,106 @@
+from sqlalchemy import select
+from work_support import (
+    ECHO,
+    OWNER,
+    create_project,
+    create_projectless_task,
+    start_step,
+)
+
+from core.work import (
+    StepRow,
+    StepStartRequested,
+    TaskCreateRequested,
+    TaskRow,
+    split,
+)
+from core.work.sessions.priority import ordered, owner_initiated
+
+
+def last_step(db):
+    newest = db.scalars(select(StepRow.id).order_by(StepRow.id.desc())).first()
+    return db.get_one(StepRow, newest)
+
+
+def owner_task_step(db, router, app="echo"):
+    """Start a Step of a Task the owner created; return the Step."""
+    router.submit(
+        db,
+        TaskCreateRequested(
+            project_id=None, task_type="chore", title="Owner's", description="x."
+        ),
+        OWNER.model_copy(update={"app": app}),
+    )
+    task_id = db.scalars(select(TaskRow.id).order_by(TaskRow.id.desc())).first()
+    return start_task_step(db, router, task_id)
+
+
+def test_owner_step_outranks_an_older_background_step(echo_runner_env):
+    router = echo_runner_env.services.router
+    with echo_runner_env.services.transaction() as db:
+        background = start_task_step(db, router, create_projectless_task(db, router))
+        owned = owner_task_step(db, router)
+        assert owned.id > background.id
+        assert [owner_initiated(db, s) for s in (background, owned)] == [False, True]
+        assert [s.id for s in ordered(db, [background, owned])] == [
+            owned.id,
+            background.id,
+        ]
+
+
+def test_equal_class_orders_by_id(runner_env):
+    router = runner_env.services.router
+    with runner_env.services.transaction() as db:
+        projects = [create_project(db, router, slug=s) for s in "abc"]
+        ids = [start_step(db, router, p) for p in projects]
+        startable, queued = split(db, 2, draining=False)
+        assert [s.id for s in startable] == ids[:2]
+        assert [s.id for s in queued] == ids[2:]
+
+
+def test_saturated_limit_starts_the_owner_step_and_queues_the_rest(echo_runner_env):
+    router = echo_runner_env.services.router
+    runner = echo_runner_env.runner
+    echo_runner_env.services.config.max_sessions = 1
+    with echo_runner_env.services.transaction() as db:
+        background = start_task_step(db, router, create_projectless_task(db, router))
+        owned = owner_task_step(db, router)
+        assert [s.id for s in runner.startable(db)] == [owned.id]
+        assert [s.id for s in runner.queued(db)] == [background.id]
+
+
+def test_one_project_never_queues_two_steps(runner_env):
+    router = runner_env.services.router
+    runner_env.services.config.max_sessions = 1
+    with runner_env.services.transaction() as db:
+        a = create_project(db, router, slug="a")
+        first = start_step(db, router, a)
+        start_step(db, router, a)
+        assert [s.id for s in runner_env.runner.startable(db)] == [first]
+        assert runner_env.runner.queued(db) == []
+
+
+def test_draining_queues_everything(runner_env):
+    router = runner_env.services.router
+    with runner_env.services.transaction() as db:
+        a = create_project(db, router, slug="a")
+        first = start_step(db, router, a)
+        runner_env.services.restart.draining = True
+        assert runner_env.runner.startable(db) == []
+        assert [s.id for s in runner_env.runner.queued(db)] == [first]
+
+
+def start_task_step(db, router, task_id):
+    router.submit(
+        db,
+        StepStartRequested(kind="work", project_id=None, task_id=task_id, input={}),
+        ECHO,
+    )
+    return last_step(db)
+
+
+def test_project_step_is_not_owner_initiated(runner_env):
+    router = runner_env.services.router
+    with runner_env.services.transaction() as db:
+        step_id = start_step(db, router, create_project(db, router))
+        assert not owner_initiated(db, db.get_one(StepRow, step_id))

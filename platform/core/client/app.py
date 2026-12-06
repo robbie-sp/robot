@@ -410,6 +410,9 @@ def _core_routes(
     def get_health() -> HealthOut:
         with services.transaction() as db:
             sessions = queries.running_sessions(db)
+            queued = queries.queued_steps(
+                db, services.config.max_sessions, draining=services.restart.draining
+            )
         sweep_health = services.sweep_health
         return HealthOut(
             stopped={
@@ -423,6 +426,8 @@ def _core_routes(
                 failing_since=sweep_health.failing_since,
             ),
             sessions=sessions,
+            max_sessions=services.config.max_sessions,
+            queued=queued,
             draining=services.restart.draining,
         )
 

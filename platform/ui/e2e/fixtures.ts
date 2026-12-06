@@ -40,6 +40,8 @@ const projects: ProjectOut[] = [
 const health: HealthOut = {
   draining: false,
   sessions: [],
+  max_sessions: 2,
+  queued: [],
   stopped: {},
   sweep: { failing_since: null, last_error: null, last_error_at: null, last_ok_at: null },
 };

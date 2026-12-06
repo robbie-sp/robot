@@ -1,0 +1,100 @@
+"""Which pending Steps start first when Sessions are limited.
+
+The rule is recorded in `context/platform-architecture.md` (Tasks): owner-initiated
+Steps first, then oldest first. It is pure ordering; nothing here stops a running
+Session.
+"""
+
+from typing import TYPE_CHECKING, cast
+
+from sqlalchemy import or_, select
+
+from core.history import FactRow
+from core.work.projects.models import ProjectRow
+from core.work.steps.models import StepRow
+from core.work.tasks.models import TaskRow
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from sqlalchemy.orm import Session
+
+OWNER_PRINCIPAL = "owner"
+
+
+def _serial_key(step: StepRow) -> tuple[str, int]:
+    """Return what allows one active Step at a time: its Project, else its Task."""
+    if step.project_id is not None:
+        return ("project", step.project_id)
+    # `StepStartRequested` requires a project_id or a task_id.
+    return ("task", cast("int", step.task_id))
+
+
+def _principal(db: Session, fact_id: int | None) -> str | None:
+    if fact_id is None:
+        return None
+    return db.scalars(select(FactRow.principal).where(FactRow.id == fact_id)).first()
+
+
+def owner_initiated(db: Session, step: StepRow) -> bool:
+    """Return whether the owner created the Task the Step is of.
+
+    A Task's id is the id of its `TaskCreated` Fact, whose `request_id` is the
+    Request that created it. Only Managers and Core start Steps and create
+    Projects, so a Step is owner-initiated through its Task alone.
+    """
+    if step.task_id is None:
+        return False
+    created = db.get(FactRow, step.task_id)
+    return created is not None and (
+        _principal(db, created.request_id) == OWNER_PRINCIPAL
+    )
+
+
+def ordered(db: Session, steps: Iterable[StepRow]) -> list[StepRow]:
+    """Return `steps` in start order: owner-initiated first, then by id."""
+    return sorted(steps, key=lambda step: (not owner_initiated(db, step), step.id))
+
+
+def eligible(db: Session) -> list[StepRow]:
+    """Return the pending Steps that could start but for the Session limit, in order.
+
+    Only Steps of active Projects and active Tasks, at most one per Project (or per
+    Task with no Project), and none for a Project or Task already running a Step.
+    """
+    busy = {
+        _serial_key(step)
+        for step in db.scalars(select(StepRow).where(StepRow.state == "active"))
+    }
+    pending = db.scalars(
+        select(StepRow)
+        .outerjoin(ProjectRow, ProjectRow.id == StepRow.project_id)
+        .outerjoin(TaskRow, TaskRow.id == StepRow.task_id)
+        .where(
+            StepRow.state == "pending",
+            or_(StepRow.project_id.is_(None), ProjectRow.state == "active"),
+            or_(StepRow.task_id.is_(None), TaskRow.state == "active"),
+        )
+    )
+    result: list[StepRow] = []
+    for step in ordered(db, pending):
+        if _serial_key(step) in busy:
+            continue
+        busy.add(_serial_key(step))
+        result.append(step)
+    return result
+
+
+def split(
+    db: Session, max_sessions: int, *, draining: bool
+) -> tuple[list[StepRow], list[StepRow]]:
+    """Return the Steps to start now and the Steps queued behind the limit.
+
+    While draining, none start and all eligible Steps are queued.
+    """
+    waiting = eligible(db)
+    if draining:
+        return [], waiting
+    active = db.scalars(select(StepRow.id).where(StepRow.state == "active")).all()
+    capacity = max(max_sessions - len(active), 0)
+    return waiting[:capacity], waiting[capacity:]

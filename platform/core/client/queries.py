@@ -9,6 +9,7 @@ from core.client.schemas import (
     NoteOut,
     ProjectDetailOut,
     ProjectOut,
+    QueuedStepOut,
     RequestOut,
     RunningSessionOut,
     SessionOut,
@@ -20,7 +21,14 @@ from core.history import FactRow
 from core.inbox import NoteRow
 from core.route import RequestRow
 from core.sources import ItemRow
-from core.work import ProjectRow, SessionRow, StepRow, TaskRow
+from core.work import (
+    ProjectRow,
+    SessionRow,
+    StepRow,
+    TaskRow,
+    owner_initiated,
+    split,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -49,6 +57,24 @@ def running_sessions(db: Session) -> list[RunningSessionOut]:
         select(SessionRow).where(SessionRow.state == "running").order_by(SessionRow.id)
     )
     return [RunningSessionOut.model_validate(row) for row in rows]
+
+
+def queued_steps(
+    db: Session, max_sessions: int, *, draining: bool
+) -> list[QueuedStepOut]:
+    """Return the Steps waiting behind the Session limit, in the order they start."""
+    _, queued = split(db, max_sessions, draining=draining)
+    return [
+        QueuedStepOut(
+            step_id=step.id,
+            app=step.app,
+            kind=step.kind,
+            project_id=step.project_id,
+            task_id=step.task_id,
+            owner_initiated=owner_initiated(db, step),
+        )
+        for step in queued
+    ]
 
 
 def notes(db: Session, state: Literal["open", "all"]) -> list[NoteOut]:

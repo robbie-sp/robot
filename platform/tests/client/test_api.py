@@ -819,3 +819,24 @@ async def test_an_app_without_a_document_source_answers_404(core, api, monkeypat
     for path in ("documents", "documents/1"):
         response = await api.get(f"/api/projects/{project_id}/{path}")
         assert response.status_code == 404
+
+
+async def test_health_reports_the_limit_and_queued_steps(api, core, dev_state):
+    core.services.config.max_sessions = 1
+    with core.services.transaction() as db:
+        project_id = create_project(db, core.services.router, slug="other")
+        step_id = start_step(db, core.services.router, project_id)
+
+    health = (await api.get("/api/health")).json()
+
+    assert health["max_sessions"] == 1
+    assert health["queued"] == [
+        {
+            "step_id": step_id,
+            "app": "development",
+            "kind": "plan",
+            "project_id": project_id,
+            "task_id": None,
+            "owner_initiated": False,
+        }
+    ]

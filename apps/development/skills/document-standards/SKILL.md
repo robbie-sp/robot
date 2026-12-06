@@ -10,6 +10,7 @@ The standards:
 - **Tense.** Documents and comments describe the current state or the target state, never a change between states.
 - **One home per fact**, referenced from elsewhere.
 - **Brevity.** A comment or docstring says what its element is, or why it is unusual. It does not explain how the element fits the larger picture.
+- **No coupling to churn.** A Skill or document does not name lower-level detail that changes often (another document's headings, section lists, locations); it points to the home and says to read it.
 - **Agent files are light.** `AGENTS.md` routes to the README, which says how to build and check, and to the long-lived documents. Ways of working live in Skills.
 
 How to apply them:
@@ -34,6 +35,7 @@ This Skill is also the **documents lens** of a review (`giving-review`). The sta
 5. **A new document that did not need to exist**, where an existing home would have taken the fact.
 6. **A document the change delivers and does not trim.** Where the code now carries what a specification, roadmap or design document described, that document is cut down or deleted in the same change (step 6 above).
 7. **A comment or docstring that says more than what its element is, or why it is unusual.**
+8. **Coupling to churn.** Detail that changes often (a document's headings, a list of sections, file or line locations) where a pointer to its home would do; it goes stale, so the fix is to point and not repeat.
 
 ### Known pitfalls
 

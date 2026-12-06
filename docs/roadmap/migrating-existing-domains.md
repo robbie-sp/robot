@@ -54,7 +54,7 @@ The move also ends a problem that the old design could not fix. `robot/ARCHITECT
 | Order | Domain | Why here | What it proves |
 |---|---|---|---|
 | 1 (pilot) | Scheduler | The simplest and most visible: one Google connector, four Skills, daily value, and every other domain hands dates to it. | The whole contract end to end: a Calendar Source and Tool server, scheduled Triggers, a gate with Autonomy (*act and report* for invites, *propose* for events), app State, Notes replacing messenger sends, and shadow-run parity. |
-| 2 | Kid-admin | Adds untrusted Gmail content, and the first cross-app domain request, which needs the scheduler app to exist. | Trust handling at the reaction (Core Task 11), Knowledge-backed context and a domain request between apps. |
+| 2 | Kid-admin | Adds untrusted Gmail content, and the first cross-app domain request, which needs the scheduler app to exist. | Trust handling at the reaction (the reaction check), Knowledge-backed context and a domain request between apps. |
 | 3 | Fitness | Independent of the others except for scheduling, and it needs credentialed non-Google Sources and Tool servers, which are the least certain in Core. | A Source and Tool server that is not Google, with the credential held by Core, and a second domain request to scheduler. |
 | After | Robot-level pieces | The orchestrator, messenger, memory and log serve all three, so they go only when none depends on them. | Replacing them leaves nothing the Routines still use. |
 
@@ -128,7 +128,7 @@ Each one pull request, in order. Cut-over Tasks name their parity check and roll
 
 **Kid-admin**
 
-5. **Kid-admin app.** Gmail Source (read-only, untrusted) with a shared email reader built here on the reader contract, the email-scan Skill with its evals, daily-brief and weekly-digest Triggers, State for `kid-admin-state.json`, and the Knowledge content for kids, schools and clubs. It needs Knowledge Task 9 and Core Task 11.
+5. **Kid-admin app.** Gmail Source (read-only, untrusted) with a shared email reader built here on the reader contract, the email-scan Skill with its evals, daily-brief and weekly-digest Triggers, State for `kid-admin-state.json`, and the Knowledge content for kids, schools and clubs. It needs Knowledge Task 9 and the reaction check (built).
 6. **Diary hand-off, and kid-admin cut-over.** Replace the `[DIARY: …]` trailer with the domain request *a dated commitment exists*, handled by the scheduler app under its propose gate. Then shadow run and cut-over of kid-admin. Parity check: the same diary items are found, and none are added twice. Rollback: re-enable the Routine entries and restore the trailer-based hand-off, which stays in the orchestrator until Task 9.
 
 **Fitness**
@@ -164,7 +164,7 @@ Each one pull request, in order. Cut-over Tasks name their parity check and roll
 - **Time zones.** The Routines are in UTC and are changed by hand at the clock change. Triggers must hold local time, and the parity check needs to cover the changeover.
 - **Dual writers.** During a shadow run both the Routine and the app might write the Drive file or the calendar. The harness only reads Drive, and the shadow app never uses the write Tool until cut-over.
 - **Credentials.** Gmail, Calendar, Hevy and Garmin credentials move to Core's secrets file. The Google OAuth scope problem (a 403 on write after a reconnect) must be re-granted once for Core.
-- **Untrusted mail.** Kid-admin reads Unknown senders. It cannot go live until the reaction check (Core Task 11) holds its requests.
+- **Untrusted mail.** Kid-admin reads Unknown senders. It cannot go live until the reaction check (the reaction check) holds its requests.
 - **Policy defaults.** Moving to Autonomy per gate may change what the owner is asked about. Seed *act and report* only where the owner's current rules already say so (invite responses and, for now, the diary hand-off), and *propose* otherwise.
 - **Context lost in the move.** `CONTEXT.md` files hold much that the Skills rely on. Task 1's mapping must show each section's destination, and the review pass checks that none is dropped.
 - **Invariant 2.** Nothing here is under `platform/`, but the manifests are always-ask for Policy and capability changes. Each app PR will need the owner's approval, so the pilot has real review time.

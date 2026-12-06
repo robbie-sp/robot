@@ -84,14 +84,14 @@ Task-level hard edges:
 
 | From | To | Why |
 |---|---|---|
-| Standards 4 (Skill layout) | Core 1 (Session profile) | The profile loads Skills from that layout; it can start against a stub directory. |
-| Core 1 | Development 11 | Development wires Skills into Sessions and cuts the prompts (Standards 11 moved here). |
-| Core 7 (manifest-driven Steps) | Development 6 | Core runs the sequence the manifest declares. |
-| Core 8 (Triggers as data) | Development 10, Platform 4, Knowledge 13, Migration 3 | Manager, front-door, Learnings and the migrated morning-brief Triggers are rows. |
-| Core 1–3 (profile, broker, trust tracking) | Session isolation 3 | The isolated Session mounts the profile, and the broker is its only route out. |
+| Standards 4 (Skill layout) | Session profile | The profile loads Skills from that layout; it can start against a stub directory. |
+| Session profile | Development 11 | Development wires Skills into Sessions and cuts the prompts (Standards 11 moved here). |
+| Manifest-driven Steps | Development 6 | Core runs the sequence the manifest declares. |
+| Triggers as data | Development 10, Platform 4, Knowledge 13, Migration 3 | Manager, front-door, Learnings and the migrated morning-brief Triggers are rows. |
+| Session profile, capability broker, trust tracking | Session isolation 3 | The isolated Session mounts the profile, and the broker is its only route out. |
 | Operations 12 (deploy gate) | Session isolation 3, 4 | Both change how every Step runs. |
-| Core 3 and 10 → Core 11 | Migration 5 | Kid-admin reads untrusted mail through the reaction check. |
-| Core 14 (app table ownership) | Migration 3 | The write guard holds each app's tables to its own projectors. |
+| Broker and trust tracking → reaction check | Migration 5 | Kid-admin reads untrusted mail through the reaction check. |
+| App table ownership | Migration 3 | The write guard holds each app's tables to its own projectors. |
 | Standards 12 (minimal Playwright harness) | PWA 1 | PWA extends the harness. |
 | Development 14 (`apps/shared/`) | Platform 2, Migration 1 | Both read or extend the domain-request vocabulary. |
 | Platform 1 (`apps/platform/`) | Operations 2 | The fixed-code role lives in that app. |
@@ -114,16 +114,16 @@ Task-level hard edges:
 Two constraints bind, and both are working assumptions for the owner to correct.
 
 - **Owner review.** Every platform PR is always-ask (Invariant 2), so review time is the real limit. Assumption: **at most two projects in build at once, and at most one of them touching `platform/core/` heavily.** A project's own lanes are serialised by the review rate, not by file conflicts.
-- **rob-mini.** Sessions run on the host until Core Task 9 sets a limit. Sessions, CI and Playwright share the one machine, and later Session isolation's containers or sandboxes. Assumption: **two Sessions at a time until Core Task 9, and the limit then set from measured load**, with owner-initiated work first.
+- **rob-mini.** Sessions run on the host, held to a limit by the concurrency limit (built; architecture §9). Sessions, CI and Playwright share the one machine, and later Session isolation's containers or sandboxes. Assumption: **two Sessions at a time (`max_sessions`), the limit later revisited from measured load**, with owner-initiated work first.
 
 Phases are sequence, not calendar. Within a phase, "lane" means work that can proceed together if capacity allows.
 
 | Phase | Lanes (build) | Notes |
 |---|---|---|
 | 0 | Standards, and Development Task 3. | Tasks 1–4 are small. Design Tasks for Core, Operations and Android may overlap. Development Task 3 takes working documents out of repositories. It needs nothing else, and every Project before it adds design files to its repository only to remove them. |
-| 1 | **Core** (Lane A first, then B, C, E; Lane D alone). **Development** (all but the **[Core]** Tasks). **Operations** (monitoring, backup, then deploy). | Only two of the three build at once; which pairing is the owner's choice. Proposed: Core with Development, and Operations in the gaps. Operations avoids the week of Core Task 14. Platform Tasks 1–2 and Development Task 14 land early here. Evals and Ratchet (Knowledge Lane A) can start beside Development on today's gates. |
+| 1 | **Core** (Lane A first, then B, C, E; Lane D alone). **Development** (all but the **[Core]** Tasks). **Operations** (monitoring, backup, then deploy). | Only two of the three build at once; which pairing is the owner's choice. Proposed: Core with Development, and Operations in the gaps. Operations avoids the week of the app table ownership work. Platform Tasks 1–2 and Development Task 14 land early here. Evals and Ratchet (Knowledge Lane A) can start beside Development on today's gates. |
 | 2 | **PWA** Lanes A and B start once its harness lands; Lane C waits for Core's Session Tasks. **Knowledge**: Lane A, then B (documents first), then C. | PWA and Knowledge touch different code, so they pair. |
-| 3 | **Platform app** (agent Tasks wait for Core 8; Tasks 1–2 go in phase 1). **Android** (follows PWA 2, 5, 6; design Tasks start any time). | Android needs owner time on a real device, which is a cost in itself. |
+| 3 | **Platform app** (agent Tasks need Triggers as data (built); Tasks 1–2 go in phase 1). **Android** (follows PWA 2, 5, 6; design Tasks start any time). | Android needs owner time on a real device, which is a cost in itself. |
 | 4 | **Migration**: design and harness (Tasks 1–2) can start early because they only read Drive. The pilot waits for the Core, Operations, Knowledge and push Tasks above. | Kid-admin and fitness can then run as separate lanes after the scheduler. |
 | 5 | **Session isolation**: the spike (Task 1) can run at any time; the rest follows every project above. | It touches `platform/core/` and how every Step runs, so it builds alone. |
 
@@ -166,7 +166,7 @@ The briefs were read against each other. Each change below is one edit, keeping 
 
 | Matter | Resolution |
 |---|---|
-| Thin prompts and the Session profile were claimed by Standards 11, Core 1 and Development 11. | Core 1 builds the profile. Development 11 wires Skills and cuts the prompts. Standards 11 is marked moved. |
+| Thin prompts and the Session profile were claimed by Standards 11, Core completion and Development 11. | Core completion built the profile. Development 11 wires Skills and cuts the prompts. Standards 11 is marked moved. |
 | Playwright was owned by Standards 12 and PWA 1. | Standards 12 adds a minimal harness under `platform/ui` and the screenshot convention. PWA 1 extends it. |
 | The `apps/shared/` domain-request vocabulary had no builder. | New Development Task 14 creates it; Platform 2 and Migration 1 build on it. |
 | `apps/platform/` was created by both Operations 2 and Platform 1. | Platform 1 lands first; Operations 2 builds on it. |
@@ -175,17 +175,17 @@ The briefs were read against each other. Each change below is one edit, keeping 
 | Operations' lane counts did not match its Task lanes. | Deploy and recovery lane corrected to Tasks 9–12. |
 | Invariant 2's reach is needed by Development 12, Knowledge, Platform and Core. | Recorded once, as Decision 1 below; Development and Knowledge link here. |
 | Platform depends on Development; Operations says it needs nothing from it. | Not a conflict: Platform needs Development Task 14, Operations does not. Both stated. |
-| Containers and the model gateway (Core 4–6) blocked Knowledge 10, Migration and the Ledger's source, though none needs isolation to work. | They form Session isolation, the last project. Core 4–6 are marked moved; Knowledge, Operations and Migration proceed on the host path. |
+| Containers and the model gateway (formerly part of Core completion) blocked Knowledge 10, Migration and the Ledger's source, though none needs isolation to work. | They form Session isolation, the last project. They are marked moved; Knowledge, Operations and Migration proceed on the host path. |
 
 Other Task-number citations (Migration's many, Platform's, Android's) were checked against their targets and were correct.
 
 ## Cross-cutting risks
 
 - **Owner review capacity** is the limit. Always-ask platform PRs make each project owner-review bound. Mitigation: the two-project assumption above, and small PRs.
-- **rob-mini load.** Sessions, CI and Playwright share one host, and later isolated Sessions. Mitigation: Core Task 9 early in Lane B, and CI on GitHub unless the check needs the host (Decision 2).
+- **rob-mini load.** Sessions, CI and Playwright share one host, and later isolated Sessions. Mitigation: the concurrency limit (built), and CI on GitHub unless the check needs the host (Decision 2).
 - **Core is the hub.** A slip there stalls Development 6 and 11, Platform, Knowledge and Migration. Each brief names a fallback: Development proceeds without its **[Core]** Tasks, Knowledge uses code Triggers and `core.db`, Migration ships scheduler with a Tool-server read.
 - **Agents' shells are unconfined** until Session isolation, the last project. Gates bind the Manager and the broker only, and host dependencies pile up for its cut-over. Mitigation: the rules in [Session isolation's](session-isolation.md) first risk, held by every project before it.
-- **Deploy without a test gate** until Operations 12. Core Task 14 went ahead without one, by the owner's acceptance.
+- **Deploy without a test gate** until Operations 12. App table ownership went ahead without one, by the owner's acceptance.
 - **Review trial times for migration.** Two weeks for the scheduler pushes the final milestone out regardless of build speed.
 - **Accumulated decisions.** Thirteen decisions, below, block work if left late. Each has a proposed answer and the Task that needs it first.
 - **Personal data.** Knowledge holds personal pages and the backup holds secrets. The key must live off the host, and each manifest's Knowledge scope needs review.

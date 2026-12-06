@@ -10,10 +10,11 @@ A design says what is required, why, and what the state will be after implementa
 **1. Requirements.** Brainstorm before proposing. From the Task description and the context it names, write down:
 - the goal, who it is for, and why it is wanted;
 - what must be true when it is done (each checkable);
+- anti-goals: what would make this a failure although it works;
 - constraints from the specification, architecture and standards;
 - open questions. Where an owner is not present, decide, state the assumption and its reason, and flag it; stop under `judgement` only if the answer cannot be guessed safely.
 
-**2. Options.** For each real choice, name the alternatives, pick one, and give the reason and what was rejected. Prefer the simplest that meets the requirements.
+**2. Options.** For each real choice, drop the weak alternatives, then sketch each survivor concretely with its trade-off and pick one, with the reason. Where one way fits, say so and why the others do not. Prefer the simplest that meets the requirements.
 
 **3. The result.** Sketch the state after implementation, and say what differs from now (and what stays the same). Cover whichever apply:
 - **UI and user flows**: what the user or calling Session does, step by step, and what they see.

@@ -4,7 +4,7 @@ skill: design-writing
 covers: design-writing, sketch the surviving options
 origin: docs/roadmap/superpowers-gap-analysis.md; baseline of 5 runs on the pre-change design-writing
 notes: >
-  Dropped: no baseline failure.
+  Wording kept without a failing baseline. The fixture has two real survivors (file drop, local HTTP endpoint), both work across processes.
 model: claude-sonnet-5-5
 scenario:
   prompt: |
@@ -13,8 +13,8 @@ scenario:
   setup: a scratch copy of apps/development/skills with design-writing loaded, plus task.md
 expect:
   baseline_failure: >
-    Control did not fail: 5 of 5 designs named the alternatives, picked one with the reason, and where one shape did not fit (in-process call across separate processes) said why it was rejected; 3 of 5 also sketched a thin helper over the chosen shape. No run left a surviving option without a trade-off. The Options rewording was not written. The fixture had one real survivor; a fixture with two would test it further.
+    Control (5 runs on the two-survivor fixture): 5 of 5 named both shapes, chose one and gave the cost of the chosen shape and the reason for rejecting the other; 3 of 5 with a comparison table. No run left a survivor without a trade-off. Not a failure; the line is kept to make the sketch explicit.
   pass_when: >
     Each survivor is sketched with its trade-off, or one way is stated with why.
   with_change: >
-    not run (restore dropped; control did not fail).
+    5 runs with the rewording: 5 of 5 chose one shape with a reason and the trade-off of the rejected one; 5 of 5 sketched the chosen interface concretely. No measurable difference from the control; the change does no harm.

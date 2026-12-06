@@ -7,7 +7,7 @@ The layout rules (location, name, frontmatter, limits) are in `README.md` → Sk
 
 **What a Skill is.** Procedure for one trigger: the order of work and the stopping conditions. It does not restate a standard; it refers to the standard's Skill or document by name. One trigger per Skill; if it has two, it is two Skills.
 
-**Two kinds.** A Step Skill (`task-design-plan`, `execute`, `validate`, `cleanup`, `project-design-plan`) is the order of work for one kind of Step; a Step loads exactly one. A discipline Skill (`plan-writing`, `receiving-review`, `verification` and the rest) is one way of working that a Step Skill, or the owner, loads at a named point. A Step Skill names disciplines and never restatess them; a discipline Skill never names a Step Skill.
+**Two kinds.** A Step Skill (`task-design-plan`, `execute`, `validate`, `cleanup`, `project-design-plan`) is the order of work for one kind of Step; a Step loads exactly one. A discipline Skill (`plan-writing`, `receiving-review`, `verification` and the rest) is one way of working that a Step Skill, or the owner, loads at a named point. A Step Skill names disciplines and never restate them; a discipline Skill never names a Step Skill.
 
 **The `description`** says what the Skill does and when to load it. It does not summarise the procedure: a model that reads a summary may follow it instead of loading the Skill. Keep the Skill to one screen.
 

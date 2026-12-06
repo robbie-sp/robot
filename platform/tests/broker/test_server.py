@@ -24,6 +24,7 @@ async def test_initialize_list_and_call(env):
                 "publish_domain_request",
                 "create_task",
                 "stage_deliverable",
+                "sweep",
             }
             data = await in_thread(client.call, "create_task", type="build", title="T")
             assert "task_id" in data

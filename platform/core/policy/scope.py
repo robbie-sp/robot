@@ -22,7 +22,7 @@ SCOPE: dict[str, frozenset[str]] = {
     "ProjectAbandonRequested": frozenset({"owner", "manager:*"}),
     "ProjectReviseRequested": frozenset({"owner"}),
     "ProjectCompleteRequested": frozenset({"manager:*"}),
-    "SweepRequested": frozenset({"owner", "core:sources"}),
+    "SweepRequested": frozenset({"owner", "core:sources", SESSION_WILDCARD}),
     "ItemsMarkHandledRequested": frozenset({"manager:*"}),
     "OriginatorTrustRequested": frozenset({"owner"}),
     "CoreRestartRequested": frozenset({"owner"}),

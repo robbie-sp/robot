@@ -38,6 +38,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # max_sessions = 2
 # broker_enabled = false
 # github_sweep_minutes = 10
+# session_sweep_seconds = 60
 # trigger_tick_seconds = 30
 # trigger_grace_seconds = 120
 # session_timeout_minutes = 120

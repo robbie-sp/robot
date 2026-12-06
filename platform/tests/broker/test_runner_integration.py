@@ -2,6 +2,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
+from reader_support import StubReader, batch, raw
 from session_support import EchoApp, RunnerEnv, facts_of
 from sqlalchemy import select
 from trust_support import arrive, note_for, set_threshold
@@ -241,3 +242,53 @@ async def test_with_the_broker_off_nothing_is_held_for_trust(
             isinstance(p := payload_of(row), RequestHeld) and p.below_trust
             for row in held
         )
+
+
+async def test_sweep_then_read_then_create_task_is_held_for_trust(
+    make_services, tmp_path, monkeypatch
+):
+    env = make_env(make_services, tmp_path, monkeypatch, Broker, broker_enabled=True)
+    step_id = setup_step(env.services)
+    runtime = env.services.apps["development"].runtime
+    monkeypatch.setattr(
+        runtime,
+        "readers",
+        [
+            StubReader(
+                [
+                    batch(
+                        raw("c1", originator="friend"),
+                        app="development",
+                        project_id=None,
+                        task_id=None,
+                    )
+                ]
+            )
+        ],
+    )
+    with env.services.transaction() as db:
+        set_threshold(db, "trusted")
+    replies = tmp_path / "replies.json"
+    calls = [
+        {"tool": "sweep", "args": {}},
+        {"tool": "read_history", "args": {"types": ["ItemArrived"]}},
+        {"tool": "create_task", "args": {"type": "build", "title": "N"}},
+    ]
+    env.scenario(
+        {"execute": [{"broker_replies_file": str(replies), "broker_calls": calls}]}
+    )
+
+    await env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
+
+    answers = json.loads(replies.read_text())
+    sweep = json.loads(answers[0]["result"]["content"][0]["text"])
+    assert sweep["new_items"] == 1
+    assert "body" not in json.dumps(sweep)
+    with env.services.transaction() as db:
+        held = db.scalars(
+            select(RequestRow).where(
+                RequestRow.state == "held", RequestRow.type == "TaskCreateRequested"
+            )
+        ).one()
+        assert held is not None
+        assert "N" not in db.scalars(select(TaskRow.title)).all()

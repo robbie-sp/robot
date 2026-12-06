@@ -23,6 +23,7 @@ def test_exact_principals():
     assert in_scope("owner", "SubscriberSkipRequested")
     assert not in_scope("manager:development", "SubscriberSkipRequested")
     assert in_scope("core:sources", "SweepRequested")
+    assert in_scope("session:development", "SweepRequested")
     assert not in_scope("core:work", "SweepRequested")
     assert in_scope("owner", "NoteRaiseRequested")
     assert in_scope("manager:development", "NoteRaiseRequested")

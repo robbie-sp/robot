@@ -1,12 +1,12 @@
 import logging
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from core.history import FactContext, append
+from core.history import FactContext, FactRow, append
 from core.policy import trust_level
-from core.sources.facts import ChannelBatch, ItemArrived
+from core.sources.facts import ChannelBatch, ItemArrived, SweepRequested
 from core.sources.models import ItemRow
 
 if TYPE_CHECKING:
@@ -24,10 +24,15 @@ SOURCES_PRINCIPAL = "core:sources"
 SELF_ECHO_MARKER = "<!-- robot-agent -->"
 
 
-def installed_readers(apps: Mapping[str, InstalledApp]) -> list[Reader]:
-    """Every installed app's readers."""
+def installed_readers(
+    apps: Mapping[str, InstalledApp], app: str | None = None
+) -> list[Reader]:
+    """Return the readers of the installed app `app`, or of every installed app."""
     return [
-        reader for installed in apps.values() for reader in installed.runtime.readers
+        reader
+        for name, installed in apps.items()
+        if app is None or name == app
+        for reader in installed.runtime.readers
     ]
 
 
@@ -128,3 +133,44 @@ def sweep(db: Session, readers: Sequence[Reader], services: Services) -> int:
     """Read every reader and record each new item; return how many."""
     reads, _errors = read_all(db, readers, services)
     return record_items(db, reads)
+
+
+@dataclass(frozen=True)
+class SweepResult:
+    """What a sweep found: the new items, its Request's id and its read errors."""
+
+    new_items: int
+    after_id: int
+    errors: list[str]
+
+
+def run_sweep(
+    db: Session, services: Services, ctx: FactContext, app: str | None
+) -> SweepResult:
+    """Sweep the readers of `app` (every app's if None) as `ctx`; report what arrived.
+
+    The readers are read before the Request is submitted, so no write lock is
+    held during their network calls. The items arrive as Facts after the
+    Request's, in the one transaction, so `after_id` is also the cursor to read
+    them from.
+    """
+    reads, errors = read_all(db, installed_readers(services.apps, app), services)
+    request = SweepRequested(app=app).with_reads(reads, errors)
+    outcome = services.router.submit(db, request, ctx)
+    if outcome != "allowed":
+        msg = f"the sweep was {outcome}, not allowed"
+        raise RuntimeError(msg)
+    after_id = db.scalars(
+        select(FactRow.id)
+        .where(FactRow.type == "SweepRequested")
+        .order_by(FactRow.id.desc())
+    ).first()
+    if after_id is None:
+        msg = "the sweep's Request left no Fact"
+        raise RuntimeError(msg)
+    new_items = db.scalars(
+        select(func.count())
+        .select_from(FactRow)
+        .where(FactRow.type == "ItemArrived", FactRow.id > after_id)
+    ).one()
+    return SweepResult(new_items, after_id, [error[:200] for error in errors])

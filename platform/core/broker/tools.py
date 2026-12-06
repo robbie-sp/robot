@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
@@ -9,6 +10,7 @@ from core.broker.session import BrokerSession  # noqa: TC001
 from core.broker.trust import level_of, note_read, session_trust
 from core.history import FactRow
 from core.policy import may_read_history
+from core.sources import installed_readers, run_sweep
 from core.work.projects.models import ProjectRow
 from core.work.tasks.facts import TaskCreateRequested
 
@@ -74,6 +76,10 @@ class StageDeliverableArgs(_Args):
     title: str
     body: str
     gate: str
+
+
+class SweepArgs(_Args):
+    """Arguments of `sweep`: none; the sweep is of the Session's own app."""
 
 
 @dataclass(frozen=True)
@@ -235,6 +241,28 @@ def stage_deliverable(env: ToolEnv, args: StageDeliverableArgs) -> dict[str, Jso
     )
 
 
+def sweep(env: ToolEnv, args: SweepArgs) -> dict[str, JsonValue]:  # noqa: ARG001
+    """Sweep the Session's own app's Sources; return counts and a cursor, no items."""
+    app = env.session.app
+    if not installed_readers(env.services.apps, app):
+        msg = f"{app} has no readers to sweep"
+        raise ToolError(msg)
+    interval = timedelta(seconds=env.services.config.session_sweep_seconds)
+    last = env.db.scalars(
+        select(FactRow.at)
+        .where(FactRow.type == "SweepRequested", FactRow.app == app)
+        .order_by(FactRow.id.desc())
+    ).first()
+    if last is not None and datetime.now(UTC) - last < interval:
+        return {"skipped": f"{app} was swept less than {interval.seconds}s ago"}
+    result = run_sweep(env.db, env.services, env.session.context(), app)
+    return {
+        "new_items": result.new_items,
+        "after_id": result.after_id,
+        "errors": list(result.errors),
+    }
+
+
 TOOLS: dict[str, Tool] = {
     tool.name: tool
     for tool in (
@@ -261,6 +289,12 @@ TOOLS: dict[str, Tool] = {
             "Stage a Deliverable for the owner at one of your app's gates.",
             StageDeliverableArgs,
             stage_deliverable,
+        ),
+        Tool(
+            "sweep",
+            "Check your app's Sources for new items; read them with read_history.",
+            SweepArgs,
+            sweep,
         ),
     )
 }

@@ -1,3 +1,4 @@
+import textwrap
 from typing import TYPE_CHECKING, get_args
 
 from development.documents import WORKING_DOCUMENTS_DIR, Selection
@@ -209,7 +210,8 @@ def _input(inp: StepInput) -> str:
     if inp.flag:
         listed["flag (the flag the owner responded to)"] = [
             f"  title: {inp.flag.title}",
-            f"  body: {inp.flag.body}",
+            "  body:",
+            textwrap.indent(inp.flag.body, "    "),
         ]
     lines: list[str] = []
     # One order for both, so the rendering reads the same whatever is set.

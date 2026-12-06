@@ -148,7 +148,7 @@ def test_context_renders_every_input_field(engine, router):
         "steer me",
         "flag (the flag the owner responded to)",
         "title: Flag: split it",
-        "body: the body",
+        "body:\n    the body",
         "which db?",
         "sqlite",
         "merge_error",
@@ -158,6 +158,14 @@ def test_context_renders_every_input_field(engine, router):
         "breakdown",
     ):
         assert expected in rendered
+
+
+def test_a_multi_paragraph_flag_body_stays_indented_under_the_flag(engine, router):
+    inp = StepInput(flag=FlagRef(title="T", body="first\n\nsecond"))
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        text = render(db, step_id, inp)
+    assert "  body:\n    first\n\n    second" in section(text, "Input")
 
 
 def test_input_shows_no_flag_when_there_is_none(engine, router):

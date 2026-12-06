@@ -279,9 +279,3 @@ def test_receiving_review_holds_answering_only():
     # It says how to answer a review, not how to give one.
     assert "Refute every candidate" not in text
     assert "verdict" not in text
-
-
-def test_pull_request_skill_requires_the_skill_change_table():
-    text = (SKILLS / "pull-request" / "SKILL.md").read_text()
-    for column in ("Scenario", "Baseline", "With change", "Runs"):
-        assert column in text

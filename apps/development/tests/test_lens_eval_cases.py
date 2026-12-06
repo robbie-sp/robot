@@ -13,7 +13,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 EVALS = ROOT / "evals"
 SKILLS = ROOT / "skills"
-KINDS = {"review", "sequence", "skill-scenario"}
+KINDS = {"review", "sequence"}
 COMMON_KEYS = {"name", "kind", "covers", "origin", "notes", "expect"}
 DISPOSITIONS = {"finding", "deferred", "flag", "dropped"}
 # The review cases that plant one diff; the rest plant something else.
@@ -39,31 +39,7 @@ def load(name, root=EVALS):
     return yaml.safe_load((root / name / "case.yaml").read_text())
 
 
-def check_scenario(case, skills):
-    """What is wrong with a skill-scenario case beyond the common checks."""
-    problems = []
-    if "model" in case and not str(case["model"] or "").strip():
-        problems.append("model, when given, must not be empty")
-    pressures = (case.get("scenario") or {}).get("pressures")
-    if pressures is not None and not (
-        isinstance(pressures, list) and all(str(p).strip() for p in pressures)
-    ):
-        problems.append("scenario.pressures, when given, must be a list of texts")
-    skill = case.get("skill")
-    if not skill or not (skills / skill / "SKILL.md").is_file():
-        problems.append("skill must name a directory holding SKILL.md")
-    if not (case.get("scenario") or {}).get("prompt", "").strip():
-        problems.append("scenario.prompt must not be empty")
-    expect = case.get("expect") or {}
-    problems += [
-        f"expect.{key} must not be empty"
-        for key in ("baseline_failure", "pass_when")
-        if not str(expect.get(key) or "").strip()
-    ]
-    return problems
-
-
-def check_case(name, case, skills=SKILLS):
+def check_case(name, case):
     """Return what is wrong with one case, by its kind; empty when well formed."""
     problems = []
     if case.get("name") != name:
@@ -78,8 +54,6 @@ def check_case(name, case, skills=SKILLS):
         problems.append("sequence must not be empty")
     if kind == "review" and "plant" not in case:
         problems.append("a review case needs plant")
-    if kind == "skill-scenario":
-        problems += check_scenario(case, skills)
     return problems
 
 
@@ -99,37 +73,24 @@ def test_a_directory_without_a_case_file_is_reported(tmp_path):
     assert missing_case_files(tmp_path) == []
 
 
-SCENARIO = {
+SEQUENCE = {
     "name": "x",
-    "kind": "skill-scenario",
-    "skill": "skill-writing",
+    "kind": "sequence",
     "covers": "c",
     "origin": "o",
     "notes": "n",
-    "scenario": {"prompt": "do it"},
-    "expect": {"baseline_failure": "it fails", "pass_when": "it passes"},
+    "expect": {},
+    "sequence": ["a step"],
 }
 
 
-def test_a_skill_scenario_needs_its_expectations():
-    assert check_case("x", SCENARIO) == []
-    broken = {**SCENARIO, "expect": {"baseline_failure": "it fails", "pass_when": " "}}
-    assert any("pass_when" in p for p in check_case("x", broken))
-    assert any("prompt" in p for p in check_case("x", {**SCENARIO, "scenario": {}}))
-    assert any("skill" in p for p in check_case("x", {**SCENARIO, "skill": "nope"}))
-
-
-def test_the_optional_scenario_keys_are_checked_when_given():
-    scenario = {"prompt": "do it", "pressures": ["a", "b"]}
-    assert check_case("x", {**SCENARIO, "model": "m", "scenario": scenario}) == []
-    assert any("model" in p for p in check_case("x", {**SCENARIO, "model": " "}))
-    bad = {"prompt": "do it", "pressures": "not a list"}
-    assert any("pressures" in p for p in check_case("x", {**SCENARIO, "scenario": bad}))
+def test_a_well_formed_case_passes():
+    assert check_case("x", SEQUENCE) == []
 
 
 def test_a_case_with_no_kind_or_wrong_name_fails():
-    assert check_case("x", {k: v for k, v in SCENARIO.items() if k != "kind"})
-    assert check_case("y", SCENARIO)
+    assert check_case("x", {k: v for k, v in SEQUENCE.items() if k != "kind"})
+    assert check_case("y", SEQUENCE)
 
 
 def test_the_diff_cases_plant_a_diff():

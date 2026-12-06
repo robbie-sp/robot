@@ -48,7 +48,9 @@ Seeded from the [test-smells catalogue](https://testsmells.org), taking only the
 
 ### Known pitfalls
 
-None recorded. One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). An entry that holds for one repository only names that repository. The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
+- **A self-proving test.** A test that compares a function's result with the expression it is built from, or that only shows the standard library raises, proves nothing. Spot it where the assertion's expected side repeats the code's own expression, or the only failure is a stdlib exception. Make the rule a function that returns problems and test it on a bad and a good input. Origin: Restore Skill testing, `test_lens_eval_cases.py`.
+
+One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). An entry that holds for one repository only names that repository. The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
 
 ### Do not report
 

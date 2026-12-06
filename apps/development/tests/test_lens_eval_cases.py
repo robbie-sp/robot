@@ -8,7 +8,6 @@ pattern it relies on.
 
 from pathlib import Path
 
-import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,8 +26,13 @@ DIFF_CASES = (
 
 
 def cases(root=EVALS):
-    """Every case directory under `root`; one without a case.yaml is a failure."""
+    """Every case directory under `root`."""
     return sorted(p.name for p in root.iterdir() if p.is_dir())
+
+
+def missing_case_files(root=EVALS):
+    """The case directories under `root` that hold no case.yaml."""
+    return [name for name in cases(root) if not (root / name / "case.yaml").is_file()]
 
 
 def load(name, root=EVALS):
@@ -38,6 +42,13 @@ def load(name, root=EVALS):
 def check_scenario(case, skills):
     """What is wrong with a skill-scenario case beyond the common checks."""
     problems = []
+    if "model" in case and not str(case["model"] or "").strip():
+        problems.append("model, when given, must not be empty")
+    pressures = (case.get("scenario") or {}).get("pressures")
+    if pressures is not None and not (
+        isinstance(pressures, list) and all(str(p).strip() for p in pressures)
+    ):
+        problems.append("scenario.pressures, when given, must be a list of texts")
     skill = case.get("skill")
     if not skill or not (skills / skill / "SKILL.md").is_file():
         problems.append("skill must name a directory holding SKILL.md")
@@ -72,13 +83,8 @@ def check_case(name, case, skills=SKILLS):
     return problems
 
 
-def test_every_case_directory_is_discovered():
-    names = cases()
-    assert names == sorted(p.name for p in EVALS.iterdir() if p.is_dir())
-    assert len(names) >= 8
-    for name in names:
-        assert (EVALS / name / "case.yaml").is_file(), name
-        assert "kind" in load(name), name
+def test_every_case_directory_holds_a_case_file():
+    assert missing_case_files() == []
 
 
 def test_every_discovered_case_is_well_formed():
@@ -86,11 +92,11 @@ def test_every_discovered_case_is_well_formed():
         assert check_case(name, load(name)) == [], name
 
 
-def test_a_directory_without_a_case_file_fails(tmp_path):
+def test_a_directory_without_a_case_file_is_reported(tmp_path):
     (tmp_path / "empty-case").mkdir()
-    (name,) = cases(tmp_path)
-    with pytest.raises(FileNotFoundError):
-        load(name, tmp_path)
+    assert missing_case_files(tmp_path) == ["empty-case"]
+    (tmp_path / "empty-case" / "case.yaml").write_text("name: empty-case\n")
+    assert missing_case_files(tmp_path) == []
 
 
 SCENARIO = {
@@ -111,6 +117,14 @@ def test_a_skill_scenario_needs_its_expectations():
     assert any("pass_when" in p for p in check_case("x", broken))
     assert any("prompt" in p for p in check_case("x", {**SCENARIO, "scenario": {}}))
     assert any("skill" in p for p in check_case("x", {**SCENARIO, "skill": "nope"}))
+
+
+def test_the_optional_scenario_keys_are_checked_when_given():
+    scenario = {"prompt": "do it", "pressures": ["a", "b"]}
+    assert check_case("x", {**SCENARIO, "model": "m", "scenario": scenario}) == []
+    assert any("model" in p for p in check_case("x", {**SCENARIO, "model": " "}))
+    bad = {"prompt": "do it", "pressures": "not a list"}
+    assert any("pressures" in p for p in check_case("x", {**SCENARIO, "scenario": bad}))
 
 
 def test_a_case_with_no_kind_or_wrong_name_fails():

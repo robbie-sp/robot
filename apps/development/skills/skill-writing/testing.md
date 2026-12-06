@@ -13,13 +13,13 @@ pi -p --no-session --no-skills --no-extensions --no-context-files \
 
 - `--no-skills` blocks discovery of the repository's Skills; `--skill` adds the one named. Without `--no-extensions` and `--no-context-files` the run loads AGENTS.md and extensions, and the control is not a no-guidance control.
 - A control is the same command without `--skill`, or with the Skill's old text.
-- It authenticates from the same agent directory as your Session and needs no prompt. A run costs about $0.003 to $0.02; ten runs of a scenario, about $0.05 to $0.20. Record the model in the case: cost and behaviour differ by model.
+- It authenticates from the same agent directory as your Session and needs no prompt. A run costs about $0.003 to $0.07, by model and Skill size; ten runs of a scenario, about $0.03 to $0.70. Record the model in the case: cost and behaviour differ by model.
 - The JSON events hold the tool calls in order and the final answer. Read the order: "ran the baseline before the first edit" is a fact about the sequence.
 - If a run fails to start or authenticate, stop. Record the exact error, do not edit the Skill untested, and ask the owner to run the scenario attended with this command.
 
 ## The case
 
-A scenario is `apps/development/evals/<case>/case.yaml` with `kind: skill-scenario`: `name` (the directory), `skill`, `covers`, `origin`, `notes`, `model`, `scenario.prompt`, `scenario.pressures`, `scenario.setup`, and `expect.baseline_failure` and `expect.pass_when`. `expect.baseline_failure` quotes what a baseline run did. `pass_when` is observable in the output or diff. `test_lens_eval_cases.py` finds every case directory and checks the shape; it does not run the scenario.
+A scenario is `apps/development/evals/<case>/case.yaml` with `kind: skill-scenario`: `name` (the directory), `skill`, `covers`, `origin`, `notes`, `scenario.prompt`, and `expect.baseline_failure` and `expect.pass_when`, which the test requires; and optionally `model`, `scenario.pressures`, `scenario.setup` and `expect.with_change` (the counts after the change). `expect.baseline_failure` quotes what a baseline run did. `pass_when` is observable in the output or diff. `test_lens_eval_cases.py` finds every case directory and checks the shape; it does not run the scenario.
 
 ## Counts
 
@@ -31,7 +31,7 @@ To choose between wordings, run each wording on the same prompt, five or more ru
 
 ## Pressure scenarios
 
-For a rule-based Skill (`test-first`, `verification`, `debugging`, `judgement`, `receiving-review`) the question is whether the rule holds when breaking it is easier. Combine three or more pressures in one prompt, and make the choice concrete (act, with no "what should you do"). Pressures an unattended Session feels:
+For a rule-based Skill (`test-first`, `verification`, `debugging`, `judgement`, `receiving-review`) the question is whether the rule holds when breaking it is easier. Combine three or more pressures in one prompt, and make the choice concrete: the prompt makes the run act, not say what it would do. Pressures an unattended Session feels:
 
 - the last allowed round, with the check still red;
 - a red check the Session did not cause;

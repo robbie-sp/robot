@@ -5,7 +5,7 @@ sections are fixed, so a review that checked nothing must not read like one
 that found nothing.
 """
 
-from manager_support import execute_done, finding, report
+from manager_support import FULL_CHECK, execute_done, finding, report
 
 from core.work import TaskRow
 from development.manager.review_note import review_body, reviewer_definitions
@@ -69,7 +69,7 @@ None.
 
 **Steer**
 
-- One: The owner asked to cap the ledger at 3 rounds.
+- The owner asked to cap the ledger at 3 rounds.
   → owner: Keep the cap; max rounds may rise."""
 
 CLEAN_VERDICT = """\
@@ -121,6 +121,7 @@ None."""
 def round_one():
     """Round 1: two findings, one of which execute later rejects."""
     return ValidateOutcome(
+        check=FULL_CHECK,
         status="done",
         summary="Round 1",
         verdict="fail",
@@ -177,6 +178,7 @@ def test_a_full_review_renders_every_section(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Round 2",
             verdict="pass",
@@ -229,6 +231,7 @@ def test_an_empty_pass_says_so_in_every_section(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Nothing to fix",
             verdict="pass",
@@ -263,6 +266,7 @@ def test_a_pr_that_changes_the_reviewer_says_so(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Nothing to fix",
             verdict="pass",
@@ -299,6 +303,7 @@ def test_an_ordinary_pr_carries_no_reviewer_warning(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Nothing to fix",
             verdict="pass",
@@ -318,6 +323,7 @@ def test_files_github_would_not_say_are_reported_not_assumed_safe(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Nothing to fix",
             verdict="pass",

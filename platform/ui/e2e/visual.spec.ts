@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./console-errors";
 import { fixtures } from "./fixtures";
 import { label } from "./label";
 
@@ -20,6 +21,12 @@ test("inbox", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
   await expect(page.getByText("Approve the merge of Task 3")).toBeVisible();
   await page.screenshot({ path: `visual-record/${label()}/inbox.png` });
+});
+
+test("flag note", async ({ page }) => {
+  await page.goto("/#/inbox/4");
+  await expect(page.getByRole("heading", { name: /^Flag:/ })).toBeVisible();
+  await page.screenshot({ path: `visual-record/${label()}/flag-note.png` });
 });
 
 test("raise note on a phone", async ({ page }) => {

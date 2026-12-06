@@ -150,6 +150,14 @@ class MemoryGitHub:
         )
         return run_id
 
+    def complete_check(
+        self, repo: str, number: int, run_id: int, conclusion: str
+    ) -> None:
+        """Complete the in-progress check run `run_id` with `conclusion`."""
+        (check,) = [c for c in self.pr(repo, number)["checks"] if c["id"] == run_id]
+        check["status"] = "completed"
+        check["conclusion"] = conclusion
+
     def set_mergeable(self, repo: str, number: int, mergeable: str) -> None:
         """Set what GitHub reports: `mergeable`, `conflicting` or `unknown`."""
         self.pr(repo, number)["mergeable"] = mergeable

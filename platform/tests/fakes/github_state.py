@@ -144,6 +144,16 @@ class FakeGitHub:
             )
         return run_id
 
+    def complete_check(
+        self, repo: str, number: int, run_id: int, conclusion: str
+    ) -> None:
+        """Complete the in-progress check run `run_id` with `conclusion`."""
+        with self._locked() as state:
+            checks = state["repos"][repo]["prs"][str(number)]["checks"]
+            (check,) = [c for c in checks if c["id"] == run_id]
+            check["status"] = "completed"
+            check["conclusion"] = conclusion
+
     def set_mergeable(self, repo: str, number: int, mergeable: str) -> None:
         """Set what GitHub reports: `mergeable`, `conflicting` or `unknown`."""
         with self._locked() as state:

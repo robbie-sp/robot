@@ -132,7 +132,7 @@ def _steers(db: Session, task_id: int) -> str:
     raised = [note for note in notes if note.provenance.get("steer") == "flag"]
     return (
         "\n".join(
-            f"- {note.title.removeprefix('Steer: ')}: {note.body_md.splitlines()[0]}\n"
+            f"- {note.title.removeprefix('Steer: ')}\n"
             f"  → owner: "
             + (
                 "not answered yet"

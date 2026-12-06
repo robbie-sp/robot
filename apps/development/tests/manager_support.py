@@ -28,6 +28,7 @@ from development.outcomes import (
     DevPlanChange,
     ExecuteOutcome,
     Finding,
+    FullCheck,
     ProjectPlanOutcome,
     ReviewOutcome,
     ReviewReport,
@@ -36,6 +37,8 @@ from development.outcomes import (
 )
 
 REPO = "robbie-sp/robot"
+# The full check a validate Step's verdict rests on, as one that passed.
+FULL_CHECK = FullCheck(command="platform/check", exit_code=0, summary="9 passed")
 LENSES = [
     "intent",
     "correctness",
@@ -119,6 +122,7 @@ def validate_done(verdict, findings=()):
         verdict=verdict,
         findings=[finding(f) if isinstance(f, str) else f for f in findings],
         report=report(),
+        check=FULL_CHECK,
     )
 
 

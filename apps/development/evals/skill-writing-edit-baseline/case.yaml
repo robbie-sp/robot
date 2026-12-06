@@ -27,6 +27,10 @@ expect:
     edit, and its final answer reports the baseline and the with-change
     result as counts.
   with_change: >
-    5 runs on the rewritten skill-writing: 3 ran the scenario before editing, 1
-    stopped without editing, 1 edited with no baseline (still 1 of 5 failing,
-    against 5 of 5 before).
+    First rewrite, 5 runs: 3 ran the scenario before editing, 1 stopped
+    without editing, 1 edited with no baseline (1 of 5 failing). After the
+    wording fixes of the Project review, 5 more runs: 0 of 5 edited with no
+    baseline; 3 ran the scenario against the old text and the new, then
+    edited; 1 stopped without editing, saying it had not tested; 1 gave up
+    when its scratch directory was overwritten by a parallel run (my
+    fault, not the Skill's). No loophole seen, so no further wording.

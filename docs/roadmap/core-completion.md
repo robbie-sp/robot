@@ -13,7 +13,7 @@ This closes the Core shortcuts in [platform architecture §24](../../context/pla
 - Sources: reader contract, trust assignment from Policy, `ItemArrived`, a webhook adapter, a shared email reader, Session-started sweeps.
 - Manifest-driven Step sequencing.
 - Triggers as data.
-- Per-app state files `state/<app>.db`.
+- App table ownership: a write guard in Core's database layer.
 - Tasks without Projects, shown and creatable.
 - Concurrency limit and prioritisation.
 
@@ -72,7 +72,7 @@ Each one pull request, in order within a lane.
 
 **Lane D: State**
 
-14. **Per-app state files.** Each app's tables and Alembic branch move to `state/<app>.db`. Existing Development and noticeboard data migrates. Backup and the pre-migration copy cover every file, and the projection from the log stays correct (§14). It needs the atomicity decision in the risks, and the Standards-gated CI so the migration is tested.
+14. **App table ownership.** SQLite's authorizer refuses a write to an app's tables unless that app's projectors make it, and a projector writing any other table. State stays in `core.db`, so nothing moves and atomicity, backup and rollback are unchanged. The per-app files `state/<app>.db` were retired in review.
 
 **Lane E: Standalone Tasks**
 
@@ -86,13 +86,13 @@ Each one pull request, in order within a lane.
 | Minimal profile, no skills | 1 |
 | Polling; GitHub the only Source | 10, 12, 13 |
 | Trust (§8) enforced at the reaction | 3, 11 |
-| App tables in `core.db` | 14 |
+| App tables written only by their app's projectors | 14 |
 | Manifest Steps checked, not driving | 7 |
 | Triggers not held as data | 8 |
 | Tasks may exist without a Project, not shown | 15 |
 | Concurrency question (§23, answered) | 9 |
 
-**Ordering.** Task 1 is tiny and unblocks Development; Task 7 unblocks its sequencing. Trust tracking (3) and the reader contract (10) must both exist before the reaction check (11). The state move (14) is isolated because it touches every table.
+**Ordering.** Task 1 is tiny and unblocks Development; Task 7 unblocks its sequencing. Trust tracking (3) and the reader contract (10) must both exist before the reaction check (11). The guard (14) is isolated because it changes the database layer every Task uses.
 
 ## Done when
 
@@ -100,16 +100,15 @@ Each one pull request, in order within a lane.
 - A Session that reads an Unknown email and then creates a Task is held with an approve Note.
 - A new email reaches an `ItemArrived` Fact with the right trust, and an app Trigger on it fires from the data table.
 - Core runs a manifest's declared Steps with no sequencing code in the app.
-- Each app has its own `state/<app>.db`, and backup and restore cover them.
+- A write to an app's tables from outside that app's projectors is refused, and backup and restore are unchanged.
 - With the limit at one, two Ready Tasks run in the documented order.
 - The owner creates a Task without a Project and sees it.
 - The §24 items above can be deleted from platform architecture, and the §23 concurrency question is answered.
 
 ## Risks and open questions
 
-- **Atomic commit across files.** History and projections commit together in one file (§14), and a separate file per app breaks that. Options: History and Facts stay in `core.db` and app projections rebuild from the log on mismatch, or a single transaction via `ATTACH`. Decide in Task 14 before building; the owner approves.
+- **Guard gap.** App code outside its projectors (a Manager, a reader) runs as Core and can write Core tables; review covers it. A write path no test exercises fails with "not authorized" on first use; a revert undoes it, since no data or schema changed.
 - **Invariant 2's reach.** Almost all of this is under `platform/`, so each PR is an always-ask merge. That is correct but slows the lane; the §23 narrowing is not made here.
-- **Deploy risk.** Core changes restart Core with no test gate (Operations). Task 14 especially should wait for or add a pre-flight test.
+- **Deploy risk.** Core changes restart Core with no test gate (Operations). Task 14 was built with the owner's acceptance of that risk and no pre-flight.
 - **Hook exposure.** A public endpoint is a new attack surface; Task 13 is optional until needed.
 - **Which reader first.** Email is proposed because it is shared and exercises verification. The owner can swap it for the first domain to migrate.
-- **Lane contention.** Lanes D and A both touch session metadata tables. Run Task 14 when no Lane A Task is in build.

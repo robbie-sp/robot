@@ -1,12 +1,23 @@
 import sqlite3
 from contextlib import closing
+from typing import cast
 
 import pytest
 from alembic import command
-from sqlalchemy import inspect, text
+from sqlalchemy import ForeignKey, Table, inspect, select, text, update
+from sqlalchemy.exc import DatabaseError
+from sqlalchemy.orm import Mapped, mapped_column
 
 from core.config import DEFAULT_APPS_DIR
-from core.db import alembic_config, make_engine, migrate, transaction
+from core.db import (
+    Base,
+    alembic_config,
+    make_engine,
+    migrate,
+    owner_of,
+    transaction,
+    writing_as,
+)
 
 
 def test_transaction_commits_and_wakes(tmp_path):
@@ -147,3 +158,150 @@ def test_items_migration_keeps_rows_and_scopes_ids_to_the_channel(tmp_path):
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute(insert, (3, "mail"))
     conn.close()
+
+
+class GuardA(Base):
+    __tablename__ = "guard_a"
+    __module__ = "pkg_a.models"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    n: Mapped[int]
+
+
+class GuardB(Base):
+    __tablename__ = "guard_b"
+    __module__ = "pkg_b.models"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    a_id: Mapped[int] = mapped_column(ForeignKey("guard_a.id"))
+    n: Mapped[int]
+
+
+@pytest.fixture
+def guarded(tmp_path):
+    eng = make_engine(tmp_path / "g.db")
+    Base.metadata.create_all(
+        eng, tables=[cast("Table", m.__table__) for m in (GuardA, GuardB)]
+    )
+    with transaction(eng) as db, writing_as(db, "pkg_a"):
+        db.add(GuardA(id=1, n=0))
+    with transaction(eng) as db, writing_as(db, "pkg_b"):
+        db.add(GuardB(id=1, a_id=1, n=0))
+    return eng
+
+
+def test_owner_of_is_the_top_level_package():
+    assert owner_of(GuardB) == "pkg_b"
+
+
+def refused(eng, body, owner="core"):
+    """Run `body(db)` as `owner` in a transaction and expect the guard to refuse."""
+    with (
+        pytest.raises(DatabaseError, match="not authorized"),
+        transaction(eng) as db,
+        writing_as(db, owner),
+    ):
+        body(db)
+
+
+def test_core_cannot_insert_update_or_delete_another_owners_rows(guarded):
+    with (
+        pytest.raises(DatabaseError, match="not authorized"),
+        transaction(guarded) as db,
+    ):
+        db.add(GuardB(id=2, a_id=1, n=0))
+    with (
+        pytest.raises(DatabaseError, match="not authorized"),
+        transaction(guarded) as db,
+    ):
+        db.get_one(GuardB, 1).n = 5
+    with (
+        pytest.raises(DatabaseError, match="not authorized"),
+        transaction(guarded) as db,
+    ):
+        db.delete(db.get_one(GuardB, 1))
+    with transaction(guarded) as db:
+        assert db.get_one(GuardB, 1).n == 0
+
+
+def test_the_owner_writes_its_own_rows(guarded):
+    with transaction(guarded) as db:
+        with writing_as(db, "pkg_b"):
+            db.get_one(GuardB, 1).n = 5
+            db.add(GuardB(id=2, a_id=1, n=0))
+        with writing_as(db, "pkg_b"):
+            db.delete(db.get_one(GuardB, 2))
+    with transaction(guarded) as db:
+        assert db.get_one(GuardB, 1).n == 5
+
+
+def test_the_owner_cannot_write_another_owners_rows(guarded):
+    with (
+        pytest.raises(DatabaseError, match="not authorized"),
+        transaction(guarded) as db,
+        writing_as(db, "pkg_b"),
+    ):
+        db.get_one(GuardA, 1).n = 5
+
+
+def test_bulk_and_raw_writes_are_refused(guarded):
+    with (
+        pytest.raises(DatabaseError, match="not authorized"),
+        transaction(guarded) as db,
+    ):
+        db.execute(update(GuardB).values(n=9))
+    with (
+        pytest.raises(DatabaseError, match="not authorized"),
+        transaction(guarded) as db,
+    ):
+        db.execute(text("DELETE FROM guard_b"))
+
+
+def test_a_statement_prepared_as_the_owner_is_not_reused_for_core(guarded):
+    for owner in ("pkg_b", "core"):
+        with transaction(guarded) as db:
+            if owner == "core":
+                with pytest.raises(DatabaseError, match="not authorized"):
+                    db.execute(text("UPDATE guard_b SET n = 1"))
+            else:
+                with writing_as(db, owner):
+                    db.execute(text("UPDATE guard_b SET n = 1"))
+
+
+def test_reads_and_joins_work_for_any_writer(guarded):
+    with transaction(guarded) as db:
+        rows = db.execute(
+            select(GuardA.n, GuardB.n).join(GuardB, GuardB.a_id == GuardA.id)
+        ).all()
+    assert rows == [(0, 0)]
+
+
+def test_writing_as_resets_the_writer_when_its_body_raises(guarded):
+    with transaction(guarded) as db:
+        with pytest.raises(RuntimeError), writing_as(db, "pkg_b"):
+            raise RuntimeError
+        with pytest.raises(DatabaseError, match="not authorized"):
+            db.execute(text("UPDATE guard_b SET n = 1"))
+
+
+def test_writing_as_flushes_pending_changes_as_the_caller(guarded):
+    def pending_then_switch(db):
+        db.add(GuardB(id=2, a_id=1, n=0))
+        with writing_as(db, "pkg_b"):
+            pass
+
+    refused(guarded, pending_then_switch)
+
+
+def test_a_refusal_is_logged_once_with_table_action_and_writer(guarded, caplog):
+    with pytest.raises(DatabaseError), transaction(guarded) as db:
+        db.execute(text("UPDATE guard_b SET n = 1"))
+    (record,) = [r for r in caplog.records if r.levelname == "ERROR"]
+    message = record.getMessage()
+    assert "UPDATE" in message
+    assert "guard_b" in message
+    assert "core" in message
+
+
+def test_a_permitted_write_logs_nothing(guarded, caplog):
+    with transaction(guarded) as db, writing_as(db, "pkg_b"):
+        db.execute(text("UPDATE guard_b SET n = 1"))
+    assert not caplog.records

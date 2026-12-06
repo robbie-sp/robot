@@ -132,3 +132,57 @@ def test_payload_is_frozen():
 def test_abstract_subclass_is_not_registered_but_its_children_are():
     assert "LogAbstractBase" not in FACT_TYPES
     assert FACT_TYPES["LogConcreteFromAbstract"] is LogConcreteFromAbstract
+
+
+class OwnedThing(FactPayload):
+    n: int
+
+
+def _foreign_core_write(db, row, payload):
+    db.execute(text("UPDATE facts SET type = type WHERE id = :i"), {"i": row.id})
+
+
+def _foreign_append(db, row, payload):
+    append(db, LogOtherThing(n=1), FactContext(principal="x"))
+
+
+_foreign_core_write.__module__ = "pkg_other.projectors"
+_foreign_append.__module__ = "pkg_other.projectors"
+
+
+class ForeignWrite(FactPayload):
+    n: int
+
+
+class ForeignAppend(FactPayload):
+    n: int
+
+
+register_projector(ForeignWrite, _foreign_core_write)
+register_projector(ForeignAppend, _foreign_append)
+
+
+@pytest.mark.parametrize("payload", [ForeignWrite(n=1), ForeignAppend(n=1)])
+def test_an_app_projector_cannot_write_core_tables_or_append(engine, payload):
+    with (
+        pytest.raises(DatabaseError, match="not authorized"),
+        transaction(engine) as db,
+    ):
+        append(db, payload, FactContext(principal="x"))
+    with transaction(engine) as db:
+        assert facts_after(db, 0) == []
+
+
+def test_a_core_projector_still_writes_core_tables(engine):
+    register_projector(OwnedThing, _core_write)
+    with transaction(engine) as db:
+        append(db, OwnedThing(n=1), FactContext(principal="x"))
+    with transaction(engine) as db:
+        assert [f.type for f in facts_after(db, 0)] == ["OwnedThing", "LogOtherThing"]
+
+
+def _core_write(db, row, payload):
+    append(db, LogOtherThing(n=1), FactContext(principal="x"))
+
+
+_core_write.__module__ = "core.fixture_projectors"

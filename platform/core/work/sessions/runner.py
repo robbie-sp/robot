@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 from uuid import uuid4
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 
 from core.db import transaction
 from core.history import FactContext, append
@@ -21,6 +21,7 @@ from core.work.sessions.facts import (
 )
 from core.work.sessions.harness import HarnessResult, run_pi
 from core.work.sessions.models import SessionRow
+from core.work.sessions.priority import split
 from core.work.sessions.setup import run_setup
 from core.work.steps.facts import StepActivated, StepDone, StepFailed, StepInterrupted
 from core.work.steps.models import StepRow
@@ -37,14 +38,6 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger(__name__)
-
-
-def _serial_key(step: StepRow) -> tuple[str, int]:
-    """Return what allows one active Step at a time: its Project, else its Task."""
-    if step.project_id is not None:
-        return ("project", step.project_id)
-    # `StepStartRequested` requires a project_id or a task_id.
-    return ("task", cast("int", step.task_id))
 
 
 class SessionRunner:
@@ -67,37 +60,25 @@ class SessionRunner:
         self._broker = broker
 
     def startable(self, db: Session) -> list[StepRow]:
-        """Pending Steps to start now, oldest first; none while a restart drains.
+        """Pending Steps to start now, in priority order; none while a restart drains.
 
-        At most one active Step per Project (or per Task, for a Task with no
-        Project), at most `max_sessions` active in all, only in active Projects,
-        and a Task's Steps only while the Task is active.
+        The order is `core.work.sessions.priority`'s. At most one active Step per
+        Project (or per Task, for a Task with no Project), at most `max_sessions`
+        active in all, only in active Projects, and a Task's Steps only while the
+        Task is active.
         """
-        if self._services.restart.draining:
-            return []
-        active = list(db.scalars(select(StepRow).where(StepRow.state == "active")))
-        busy = {_serial_key(step) for step in active}
-        capacity = self._services.config.max_sessions - len(active)
-        pending = db.scalars(
-            select(StepRow)
-            .outerjoin(ProjectRow, ProjectRow.id == StepRow.project_id)
-            .outerjoin(TaskRow, TaskRow.id == StepRow.task_id)
-            .where(
-                StepRow.state == "pending",
-                or_(StepRow.project_id.is_(None), ProjectRow.state == "active"),
-                or_(StepRow.task_id.is_(None), TaskRow.state == "active"),
-            )
-            .order_by(StepRow.id)
+        return self._split(db)[0]
+
+    def queued(self, db: Session) -> list[StepRow]:
+        """Return the Steps held back only by the Session limit or a drain."""
+        return self._split(db)[1]
+
+    def _split(self, db: Session) -> tuple[list[StepRow], list[StepRow]]:
+        return split(
+            db,
+            self._services.config.max_sessions,
+            draining=self._services.restart.draining,
         )
-        startable: list[StepRow] = []
-        for step in pending:
-            if len(startable) >= capacity:
-                break
-            if _serial_key(step) in busy:
-                continue
-            busy.add(_serial_key(step))
-            startable.append(step)
-        return startable
 
     async def run(self) -> None:
         """On each Bus wake, start every startable Step; run until cancelled.

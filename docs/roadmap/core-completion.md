@@ -61,7 +61,7 @@ Each one pull request, in order within a lane.
 
 7. **Manifest-driven Step sequencing.** Core runs the Steps and gates the manifest declares for a task type; the app's Manager only judges what an outcome leads to (§24). Existing task types are expressed in the manifest, with Development's behaviour unchanged. Development Task 6 depends on it.
 8. **Triggers held as data.** Schedule, event and on-request Triggers become rows in `core.db` with missed-fire rules, created from manifests at install and by Request, instead of being rebuilt from code at startup (§9). The agent Manager's Triggers (Development Task 10) rely on it.
-9. **Concurrency and prioritisation.** The Session runner enforces a configured limit. When saturated, the Task engine orders Ready work by a documented rule (the owner decides it), and the health view shows queued work. This resolves the §23 question.
+9. **Concurrency and prioritisation.** The Session runner enforces a configured limit. When saturated, pending Steps start in the rule recorded in [platform architecture §9](../../context/platform-architecture.md), and the health view shows queued work. This resolved the §23 question.
 
 **Lane C: Sources**
 
@@ -90,7 +90,7 @@ Each one pull request, in order within a lane.
 | Manifest Steps checked, not driving | 7 |
 | Triggers not held as data | 8 |
 | Tasks may exist without a Project, not shown | 15 |
-| Concurrency (§23) | 9 |
+| Concurrency question (§23, answered) | 9 |
 
 **Ordering.** Task 1 is tiny and unblocks Development; Task 7 unblocks its sequencing. Trust tracking (3) and the reader contract (10) must both exist before the reaction check (11). The state move (14) is isolated because it touches every table.
 
@@ -108,7 +108,6 @@ Each one pull request, in order within a lane.
 ## Risks and open questions
 
 - **Atomic commit across files.** History and projections commit together in one file (§14), and a separate file per app breaks that. Options: History and Facts stay in `core.db` and app projections rebuild from the log on mismatch, or a single transaction via `ATTACH`. Decide in Task 14 before building; the owner approves.
-- **Concurrency rule.** The limit depends on rob-mini and model rate limits. The priority rule (owner-initiated first, then oldest Ready, perhaps a per-app share) is the owner's decision in Task 9.
 - **Invariant 2's reach.** Almost all of this is under `platform/`, so each PR is an always-ask merge. That is correct but slows the lane; the §23 narrowing is not made here.
 - **Deploy risk.** Core changes restart Core with no test gate (Operations). Task 14 especially should wait for or add a pre-flight test.
 - **Hook exposure.** A public endpoint is a new attack surface; Task 13 is optional until needed.

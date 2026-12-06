@@ -1,12 +1,14 @@
 import { expect, test } from "vitest";
 import type { HealthOut } from "../client";
-import { drainingBanner, stoppedSubscribers, sweepFailingBanner } from "./health";
+import { drainingBanner, queuedBanner, stoppedSubscribers, sweepFailingBanner } from "./health";
 
 function health(overrides: Partial<HealthOut> = {}): HealthOut {
   return {
     stopped: {},
     sweep: { last_ok_at: null, last_error: null, last_error_at: null, failing_since: null },
     sessions: [],
+    max_sessions: 2,
+    queued: [],
     draining: false,
     ...overrides,
   };
@@ -61,4 +63,17 @@ test("drainingBanner shows only while a restart drains", () => {
   expect(drainingBanner(undefined)).toBeNull();
   expect(drainingBanner(health())).toBeNull();
   expect(drainingBanner(health({ draining: true }))).toBe("Restart waiting for running Sessions to finish");
+});
+
+test("queuedBanner is null while nothing waits", () => {
+  expect(queuedBanner(undefined)).toBeNull();
+  expect(queuedBanner(health())).toBeNull();
+});
+
+test("queuedBanner counts the queued Steps and the running Sessions", () => {
+  const step = { step_id: 5, app: "development", kind: "plan", project_id: 1, task_id: null, owner_initiated: false };
+  const session = { id: 1, step_id: 2, started_at: "2026-11-28T10:00:00Z" };
+  expect(queuedBanner(health({ queued: [step, step], sessions: [session], max_sessions: 1 }))).toBe(
+    "2 queued, 1 of 1 Sessions running",
+  );
 });

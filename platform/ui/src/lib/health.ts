@@ -37,3 +37,11 @@ export function sweepFailingBanner(health: HealthOut | undefined, now: number = 
 export function drainingBanner(health: HealthOut | undefined): string | null {
   return health?.draining === true ? "Restart waiting for running Sessions to finish" : null;
 }
+
+/** The banner text while Steps wait behind the Session limit, or null. */
+export function queuedBanner(health: HealthOut | undefined): string | null {
+  if (health === undefined || health.queued.length === 0) {
+    return null;
+  }
+  return `${health.queued.length} queued, ${health.sessions.length} of ${health.max_sessions} Sessions running`;
+}

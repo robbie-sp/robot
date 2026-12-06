@@ -85,7 +85,7 @@ def _touched(manager: Manager, request: PrMergeRequested) -> list[str] | None:
 
 
 def _staged_plan(db: Session, step: StepRow) -> str:
-    """Return the text of the document the plan Step wrote."""
+    """Return the text of the document the design or plan Step wrote."""
     version = db.scalars(
         select(DevDocumentRow).where(DevDocumentRow.step_id == step.id)
     ).one()
@@ -105,7 +105,9 @@ def _review_note(
         case StepAcceptRequested():
             step = db.get_one(StepRow, request.step_id)
             task = db.get_one(TaskRow, step.task_id)
-            return task_plan_note(task, request_id, request, _staged_plan(db, step))
+            return task_plan_note(
+                task, request_id, request, _staged_plan(db, step), step.kind
+            )
         case PrMergeRequested():
             task = db.get_one(TaskRow, _gated_task_id(db.get_one(FactRow, request_id)))
             return pr_note(
@@ -169,11 +171,11 @@ def _reported_note(
         )
     gated = _task_gated(request)
     task = db.get_one(TaskRow, _gated_task_id(row))
-    title = (
-        f"Task plan accepted: {task.title}"
-        if isinstance(gated, StepAcceptRequested)
-        else f"Merging: {task.title}"
-    )
+    if isinstance(gated, StepAcceptRequested):
+        kind = db.get_one(StepRow, gated.step_id).kind
+        title = f"Task {kind} accepted: {task.title}"
+    else:
+        title = f"Merging: {task.title}"
     return info_note(
         title, gated.summary + footer, project_id=task.project_id, task_id=task.id
     )

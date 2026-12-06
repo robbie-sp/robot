@@ -267,6 +267,7 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     assert steers[0].request_id is None
     assert dev.task(task_id).blocked_reason != "awaiting an answer"
     assert [s.kind for s in dev.steps(task_id=task_id)] == [
+        "design",
         "plan",
         "execute",
         "validate",

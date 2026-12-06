@@ -28,7 +28,7 @@ def test_needs_input_steer_and_answer(dev):
     assert dev.task(task.id).state == "active"
     rerun = dev.latest_step(task.id)
     assert rerun.id != step.id
-    assert (rerun.kind, rerun.state) == ("plan", "pending")
+    assert (rerun.kind, rerun.state) == ("design", "pending")
     assert StepInput.from_json(rerun.input) == StepInput(
         qa=[QA(question="Which module?", answer="core.work")]
     )
@@ -44,7 +44,11 @@ def test_failure_retry_then_decide(dev):
 
     second = dev.latest_step(task.id)
     assert second.id != first.id
-    assert (second.kind, second.state, second.input) == ("plan", "pending", first.input)
+    assert (second.kind, second.state, second.input) == (
+        "design",
+        "pending",
+        first.input,
+    )
     assert dev.task(task.id).state == "active"
 
     dev.fail_step(second.id, "timed out")
@@ -62,7 +66,7 @@ def test_failure_retry_then_decide(dev):
 
     third = dev.latest_step(task.id)
     assert third.id != second.id
-    assert (third.kind, third.input) == ("plan", first.input)
+    assert (third.kind, third.input) == ("design", first.input)
     assert dev.task(task.id).state == "active"
 
 

@@ -86,14 +86,17 @@ def task_plan_note(
     request_id: int,
     request: StepAcceptRequested,
     plan_md: str,
+    step_kind: str = "plan",
 ) -> NoteRaiseRequested:
-    """Review a Task plan awaiting approval: the staged document's text.
+    """Review a Task design or plan awaiting approval: the staged document's text.
+
+    `step_kind` is `design` or `plan`; it names the Note.
 
     The Task page lists the document's versions.
     """
     return NoteRaiseRequested(
         kind="review",
-        title=f"Task plan: {task.title}",
+        title=f"Task {step_kind}: {task.title}",
         body_md=(
             f"{request.summary}\n\n{plan_md}\n\n"
             f"**Links**\n\n- Task page: #/tasks/{task.id}"

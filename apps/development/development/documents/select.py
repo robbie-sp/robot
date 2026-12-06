@@ -3,13 +3,15 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast
 
+from core.work import StepRow
 from development.documents.index import PROJECT_DESIGN, TASK_PLAN, latest
 from development.documents.worktree import WorkingDocument
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from core.work import StepRow, TaskRow
+    from core.work import TaskRow
+    from development.models import DevDocumentRow
 
 
 @dataclass(frozen=True)
@@ -62,20 +64,38 @@ def _earlier_plans(
     return Selection(chosen, unwritten)
 
 
+def _noun(db: Session, version: DevDocumentRow) -> str:
+    """Return "design" for a version a design Step wrote, else "plan"."""
+    if version.step_id is not None:
+        written_by = db.get(StepRow, version.step_id)
+        if written_by is not None and written_by.kind == "design":
+            return "design"
+    return "plan"
+
+
 def _own_plan(
     db: Session, step: StepRow, project_id: int, task: TaskRow, *, has_design: bool
 ) -> Selection:
-    """Choose the Task's own plan: the staged one for its plan Step, else accepted."""
+    """Choose the Task's own `task_plan` version for `step`.
+
+    A design or plan Step gets its staged version, to revise on feedback; a
+    plan Step with none staged gets the accepted design. Other Steps get the
+    accepted version. The label says design or plan by the Step that wrote it.
+    """
     name = f"task-{task.position}-plan"
-    if step.kind == "plan":
+    if step.kind in {"design", "plan"}:
         staged = latest(db, project_id, task.id, TASK_PLAN, "staged")
-        if staged is None:
+        if staged is not None:
+            label = (
+                f"This Task's {_noun(db, staged)} under review "
+                f"(staged, v{staged.version})"
+            )
+            return Selection([WorkingDocument(label, staged, name)], [])
+        if step.kind == "design":
             return Selection([], [])
-        label = f"This Task's plan under review (staged, v{staged.version})"
-        return Selection([WorkingDocument(label, staged, name)], [])
     own = latest(db, project_id, task.id, TASK_PLAN, "accepted")
     if own is not None:
-        label = f"This Task's plan (accepted, v{own.version})"
+        label = f"This Task's {_noun(db, own)} (accepted, v{own.version})"
         return Selection([WorkingDocument(label, own, name)], [])
     if task.task_type == "build" and has_design:
         return Selection([], [_section_pointer(task)])
@@ -88,8 +108,9 @@ def select_for_step(
     """Choose the working documents `step` may read.
 
     Every Step gets the accepted Project design and the accepted plan of each
-    earlier Task. A Task's plan Step also gets its latest staged plan, to
-    revise on feedback; its other Steps get its own accepted plan.
+    earlier Task. A Task's design and plan Steps also get its latest staged
+    version, to revise on feedback; a plan Step with none gets the accepted
+    design; its other Steps get its own accepted version.
     """
     project_id = cast("int", step.project_id)
     design = latest(db, project_id, None, PROJECT_DESIGN, "accepted")

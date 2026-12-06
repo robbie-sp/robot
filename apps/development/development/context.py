@@ -64,6 +64,10 @@ KIND_SHAPES = {
      {"op": "move", "task_id": 14, "after": 11},
      {"op": "abandon", "task_id": 13, "reason": "..."}]}
 """,
+    "design": """\
+                    // the document is no field: write `$ROBOT_DOCUMENT_DIR/document.md`
+                    // before you end; a done outcome without it is invalid
+""",
     "plan": """\
                     // the document is no field: write `$ROBOT_DOCUMENT_DIR/document.md`
                     // before you end; a done outcome without it is invalid
@@ -134,7 +138,7 @@ def _working_documents(selection: Selection, step: StepRow) -> str:
         f"Read-only copies are in `{WORKING_DOCUMENTS_DIR}/` of your worktree, "
         "which you never commit; a document holds its visuals as diagrams in it."
     )
-    if step.kind == "plan" and step.task_id is not None:
+    if step.kind in {"design", "plan"} and step.task_id is not None:
         head += (
             " Write your document to `$ROBOT_DOCUMENT_DIR/document.md`, visuals as "
             "diagrams in it; the system stores it, you do not commit it."

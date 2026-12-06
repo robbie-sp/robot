@@ -29,6 +29,10 @@ SCENARIO = {
         no_change(),  # after Task two merges
         revision("Demo, revised", "Demo, with a revised goal."),  # the owner's Note
     ],
+    "design": [
+        task_plan("## Task one\n\n### Design\n\nAdd src/one.py.\n"),
+        task_plan("## Task two\n\n### Design\n\nAdd src/two.py.\n"),
+    ],
     "plan": [
         task_plan("## Task one\n\n### Plan\n\nAdd src/one.py.\n"),
         task_plan(
@@ -74,13 +78,22 @@ def done_project_steps(db):
     return [step for step in project_steps(db) if step.state == "done"]
 
 
+async def approve_design_and_plan(cut, title):
+    """Approve a Task's design at its gate, then its plan at the next."""
+    for what in ("design", "plan"):
+        note = await cut.open_note(title_contains=f"Task {what}: {title}")
+        await cut.answer(note.id, "approve")
+
+
 async def assert_plans_stored(cut):
     """Check each Task's plan was stored and accepted with its gate; return the id."""
     project_id = await cut.read(lambda db: project(db).id)
     listed = (await cut.api.get(f"/api/projects/{project_id}/documents")).json()
     assert [(d["kind"], d["version"], d["state"]) for d in listed] == [
-        ("task_plan", 1, "accepted"),
-        ("task_plan", 1, "accepted"),
+        ("task_plan", 1, "superseded"),  # Task one's design
+        ("task_plan", 2, "accepted"),  # its plan
+        ("task_plan", 1, "superseded"),
+        ("task_plan", 2, "accepted"),
     ]
     first = await cut.api.get(f"/api/projects/{project_id}/documents/{listed[0]['id']}")
     assert first.text.startswith("## Task one")
@@ -107,9 +120,7 @@ async def test_full_project(start_core):
 
         # 2. Task one: plan, approve, execute, validate fail, execute, validate
         # pass, approve the merge.
-        await cut.answer(
-            (await cut.open_note(title_contains="Task plan: Task one")).id, "approve"
-        )
+        await approve_design_and_plan(cut, "Task one")
         pr_note = await cut.open_note(title_contains="ready: Task one")
         # The whole review, with the nit deferred rather than raised.
         assert "PASS after 2 round(s)" in pr_note.body_md
@@ -122,6 +133,7 @@ async def test_full_project(start_core):
         )
         assert "**Steer**\n\nNone." in pr_note.body_md
         assert [s.kind for s in await cut.read(task_steps, "Task one")] == [
+            "design",
             "plan",
             "execute",
             "validate",
@@ -138,9 +150,7 @@ async def test_full_project(start_core):
 
         # 3. A Project plan Step with no change: no Note, Task two starts.
         await cut.wait_for(lambda db: len(done_project_steps(db)) == 2)
-        await cut.answer(
-            (await cut.open_note(title_contains="Task plan: Task two")).id, "approve"
-        )
+        await approve_design_and_plan(cut, "Task two")
 
         # 4. Task two: a comment while it waits at merge_pr clears the Note;
         # execute and validate run again, then a new Review Note, then merge.

@@ -351,6 +351,7 @@ def test_common_prompt_has_the_rules():
 
 STEP_SKILL_OF = {
     "project-plan.md": "project-design-plan",
+    "design.md": "task-design",
     "plan.md": "task-design-plan",
     "execute.md": "execute",
     "refactor.md": "cleanup",

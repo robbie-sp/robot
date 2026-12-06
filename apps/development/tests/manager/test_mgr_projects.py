@@ -233,7 +233,7 @@ def test_approved_breakdown_starts_first_task(dev):
     assert (one.title, one.state) == ("One", "active")
     assert two.state == "ready"
     step = dev.latest_step(one.id)
-    assert (step.kind, step.state) == ("plan", "pending")
+    assert (step.kind, step.state) == ("design", "pending")
     assert StepInput.from_json(step.input) == StepInput()
     assert dev.steps(task_id=two.id) == []
 

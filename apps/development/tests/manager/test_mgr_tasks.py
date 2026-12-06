@@ -33,17 +33,18 @@ from development.outcomes import (
 from development.steps import CommentRef, StepInput
 
 
-def test_task_plan_requests_accept(dev):
+def test_a_new_tasks_first_step_is_design_and_requests_its_gate(dev):
     project_id = dev.project_with_tasks("One")
     task = dev.build_tasks(project_id)[0]
     step = dev.latest_step(task.id)
+    assert (step.kind, step.state) == ("design", "pending")
 
     dev.finish_step(step.id, task_plan_done())
     dev.drive()
 
     row, request, request_row = dev.last_request("StepAcceptRequested")
     assert request == StepAcceptRequested(
-        step_id=step.id, summary="Task plan summary", gate_name="accept_task_plan"
+        step_id=step.id, summary="Task plan summary", gate_name="accept_task_design"
     )
     assert (row.principal, row.task_id, row.step_id) == (
         "core:sequencer",
@@ -51,6 +52,56 @@ def test_task_plan_requests_accept(dev):
         step.id,
     )
     assert request_row.state == "held"
+    note = dev.open_note(kind="review", task_id=task.id)
+    assert note.title == "Task design: One"
+    assert dev.task(task.id).blocked_reason == "awaiting approval: accept_task_design"
+
+
+def test_approving_the_design_starts_the_plan_step(dev):
+    project_id = dev.project_with_tasks("One")
+    task = dev.build_tasks(project_id)[0]
+    dev.finish_step(dev.latest_step(task.id).id, task_plan_done())
+    dev.drive()
+
+    dev.answer(dev.open_note(kind="review", task_id=task.id).id, "approve")
+    dev.drive()
+
+    step = dev.latest_step(task.id)
+    assert (step.kind, step.state) == ("plan", "pending")
+    assert dev.task(task.id).state == "active"
+    dev.finish_step(step.id, task_plan_done())
+    dev.drive()
+    assert dev.open_note(kind="review", task_id=task.id).title == "Task plan: One"
+
+
+def test_feedback_at_the_design_gate_repeats_the_design_step(dev):
+    project_id = dev.project_with_tasks("One")
+    task = dev.build_tasks(project_id)[0]
+    first = dev.latest_step(task.id)
+    dev.finish_step(first.id, task_plan_done())
+    dev.drive()
+
+    dev.answer(
+        dev.open_note(kind="review", task_id=task.id).id, "request_changes", "Smaller"
+    )
+    dev.drive()
+
+    again = dev.latest_step(task.id)
+    assert again.id != first.id
+    assert (again.kind, again.state) == ("design", "pending")
+    assert StepInput.from_json(again.input).feedback == "Smaller"
+
+
+def test_abandon_at_the_design_gate(dev):
+    project_id = dev.project_with_tasks("One")
+    task = dev.build_tasks(project_id)[0]
+    dev.finish_step(dev.latest_step(task.id).id, task_plan_done())
+    dev.drive()
+
+    dev.answer(dev.open_note(kind="review", task_id=task.id).id, "abandon_task")
+    dev.drive()
+
+    assert dev.task(task.id).state == "abandoned"
 
 
 def test_held_gate_raises_review_and_blocks_task(dev):
@@ -79,13 +130,17 @@ def test_act_and_report_info_note(dev):
     dev.set_level("accept_task_plan", "act_and_report")
     project_id = dev.project_with_tasks("One")
     task = dev.build_tasks(project_id)[0]
+    dev.finish_step(dev.latest_step(task.id).id, task_plan_done())
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", task_id=task.id).id, "approve")
+    dev.drive()
 
     dev.finish_step(dev.latest_step(task.id).id, task_plan_done())
     dev.drive()
 
     (info,) = dev.notes(kind="info", task_id=task.id)
     assert "One" in info.title
-    assert dev.notes(kind="review", task_id=task.id) == []
+    assert dev.notes(kind="review", task_id=task.id, state="open") == []
     assert dev.task(task.id).state == "active"
     assert dev.latest_step(task.id).kind == "execute"
 
@@ -97,7 +152,8 @@ def test_approve_unblocks(dev):
     dev.drive()
 
     assert dev.task(task_id).state == "active"
-    assert len(dev.payloads("TaskUnblockRequested")) == 1
+    # One for the design gate, one for the plan gate.
+    assert len(dev.payloads("TaskUnblockRequested")) == 2
 
 
 def test_accepted_plan_starts_execute(dev):
@@ -457,7 +513,7 @@ def test_merge_failure_reruns_execute(dev):
     step = dev.latest_step(t.id)
     assert (step.kind, step.state) == ("execute", "pending")
     assert StepInput.from_json(step.input) == StepInput(merge_error=failed.error)
-    assert len(dev.payloads("TaskUnblockRequested")) == 2
+    assert len(dev.payloads("TaskUnblockRequested")) == 3
 
 
 def test_abandon_task_response(dev):
@@ -648,10 +704,11 @@ def test_abandoned_cleanup_then_last_task_merges_completes_project(dev):
         if step.state == "pending":
             dev.finish_step(step.id, plan_done())
     dev.drive()
-    dev.finish_step(dev.latest_step(one.id).id, task_plan_done())
-    dev.drive()
-    dev.answer(dev.open_note(kind="review", task_id=one.id).id, "approve")
-    dev.drive()
+    for _ in range(2):  # the design, then the plan
+        dev.finish_step(dev.latest_step(one.id).id, task_plan_done())
+        dev.drive()
+        dev.answer(dev.open_note(kind="review", task_id=one.id).id, "approve")
+        dev.drive()
     number = dev.open_pr(one.id, {"docs/one.md": "one\n"})
     dev.finish_step(dev.latest_step(one.id).id, execute_done(number))
     dev.drive()

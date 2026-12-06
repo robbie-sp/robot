@@ -19,9 +19,10 @@ How to apply them:
 2. **Choose the altitude** before writing.
 3. **Rewrite change-language** ("now", "no longer", "was", "used to", "new") into the current state.
 4. **Trim each comment and docstring** to what the element is, or why it is unusual.
-5. **For `AGENTS.md` and READMEs**, route and do not explain: link to where the explanation lives.
-6. **Trim as code lands.** When a change delivers what a specification, roadmap or design document describes, cut that document down to what the code cannot say, or delete it; the code is its home. Do this in the same change.
-7. **Report** each finding with file and line, under the bullet it breaks.
+5. **Remove agent-shaped prose.** Cut staged openers, fake contrasts ("not X but Y" where nobody said X), objections nobody raised, lists forced to three items, inflated words ("crucial", "robust", "seamless", "leverage", "comprehensive") and decorative bold: bold on a phrase inside a sentence for emphasis. Bold is for a run-in label a reader scans for, or a term at its definition. Lead each section with its conclusion. Never change a fact, code span, path or number while shortening.
+6. **For `AGENTS.md` and READMEs**, route and do not explain: link to where the explanation lives.
+7. **Trim as code lands.** When a change delivers what a specification, roadmap or design document describes, cut that document down to what the code cannot say, or delete it; the code is its home. Do this in the same change.
+8. **Report** each finding with file and line, under the bullet it breaks.
 ## As a lens
 
 This Skill is also the **documents lens** of a review (`giving-review`). The standards above are what to write; this is what to read a diff for. In a light review the intent lens covers documents; this lens runs in a deep review.
@@ -33,7 +34,7 @@ This Skill is also the **documents lens** of a review (`giving-review`). The sta
 3. **Wrong altitude.** Implementation detail in a long-lived document, or a concept the code cannot say left only in a comment.
 4. **Change-language.** "now", "no longer", "was", "used to", "new": a document describes the current state, not the move to it.
 5. **A new document that did not need to exist**, where an existing home would have taken the fact.
-6. **A document the change delivers and does not trim.** Where the code now carries what a specification, roadmap or design document described, that document is cut down or deleted in the same change (step 6 above).
+6. **A document the change delivers and does not trim.** Where the code now carries what a specification, roadmap or design document described, that document is cut down or deleted in the same change (step 7 above).
 7. **A comment or docstring that says more than what its element is, or why it is unusual.**
 8. **Coupling to churn.** Detail that changes often (a document's headings, a list of sections, file or line locations) where a pointer to its home would do; it goes stale, so the fix is to point and not repeat.
 

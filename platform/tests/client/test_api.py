@@ -84,12 +84,14 @@ async def test_apps_lists_note_fields(api):
             "note_fields": [REPO_FIELD],
             "front_door": False,
             "task_types": ["build", "project_review"],
+            "tasks_need_project": True,
         },
         {
             "name": "noticeboard",
             "note_fields": [REPO_FIELD],
             "front_door": True,
             "task_types": [],
+            "tasks_need_project": False,
         },
     ]
 
@@ -784,6 +786,45 @@ async def test_owner_cannot_create_a_development_task_with_no_project(api, core)
     assert "Project" in r.json()["detail"]
     assert (await api.get("/api/tasks")).json() == []
     assert "TaskCreated" not in fact_types(core)
+
+
+async def test_owner_creates_a_task_in_a_project_before_its_closing_task(api, core):
+    with core.services.transaction() as db:
+        project_id = create_project(db, core.services.router)
+    r = await api.post(
+        "/api/tasks",
+        json={
+            "app": "development",
+            "task_type": "build",
+            "title": "Fix it",
+            "description": "Now.",
+            "project_id": project_id,
+        },
+    )
+    assert r.status_code == 200
+    assert (r.json()["title"], r.json()["project_id"]) == ("Fix it", project_id)
+    tasks = (await api.get(f"/api/projects/{project_id}")).json()["tasks"]
+    assert [(t["title"], t["position"]) for t in tasks] == [
+        ("Fix it", 1),
+        ("Project review: refactor and pitfalls", 2),
+    ]
+
+
+async def test_create_task_refuses_a_project_that_is_not_active(api, core):
+    with core.services.transaction() as db:
+        project_id = create_project(db, core.services.router)
+    await api.post(f"/api/projects/{project_id}/abandon", json={})
+    before = fact_types(core)
+    for body in (
+        {"app": "development", "project_id": project_id},
+        {"app": "development", "project_id": 9999},
+    ):
+        r = await api.post(
+            "/api/tasks", json={"task_type": "build", "title": "T", **body}
+        )
+        assert r.status_code == 400
+        assert "active development Project" in r.json()["detail"]
+    assert fact_types(core) == before
 
 
 @pytest.mark.parametrize(

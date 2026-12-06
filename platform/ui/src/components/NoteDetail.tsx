@@ -150,7 +150,12 @@ export function NoteDetail({ note }: { note: NoteOut }) {
       </div>
       {making && (
         <CreateTask
-          initial={{ app: note.app, title: note.title, description: note.body_md }}
+          initial={{
+            app: note.app,
+            projectId: note.project_id,
+            title: note.title,
+            description: note.body_md,
+          }}
           onClose={() => setMaking(false)}
         />
       )}

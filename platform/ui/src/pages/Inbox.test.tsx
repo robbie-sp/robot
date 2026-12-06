@@ -22,6 +22,7 @@ function note(id: number, project_title: string | null): NoteOut {
     target_project_id: null,
     link: null,
     project_title,
+    task_title: null,
   };
 }
 

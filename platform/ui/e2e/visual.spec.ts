@@ -23,6 +23,12 @@ test("inbox", async ({ page }) => {
   await page.screenshot({ path: `visual-record/${label()}/inbox.png` });
 });
 
+test("flag note", async ({ page }) => {
+  await page.goto("/#/inbox/4");
+  await expect(page.getByRole("heading", { name: /^Flag:/ })).toBeVisible();
+  await page.screenshot({ path: `visual-record/${label()}/flag-note.png` });
+});
+
 test("raise note on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/#/inbox");

@@ -126,8 +126,16 @@ export function NoteDetail({ note }: { note: NoteOut }) {
         <Pill value={note.state} />
         <span className="tag">{note.app}</span>
         <span>from {note.raised_by}</span>
-        {note.project_id !== null && <a className="ext" href={`#/projects/${note.project_id}`}>Project {note.project_id}</a>}
-        {note.task_id !== null && <a className="ext" href={`#/tasks/${note.task_id}`}>Task {note.task_id}</a>}
+        {note.project_id !== null && (
+          <a className="ext" href={`#/projects/${note.project_id}`}>
+            Project: {note.project_title}
+          </a>
+        )}
+        {note.task_id !== null && (
+          <a className="ext" href={`#/tasks/${note.task_id}`}>
+            Task: {note.task_title}
+          </a>
+        )}
       </div>
       <h1>{note.title}</h1>
       <div className="prose">

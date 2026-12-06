@@ -86,28 +86,28 @@ def notes(db: Session, state: Literal["open", "all"]) -> list[NoteOut]:
 
 
 def note_out(db: Session, row: NoteRow) -> NoteOut:
-    """Return one Note with the title of the Project it relates to."""
+    """Return one Note with the titles of the Project and Task it relates to."""
     return note_outs(db, [row])[0]
 
 
 def note_outs(db: Session, rows: Sequence[NoteRow]) -> list[NoteOut]:
-    """Return Notes with their Project titles, resolving all titles in two queries.
+    """Return Notes with their Project and Task titles, resolved in two queries.
 
     A Note's Project is its `project_id`, else its `target_project_id`, else the
     Project of its Task.
     """
-    task_ids = {
-        r.task_id
-        for r in rows
-        if r.project_id is None and r.target_project_id is None and r.task_id
+    tasks: dict[int | None, tuple[int | None, str]] = {
+        task_id: (project_id, title)
+        for task_id, project_id, title in db.execute(
+            select(TaskRow.id, TaskRow.project_id, TaskRow.title).where(
+                TaskRow.id.in_({r.task_id for r in rows if r.task_id is not None})
+            )
+        ).all()
     }
-    task_projects: dict[int | None, int | None] = dict(
-        db.execute(
-            select(TaskRow.id, TaskRow.project_id).where(TaskRow.id.in_(task_ids))
-        ).all()  # type: ignore[arg-type]
-    )
     project_ids = [
-        r.project_id or r.target_project_id or task_projects.get(r.task_id)
+        r.project_id
+        or r.target_project_id
+        or (tasks[r.task_id][0] if r.task_id is not None else None)
         for r in rows
     ]
     titles: dict[int | None, str] = dict(
@@ -117,12 +117,14 @@ def note_outs(db: Session, rows: Sequence[NoteRow]) -> list[NoteOut]:
             )
         ).all()  # type: ignore[arg-type]
     )
-    fields = [f for f in NoteOut.model_fields if f != "project_title"]
+    resolved = {"project_title", "task_title"}
+    fields = [f for f in NoteOut.model_fields if f not in resolved]
     return [
         NoteOut.model_validate(
             {
                 **{f: getattr(row, f) for f in fields},
                 "project_title": titles.get(project_id),
+                "task_title": None if row.task_id is None else tasks[row.task_id][1],
             },
             from_attributes=True,
         )

@@ -69,7 +69,7 @@ None.
 
 **Steer**
 
-- One: The owner asked to cap the ledger at 3 rounds.
+- The owner asked to cap the ledger at 3 rounds.
   → owner: Keep the cap; max rounds may rise."""
 
 CLEAN_VERDICT = """\

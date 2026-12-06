@@ -87,6 +87,32 @@ def project_plan_note(
     )
 
 
+def project_design_note(
+    project: ProjectRow,
+    request_id: int,
+    request: StepAcceptRequested,
+    design_md: str,
+) -> NoteRaiseRequested:
+    """Review a Project design awaiting approval: the staged document's text.
+
+    The Project page lists the document's versions.
+    """
+    return NoteRaiseRequested(
+        kind="review",
+        title=f"Project design: {project.title}",
+        body_md=(
+            f"{request.summary}\n\n{design_md}\n\n"
+            f"**Links**\n\n- Project page: #/projects/{project.id}"
+        ),
+        responses=[APPROVE, REQUEST_CHANGES, ABANDON_PROJECT],
+        provenance=_provenance(
+            project_id=project.id, step_id=request.step_id, request_id=request_id
+        ),
+        project_id=project.id,
+        request_id=request_id,
+    )
+
+
 def task_plan_note(
     task: TaskRow,
     request_id: int,

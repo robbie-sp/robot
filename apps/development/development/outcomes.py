@@ -211,8 +211,10 @@ class ProjectPlanOutcome(DevOutcome):
         return self
 
 
-class TaskPlanOutcome(DevOutcome):
-    """A Task plan Step's outcome: its document is a file, not the agent's field.
+class DocumentOutcome(DevOutcome):
+    """The outcome of a Step that writes a document, a file and not the agent's field.
+
+    Such a Step is a Task's design or plan Step, or a Project's design Step.
 
     `parse_outcome` requires `document.md` in the Step's document directory and
     sets `document` to its text, so the StepDone Fact, and then the database,
@@ -290,8 +292,10 @@ class ReviewOutcome(DevOutcome):
 
 def outcome_model(step: StepRow, task_type: str | None) -> type[DevOutcome]:
     """Return the outcome model for `step`; `task_type` is None for a Project Step."""
-    if step.kind in {"design", "plan"}:
-        return ProjectPlanOutcome if task_type is None else TaskPlanOutcome
+    if step.kind == "design" or (step.kind == "plan" and task_type is not None):
+        return DocumentOutcome
+    if step.kind == "plan":
+        return ProjectPlanOutcome
     if step.kind == "execute":
         return ExecuteOutcome
     if step.kind == "review":

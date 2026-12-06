@@ -25,9 +25,9 @@ from development import steps
 from development.config import DevelopmentConfig
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
+    DocumentOutcome,
     ExecuteOutcome,
     ProjectPlanOutcome,
-    TaskPlanOutcome,
     ValidateOutcome,
 )
 from development.steps import (
@@ -128,6 +128,7 @@ def task_row(task_type):
 @pytest.mark.parametrize(
     ("kind", "task_type", "expected"),
     [
+        ("design", None, "project-design"),
         ("plan", None, "project-plan"),
         ("execute", None, "project-plan"),
         ("plan", "build", "plan"),
@@ -244,13 +245,51 @@ def test_parse_outcome_for_a_task_plan_step_needs_its_document(dev):
                     db, step, done(status="needs_input", question="Q")
                 )
             )
-            is TaskPlanOutcome
+            is DocumentOutcome
         )
     dev.write_document(step.id, "## One")
     with dev.tx() as db:
         parsed = sessions.parse_outcome(db, step, done())
-        assert type(parsed) is TaskPlanOutcome
+        assert type(parsed) is DocumentOutcome
         assert parsed.document == "## One"
+
+
+def test_parse_outcome_for_a_project_design_step_needs_its_document(dev):
+    project_id = dev.project_designing()
+    step = dev.latest_project_step(project_id)
+    sessions = sessions_of(dev)
+    with dev.tx() as db, pytest.raises(OutcomeInvalid, match="no Session"):
+        sessions.parse_outcome(db, step, done())
+    dev.write_document(step.id, "")
+    with dev.tx() as db, pytest.raises(OutcomeInvalid, match=r"document\.md"):
+        sessions.parse_outcome(db, step, done())
+    dev.write_document(step.id, "## Design")
+    with dev.tx() as db:
+        parsed = sessions.parse_outcome(db, step, done())
+        assert type(parsed) is DocumentOutcome
+        assert parsed.document == "## Design"
+
+
+def test_the_document_directory_is_set_for_a_project_design_step_only(dev, tmp_path):
+    project_id = dev.project_designing()
+    design = dev.latest_project_step(project_id)
+    outcome = tmp_path / "run" / "outcome.json"
+    outcome.parent.mkdir()
+    sessions = sessions_of(dev)
+    with dev.tx() as db:
+        spec = sessions.spec(db, design, tmp_path, outcome)
+    assert spec.env["ROBOT_DOCUMENT_DIR"] == str(outcome.parent / "document")
+    assert [p.name for p in spec.system_prompt_files] == [
+        "common.md",
+        "project-design.md",
+    ]
+    dev.finish_step(design.id, DocumentOutcome(status="done", summary="s"))
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
+    dev.drive()
+    with dev.tx() as db:
+        spec = sessions.spec(db, dev.latest_project_step(project_id), tmp_path, outcome)
+    assert "ROBOT_DOCUMENT_DIR" not in spec.env
 
 
 def test_parse_outcome_for_a_validate_step(dev):

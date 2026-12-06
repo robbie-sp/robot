@@ -80,6 +80,10 @@ class ClosingTaskExists(ValueError):  # noqa: N818
     """The Project already has its one closing Task."""
 
 
+class TaskWithoutProject(ValueError):  # noqa: N818
+    """The app's manifest requires every Task to belong to a Project."""
+
+
 class ClosingTaskWithoutProject(ValueError):  # noqa: N818
     """A Task with no Project cannot be a closing Task."""
 
@@ -200,13 +204,18 @@ def make_create_task(apps: Mapping[str, InstalledApp]) -> Handler:
     """Create a Task: a closing Task last, any other just before the closing one.
 
     A Task with no Project has no position, and its type is checked here against
-    the app that made the Request.
+    the app that made the Request. An app whose manifest sets `tasks_need_project`
+    has such a Task refused.
     """
 
     def create_task(db: Session, row: FactRow, request: Request) -> None:
         create = _expect(request, TaskCreateRequested)
         if create.project_id is None:
-            _check_task_type(apps, _context_app(row), create.task_type)
+            app = _context_app(row)
+            if apps[app].manifest.tasks_need_project:
+                msg = f"{app} requires every Task to belong to a Project"
+                raise TaskWithoutProject(msg)
+            _check_task_type(apps, app, create.task_type)
             position = None
         elif create.closing:
             position = _last_position(db, create.project_id)
@@ -293,11 +302,12 @@ def start_step(db: Session, row: FactRow, request: Request) -> None:
 
 
 def make_step_accept_check(apps: Mapping[str, InstalledApp]) -> Validator:
-    """Set a Step acceptance's gate from the manifest: its Task type's `gates`.
+    """Set a Step acceptance's gate from the manifest.
 
-    The gate is Core's to derive, so whatever the requester sent is overwritten.
-    A Step that is not done, a Project Step, or a kind its Task type names no
-    gate for, is rejected.
+    A Task Step's gate is its Task type's `gates`; a Project Step's is the app's
+    `project_gates`. The gate is Core's to derive, so whatever the requester sent
+    is overwritten. A Step that is not done, or a kind the manifest names no gate
+    for, is rejected.
     """
 
     def check(db: Session, request: Request) -> Request:
@@ -309,8 +319,14 @@ def make_step_accept_check(apps: Mapping[str, InstalledApp]) -> Validator:
             )
             raise StepNotDone(msg)
         if step.task_id is None:
-            msg = f"step {step.id} is a Project Step: no gate accepts it"
-            raise StepKindInvalid(msg)
+            project_gates = apps[step.app].manifest.project_gates
+            if step.kind not in project_gates:
+                msg = (
+                    f"{step.app}'s project_gates name no gate accepting "
+                    f"a {step.kind!r} Project Step"
+                )
+                raise StepKindInvalid(msg)
+            return accept.model_copy(update={"gate_name": project_gates[step.kind]})
         task = db.get_one(TaskRow, step.task_id)
         gates = apps[task.app].manifest.task_types[task.task_type].gates
         if step.kind not in gates:

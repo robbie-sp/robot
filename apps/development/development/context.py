@@ -53,6 +53,11 @@ FLAGS_SHAPE = """\
             "steer": false}]   // optional; steer true asks the owner now, in a Note
 """
 
+DOCUMENT_SHAPE = """\
+                    // the document is no field: write `$ROBOT_DOCUMENT_DIR/document.md`
+                    // before you end; a done outcome without it is invalid
+"""
+
 KIND_SHAPES = {
     "project-plan": """\
  "plan_change": {      // required when done: never omit it; "no change" is {"ops": []}
@@ -64,14 +69,9 @@ KIND_SHAPES = {
      {"op": "move", "task_id": 14, "after": 11},
      {"op": "abandon", "task_id": 13, "reason": "..."}]}
 """,
-    "design": """\
-                    // the document is no field: write `$ROBOT_DOCUMENT_DIR/document.md`
-                    // before you end; a done outcome without it is invalid
-""",
-    "plan": """\
-                    // the document is no field: write `$ROBOT_DOCUMENT_DIR/document.md`
-                    // before you end; a done outcome without it is invalid
-""",
+    "design": DOCUMENT_SHAPE,
+    "plan": DOCUMENT_SHAPE,
+    "project-design": DOCUMENT_SHAPE,
     "execute": """\
  "pr_number": 123,  // required when done
  "answers": [{"to": "<a finding id>" | "comment:<an item id>" | "check:<an item id>",
@@ -130,6 +130,11 @@ def _this_task(dev_project: DevProjectRow, task: TaskRow, dev_task: DevTaskRow) 
     )
 
 
+def writes_document(step: StepRow) -> bool:
+    """Whether `step` writes a document: a design Step, or a Task's plan Step."""
+    return step.kind == "design" or (step.kind == "plan" and step.task_id is not None)
+
+
 def _working_documents(selection: Selection, step: StepRow) -> str:
     """Name the documents copied into the worktree, read-only, and what is unwritten."""
     lines = [
@@ -142,7 +147,7 @@ def _working_documents(selection: Selection, step: StepRow) -> str:
         f"Read-only copies are in `{WORKING_DOCUMENTS_DIR}/` of your worktree, "
         "which you never commit; a document holds its visuals as diagrams in it."
     )
-    if step.kind in {"design", "plan"} and step.task_id is not None:
+    if writes_document(step):
         head += (
             " Write your document to `$ROBOT_DOCUMENT_DIR/document.md`, visuals as "
             "diagrams in it; the system stores it, you do not commit it."
@@ -331,7 +336,9 @@ def _lenses(step: StepRow, lens_models: dict[str, str]) -> str:
 
 
 def _contract(step: StepRow) -> str:
-    kind = "project-plan" if step.task_id is None else step.kind
+    kind = step.kind
+    if step.task_id is None:
+        kind = "project-design" if step.kind == "design" else "project-plan"
     shape = KIND_SHAPES[kind]
     legend = (
         f"\n\n```\n{FINDING_SHAPE}\n```\n\n{LENS_SHAPE}" if "FINDING" in shape else ""

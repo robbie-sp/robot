@@ -204,6 +204,25 @@ def test_a_task_plan_step_is_told_where_to_write_its_document(engine, router):
     assert "commit_sha" not in text
 
 
+def test_a_project_design_step_is_told_where_to_write_its_document(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router, slug="attended")
+        step_id = start_step(db, router, project_id, kind="design")
+        text = render(db, step_id, StepInput())
+    assert "$ROBOT_DOCUMENT_DIR/document.md" in section(text, "Working documents")
+    assert "document.md" in section(text, "Outcome contract")
+    assert "plan_change" not in text
+
+
+def test_a_project_plan_step_is_not_told_to_write_a_document(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router, slug="attended")
+        step_id = start_step(db, router, project_id)
+        text = render(db, step_id, StepInput())
+    assert "ROBOT_DOCUMENT_DIR" not in text
+    assert "plan_change" in section(text, "Outcome contract")
+
+
 def test_context_task_list_marks_this_task_and_base_branch(engine, router):
     with transaction(engine) as db:
         project_id, second, step_id = setup(db, router)
@@ -313,6 +332,7 @@ def test_prompt_file_choice(engine, router):
         project_id, second, _ = setup(db, router)
         closing = closing_id(db, project_id)
         project_plan = start_step(db, router, project_id)
+        project_design = start_step(db, router, project_id, kind="design")
         task_plan = start_step(db, router, project_id, second, kind="plan")
         execute = start_step(db, router, project_id, second, kind="execute")
         validate = start_step(db, router, project_id, second, kind="validate")
@@ -320,6 +340,7 @@ def test_prompt_file_choice(engine, router):
         names = {
             label: prompt_names(db, step_id)[0]
             for label, step_id in {
+                "project_design": project_design,
                 "project_plan": project_plan,
                 "task_plan": task_plan,
                 "execute": execute,
@@ -328,6 +349,7 @@ def test_prompt_file_choice(engine, router):
             }.items()
         }
     assert names == {
+        "project_design": ["common.md", "project-design.md"],
         "project_plan": ["common.md", "project-plan.md"],
         "task_plan": ["common.md", "plan.md"],
         "execute": ["common.md", "execute.md"],
@@ -369,6 +391,7 @@ def test_common_prompt_has_the_rules():
 
 
 STEP_SKILL_OF = {
+    "project-design.md": "project-design",
     "project-plan.md": "project-design-plan",
     "design.md": "task-design",
     "plan.md": "task-design-plan",

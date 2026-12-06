@@ -11,6 +11,7 @@ from e2e.harness import (
     no_change,
     note,
     project,
+    project_design,
     project_steps,
     review,
     revision,
@@ -23,6 +24,7 @@ from e2e.harness import (
 CLEANUP = "Project review: refactor and pitfalls"
 
 SCENARIO = {
+    "project-design": [project_design("# Demo\n\n## Design\n\nTwo small files.\n")],
     "project-plan": [
         breakdown("Task one", "Task two"),
         no_change(),  # after Task one merges
@@ -78,6 +80,34 @@ def done_project_steps(db):
     return [step for step in project_steps(db) if step.state == "done"]
 
 
+async def approve_project_design(cut):
+    """Approve the Project design at its gate."""
+    note = await cut.open_note(
+        kind="review", title_contains="Project design: Project: demo"
+    )
+    assert "Two small files." in note.body_md
+    await cut.answer(note.id, "approve")
+
+
+async def raise_and_approve_breakdown(cut):
+    """Raise the Project's Note, approve its design, then its breakdown."""
+    raised = await cut.api.post(
+        "/api/notes", json={"text": "Project: demo", "subject": {"repo": REPO}}
+    )
+    raised.raise_for_status()
+    await approve_project_design(cut)
+    breakdown_note = await cut.open_note(kind="review", title_contains="Plan for")
+    assert "Task one" in breakdown_note.body_md
+    assert "Task two" in breakdown_note.body_md
+    # The Note went through the noticeboard: forwarded before the Project.
+    assert await cut.read(origin_fact_types) == [
+        "NoteRaised",
+        "NoteForwarded",
+        "ProjectCreated",
+    ]
+    await cut.answer(breakdown_note.id, "approve")
+
+
 async def approve_design_and_plan(cut, title):
     """Approve a Task's design at its gate, then its plan at the next."""
     for what in ("design", "plan"):
@@ -90,33 +120,21 @@ async def assert_plans_stored(cut):
     project_id = await cut.read(lambda db: project(db).id)
     listed = (await cut.api.get(f"/api/projects/{project_id}/documents")).json()
     assert [(d["kind"], d["version"], d["state"]) for d in listed] == [
+        ("project_design", 1, "accepted"),
         ("task_plan", 1, "superseded"),  # Task one's design
         ("task_plan", 2, "accepted"),  # its plan
         ("task_plan", 1, "superseded"),
         ("task_plan", 2, "accepted"),
     ]
-    first = await cut.api.get(f"/api/projects/{project_id}/documents/{listed[0]['id']}")
+    first = await cut.api.get(f"/api/projects/{project_id}/documents/{listed[1]['id']}")
     assert first.text.startswith("## Task one")
     return project_id
 
 
 async def test_full_project(start_core):
     async with start_core(SCENARIO) as cut:
-        # 1. Raise a Note, then approve the breakdown.
-        raised = await cut.api.post(
-            "/api/notes", json={"text": "Project: demo", "subject": {"repo": REPO}}
-        )
-        raised.raise_for_status()
-        breakdown_note = await cut.open_note(kind="review", title_contains="Plan for")
-        assert "Task one" in breakdown_note.body_md
-        assert "Task two" in breakdown_note.body_md
-        # The Note went through the noticeboard: forwarded before the Project.
-        assert await cut.read(origin_fact_types) == [
-            "NoteRaised",
-            "NoteForwarded",
-            "ProjectCreated",
-        ]
-        await cut.answer(breakdown_note.id, "approve")
+        # 1. Raise a Note, approve the Project design, then the breakdown.
+        await raise_and_approve_breakdown(cut)
 
         # 2. Task one: plan, approve, execute, validate fail, execute, validate
         # pass, approve the merge.
@@ -149,7 +167,7 @@ async def test_full_project(start_core):
         )
 
         # 3. A Project plan Step with no change: no Note, Task two starts.
-        await cut.wait_for(lambda db: len(done_project_steps(db)) == 2)
+        await cut.wait_for(lambda db: len(done_project_steps(db)) == 3)
         await approve_design_and_plan(cut, "Task two")
 
         # 4. Task two: a comment while it waits at merge_pr clears the Note;
@@ -171,7 +189,7 @@ async def test_full_project(start_core):
         assert file_on_main(cut.github, "src/two.py") == "SECOND = 2\n"
 
         # 5. A Note about the Project, a plan change, approved.
-        await cut.wait_for(lambda db: len(done_project_steps(db)) == 3)
+        await cut.wait_for(lambda db: len(done_project_steps(db)) == 4)
         project_id = await assert_plans_stored(cut)
         about = await cut.api.post(
             "/api/notes", json={"text": "Rename the project", "project_id": project_id}

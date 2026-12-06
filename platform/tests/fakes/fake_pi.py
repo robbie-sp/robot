@@ -2,8 +2,9 @@
 
 Run as `[sys.executable, this file]`. Standalone: stdlib, `git`, and the `gh` on
 `PATH` (the fake gh in tests). `FAKE_PI_SCENARIO` names a JSON file
-`{"<kind-key>": [entry, ...]}`; the kind key is `project-plan` for a Project
-Step (empty `ROBOT_TASK_ID`), else `ROBOT_STEP_KIND`. Each prompt consumes the next
+`{"<kind-key>": [entry, ...]}`; the kind key is `project-design` or `project-plan`
+for a Project Step (empty `ROBOT_TASK_ID`), by its `ROBOT_STEP_KIND`, else the
+`ROBOT_STEP_KIND`. Each prompt consumes the next
 entry of its kind; the counters, and the PR opened on each branch, live in
 `<scenario>.state` under the lock `<scenario>.lock`.
 
@@ -76,7 +77,8 @@ def locked_state():
 
 def kind_key():
     if os.environ["ROBOT_TASK_ID"] == "":
-        return "project-plan"
+        design = os.environ["ROBOT_STEP_KIND"] == "design"
+        return "project-design" if design else "project-plan"
     return os.environ["ROBOT_STEP_KIND"]
 
 
@@ -114,7 +116,7 @@ def act(entry, key):
         grandchild = subprocess.Popen(["sleep", "300"])
         Path(entry["grandchild_pid_file"]).write_text(str(grandchild.pid))
     if "document" in entry:
-        # A plan Step's design and plan: a file in its Session's document directory.
+        # A design or plan Step's document: a file in its Session's document directory.
         directory = Path(os.environ["ROBOT_DOCUMENT_DIR"])
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "document.md").write_text(entry["document"])

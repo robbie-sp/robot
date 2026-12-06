@@ -26,7 +26,13 @@ async def test_initialize_list_and_call(env):
                 "stage_deliverable",
                 "sweep",
             }
-            data = await in_thread(client.call, "create_task", type="build", title="T")
+            data = await in_thread(
+                client.call,
+                "create_task",
+                type="build",
+                title="T",
+                project_id=env.session.project_id,
+            )
             assert "task_id" in data
     finally:
         await broker.close(env.session.session_id)

@@ -12,7 +12,7 @@ from development.outcomes import ProjectPlanOutcome
 from development.steps import QA, StepInput
 
 
-def test_owner_note_creates_project_and_plan_step(dev):
+def test_owner_note_creates_project_and_design_step(dev):
     note_id = dev.raise_note(DEFAULT_TEXT, repo=REPO)
     dev.drive()
 
@@ -29,10 +29,8 @@ def test_owner_note_creates_project_and_plan_step(dev):
         "add-widgets",
     )
     (step,) = dev.project_steps(project.id)
-    assert (step.kind, step.state) == ("plan", "pending")
-    assert StepInput.from_json(step.input) == StepInput(
-        owner_text=DEFAULT_TEXT, breakdown=True
-    )
+    assert (step.kind, step.state) == ("design", "pending")
+    assert StepInput.from_json(step.input) == StepInput(owner_text=DEFAULT_TEXT)
     note = dev.note(note_id)
     assert (note.state, note.link) == ("cleared", f"#/projects/{project.id}")
     (create,) = dev.payloads("ProjectCreateRequested")

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from race_support import Interloper
 from reader_support import RaisingReader, StubReader, batch, raw
 from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
@@ -30,6 +31,7 @@ from core.inbox import (
     NoteRequest,
     NoteResponse,
     NoteRow,
+    handlers,
 )
 from core.policy import AutonomyRow
 from core.route import RequestNotHeld
@@ -888,3 +890,59 @@ async def test_health_reports_the_limit_and_queued_steps(api, core, dev_state):
             "owner_initiated": False,
         }
     ]
+
+
+@pytest.fixture
+def interloper(core):
+    found = Interloper(core.services.engine)
+    yield found
+    found.dispose()
+
+
+async def test_an_owner_route_holds_the_write_lock_from_its_first_check(
+    api, core, interloper, monkeypatch
+):
+    policy = core.services.router._policy
+    monkeypatch.setattr(policy, "decide", interloper.wrap(policy.decide))
+    note_id = manager_note(core, "ack")
+    interloper.reset()  # the setup's own submit tripped the wrapper
+
+    r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "ack"})
+
+    assert r.status_code == 200
+    assert interloper.landed is False
+
+
+async def test_answering_a_note_sees_one_state_after_the_request_is_logged(
+    api, core, interloper, monkeypatch
+):
+    """Not a race: the handler's read of the Note runs after the first write."""
+    note_id = manager_note(core, "ack")
+    monkeypatch.setattr(handlers, "_open_note", interloper.wrap(handlers._open_note))
+
+    r = await api.post(f"/api/notes/{note_id}/answer", json={"response": "ack"})
+
+    assert r.status_code == 200
+    assert interloper.landed is False
+
+
+async def test_the_sweep_route_holds_no_write_lock_while_readers_read(api, core):
+    probes = []
+
+    class Probing(StubReader):
+        def read(self, db, services):
+            found = Interloper(services.engine)
+            found.try_write()
+            found.dispose()
+            probes.append(found.landed)
+            return super().read(db, services)
+
+    dev = core.services.apps["development"]
+    core.services.apps["development"] = SimpleNamespace(
+        runtime=SimpleNamespace(readers=[Probing([])]), manifest=dev.manifest
+    )
+
+    r = await api.post("/api/sources/github/sweep")
+
+    assert r.status_code == 200
+    assert probes == [True]

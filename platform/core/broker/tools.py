@@ -90,6 +90,8 @@ class Tool:
     description: str
     args: type[_Args]
     run: Callable[[ToolEnv, Any], dict[str, JsonValue]]
+    # False for a Tool that reads GitHub before it writes: no lock across the read.
+    immediate: bool = True
 
     def listing(self) -> dict[str, JsonValue]:
         """Return the MCP description of this Tool."""
@@ -295,6 +297,7 @@ TOOLS: dict[str, Tool] = {
             "Check your app's Sources for new items; read them with read_history.",
             SweepArgs,
             sweep,
+            immediate=False,
         ),
     )
 }

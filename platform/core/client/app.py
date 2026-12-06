@@ -223,7 +223,7 @@ def _note_routes(app: FastAPI, services: Services) -> None:
         text = body.text.strip()
         if not text:
             raise HTTPException(400, "A Note needs some text")
-        with services.transaction() as db:
+        with services.transaction(immediate=True) as db:
             router.submit(
                 db,
                 NoteRaiseRequested(
@@ -239,7 +239,7 @@ def _note_routes(app: FastAPI, services: Services) -> None:
 
     @app.post("/api/notes/{note_id}/answer")
     def answer_note(note_id: int, body: AnswerNoteIn) -> NoteOut:
-        with services.transaction() as db:
+        with services.transaction(immediate=True) as db:
             if db.get(NoteRow, note_id) is None:
                 _not_found("Note", note_id)
             router.submit(
@@ -282,7 +282,7 @@ def _project_routes(app: FastAPI, services: Services) -> None:
 
     @app.post("/api/projects/{project_id}/abandon")
     def abandon_project(project_id: int, body: AbandonIn) -> ProjectDetailOut:
-        with services.transaction() as db:
+        with services.transaction(immediate=True) as db:
             project = db.get(ProjectRow, project_id)
             if project is None:
                 _not_found("Project", project_id)
@@ -297,7 +297,7 @@ def _project_routes(app: FastAPI, services: Services) -> None:
 
     @app.post("/api/projects/{project_id}/revise")
     def revise_project(project_id: int, body: ProjectReviseIn) -> ProjectDetailOut:
-        with services.transaction() as db:
+        with services.transaction(immediate=True) as db:
             project = db.get(ProjectRow, project_id)
             if project is None:
                 _not_found("Project", project_id)
@@ -334,7 +334,7 @@ def _task_routes(app: FastAPI, services: Services) -> None:
     @app.post("/api/tasks")
     def create_task(body: CreateTaskIn) -> TaskDetailOut:
         title = _checked_new_task(services.apps, body)
-        with services.transaction() as db:
+        with services.transaction(immediate=True) as db:
             router.submit(
                 db,
                 TaskCreateRequested(
@@ -364,7 +364,7 @@ def _task_routes(app: FastAPI, services: Services) -> None:
 
     @app.post("/api/tasks/{task_id}/abandon")
     def abandon_task(task_id: int, body: AbandonIn) -> TaskDetailOut:
-        with services.transaction() as db:
+        with services.transaction(immediate=True) as db:
             task = db.get(TaskRow, task_id)
             if task is None:
                 _not_found("Task", task_id)
@@ -438,7 +438,7 @@ def _core_routes(
 
     @app.post("/api/subscribers/{name}/skip")
     def skip_fact(name: str, body: SkipIn) -> None:
-        with services.transaction() as db:
+        with services.transaction(immediate=True) as db:
             services.router.submit(
                 db,
                 SubscriberSkipRequested(subscriber=name, fact_id=body.fact_id),
@@ -453,7 +453,7 @@ def _core_routes(
 
     @app.post("/api/core/restart")
     def restart() -> None:
-        with services.transaction() as db:
+        with services.transaction(immediate=True) as db:
             services.router.submit(
                 db, CoreRestartRequested(), FactContext(principal=OWNER)
             )

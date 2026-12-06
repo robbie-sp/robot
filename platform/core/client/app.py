@@ -345,7 +345,11 @@ def _task_routes(app: FastAPI, services: Services) -> None:
                 ),
                 FactContext(principal=OWNER, app=body.app),
             )
-            task_id = db.scalars(select(TaskRow.id).order_by(TaskRow.id.desc())).one()
+            # The owner's Request is never held and its handler appends one
+            # TaskCreated; the write took the lock, so the newest Task is ours.
+            task_id = db.scalars(
+                select(TaskRow.id).order_by(TaskRow.id.desc()).limit(1)
+            ).one()
             return _task(db, services.apps, task_id)
 
     @app.get("/api/tasks")

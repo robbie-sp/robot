@@ -775,6 +775,18 @@ async def test_owner_creates_a_task_with_no_project(api, core):
         assert (request.principal, request.app) == ("owner", "development")
 
 
+async def test_owner_creates_a_task_when_tasks_already_exist(api):
+    titles = []
+    for title in ("First", "Second"):
+        r = await api.post(
+            "/api/tasks",
+            json={"app": "development", "task_type": "build", "title": title},
+        )
+        assert r.status_code == 200
+        titles.append(r.json()["title"])
+    assert titles == ["First", "Second"]
+
+
 @pytest.mark.parametrize(
     "body",
     [

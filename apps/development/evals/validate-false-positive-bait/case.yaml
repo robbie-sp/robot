@@ -1,4 +1,5 @@
 name: validate-false-positive-bait
+kind: review
 covers: validate Step, the coordinator's refutation
 origin: design §5.2 (the coordinator refutes), §3 condition 3
 notes: >

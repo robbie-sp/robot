@@ -46,5 +46,4 @@ If the proof fails, the owner runs the scenarios in an attended session, with th
 ## Risks
 
 - **Cost.** At least five runs per variant adds up. The proof's cost figure decides whether every edit gets full scenarios or only micro-tests.
-- **Containers.** [Session isolation](session-isolation.md) Task 3 moves Sessions into containers, and its profile must keep nested `pi -p` possible.
 - **Nondeterminism.** Results are reported as counts ("4 of 5"), never as a plain pass.

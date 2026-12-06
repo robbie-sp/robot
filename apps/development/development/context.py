@@ -100,6 +100,10 @@ KIND_SHAPES = {
             "not_checked": ["a lens you skipped or a file unread, and why"],
             "risk": "blast radius, reversibility, migrations, hot paths"}
                                // report required when done
+ "check": {"command": "platform/check", "exit_code": 0,
+           "summary": "the line that reports the result, e.g. 1099 passed"}
+                               // required when done: the last full run of the
+                               // repository's whole check; a pass needs exit 0
 """,
 }
 

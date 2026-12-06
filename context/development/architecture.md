@@ -37,7 +37,7 @@ flowchart TD
 | Task design | build Task | `task-design` | The Task design | `accept_task_design` |
 | Task plan | build Task | `task-design-plan` | The Task plan | `accept_task_plan` |
 | Execute | build Task | `execute` | A pull request, staged | — |
-| Validate | build Task | `validate` | A verdict and findings, for the Manager | — |
+| Validate | build Task | `validate` | A verdict and findings, for the Manager, resting on a full run of the repository's check; a pass needs that run to succeed | — |
 | Merge | build Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform changes |
 | Project validate | Project | `validate` | A verdict and findings on the whole implementation and the long-lived documents | `accept_project` |
 

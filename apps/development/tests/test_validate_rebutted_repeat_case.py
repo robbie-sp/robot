@@ -8,7 +8,7 @@ from a new finding.
 from pathlib import Path
 
 import yaml
-from manager_support import REPO, report
+from manager_support import FULL_CHECK, REPO, report
 
 from core.work import StepRow
 from development.context import render_context
@@ -50,6 +50,7 @@ def test_round_two_context_carries_the_rebuttal(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Round 1",
             verdict="fail",

@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
-from manager_support import REPO, finding, report, validate_done
+from manager_support import FULL_CHECK, REPO, finding, report, validate_done
 from sqlalchemy import select
 from work_support import add_tasks, closing_id, create_project, start_step
 
@@ -265,6 +265,8 @@ def test_validate_contract_renders_every_review_shape(engine, router):
         assert field in contract, field
     assert '"steer": false' in contract
     assert "not_checked" in contract
+    assert '"exit_code": 0' in contract
+    assert "a pass needs exit 0" in contract
 
 
 @pytest.mark.parametrize("kind", ["validate", "review"])
@@ -506,6 +508,7 @@ def test_two_rounds_render_in_order_joined_by_finding_id(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Round 2",
             verdict="fail",

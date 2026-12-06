@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from manager_support import (
     DEFAULT_TEXT,
+    FULL_CHECK,
     REPO,
     finding,
     report,
@@ -257,9 +258,32 @@ def test_parse_outcome_for_a_validate_step(dev):
     step = dev.latest_step(task_id)
     with dev.tx() as db:
         parsed = sessions_of(dev).parse_outcome(
-            db, step, done(verdict="pass", report=report().model_dump())
+            db,
+            step,
+            done(
+                verdict="pass",
+                report=report().model_dump(),
+                check=FULL_CHECK.model_dump(),
+            ),
         )
         assert type(parsed) is ValidateOutcome
+
+
+def test_a_pass_on_a_failing_check_is_an_invalid_outcome(dev):
+    """The Step fails, so it is retried and then goes to the owner."""
+    task_id, _ = dev.task_validating()
+    step = dev.latest_step(task_id)
+    failing = FULL_CHECK.model_copy(update={"exit_code": 1})
+    with dev.tx() as db, pytest.raises(OutcomeInvalid, match="exit 0"):
+        sessions_of(dev).parse_outcome(
+            db,
+            step,
+            done(
+                verdict="pass",
+                report=report().model_dump(),
+                check=failing.model_dump(),
+            ),
+        )
 
 
 def test_project_plan_errors_are_joined(dev):

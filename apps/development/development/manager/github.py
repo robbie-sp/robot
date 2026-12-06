@@ -17,6 +17,7 @@ from core.tools.github import (
     PrCloseFailed,
     PrCloseRequested,
     PrMergeRequested,
+    RemoteCheck,
     touches,
 )
 from core.work import (
@@ -27,9 +28,14 @@ from core.work import (
     TaskRow,
 )
 from development.manager import schedule
-from development.manager.notes import github_failure_note, info_note, restart_note
+from development.manager.notes import (
+    checks_failing_note,
+    github_failure_note,
+    info_note,
+    restart_note,
+)
 from development.models import DevProjectRow, DevTaskRow, project_id_of
-from development.outcomes import Finding  # noqa: TC001 (a runtime signature)
+from development.outcomes import ValidateOutcome
 from development.pr_items import APP, read_pr
 from development.steps import CheckRef, CommentRef, StepInput
 
@@ -47,6 +53,8 @@ ANSWERABLE_KINDS = (*COMMENT_KINDS, *CHECK_KINDS)
 STARTED_TASK_STATES = ("active", "blocked")
 COMMENTS_ARRIVED = "PR comments arrived"
 PR_CLOSED = "PR closed on GitHub"
+AWAITING_CHECKS = "awaiting checks"
+CHECKS_FAILING = "checks failing"
 
 
 def _repo(db: Session, task: TaskRow) -> str:
@@ -67,44 +75,92 @@ def _touches(manager: Manager, repo: str, number: int) -> tuple[bool, bool]:
     return touches(repo, manager.services.config.core_repo, files)
 
 
-def request_merge(  # noqa: PLR0913, PLR0917
-    manager: Manager,
-    db: Session,
-    task: TaskRow,
-    step_id: int,
-    summary: str,
-    findings: list[Finding],
+def _latest_step(db: Session, task: TaskRow, kind: str) -> StepRow:
+    step = db.scalars(
+        select(StepRow)
+        .where(StepRow.task_id == task.id, StepRow.kind == kind)
+        .order_by(StepRow.id.desc())
+    ).first()
+    if step is None:
+        msg = f"task {task.id} has no {kind} Step"
+        raise ValueError(msg)
+    return step
+
+
+def _stop_awaiting_checks(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Unblock the Task if it is blocked waiting for its PR's checks."""
+    if task.state == "blocked" and task.blocked_reason == AWAITING_CHECKS:
+        manager.unblock_if_blocked(db, task.id)
+
+
+def request_merge(
+    manager: Manager, db: Session, task: TaskRow, validate: StepRow
 ) -> None:
-    """Mark the PR ready and request its merge; Core holds it at its gate.
+    """Request the PR's merge once its checks pass; Core holds it at its gate.
+
+    Every check run on the PR's head commit must have passed; a PR with none
+    has nothing to wait for. While a check is pending the Task is blocked on
+    the world, `AWAITING_CHECKS`, and each check result the poll reads asks
+    again (`item_arrived`). A failing check goes back to execute
+    (`_checks_failed`), so a red PR never reaches the owner's merge Note.
 
     Execute opens the PR as a draft, so "under machine review" is visible on
     GitHub and the owner can ignore it until it is theirs to read. Marking it
     ready is the Manager's act at the merge gate, and it happens before the
     Note, so the owner never reads a Note about a draft.
 
-    If GitHub fails, marking it ready or reading the PR's files (in Core's
-    check of the Request, which runs before anything is logged), the Task
-    blocks on a Decide Note whose Retry reruns Step `step_id`.
+    If GitHub fails, reading the checks, marking the PR ready or reading its
+    files (in Core's check of the Request, which runs before anything is
+    logged), the Task blocks on a Decide Note whose Retry reruns `validate`.
     """
+    outcome = ValidateOutcome.model_validate(validate.result)
     repo = _repo(db, task)
     number = _pr_number(db, task)
     try:
+        checks = manager.services.github.pr_checks(repo, number)
+        failing = [check for check in checks if check.state == "fail"]
+        if failing:
+            _checks_failed(manager, db, task, failing)
+            return
+        if any(check.state == "pending" for check in checks):
+            if task.blocked_reason != AWAITING_CHECKS:
+                manager.block(db, task, AWAITING_CHECKS, on="world")
+            return
+        _stop_awaiting_checks(manager, db, task)
         manager.services.github.pr_ready(repo, number)
         manager.submit(
             db,
             PrMergeRequested(
                 repo=repo,
                 pr_number=number,
-                summary=summary,
-                findings=[finding.as_line() for finding in findings],
+                summary=outcome.summary,
+                findings=[finding.as_line() for finding in outcome.findings],
             ),
             project_id=task.project_id,
             task_id=task.id,
-            step_id=step_id,
+            step_id=validate.id,
         )
     except GitHubError as error:
         manager.block(db, task, "GitHub failed")
-        manager.note(db, github_failure_note(task, step_id, str(error)))
+        manager.note(db, github_failure_note(task, validate.id, str(error)))
+
+
+def _checks_failed(
+    manager: Manager, db: Session, task: TaskRow, failing: list[RemoteCheck]
+) -> None:
+    """Send failing checks to execute, or to the owner once execute answered them.
+
+    The poll may not have read a failure yet, so the PR is read first. A check
+    whose item is already handled still fails after execute answered it, so the
+    Task blocks on a Decide Note rather than loop.
+    """
+    _stop_awaiting_checks(manager, db, task)
+    ingest_pr_comments(manager, db, task)
+    if execute_with_comments(manager, db, task):
+        return
+    manager.block(db, task, CHECKS_FAILING)
+    execute = _latest_step(db, task, "execute")
+    manager.note(db, checks_failing_note(task, execute.id, failing))
 
 
 def ingest_pr_comments(manager: Manager, db: Session, task: TaskRow) -> None:
@@ -225,7 +281,7 @@ def _withdraw_held_merge(
 
 
 def _comment_arrived(manager: Manager, db: Session, task: TaskRow) -> None:
-    """Take the PR back from its merge gate and execute the comments when free.
+    """Take the PR back from its merge gate or its checks, and execute the comments.
 
     Comments wait while a Step of the Task is pending or active, or while the
     Task is blocked for another reason; they are picked up before the next merge.
@@ -234,6 +290,7 @@ def _comment_arrived(manager: Manager, db: Session, task: TaskRow) -> None:
     """
     if _withdraw_held_merge(manager, db, task, COMMENTS_ARRIVED):
         manager.unblock_if_blocked(db, task.id)
+    _stop_awaiting_checks(manager, db, task)
     running = db.scalars(
         select(StepRow.id).where(
             StepRow.task_id == task.id,
@@ -372,6 +429,7 @@ def item_arrived(
         case "pr_closed":
             _pr_closed(manager, db, task)
         case "check_passed":
-            return
+            if task.state == "blocked" and task.blocked_reason == AWAITING_CHECKS:
+                request_merge(manager, db, task, _latest_step(db, task, "validate"))
         case _:
             _comment_arrived(manager, db, task)

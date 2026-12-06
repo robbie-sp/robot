@@ -103,6 +103,8 @@ flowchart LR
 
 Items on a Task's pull request arrive from the GitHub channel through Development's reader (platform architecture §8): review comments, reviews, check results, merges and closes. The Manager sends the Task back to an execute Step with the items to answer — each comment, each failing check, a merge conflict.
 
+**Green before the merge gate.** After a passing validate Step the Manager requests the merge only once every check on the pull request has passed, so the owner's merge Note is never about a red pull request. While a check is still running the Task waits, Blocked on the world; a failing check goes back to an execute Step, and to the owner in a Decide Note if it still fails after execute answered it.
+
 **Stacked Tasks.** The next build Task may start while the previous one's pull request awaits review, on a branch built on it. When the branch beneath merges, the Task above is rebased onto the base branch; a conflict sends it back to an execute Step. When a Task beneath others is abandoned, the Manager decides for each Task above whether to rebase it without the abandoned work, re-plan it, or abandon it.
 
 ## 7. Review through Notes

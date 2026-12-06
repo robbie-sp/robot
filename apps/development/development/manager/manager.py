@@ -215,11 +215,18 @@ class Manager:
             project_id=project.id,
         )
 
-    def block(self, db: Session, task: TaskRow, reason: str) -> None:
-        """Block a Task on the owner."""
+    def block(
+        self,
+        db: Session,
+        task: TaskRow,
+        reason: str,
+        *,
+        on: Literal["owner", "world"] = "owner",
+    ) -> None:
+        """Block a Task on the owner, or on the world when it waits for GitHub."""
         self.submit(
             db,
-            TaskBlockRequested(task_id=task.id, blocked_on="owner", reason=reason),
+            TaskBlockRequested(task_id=task.id, blocked_on=on, reason=reason),
             project_id=task.project_id,
             task_id=task.id,
         )

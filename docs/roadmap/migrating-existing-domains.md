@@ -19,7 +19,7 @@ The move also ends a problem that the old design could not fix. `robot/ARCHITECT
 
 **Out:** (with the project that owns each item)
 - Skill layout, manifest conventions and the Standards Skills the ported Skills use: Standards and Skills foundation.
-- The capability broker, the reader contract, trust assignment, the shared email reader, Triggers as data and per-app state files: Core completion. This brief writes the domain readers and Tool servers on top.
+- The capability broker, the reader contract, trust assignment, the shared email reader, Triggers as data and app table ownership: Core completion. This brief writes the domain readers and Tool servers on top.
 - Knowledge repo, scoped search, Evals, the Ratchet and the Learnings app: Knowledge, Evals, Ratchet and Learnings. This brief supplies the content and the cases from the domains.
 - Platform app shell, route directory and front-door Skill: Platform app and front door.
 - Notes, Web Push, WebAuthn, A2UI Views and the Android client: Client UI briefs.
@@ -34,10 +34,10 @@ The move also ends a problem that the old design could not fix. `robot/ARCHITECT
   - Task 8 (Triggers as data), because the morning brief, Sunday digest and weekly review are Triggers.
   - Tasks 10–12 (reader contract, reaction check, shared email reader), for the Sources and untrusted-content handling.
   - Tasks 2 and 3 (broker, trust tracking), since a Session reads email and writes calendar entries only through broker Tools.
-  - Task 14 (per-app state files), because each app's State is `state/<app>.db`.
+  - Task 14 (app table ownership), so each app's State tables are written only by its projectors.
 - **Knowledge, Evals, Ratchet and Learnings**: Tasks 8–10 (Knowledge repo, commits, scoped search) before kid-admin and fitness context moves. Tasks 1, 5 and 6 (fixtures, Ratchet, Session cases) before any gate is allowed to rise above the floor. Task 13 (Learnings skeleton) before Task 10 below.
 - **Platform app and front door**: Tasks 1–3 and 7 (shell, route directory, front-door Skill, cut-over) before Task 9 below retires the orchestrator.
-- **Operations**: Tasks 1–2 (Monitoring and its Notes) before the warning digest goes; Task 4 (Ledger by app) before `robot-log` goes; Tasks 7–8 (off-site backup and restore) before any domain goes live, because State will then exist only in `state/<app>.db`.
+- **Operations**: Tasks 1–2 (Monitoring and its Notes) before the warning digest goes; Task 4 (Ledger by app) before `robot-log` goes; Tasks 7–8 (off-site backup and restore) before any domain goes live, because State will then exist only in `core.db`.
 - **Client UI (PWA, Views, Linux)**: Notes with typed responses and approvals exist today and are enough for the pilot. Web Push (its Task 6) is needed before cut-over of the morning brief, because the owner reads it on a phone.
 - **Development app**, for the `apps/shared/` vocabulary file (its Task 14) before Task 1 adds entries, and for changes to the apps after cut-over, through the normal Policy for changing an app.
 
@@ -72,7 +72,7 @@ Behaviour is ported as it is. `CONTEXT.md` splits by kind: preferences, rules an
 | `scheduler-handle-request` (the "add this event" path) | Skill on the `owner-request` task type; the gate on adding an entry defaults to *propose* |
 | `.claude/agents/r-scheduler.md` | Gone. The manifest's task types and Skills do its job. |
 | Google Calendar MCP connector (primary calendar) | Calendar Source (read) and a Tool server (write), as the app's offered capability; credential held by Core |
-| `scheduler-state.json` (invite tracking, pending decisions) | App State tables in `state/scheduler.db`, imported once |
+| `scheduler-state.json` (invite tracking, pending decisions) | App State tables in `core.db`, imported once |
 | Format sections of `scheduler/CONTEXT.md` (brief, digest, invite check) | Skill text with the format as an eval fixture; preferences become Knowledge |
 | 401 versus 403 guidance | Tool server errors that say which, kept as a Skill rule |
 
@@ -83,7 +83,7 @@ Behaviour is ported as it is. `CONTEXT.md` splits by kind: preferences, rules an
 | `kid-admin-email-scan` Skill and its `evals/evals.json` | Skill in `apps/kid-admin/skills/`; the evals move into the app's eval cases |
 | `kid-admin-daily-brief`, `kid-admin-weekly-digest`, `kid-admin-handle-request` | Skills; weekday daily-brief Trigger (it still stays silent on non-school days) and Sunday digest Trigger |
 | Gmail MCP connector (read-only) | Gmail Source through the shared email reader. Its content is untrusted below the app's threshold, so the reaction check applies. |
-| `kid-admin-state.json` (dedup, `flagged_diary_ids`) | State in `state/kid-admin.db` |
+| `kid-admin-state.json` (dedup, `flagged_diary_ids`) | State tables in `core.db` |
 | Kids, schools, clubs, scope and noise-cutting rules in `kid-admin/CONTEXT.md` | Knowledge scope for `kid-admin` (facts) and Skill text (classification rules) |
 | `[DIARY: …]` trailer and orchestrator hand-off | A domain request *a dated commitment exists* published by kid-admin and handled by scheduler (Task 6) |
 
@@ -94,7 +94,7 @@ Behaviour is ported as it is. `CONTEXT.md` splits by kind: preferences, rules an
 | `fitness-hevy-sync` + `hevy_sync.py`; `fitness-garmin-sync` + `garmin_sync.py` | Sources for Hevy and Garmin; the ported scripts become Tool servers in `apps/fitness/`; credentials held by Core and passed with the call |
 | `fitness-weekly-review` (Sunday 16:30 UTC) and `fitness-propose-week` (runs after it) | Skills with a Sunday Trigger; propose-week stays a second Step of the same task type |
 | `fitness-handle-request` | Skill on the `owner-request` task type |
-| `fitness-log.json` and its schema in `fitness/CONTEXT.md` | State in `state/fitness.db`; schema as tables with a named read query |
+| `fitness-log.json` and its schema in `fitness/CONTEXT.md` | State tables in `core.db`; schema as tables with a named read query |
 | `fitness/01–06` plan, goals and knee-care documents | Knowledge pages (fitness scope); the message templates and suggestion rules stay in Skills |
 | propose-week replies that need booking | A domain request *a dated commitment exists* published to scheduler, replacing the orchestrator's hand-off |
 
@@ -148,7 +148,7 @@ Each one pull request, in order. Cut-over Tasks name their parity check and roll
 - The morning brief, invite check and Sunday digests arrive as Notes at the usual times, from Triggers in Core, with the same content and formats as the Routine versions did.
 - A new school email reaches kid-admin through its Source and raises the same brief items as before. A diary item becomes a request to scheduler that adds the entry under its gate, once.
 - The Sunday fitness review and the proposed week arrive as before, and a proposed session can be booked through scheduler.
-- Every Drive state file's contents are in the matching `state/<app>.db`, and a restore from backup recovers them.
+- Every Drive state file's contents are in the matching app's tables in `core.db`, and a restore from backup recovers them.
 - Each app has eval cases for its formats and gates, and Learnings records outcomes for them.
 - A search of the repository finds no reference to the orchestrator, `r-messenger`, `drive-state-io` or the Routines except in history.
 - Every Skill, Routine, Drive file and connector in the inventory is accounted for by a Task above.

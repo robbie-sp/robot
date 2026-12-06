@@ -15,14 +15,14 @@ Robot tells the owner when it is unwell, and the owner can recover it when it is
 - **Ledger beyond per-Session cost:** spend by app, task type and model, with the cost tier (specification: Ledger), and a spend-running-hot measure.
 - **Liveness delivery:** a daily Info Note at a fixed time, raised by fixed code in the platform Manager role.
 - **Dead-man's switch:** Core pings an external check-in service only while every log subscriber keeps up. The service emails the owner when pings stop.
-- **Off-site backup and restore:** encrypted `core.db` (and later `state/<app>.db`) and artifacts leave the host. Both repos are pushed to private remotes. A restore procedure is written and exercised.
+- **Off-site backup and restore:** encrypted `core.db` and artifacts leave the host. Both repos are pushed to private remotes. A restore procedure is written and exercised.
 - **Deploy timer with test gate:** when `main` has a new commit with passing tests, a systemd timer pulls, syncs, copies databases, migrates and restarts Core (§17).
 - **`doctor`:** status of Core, Stores and tailnet; rollback; restore a backup.
 - **Replacing the red banner** with a Monitoring Note, keeping the option to skip the Fact a subscriber stopped on.
 
 **Out** (with the project that owns each item):
 - Eval, learning-loop and quality measures, Knowledge freshness, and the automated restore drill: Knowledge, Evals, Ratchet and Learnings. This brief leaves the measure registry open for them (§20: "a platform Trigger and a Monitoring measure").
-- Per-app state files and Triggers as data: Core completion. The Ledger Tasks here read the usage the Session runner records.
+- Triggers as data: Core completion. The Ledger Tasks here read the usage the Session runner records.
 - The platform app's agent Manager and its front-door behaviour: Platform app and front door. This brief delivers only the fixed-code role that raises Monitoring and liveness Notes.
 - Rendering Monitoring Views as A2UI and Web Push delivery of Notes: Client UI briefs. Views here use whatever the client renders today.
 - The check script and CI that provide the test gate: Standards and Skills foundation.
@@ -33,7 +33,6 @@ Robot tells the owner when it is unwell, and the owner can recover it when it is
 - **Standards and Skills foundation** (its Task 3): CI that runs `platform/check` is the test gate the deploy timer reads.
 - **Core completion**, for some Tasks only:
   - Triggers as data (its Task 8) so Monitoring Triggers are not rebuilt in code;
-  - per-app state files (its Task 14) so backup and restore cover every file. Operations backup must be written to enumerate the files, so it works before and after.
 - **Platform app and front door**, its Task 1 only: it creates `apps/platform/`, where Task 2 here puts the fixed-code role.
 - Nothing from the Development app project.
 

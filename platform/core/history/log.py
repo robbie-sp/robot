@@ -6,6 +6,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from core.db import owner_of, writing_as
 from core.history.facts import FACT_TYPES, FactContext, FactPayload
 from core.history.models import FactRow
 
@@ -42,7 +43,8 @@ def append(db: Session, payload: FactPayload, ctx: FactContext) -> FactRow:
     db.add(row)
     db.flush()
     for fn in _PROJECTORS[type(payload)]:
-        fn(db, row, payload)
+        with writing_as(db, owner_of(fn)):
+            fn(db, row, payload)
     return row
 
 

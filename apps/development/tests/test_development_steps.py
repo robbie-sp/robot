@@ -15,7 +15,7 @@ from manager_support import (
 from pydantic import ValidationError
 from work_support import add_tasks, create_project, start_step
 
-from core.db import transaction
+from core.db import transaction, writing_as
 from core.tools.github import GitHubError
 from core.work import StepRow, TaskRow
 from core.work.sessions.app import OutcomeInvalid, WorkdirFailed
@@ -345,7 +345,7 @@ def test_prepare_workdir_for_a_task_step(dev):
 def test_prepare_workdir_without_a_branch_is_a_value_error(dev):
     task_id = dev.task_executing()
     step = dev.latest_step(task_id)
-    with dev.tx() as db:
+    with dev.tx() as db, writing_as(db, "development"):
         db.get_one(DevTaskRow, task_id).branch = None
     with pytest.raises(ValueError, match=f"task {task_id} has a Step but no branch"):
         sessions_of(dev).prepare_workdir(dev.services, step.id)
@@ -517,7 +517,8 @@ def test_the_skills_a_step_names_resolve_from_the_package(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
-        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        with writing_as(db, "development"):
+            db.get_one(DevTaskRow, task_id).branch = "task/one"
         step = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="validate")
         )
@@ -556,7 +557,8 @@ def test_a_validate_session_starts_with_the_subagent_tool_itself(engine, router)
     with transaction(engine) as db:
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
-        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        with writing_as(db, "development"):
+            db.get_one(DevTaskRow, task_id).branch = "task/one"
         step = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="validate")
         )
@@ -576,7 +578,8 @@ def test_a_step_without_the_subagent_extension_excludes_no_tool(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
-        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        with writing_as(db, "development"):
+            db.get_one(DevTaskRow, task_id).branch = "task/one"
         step = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="execute")
         )
@@ -590,7 +593,8 @@ def test_a_step_runs_on_the_model_its_kind_names(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
-        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        with writing_as(db, "development"):
+            db.get_one(DevTaskRow, task_id).branch = "task/one"
         validate = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="validate")
         )
@@ -637,7 +641,8 @@ def test_a_validate_context_names_the_light_lenses_and_their_models(engine, rout
     with transaction(engine) as db:
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
-        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        with writing_as(db, "development"):
+            db.get_one(DevTaskRow, task_id).branch = "task/one"
         step = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="validate")
         )
@@ -654,7 +659,8 @@ def test_a_validate_context_names_no_lens_model_when_none_is_set(engine, router)
     with transaction(engine) as db:
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
-        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        with writing_as(db, "development"):
+            db.get_one(DevTaskRow, task_id).branch = "task/one"
         step = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="validate")
         )
@@ -668,7 +674,8 @@ def test_an_execute_context_names_no_lenses(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)
         (task_id,) = add_tasks(db, router, project_id, "One")
-        db.get_one(DevTaskRow, task_id).branch = "task/one"
+        with writing_as(db, "development"):
+            db.get_one(DevTaskRow, task_id).branch = "task/one"
         step = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="execute")
         )

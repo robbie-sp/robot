@@ -1,5 +1,7 @@
+import logging
 import sqlite3
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
@@ -19,6 +21,16 @@ if TYPE_CHECKING:
 ALEMBIC_INI = Path(__file__).resolve().parents[1] / "alembic.ini"
 CORE_VERSIONS = ALEMBIC_INI.parent / "migrations" / "versions"
 BUSY_TIMEOUT_S = 60
+CORE_OWNER = "core"
+_ACTIONS = {
+    sqlite3.SQLITE_INSERT: "INSERT",
+    sqlite3.SQLITE_UPDATE: "UPDATE",
+    sqlite3.SQLITE_DELETE: "DELETE",
+}
+
+log = logging.getLogger(__name__)
+_writer: ContextVar[str] = ContextVar("writer", default=CORE_OWNER)
+_table_owners: dict[str, str] = {}
 
 
 class Base(DeclarativeBase):
@@ -41,16 +53,72 @@ def _set_sqlite_pragmas(
     cursor.execute("PRAGMA foreign_keys=ON")
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.close()
+    dbapi_connection.set_authorizer(_authorize)  # type: ignore[attr-defined]
+
+
+def owner_of(obj: object) -> str:
+    """Return the top-level package of the module that defines `obj`."""
+    return str(obj.__module__).split(".")[0]  # type: ignore[attr-defined]
+
+
+def _load_table_owners() -> None:
+    _table_owners.clear()
+    for mapper in Base.registry.mappers:
+        _table_owners[mapper.local_table.description] = owner_of(mapper.class_)
+
+
+def _authorize(
+    action: int, table: str | None, _arg2: str | None, _db: str | None, _src: str | None
+) -> int:
+    """Deny a write to a mapped table whose owner is not the current writer."""
+    if action not in _ACTIONS or table is None or table.startswith("sqlite_"):
+        return sqlite3.SQLITE_OK
+    if table not in _table_owners:
+        _load_table_owners()
+    owner = _table_owners.get(table)
+    writer = _writer.get()
+    if owner is None or owner == writer:
+        return sqlite3.SQLITE_OK
+    log.error(
+        "refused %s on %s (owned by %s) by code running as %s",
+        _ACTIONS[action],
+        table,
+        owner,
+        writer,
+    )
+    return sqlite3.SQLITE_DENY
+
+
+@contextmanager
+def writing_as(db: Session, owner: str) -> Generator[None]:
+    """Let writes to `owner`'s tables, and no others, through while the body runs.
+
+    Pending changes are flushed first as the caller, and the body's own are
+    flushed before the writer is reset, since the ORM writes later than the line
+    that changes a row.
+    """
+    db.flush()
+    token = _writer.set(owner)
+    try:
+        yield
+        db.flush()
+    finally:
+        _writer.reset(token)
 
 
 def make_engine(db_path: Path) -> Engine:
-    """Open a SQLite engine with foreign keys on and WAL journaling.
+    """Open a SQLite engine with foreign keys on, WAL journaling and a write guard.
+
+    The guard is SQLite's authorizer: a write to an app's tables is refused unless
+    made under `writing_as` that app. Statements are not cached, since SQLite
+    runs the authorizer only when it prepares one.
 
     A writer waits up to `BUSY_TIMEOUT_S` for another's write lock, since some
     transactions hold it across a GitHub call (a merge, or a Session's PR check).
     """
     engine = create_engine(
-        f"sqlite:///{db_path}", connect_args={"timeout": BUSY_TIMEOUT_S}
+        f"sqlite:///{db_path}",
+        connect_args={"timeout": BUSY_TIMEOUT_S, "cached_statements": 0},
     )
     event.listen(engine, "connect", _set_sqlite_pragmas)
     return engine

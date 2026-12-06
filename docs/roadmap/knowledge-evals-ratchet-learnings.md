@@ -59,8 +59,7 @@ This delivers specification Principle 1 ("the system heals and learns") and Prin
   
   Evals and the Ratchet's first Tasks do not need them and can start on today's gates.
 - **Core completion**, for some Tasks only:
-  - Triggers as data (its Task 8) for Learnings Triggers;
-  - per-app state files (its Task 14) for Learnings' own State, which can start in `core.db`.
+  - Triggers as data (its Task 8) for Learnings Triggers.
 - **Operations** (its Tasks 1–2), for registering measures and raising Notes. Measure Tasks wait; the rest does not.
 
 ## Can run in parallel with

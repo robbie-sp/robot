@@ -91,14 +91,14 @@ Task-level hard edges:
 | Core 1–3 (profile, broker, trust tracking) | Session isolation 3 | The isolated Session mounts the profile, and the broker is its only route out. |
 | Operations 12 (deploy gate) | Session isolation 3, 4 | Both change how every Step runs. |
 | Core 3 and 10 → Core 11 | Migration 5 | Kid-admin reads untrusted mail through the reaction check. |
-| Core 14 (state files) | Migration 3 | Each app's State is `state/<app>.db`. |
+| Core 14 (app table ownership) | Migration 3 | The write guard holds each app's tables to its own projectors. |
 | Standards 12 (minimal Playwright harness) | PWA 1 | PWA extends the harness. |
 | Development 14 (`apps/shared/`) | Platform 2, Migration 1 | Both read or extend the domain-request vocabulary. |
 | Platform 1 (`apps/platform/`) | Operations 2 | The fixed-code role lives in that app. |
 | Operations 1–2 | Platform 5, Knowledge 17 | Measures and Monitoring Notes. |
 | Operations 9 | Platform 8 | The liveness-independence test. |
 | Operations 4 (Ledger) | Migration 10 | `robot-log` is replaced by the Ledger. |
-| Operations 7–8 (backup and restore proven) | Migration go-live (Tasks 4, 6, 8) | State then exists only in `state/<app>.db`. |
+| Operations 7–8 (backup and restore proven) | Migration go-live (Tasks 4, 6, 8) | State then exists only in `core.db` and its backup. |
 | Knowledge 6 and Platform 3, 5 | Platform 6, then 7 | Routing eval cases, then the cut-over. |
 | Knowledge 8–10 | Migration 5 | Kid-admin Knowledge. |
 | Knowledge 13 | Migration 10 | Learnings replaces `*-memory.md`. |
@@ -147,7 +147,7 @@ Each project's **last Task updates its rows**, so the context update is part of 
 | Project | Documents and sections that change when it lands |
 |---|---|
 | 1 Standards | `AGENTS.md` and the root `README.md` (check and layout); §13's link to `design/desktop-ui.md`; Development [implementation-decisions](../../context/development/implementation-decisions.md) §1–5 (record what was built). |
-| 2 Core | §24: delete the broker, Sources, trust, state-file, manifest-Step, Trigger, standalone-Task and concurrency items. §23: concurrency and per-app files answered. §8, §9, §14, §20 (what is no longer deferred). |
+| 2 Core | §24: delete the broker, Sources, trust, table-ownership, manifest-Step, Trigger, standalone-Task and concurrency items. §23: concurrency answered. §8, §9, §14, §20 (what is no longer deferred). |
 | 3 Development | Development [architecture](../../context/development/architecture.md) §2, §3, §6, §7, §10 (the branch-per-Project question answered); §24 "Development short of its architecture", manifest-Step and `apps/` merge items; the specification's wording on Tasks without Projects and standalone Tasks. |
 | 4 Operations | §14, §15, §17, §18; §24 banner, deploy, backups and "not yet built" Monitoring items; the specification's open questions on cost. |
 | 5 PWA | §13 and the gaps against `design/desktop-ui.html`; §24 "A localhost client" and the client items; §12 (Notes, Views); `design/desktop-ui.md`. |
@@ -185,7 +185,7 @@ Other Task-number citations (Migration's many, Platform's, Android's) were check
 - **rob-mini load.** Sessions, CI and Playwright share one host, and later isolated Sessions. Mitigation: Core Task 9 early in Lane B, and CI on GitHub unless the check needs the host (Decision 2).
 - **Core is the hub.** A slip there stalls Development 6 and 11, Platform, Knowledge and Migration. Each brief names a fallback: Development proceeds without its **[Core]** Tasks, Knowledge uses code Triggers and `core.db`, Migration ships scheduler with a Tool-server read.
 - **Agents' shells are unconfined** until Session isolation, the last project. Gates bind the Manager and the broker only, and host dependencies pile up for its cut-over. Mitigation: the rules in [Session isolation's](session-isolation.md) first risk, held by every project before it.
-- **Deploy without a test gate** until Operations 12. Core Task 14 should wait for a pre-flight or add one.
+- **Deploy without a test gate** until Operations 12. Core Task 14 went ahead without one, by the owner's acceptance.
 - **Review trial times for migration.** Two weeks for the scheduler pushes the final milestone out regardless of build speed.
 - **Accumulated decisions.** Thirteen decisions, below, block work if left late. Each has a proposed answer and the Task that needs it first.
 - **Personal data.** Knowledge holds personal pages and the backup holds secrets. The key must live off the host, and each manifest's Knowledge scope needs review.
@@ -202,7 +202,6 @@ Ordered by when each is first needed. Each has a proposed answer. Briefs link to
 | 2 | CI host, and Playwright's home. | GitHub Actions, unless Core's tests need the host. Playwright under `platform/ui`. | [Standards 3 and 12](standards-and-skills-foundation.md) |
 | 3 | The `AGENTS.md` and `CLAUDE.md` symlink. | Keep the symlink until the Routines are retired. | [Standards 1](standards-and-skills-foundation.md) |
 | 4 | Concurrency limit and priority. | Owner-initiated first, then oldest Ready; limit from measured load, starting at two. | [Core 9](core-completion.md) |
-| 5 | Atomicity across per-app state files. | History and Facts stay in `core.db`; app projections rebuild from the log on mismatch. | [Core 14](core-completion.md) |
 | 6 | Off-site store, backup key location and the check-in service. | An encrypted private remote, the key stored off the host, healthchecks.io or similar to an email that reaches the owner. | [Operations 7, 10](operations.md) |
 | 7 | Branch per Project. | Defer until Task-by-Task review is shown to be the bottleneck. | [Development 13](development-app.md) |
 | 8 | Passkey recovery route for a lost device. | A second enrolled authenticator, with a documented offline recovery code. | [PWA 5](client-ui-pwa-views-linux.md) |

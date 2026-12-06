@@ -1,6 +1,7 @@
 import pytest
 from github_support import git
 
+from core.db import writing_as
 from core.work.sessions.app import WorkdirFailed
 from development.models import DevProjectRow, DevTaskRow
 
@@ -39,7 +40,7 @@ def test_project_step_works_detached_at_the_base(dev):
 def test_github_failure_is_workdir_failed(dev):
     project_id = dev.new_project()
     step = dev.latest_project_step(project_id)
-    with dev.tx() as db:
+    with dev.tx() as db, writing_as(db, "development"):
         db.get_one(DevProjectRow, project_id).repo = "nobody/gone"
 
     with pytest.raises(WorkdirFailed, match="nobody/gone"):

@@ -8,6 +8,7 @@ import pytest
 from manager_support import PLAN_TEXT, REPO, needs_input, plan_done, task_plan_done
 from sqlalchemy import select
 
+from core.db import writing_as
 from core.history import FactContext, append
 from core.inbox import InvalidOwnerNote
 from core.work import StepAccepted, TaskRow
@@ -220,7 +221,7 @@ def test_a_task_planned_before_documents_points_at_its_section(dev):
     task_id = dev.task_executing()
     project_id = dev.task(task_id).project_id
     # Its plan was accepted before documents existed.
-    with dev.tx() as db:
+    with dev.tx() as db, writing_as(db, "development"):
         for row in documents.versions(db, project_id):
             db.delete(row)
     store_design(dev, project_id)

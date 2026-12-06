@@ -127,9 +127,7 @@ def _validate_done(
     if outcome.verdict == "fail" and failures <= rounds:
         return Rerun("execute", StepInput(findings=outcome.findings).to_json())
     if not github.execute_with_comments(manager, db, task):
-        github.request_merge(
-            manager, db, task, step.id, outcome.summary, outcome.findings
-        )
+        github.request_merge(manager, db, task, step)
     return Settled()
 
 

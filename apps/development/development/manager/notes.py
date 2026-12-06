@@ -7,7 +7,7 @@ from core.inbox import NoteRaiseRequested, NoteRequest, NoteResponse
 from development.manager.plan_render import render_plan_change
 
 if TYPE_CHECKING:
-    from core.tools.github import PrMergeRequested
+    from core.tools.github import PrMergeRequested, RemoteCheck
     from core.work import (
         ProjectPlanChangeRequested,
         ProjectRow,
@@ -290,6 +290,31 @@ def github_failure_note(task: TaskRow, step_id: int, error: str) -> NoteRaiseReq
         title=f"GitHub failed: {task.title}",
         body_md=f"Requesting the merge failed while reading GitHub:\n\n{error}",
         responses=[RETRY, ABANDON_TASK],
+        priority="high",
+        provenance=_provenance(
+            project_id=task.project_id, task_id=task.id, step_id=step_id
+        ),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
+
+
+def checks_failing_note(
+    task: TaskRow, step_id: int, failing: list[RemoteCheck]
+) -> NoteRaiseRequested:
+    """Decide what to do when checks still fail after execute answered them.
+
+    Guidance reruns execute Step `step_id`, the one that answered them, with it.
+    """
+    checks = "\n".join(f"- [{check.name}]({check.url})" for check in failing)
+    return NoteRaiseRequested(
+        kind="decide",
+        title=f"Checks failing: {task.title}",
+        body_md=(
+            "The validate Step passed, but these checks on the PR still fail "
+            f"after execute answered them, so the merge is not requested:\n\n{checks}"
+        ),
+        responses=[GUIDANCE, ABANDON_TASK],
         priority="high",
         provenance=_provenance(
             project_id=task.project_id, task_id=task.id, step_id=step_id

@@ -335,10 +335,12 @@ def test_a_response_to_a_flag_starts_a_project_plan_step(dev):
     assert (step.kind, step.state, step.task_id) == ("plan", "pending", None)
     inp = StepInput.from_json(step.input)
     assert inp.owner_asked
-    # The plan Step reads the owner's words with the flag they answer.
-    assert inp.owner_text is not None
-    for part in ("Yes: add a Task to merge them.", BEYOND.what, BEYOND.suggestion):
-        assert part in inp.owner_text
+    # The owner's words stay apart from the flag they answer.
+    assert inp.owner_text == "Yes: add a Task to merge them."
+    assert inp.flag is not None
+    assert inp.flag.title == flag.title
+    for part in (BEYOND.what, BEYOND.suggestion):
+        assert part in inp.flag.body
     assert dev.note(flag.id).state == "answered"
 
 

@@ -193,6 +193,11 @@ def _input(inp: StepInput) -> str:
         "breakdown": "true" if inp.breakdown else None,
     }
     listed = dict(_listed(inp))
+    if inp.flag:
+        listed["flag (the flag the owner responded to)"] = [
+            f"  title: {inp.flag.title}",
+            f"  body: {inp.flag.body}",
+        ]
     lines: list[str] = []
     # One order for both, so the rendering reads the same whatever is set.
     for name in (
@@ -202,6 +207,7 @@ def _input(inp: StepInput) -> str:
         "findings",
         "pitfalls (entries the review proposes, or the check rule instead)",
         "owner_text",
+        "flag (the flag the owner responded to)",
         "owner steer (the owner's reply to a Steer Note)",
         "qa",
         "merge_error",

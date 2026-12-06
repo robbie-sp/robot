@@ -4,11 +4,11 @@ Adapted from the persuasion and loophole material of superpowers' `writing-skill
 
 ## When
 
-Only for a rule there is evidence of being broken under pressure: a Session or review that broke it, or the source the rule is taken from. A wrong-shaped output needs a recipe, not a prohibition, and a rule that must always hold needs a check (`SKILL.md`).
+Only for a rule there is evidence of being broken under pressure: a Session, review or pressure scenario that broke it, or the source the rule is taken from. A wrong-shaped output needs a recipe, not a prohibition, and a rule that must always hold needs a check (`SKILL.md`).
 
 ## How
 
-1. **Quote the excuses.** From the Session, review or source that shows the rule broken, copy each rationalisation word for word.
+1. **Quote the excuses.** From the Session, review, scenario run or source that shows the rule broken, copy each rationalisation word for word.
 2. **State the rule where it is broken**, as a prohibition with the observable act: "No commit before the check has run in this Session", not "be careful".
 3. **Close each loophole by name**, one per excuse seen.
 4. **Add an excuse table** only for excuses that appeared, as in the example below the list.

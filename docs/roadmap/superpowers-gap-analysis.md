@@ -24,7 +24,7 @@ Sizes are of `SKILL.md` only. Superpowers' supporting files are not counted.
 - Write the result as one document, by Skill, in the form of [Skill improvements](skill-improvements.md). Where an idea is already among the Skill improvements recommendations, say so rather than repeat it.
 
 **Out:**
-- `writing-skills`: adopted without its testing method; Development implementation decisions §2 says why.
+- `writing-skills`: restored, its testing method as a tool and not a gate; Development implementation decisions §2 says why.
 - Making the changes. The recommendations become a later project.
 
 ## Findings

@@ -11,11 +11,13 @@ The layout rules (location, name, frontmatter, limits) are in `README.md` → Sk
 
 **The `description`** says what the Skill does and when to load it. It does not summarise the procedure: a model that reads a summary may follow it instead of loading the Skill. Keep the Skill to one screen.
 
-**Every rule has a source.** Write a rule only where there is evidence for it: a failure seen in a Session or a review, a practice taken from another project or tool, or experience. No rule "just in case". The pull request names the source of each rule it adds or changes, as `pull-request` says.
+**Every rule has a source.** Write a rule only where there is evidence for it: a failure seen in a Session, a review or a test run, a practice taken from another project or tool, or experience. No rule "just in case". The pull request names the source of each rule it adds or changes, as `pull-request` says.
 
 **Match the form to the problem**: a prohibition for a rule broken under pressure, a recipe for wrong-shaped output, a required slot for a missing element, a conditional on something observable for conditional behaviour. No nuance clauses; an exemption clause does not scope.
 
 **A rule that must always hold goes in a check.** A model ignores a sentence some of the time. Where a test, the check or a harness hook can fail on the breach, put the rule there, and let the Skill point to it.
+
+**Test a Skill** where the evidence is unclear, to choose between wordings, or to see whether it is chosen and followed: [testing.md](testing.md). A test is a tool, not a gate.
 
 **Bulletproof** (excuse table, red flags) only a rule there is evidence of being broken under pressure: [bulletproofing.md](bulletproofing.md).
 

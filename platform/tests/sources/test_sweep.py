@@ -1,5 +1,7 @@
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 from reader_support import (
     RaisingReader,
@@ -24,6 +26,9 @@ from core.sources import (
     ItemsMarkHandledRequested,
     SweepHealth,
     SweepRequested,
+    SweepResult,
+    installed_readers,
+    run_sweep,
     sweep,
 )
 from core.sources.sweep import read_all
@@ -306,3 +311,77 @@ def test_stub_reader_meets_the_reader_contract(engine, services):
     reader = StubReader([batch(raw("c1"), raw("c2"))])
     with transaction(engine) as db:
         assert_meets_reader_contract(reader, db, services)
+
+
+def app_services(services, router, **readers_by_app):
+    """`services` with stub apps, each holding the given readers, on `router`."""
+    apps = {
+        name: SimpleNamespace(runtime=SimpleNamespace(readers=readers))
+        for name, readers in readers_by_app.items()
+    }
+    return replace(services, apps=apps, router=router)
+
+
+def test_installed_readers_filters_by_app(services):
+    mine, theirs = StubReader([]), StubReader([], channel="mail")
+    scoped = app_services(services, Router(Policy()), x=[mine], y=[theirs])
+    assert installed_readers(scoped.apps) == [mine, theirs]
+    assert installed_readers(scoped.apps, "x") == [mine]
+    assert installed_readers(scoped.apps, "none") == []
+
+
+def test_sweep_request_with_reads_is_not_read_again(engine, services):
+    reader = StubReader([batch(raw("c1"))])
+    router = routed(services, reader)
+    request = SweepRequested(app="x").with_reads([("github", batch(raw("c1")))], [])
+    with transaction(engine) as db:
+        assert router.submit(db, request, SOURCES) == "allowed"
+        assert db.scalars(select(ItemRow)).one().body == "hi"
+    assert reader.reads == 0
+
+
+def test_app_sweep_does_not_record_health(engine, services):
+    router = routed(services, RaisingReader())
+    request = SweepRequested(app="x").with_reads([], ["boom"])
+    with transaction(engine) as db:
+        router.submit(db, request, SOURCES)
+    assert services.sweep_health.last_error is None
+    with transaction(engine) as db:
+        router.submit(db, SweepRequested(), SOURCES)
+    assert services.sweep_health.last_error == "github: channel down"
+
+
+def test_run_sweep_reports_items_cursor_and_errors(engine, services):
+    good = StubReader([batch(raw("c1"), raw("c2"))], channel="github")
+    bad = RaisingReader()
+    router = routed(services, good, bad)
+    scoped = app_services(services, router, x=[good, bad])
+    with transaction(engine) as db:
+        result = run_sweep(db, scoped, SOURCES, None)
+        assert result == SweepResult(2, result.after_id, ["github: channel down"])
+        (request_id,) = db.scalars(
+            select(FactRow.id).where(FactRow.type == "SweepRequested")
+        )
+        assert result.after_id == request_id
+        assert run_sweep(db, scoped, SOURCES, None).new_items == 0
+
+
+def test_run_sweep_counts_only_its_own_items(engine, services):
+    reader = StubReader([batch(raw("c1"))])
+    scoped = app_services(services, routed(services, reader), x=[reader])
+    with transaction(engine) as db:
+        first = run_sweep(db, scoped, SOURCES, "x")
+        reader.batches = [batch(raw("c1"), raw("c2"), raw("c3"))]
+        second = run_sweep(db, scoped, SOURCES, "x")
+        assert (first.new_items, second.new_items) == (1, 2)
+        assert second.after_id > first.after_id
+
+
+def test_run_sweep_of_an_app_leaves_other_apps_unread(engine, services):
+    mine, theirs = StubReader([batch(raw("c1"))]), StubReader([], channel="mail")
+    scoped = app_services(
+        services, routed(services, mine, theirs), x=[mine], y=[theirs]
+    )
+    with transaction(engine) as db:
+        run_sweep(db, scoped, SOURCES, "x")
+    assert (mine.reads, theirs.reads) == (1, 0)

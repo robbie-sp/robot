@@ -31,6 +31,7 @@ class Config(BaseModel):
     max_sessions: int = 2
     broker_enabled: bool = False
     github_sweep_minutes: int = 10
+    session_sweep_seconds: int = 60
     trigger_tick_seconds: int = 30
     trigger_grace_seconds: int = 120
     session_timeout_minutes: int = 120

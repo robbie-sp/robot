@@ -22,8 +22,10 @@ from core.sources.register import register
 from core.sources.schedule import SweepSchedule
 from core.sources.sweep import (
     SELF_ECHO_MARKER,
+    SweepResult,
     installed_readers,
     record_items,
+    run_sweep,
     sweep,
 )
 
@@ -41,9 +43,11 @@ __all__ = [
     "Reader",
     "SweepHealth",
     "SweepRequested",
+    "SweepResult",
     "SweepSchedule",
     "installed_readers",
     "record_items",
     "register",
+    "run_sweep",
     "sweep",
 ]

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type HealthOut, type NoteOut, post, useLiveQuery } from "./client";
+import { type HealthOut, type NoteOut, post, type SweepOut, useLiveQuery } from "./client";
 import { HistoryNav } from "./components/HistoryNav";
 import { RaiseNote } from "./components/RaiseNote";
 import { drainingBanner, queuedBanner, type StoppedSubscriber, stoppedSubscribers, sweepFailingBanner } from "./lib/health";
 import { jump, load, type Nav, save, visit } from "./lib/history";
 import { parseRoute, type Route } from "./lib/route";
+import { sweepMessage } from "./lib/sweep";
 import { useNotifications } from "./notify";
 import { Inbox } from "./pages/Inbox";
 import { Projects } from "./pages/Projects";
@@ -74,8 +75,7 @@ function Rail({
 
   async function sweep() {
     try {
-      await post("/api/sources/github/sweep");
-      setToast("Checking GitHub");
+      setToast(sweepMessage(await post<SweepOut>("/api/sources/github/sweep")));
     } catch (caught) {
       setToast(caught instanceof Error ? caught.message : String(caught));
     }

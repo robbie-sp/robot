@@ -565,8 +565,15 @@ export interface components {
          * @description One response a Note accepts; `takes_text` means the answer needs text.
          *
          *     Answering with a response that carries a `request` submits that Request.
+         *     On a Note that holds a Request, a response that `approves` (or has the id
+         *     "approve") approves it, which dispatches it; any other declines it.
          */
         NoteResponse: {
+            /**
+             * Approves
+             * @default false
+             */
+            approves: boolean;
             /** Id */
             id: string;
             /** Label */
@@ -829,6 +836,16 @@ export interface components {
             last_error_at: string | null;
             /** Last Ok At */
             last_ok_at: string | null;
+        };
+        /**
+         * SweepOut
+         * @description What a manual sweep found: the new items and the reads that failed.
+         */
+        SweepOut: {
+            /** Errors */
+            errors: string[];
+            /** New Items */
+            new_items: number;
         };
         /**
          * TaskDetailOut
@@ -1354,7 +1371,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SweepOut"];
                 };
             };
         };

@@ -45,6 +45,13 @@ class SweepHealthOut(BaseModel):
     failing_since: datetime | None
 
 
+class SweepOut(BaseModel):
+    """What a manual sweep found: the new items and the reads that failed."""
+
+    new_items: int
+    errors: list[str]
+
+
 class RunningSessionOut(Out):
     """A Session still running, and since when."""
 

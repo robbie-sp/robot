@@ -2,10 +2,12 @@ import asyncio
 import json
 from dataclasses import replace
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from reader_support import RaisingReader, StubReader, batch, raw
 from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 from work_support import (
@@ -21,7 +23,7 @@ from core.client import restart
 from core.client.app import HELLO, create_app
 from core.client.openapi import schema_json
 from core.config import Config
-from core.history import FactContext, FactRow, Stopped
+from core.history import FactContext, FactRow, Stopped, payload_of
 from core.inbox import (
     NoteClearRequested,
     NoteRaiseRequested,
@@ -31,6 +33,7 @@ from core.inbox import (
 )
 from core.policy import AutonomyRow
 from core.route import RequestNotHeld
+from core.sources import SweepRequested
 from core.tools.github import GitHubError
 from core.wiring import build_core
 from core.work import PlanChangeInvalid, SessionRow, StepDone
@@ -352,10 +355,43 @@ async def test_skip_a_fact_a_subscriber_stopped_on(api, core):
     assert "SubscriberSkipped" in fact_types(core)
 
 
+def stub_readers(core, monkeypatch, *readers):
+    apps = {
+        "development": SimpleNamespace(runtime=SimpleNamespace(readers=list(readers)))
+    }
+    monkeypatch.setattr(core.services, "apps", apps, raising=False)
+
+
 async def test_sweep_endpoint_submits_request(api, core):
     r = await api.post("/api/sources/github/sweep")
     assert r.status_code == 200
-    assert "SweepRequested" in fact_types(core)
+    assert r.json() == {"new_items": 0, "errors": []}
+    with core.services.transaction() as db:
+        row = db.scalars(select(FactRow).where(FactRow.type == "SweepRequested")).one()
+        assert (row.principal, row.app) == ("owner", None)
+        assert payload_of(row) == SweepRequested()
+
+
+async def test_sweep_endpoint_returns_new_items_and_errors(api, core, monkeypatch):
+    stub_readers(
+        core,
+        monkeypatch,
+        StubReader(
+            [
+                batch(
+                    raw("c1"),
+                    raw("c2"),
+                    app="development",
+                    project_id=None,
+                    task_id=None,
+                )
+            ]
+        ),
+        RaisingReader(),
+    )
+    r = await api.post("/api/sources/github/sweep")
+    assert r.json() == {"new_items": 2, "errors": ["github: channel down"]}
+    assert core.services.sweep_health.last_error == "github: channel down"
 
 
 async def test_projects_list_and_detail(api, dev_state):

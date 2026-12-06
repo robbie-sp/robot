@@ -1,7 +1,11 @@
 import json
+import sqlite3
+from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 from broker_support import add_item
+from reader_support import RaisingReader, StubReader, batch, raw
 from sqlalchemy import select
 
 from core.broker import (
@@ -11,6 +15,7 @@ from core.broker import (
     UnknownToolError,
     dispatch,
 )
+from core.broker.tools import TOOLS
 from core.history import FactContext, FactRow
 from core.policy import SCOPE
 from core.route import RequestRow
@@ -284,3 +289,116 @@ def test_a_request_from_the_owner_is_stamped_none(env):
     row = env.rows("TaskCreateRequested")[-1]
     assert row.principal == "owner"
     assert row.payload["source_trust"] is None
+
+
+def swept_env(env, *readers, **config):
+    """`env` whose app `development` holds only these stub readers."""
+    apps = {
+        "development": SimpleNamespace(runtime=SimpleNamespace(readers=list(readers))),
+    }
+    services = replace(
+        env.services,
+        apps={**env.services.apps, **apps},
+        config=env.services.config.model_copy(update=config),
+    )
+    return replace(env, services=services)
+
+
+def items(*ids, originator="alice"):
+    return batch(
+        *(raw(i, originator=originator) for i in ids),
+        app="development",
+        project_id=None,
+        task_id=None,
+    )
+
+
+def test_sweep_returns_counts_and_a_cursor_not_items(env):
+    swept = swept_env(env, StubReader([items("c1", "c2")]))
+    result = call(swept, "sweep")
+    assert not result.is_error
+    assert set(result.data) == {"new_items", "after_id", "errors"}
+    assert (result.data["new_items"], result.data["errors"]) == (2, [])
+    (request,) = swept.session_rows("SweepRequested")
+    assert result.data["after_id"] == request.id
+    assert (request.principal, request.app) == ("session:development", "development")
+    assert request.step_id == env.session.step_id
+    assert request.payload.get("source_trust") is None
+    (called,) = [f for f in env.facts("ToolCalled") if f.tool == "sweep"]
+    assert called.outcome == "ok"
+    read = call(
+        swept, "read_history", after_id=result.data["after_id"], types=["ItemArrived"]
+    )
+    assert [f["type"] for f in read.data["facts"]] == ["ItemArrived", "ItemArrived"]
+
+
+def test_sweep_reports_a_failing_reader_and_still_brings_others_items(env):
+    swept = swept_env(env, RaisingReader(), StubReader([items("c1")]))
+    result = call(swept, "sweep")
+    assert result.data["new_items"] == 1
+    assert result.data["errors"] == ["github: channel down"]
+
+
+def test_sweep_does_not_touch_core_sweep_health(env):
+    swept = swept_env(env, RaisingReader())
+    call(swept, "sweep")
+    assert swept.services.sweep_health.last_error is None
+
+
+def test_sweep_refuses_an_app_argument(env):
+    result = call(swept_env(env, StubReader([])), "sweep", app="echo")
+    assert result.is_error
+    assert "app" in result.data["error"]
+    assert not env.session_rows("SweepRequested")
+
+
+def test_sweep_within_the_interval_is_skipped(env):
+    reader = StubReader([items("c1")])
+    swept = swept_env(env, reader)
+    call(swept, "sweep")
+    again = call(swept, "sweep")
+    assert not again.is_error
+    assert set(again.data) == {"skipped"}
+    assert len(env.session_rows("SweepRequested")) == 1
+    assert reader.reads == 1
+
+
+def test_sweep_again_when_the_interval_is_zero(env):
+    reader = StubReader([])
+    swept = swept_env(env, reader, session_sweep_seconds=0)
+    call(swept, "sweep")
+    assert "skipped" not in call(swept, "sweep").data
+    assert len(env.session_rows("SweepRequested")) == 2
+
+
+def test_sweep_of_an_app_without_readers_is_a_tool_error(env):
+    result = call(swept_env(env), "sweep")
+    assert result.is_error
+    assert "development" in result.data["error"]
+
+
+def test_sweep_reads_before_the_transaction_writes(env):
+    """The reader runs with no write lock held: another writer gets in."""
+    db_path = env.services.engine.url.database
+    probes = []
+
+    class Probing(StubReader):
+        def read(self, db, services):
+            other = sqlite3.connect(db_path, timeout=0)
+            try:
+                other.execute("BEGIN IMMEDIATE")
+                other.execute("ROLLBACK")
+                probes.append(True)
+            except sqlite3.OperationalError:
+                probes.append(False)
+            finally:
+                other.close()
+            return super().read(db, services)
+
+    call(swept_env(env, Probing([])), "sweep")
+    assert probes == [True]
+
+
+def test_sweep_is_listed():
+    assert "sweep" in TOOLS
+    assert TOOLS["sweep"].listing()["name"] == "sweep"

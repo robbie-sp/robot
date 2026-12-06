@@ -11,13 +11,15 @@ type ChannelBatch = tuple[str, ItemBatch]
 
 
 class SweepRequested(Request):
-    """Read every installed app's readers for new items.
+    """Read the readers of `app`, or every installed app's when `app` is None.
 
     The route's validator reads the channels before the transaction writes and
     keeps what it read on this object, unlogged: the `ItemArrived` Facts record
     it. Each batch is paired with the channel its reader reads. The errors of
     the reads that failed are kept alongside, for the sweep's health.
     """
+
+    app: str | None = None
 
     _reads: list[ChannelBatch] | None = PrivateAttr(default=None)
     _errors: list[str] = PrivateAttr(default_factory=list)

@@ -26,17 +26,23 @@ def _sweep_request(request: Request) -> SweepRequested:
 def _make_read_before_writing(
     readers: Sequence[Reader], services: Services
 ) -> Validator:
-    """Read every reader while the transaction has not yet written: no lock is held."""
+    """Read every reader while the transaction has not yet written: no lock is held.
+
+    A Request that already carries its reads (`run_sweep` read them) is left as is.
+    """
 
     def read(db: Session, request: Request) -> Request:
+        sweep_request = _sweep_request(request)
+        if sweep_request.reads is not None:
+            return sweep_request
         reads, errors = read_all(db, readers, services)
-        return _sweep_request(request).with_reads(reads, errors)
+        return sweep_request.with_reads(reads, errors)
 
     return read
 
 
 def _make_record_sweep(services: Services) -> Handler:
-    """Record the items a sweep read, and its errors in `services.sweep_health`."""
+    """Record the items a sweep read; an all-app sweep also records its health."""
 
     def record_sweep(db: Session, row: FactRow, request: Request) -> None:
         sweep_request = _sweep_request(request)
@@ -45,7 +51,8 @@ def _make_record_sweep(services: Services) -> Handler:
             msg = "SweepRequested reached its handler without its validator's reads"
             raise ValueError(msg)
         record_items(db, reads)
-        services.sweep_health.record(sweep_request.errors, row.at)
+        if sweep_request.app is None:
+            services.sweep_health.record(sweep_request.errors, row.at)
 
     return record_sweep
 

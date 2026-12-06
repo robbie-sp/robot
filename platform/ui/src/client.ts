@@ -14,6 +14,7 @@ export type SessionLogEntry = Schemas["SessionLogEntry"];
 export type AppOut = Schemas["AppOut"];
 export type NoteField = Schemas["NoteField"];
 export type HealthOut = Schemas["HealthOut"];
+export type SweepOut = Schemas["SweepOut"];
 export type DocumentOut = Schemas["DocumentOut"];
 
 const RECONNECT_MS = 2000;

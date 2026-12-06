@@ -30,6 +30,7 @@ from core.client.schemas import (
     SkipIn,
     StoppedOut,
     SweepHealthOut,
+    SweepOut,
     TaskDetailOut,
     TaskOut,
 )
@@ -48,7 +49,7 @@ from core.inbox import (
 from core.policy import ScopeDenied
 from core.registry import DocumentOut, DocumentSource
 from core.route import RequestNotHeld
-from core.sources import SweepRequested
+from core.sources import run_sweep
 from core.tools.github import GitHubError
 from core.work import (
     PlanChangeInvalid,
@@ -441,9 +442,10 @@ def _core_routes(
             )
 
     @app.post("/api/sources/github/sweep")
-    def sweep() -> None:
+    def sweep() -> SweepOut:
         with services.transaction() as db:
-            services.router.submit(db, SweepRequested(), FactContext(principal=OWNER))
+            result = run_sweep(db, services, FactContext(principal=OWNER), None)
+        return SweepOut(new_items=result.new_items, errors=result.errors)
 
     @app.post("/api/core/restart")
     def restart() -> None:

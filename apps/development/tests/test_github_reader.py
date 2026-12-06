@@ -1,8 +1,18 @@
 from github_support import open_pr
-from manager_support import REPO, execute_done
+from manager_support import OWNER, REPO, execute_done
 from reader_support import assert_meets_reader_contract
 
-from core.sources import ItemArrived, ItemBatch, RawItem, ReadResult
+from core.broker import BrokerSession, dispatch
+from core.broker.trust import session_trust
+from core.sources import (
+    ItemArrived,
+    ItemBatch,
+    RawItem,
+    ReadResult,
+    SweepSchedule,
+    installed_readers,
+    run_sweep,
+)
 from core.tools.github import GitHubError
 from development.github_reader import GitHubReader, read_pr
 
@@ -251,3 +261,96 @@ def test_github_reader_meets_the_contract_with_checks(dev):
         "check_failed",
         "check_passed",
     ]
+
+
+def session_of(dev, task_id):
+    """A Session identity for the Task's newest Step, as the broker would load it."""
+    step = dev.latest_step(task_id)
+    return BrokerSession(
+        session_id=900 + step.id,
+        app="development",
+        step_id=step.id,
+        task_id=task_id,
+        project_id=step.project_id,
+    )
+
+
+def tool(dev, session, name, **args):
+    result = dispatch(dev.services, session, name, args)
+    assert not result.is_error, result.data
+    return result.data
+
+
+def test_a_session_sweeps_github_and_reads_the_items(dev):
+    task_id, number = dev.task_validating()
+    dev.github.add_comment(REPO, number, "stranger", "stranger says")
+    session = session_of(dev, task_id)
+
+    swept = tool(dev, session, "sweep")
+
+    assert (swept["new_items"], swept["errors"]) == (1, [])
+    read = tool(
+        dev, session, "read_history", after_id=swept["after_id"], types=["ItemArrived"]
+    )
+    (fact,) = read["facts"]
+    assert fact["payload"]["originator"] == "stranger"
+    assert fact["payload"]["trust_level"] == "unknown"
+    assert fact["task_id"] == task_id
+    with dev.tx() as db:
+        assert session_trust(db, session.session_id) == "unknown"
+
+
+def test_reading_an_internal_item_does_not_lower_the_session(dev):
+    task_id, number = dev.task_validating()
+    dev.github.add_comment(REPO, number, "robbie-sp", "owner says")
+    session = session_of(dev, task_id)
+
+    swept = tool(dev, session, "sweep")
+    tool(dev, session, "read_history", after_id=swept["after_id"])
+
+    assert swept["new_items"] == 1
+    with dev.tx() as db:
+        assert session_trust(db, session.session_id) == "internal"
+
+
+def test_a_session_sweep_returns_one_prs_error_and_the_others_items(dev, monkeypatch):
+    _, failing = dev.task_validating()
+    other_task_id, other = dev.task_validating()
+    dev.github.add_comment(REPO, failing, "alice", "lost for now")
+    dev.github.add_comment(REPO, other, "alice", "arrives")
+    pr_comments = dev.services.github.pr_comments
+
+    def flaky(repo, number):
+        if number == failing:
+            msg = "gh: HTTP 502"
+            raise GitHubError(msg)
+        return pr_comments(repo, number)
+
+    monkeypatch.setattr(dev.services.github, "pr_comments", flaky)
+
+    swept = tool(dev, session_of(dev, other_task_id), "sweep")
+
+    assert swept["new_items"] == 1
+    assert swept["errors"] == [f"{REPO}#{failing}: gh: HTTP 502"]
+
+
+def test_manual_session_and_scheduled_sweeps_record_no_duplicates(dev):
+    task_id, number = dev.task_validating()
+    dev.github.add_comment(REPO, number, "alice", "once")
+    session = session_of(dev, task_id)
+
+    with dev.tx() as db:
+        manual = run_sweep(db, dev.services, OWNER, None)
+    from_session = tool(dev, session, "sweep")
+    with dev.tx() as db:
+        SweepSchedule(
+            dev.services.engine,
+            dev.services.bus,
+            dev.services.router,
+            10,
+            installed_readers(dev.services.apps),
+            dev.services.sweep_health,
+        ).tick(db)
+
+    assert (manual.new_items, from_session["new_items"]) == (1, 0)
+    assert len(dev.payloads("ItemArrived")) == 1

@@ -1,3 +1,4 @@
+import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
 
@@ -8,6 +9,7 @@ from core.db import transaction
 from core.tools.github import GitHubError
 from core.work import (
     ProjectRow,
+    SessionRow,
     StepRow,
     TaskRow,
     plan_change_errors,
@@ -18,13 +20,15 @@ from core.work.sessions.app import (
     SessionSpec,
     WorkdirFailed,
 )
+from development import documents
 from development.config import DevelopmentConfig
-from development.context import ProjectChanges, design_doc_path, render_context
+from development.context import ProjectChanges, render_context
 from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import (
     ExecuteOutcome,
     Finding,
     ProjectPlanOutcome,
+    TaskPlanOutcome,
     comment_ref,
     outcome_model,
 )
@@ -179,16 +183,19 @@ class DevelopmentSessions:
 
     `config` says which model each kind of Step and each review lens runs on.
     `github` checks the PR an execute Step reports. Core builds the app's
-    Manager, which sets it (`Development.manager`), before any Session runs.
+    Manager, which sets it (`Development.manager`), before any Session runs;
+    it sets `artifacts` too, the directory working documents are stored in.
     """
 
     def __init__(
         self,
         config: DevelopmentConfig | None = None,
         github: GitHubTool | None = None,
+        artifacts: Path | None = None,
     ) -> None:
         self.config = config or DevelopmentConfig()
         self.github = github
+        self.artifacts = artifacts
 
     def prepare_workdir(self, services: Services, step_id: int) -> Path:
         """Make the Step's worktree: the Task's branch, or detached for a Project.
@@ -213,6 +220,11 @@ class DevelopmentSessions:
             services.github.ensure_worktree(repo, path, branch, base_branch)
         except GitHubError as exc:
             raise WorkdirFailed(str(exc)) from exc
+        try:
+            documents.exclude_working_documents(path)
+        except (OSError, subprocess.CalledProcessError) as exc:
+            msg = f"excluding {documents.WORKING_DOCUMENTS_DIR} failed: {exc}"
+            raise WorkdirFailed(msg) from exc
         return path
 
     def spec(
@@ -220,7 +232,7 @@ class DevelopmentSessions:
         db: Session,
         step: StepRow,
         workdir: Path,
-        outcome_path: Path,  # noqa: ARG002 (the agent gets it as $ROBOT_OUTCOME_PATH)
+        outcome_path: Path,
     ) -> SessionSpec:
         """Build the Session for `step`, working in `workdir`."""
         project = db.get_one(ProjectRow, step.project_id)
@@ -241,8 +253,13 @@ class DevelopmentSessions:
                 .order_by(TaskRow.position)
             )
         )
-        doc_path = workdir / design_doc_path(dev_project)
-        design_doc = doc_path.read_text() if doc_path.is_file() else ""
+        selection = documents.select_for_step(db, step, tasks, task)
+        documents.place(workdir, selection.documents)
+        env: dict[str, str] = {}
+        if step.kind == "plan" and task is not None:
+            document_dir = outcome_path.parent / documents.DOCUMENT_DIR_NAME
+            document_dir.mkdir(parents=True, exist_ok=True)
+            env["ROBOT_DOCUMENT_DIR"] = str(document_dir)
         prompt = render_context(
             project,
             dev_project,
@@ -250,7 +267,7 @@ class DevelopmentSessions:
             this_task,
             step,
             StepInput.from_json(step.input),
-            design_doc,
+            selection,
             earlier_steps(db, step),
             self.config.lens_models,
             self.project_changes(db, step),
@@ -267,7 +284,7 @@ class DevelopmentSessions:
             exclude_tools=step_excluded_tools(step.kind),
             model=self.config.models.get(step.kind),
             setup=self.config.setup.get(dev_project.repo, []),
-            env={},
+            env=env,
             name=(
                 f"{dev_project.slug}/{'project' if task is None else task.position}"
                 f"/{step.kind}-{step.id}"
@@ -326,12 +343,47 @@ class DevelopmentSessions:
             )
             if errors:
                 raise OutcomeInvalid("; ".join(errors))
+        if isinstance(outcome, TaskPlanOutcome) and outcome.status == "done":
+            outcome.document = self._read_document(db, step)
         if isinstance(outcome, ExecuteOutcome):
             if outcome.status == "done":
                 _check_answers(outcome, StepInput.from_json(step.input))
             if outcome.status != "failed" and outcome.pr_number is not None:
                 outcome.pr_url = self._open_pr_url(db, step, outcome.pr_number)
         return outcome
+
+    def _artifacts(self) -> Path:
+        if self.artifacts is None:
+            msg = "Development's Sessions have no artifacts directory: no Manager"
+            raise RuntimeError(msg)
+        return self.artifacts
+
+    def _read_document(self, db: Session, step: StepRow) -> str:
+        """Return the text of the Step's `document.md`.
+
+        Raise `OutcomeInvalid` unless the Step's Session wrote one.
+        """
+        run_id = db.scalars(
+            select(SessionRow.run_id)
+            .where(SessionRow.step_id == step.id)
+            .order_by(SessionRow.id.desc())
+        ).first()
+        if run_id is None:
+            msg = f"Step {step.id} has no Session to hold a document"
+            raise OutcomeInvalid(msg)
+        path = (
+            self._artifacts()
+            / documents.step_document_path(run_id)
+            / documents.DOCUMENT_FILE
+        )
+        text = path.read_text() if path.is_file() else ""
+        if not text.strip():
+            msg = (
+                "a done plan outcome requires a non-empty document.md in "
+                "$ROBOT_DOCUMENT_DIR"
+            )
+            raise OutcomeInvalid(msg)
+        return text
 
     def _open_pr_url(self, db: Session, step: StepRow, number: int) -> str:
         """Return the URL of PR `number`, if it is open on the Step's Task branch.

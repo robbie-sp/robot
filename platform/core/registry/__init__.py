@@ -2,7 +2,13 @@ from core.registry.apps import InstalledApp, front_door_of, load_apps
 from core.registry.loader import import_object, install, load_manifests
 from core.registry.manifest import Capabilities, Consumed, Manifest, TaskTypeSpec
 from core.registry.models import AppRow
-from core.registry.runtime import AppRuntime, Detail, NoteField
+from core.registry.runtime import (
+    AppRuntime,
+    Detail,
+    DocumentOut,
+    DocumentSource,
+    NoteField,
+)
 
 __all__ = [
     "AppRow",
@@ -10,6 +16,8 @@ __all__ = [
     "Capabilities",
     "Consumed",
     "Detail",
+    "DocumentOut",
+    "DocumentSource",
     "InstalledApp",
     "Manifest",
     "NoteField",

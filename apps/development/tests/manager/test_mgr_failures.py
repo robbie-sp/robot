@@ -136,6 +136,7 @@ def test_step_result_of_abandoned_task_ignored(dev):
     dev.activate_step(step.id)
     dev.owner(TaskAbandonRequested(task_id=one.id, reason="Not now"))
     dev.drive()
+    dev.write_document(step.id)
     before = dev.last_fact_id()
 
     dev.finish_step(step.id, task_plan_done())

@@ -69,6 +69,7 @@ def test_task_flow_fact_sequence(dev):
     """plan, gate, approve, execute, failed validate, execute, passed validate."""
     project_id = dev.project_with_tasks("One")
     task = dev.build_tasks(project_id)[0]
+    dev.write_document(dev.latest_step(task.id).id)
     start = dev.last_fact_id()
     dev.finish_step(dev.latest_step(task.id).id, task_plan_done())
     dev.drive()

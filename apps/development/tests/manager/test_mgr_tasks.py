@@ -22,6 +22,7 @@ from core.work import (
     TaskRow,
 )
 from development.context import render_context
+from development.documents import Selection
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
     Answer,
@@ -37,7 +38,7 @@ def test_task_plan_requests_accept(dev):
     task = dev.build_tasks(project_id)[0]
     step = dev.latest_step(task.id)
 
-    dev.finish_step(step.id, task_plan_done(sha="f00d", section="## One\nPlan."))
+    dev.finish_step(step.id, task_plan_done())
     dev.drive()
 
     row, request, request_row = dev.last_request("StepAcceptRequested")
@@ -69,7 +70,8 @@ def test_held_gate_raises_review_and_blocks_task(dev):
         "abandon_task",
     ]
     assert "Do it." in note.body_md
-    assert note.provenance["commit"] == "abc123"
+    assert "commit" not in note.provenance
+    assert f"#/tasks/{task_id}" in note.body_md
     assert dev.step(dev.latest_step(task_id).id).state == "held"
 
 
@@ -722,7 +724,7 @@ def _render_step(db, step):
         (db.get_one(TaskRow, step.task_id), db.get_one(DevTaskRow, step.task_id)),
         step,
         StepInput.from_json(step.input),
-        "",
+        Selection([], []),
     )
 
 

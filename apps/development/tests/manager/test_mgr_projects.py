@@ -68,8 +68,7 @@ def test_owner_note_creates_project_closing_task_then_plan(dev):
     assert cleanup.description == (
         "Review everything this Project changed, with every lens and the deep "
         "checks; refactor what the review finds; add the pitfall entries it "
-        "proposes; and delete docs/projects/add-widgets/ after moving what must "
-        "last into code or long-lived documents."
+        "proposes."
     )
 
 

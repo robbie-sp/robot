@@ -7,8 +7,8 @@ The validate step reviews a Task's pull request against the Task's design and ex
 
 This is a Step Skill: it gives the order of work for one kind of Step and is loaded first. The discipline Skills it names are loaded at the points it names, and hold the how.
 
-- **Inputs** come from the context: the Task's design section, the pull request diff (`gh pr diff` with the number given), and the owner's `feedback` and `comments`, if any.
-- **A Project's closing Task** (type `project_review`) has no design section; review it by the closing-Task checks `giving-review` names.
+- **Inputs** come from the context: the Task's accepted plan among the working documents, the pull request diff (`gh pr diff` with the number given), and the owner's `feedback` and `comments`, if any.
+- **A Project's closing Task** (type `project_review`) has no plan document; review it by the closing-Task checks `giving-review` names.
 - **The summary goes into the Note** the owner answers at the merge gate, so an owner-versus-plan conflict stated there reaches them.
 - **Read-only.** Never commit, push or comment, and change no file.
 - **Report** as the outcome contract in your context says: the verdict, and the findings (each a concrete must-fix item; none for a pass). The summary states any owner-versus-plan conflict.

@@ -21,7 +21,6 @@ from e2e.harness import (
     validate,
 )
 
-DOC = "docs/projects/project-demo/design.md"
 CLEANUP_EXECUTE = execute("NOTES.md", "Cleaned up.\n", open_pr=True)
 
 
@@ -29,7 +28,7 @@ def one_task_scenario(**kinds):
     """A Project of one build Task; `kinds` replaces a kind's entries."""
     return {
         "project-plan": [breakdown("Task one"), no_change(), no_change()],
-        "plan": [task_plan(DOC, "## Task one\n\nAdd src/one.py.\n")],
+        "plan": [task_plan("## Task one\n\nAdd src/one.py.\n")],
         "execute": [execute("src/one.py", "ONE = 1\n", open_pr=True), CLEANUP_EXECUTE],
         "validate": [validate("pass"), validate("pass")],
     } | kinds
@@ -64,9 +63,7 @@ def sessions_of(db, step):
 
 
 async def test_failure_retry_then_decide(start_core):
-    scenario = one_task_scenario(
-        plan=[crash(), bad_json(), task_plan(DOC, "## Task one\n")]
-    )
+    scenario = one_task_scenario(plan=[crash(), bad_json(), task_plan("## Task one\n")])
     async with start_core(scenario) as cut:
         await start_project(cut)
         decide = await cut.open_note(
@@ -85,7 +82,7 @@ async def test_failure_retry_then_decide(start_core):
 
 async def test_needs_input_steer_answer(start_core):
     scenario = one_task_scenario(
-        plan=[needs_input("Which database?"), task_plan(DOC, "## Task one\n")]
+        plan=[needs_input("Which database?"), task_plan("## Task one\n")]
     )
     async with start_core(scenario) as cut:
         await start_project(cut)
@@ -146,7 +143,7 @@ def hanging_in_plan(runtime_dir):
 
 
 async def test_restart_recovery(start_core):
-    scenario = one_task_scenario(plan=[hang(), task_plan(DOC, "## Task one\n")])
+    scenario = one_task_scenario(plan=[hang(), task_plan("## Task one\n")])
     async with start_core(scenario) as cut:
         await start_project(cut)
         await cut.wait_for(hanging_in_plan(cut.config.runtime_dir))

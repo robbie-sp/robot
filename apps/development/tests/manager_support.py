@@ -11,6 +11,9 @@ from core.sources import ItemRow, SweepRequested
 from core.work import (
     ProjectRow,
     Sequencer,
+    SessionEnded,
+    SessionRow,
+    SessionStarted,
     StepActivated,
     StepDone,
     StepFailed,
@@ -63,10 +66,11 @@ def plan_done(change=None, summary="Plan summary"):
     )
 
 
-def task_plan_done(sha="abc123", section="## One\n\n### Plan\nDo it."):
-    return TaskPlanOutcome(
-        status="done", summary="Task plan summary", commit_sha=sha, section_md=section
-    )
+PLAN_TEXT = "## One\n\n### Plan\nDo it."
+
+
+def task_plan_done():
+    return TaskPlanOutcome(status="done", summary="Task plan summary")
 
 
 def execute_done(pr_number, answers=()):
@@ -166,13 +170,18 @@ class Dev:
         with self.tx() as db:
             self.services.router.submit(db, request, OWNER)
 
-    def raise_note(self, text=DEFAULT_TEXT, *, repo=None, project_id=None):
+    def raise_note(
+        self, text=DEFAULT_TEXT, *, repo=None, project_id=None, document=None
+    ):
+        subject = {} if repo is None else {"repo": repo}
+        if document is not None:
+            subject["document"] = document
         self.owner(
             NoteRaiseRequested(
                 kind=None,
                 title=text.splitlines()[0],
                 body_md=text,
-                subject={} if repo is None else {"repo": repo},
+                subject=subject,
                 target_project_id=project_id,
             )
         )
@@ -209,7 +218,42 @@ class Dev:
         with self.tx() as db:
             append(db, StepActivated(step_id=step_id), self._worker(db, step_id))
 
+    def write_document(self, step_id, text=PLAN_TEXT):
+        """Give the Step a Session, if it has none, and the document it wrote."""
+        with self.tx() as db:
+            run_id = db.scalars(
+                select(SessionRow.run_id).where(SessionRow.step_id == step_id)
+            ).first()
+            if run_id is None:
+                run_id = f"run-{step_id}"
+                ctx = self._worker(db, step_id)
+                session = append(
+                    db, SessionStarted(step_id=step_id, run_id=run_id), ctx
+                )
+                append(
+                    db,
+                    SessionEnded(
+                        session_id=session.id, outcome={}, tokens=None, cost_usd=None
+                    ),
+                    ctx,
+                )
+        directory = self.artifacts / "sessions" / run_id / "document"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "document.md").write_text(text)
+
+    @property
+    def artifacts(self):
+        return self.services.config.runtime_dir / "artifacts"
+
     def finish_step(self, step_id, outcome):
+        """Record the Step as done with `outcome`.
+
+        A done Task plan Step has written `PLAN_TEXT` first, as a Session would,
+        and `parse_outcome` has put it in the outcome.
+        """
+        if isinstance(outcome, TaskPlanOutcome) and outcome.status == "done":
+            self.write_document(step_id)
+            outcome = outcome.model_copy(update={"document": PLAN_TEXT})
         with self.tx() as db:
             append(
                 db,
@@ -343,9 +387,9 @@ class Dev:
 
     # Walks
 
-    def new_project(self, text=DEFAULT_TEXT):
+    def new_project(self, text=DEFAULT_TEXT, document=None):
         """Raise an owner Note for a new Project; return the Project id."""
-        self.raise_note(text, repo=REPO)
+        self.raise_note(text, repo=REPO, document=document)
         self.drive()
         with self.tx() as db:
             return db.scalars(

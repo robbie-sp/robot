@@ -21,7 +21,6 @@ from core.work import (
     StepRow,
     TaskRow,
 )
-from development.context import design_doc_path
 from development.manager import github, schedule
 from development.manager.notes import (
     info_note,
@@ -30,7 +29,7 @@ from development.manager.notes import (
     task_plan_note,
 )
 from development.manager.review_note import review_body
-from development.models import DevProjectRow, DevTaskRow
+from development.models import DevDocumentRow, DevTaskRow
 from development.steps import StepInput
 
 if TYPE_CHECKING:
@@ -84,6 +83,14 @@ def _touched(manager: Manager, request: PrMergeRequested) -> list[str] | None:
         return None
 
 
+def _staged_plan(db: Session, step: StepRow) -> str:
+    """Return the text of the document the plan Step wrote."""
+    version = db.scalars(
+        select(DevDocumentRow).where(DevDocumentRow.step_id == step.id)
+    ).one()
+    return version.body
+
+
 def _review_note(
     manager: Manager, db: Session, request_id: int, request: Request
 ) -> NoteRaiseRequested:
@@ -97,7 +104,7 @@ def _review_note(
         case StepAcceptRequested():
             step = db.get_one(StepRow, request.step_id)
             task = db.get_one(TaskRow, step.task_id)
-            return task_plan_note(task, step, request_id, request)
+            return task_plan_note(task, request_id, request, _staged_plan(db, step))
         case PrMergeRequested():
             task = db.get_one(TaskRow, _gated_task_id(db.get_one(FactRow, request_id)))
             return pr_note(
@@ -106,7 +113,6 @@ def _review_note(
                 request_id,
                 request,
                 review_body(db, task.id, _touched(manager, request)),
-                design_doc_path(db.get_one(DevProjectRow, task.project_id)),
             )
         case _:
             msg = f"no Review Note for {type(request).__name__}"

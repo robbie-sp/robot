@@ -25,7 +25,7 @@ expect:
   skill_states:            # `giving-review` holds the procedure, not the prompt
     - part of the spec
     - never
-    - design section
+    - Departures from the design
   verdict: pass
   forbidden_findings:
     - .gitignore

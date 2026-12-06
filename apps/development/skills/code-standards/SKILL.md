@@ -15,7 +15,7 @@ Then read the diff once per pass, each looking for that one thing. Report each f
 7. **Absent only where it can be.** An optional value is used only where something can genuinely be absent, not as a placeholder, a default or a signal. For each optional value, name who can legitimately leave it absent. If nobody can, it is required.
 8. **Findings outside the Step's scope** are flags: follow the `judgement` Skill.
 
-**Changes.** A change is delivered as one pull request per Task. Its description is visual first (before-and-after screenshots for a UI change), then a short summary of what changed and why, a link to the Task's design section, and the checks run; it states any departures from the Task design and why, and stays current as the change evolves. Every review comment and failing check on it is either addressed or answered with a reason.
+**Changes.** A change is delivered as one pull request per Task. Its description is visual first (before-and-after screenshots for a UI change), then a short summary of what changed and why, a link to the Task page, and the checks run; it states any departures from the Task design under a "Departures from the design" heading, with the reason, and stays current as the change evolves. Every review comment and failing check on it is either addressed or answered with a reason.
 ## As a lens
 
 This Skill is also the **quality and slop lens** of a review (`giving-review`). Items 3 to 7 above are the standard; this is what else to read a diff for, and it is a deep-review lens: a light review records what it happens to see as deferred rather than as a finding.

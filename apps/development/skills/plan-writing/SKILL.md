@@ -16,7 +16,7 @@ Order steps so the thing works end to end as early as possible, and risky or unk
 
 The plan ends with how the whole is verified (see `verification`) and what is checked against the design's requirements.
 
-**Where it goes.** In the Task's design document, under `### Plan`, after the design. A plan with structure, sequence or states carries a diagram (see `visual-design`).
+**Where it goes.** In the Task's plan document, under `### Plan`, after the design. A plan with structure, sequence or states carries a diagram (see `visual-design`).
 
 **Content rules**
 - No placeholders: nothing like "add validation" or "TBD". Say which validation.

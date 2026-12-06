@@ -1,6 +1,6 @@
-import re
 from typing import TYPE_CHECKING, get_args
 
+from development.documents import WORKING_DOCUMENTS_DIR, Selection
 from development.outcomes import ExecuteOutcome, Lens, ReviewRound
 
 if TYPE_CHECKING:
@@ -65,7 +65,8 @@ KIND_SHAPES = {
      {"op": "abandon", "task_id": 13, "reason": "..."}]}
 """,
     "plan": """\
- "commit_sha": "...", "section_md": "..."   // both required when done
+                    // the document is no field: write `$ROBOT_DOCUMENT_DIR/document.md`
+                    // before you end; a done outcome without it is invalid
 """,
     "execute": """\
  "pr_number": 123,  // required when done
@@ -99,30 +100,6 @@ KIND_SHAPES = {
 }
 
 
-def design_doc_dir(slug: str) -> str:
-    """Return the repo-relative directory of a Project's working design documents."""
-    return f"docs/projects/{slug}/"
-
-
-def design_doc_path(dev_project: DevProjectRow) -> str:
-    """Return the repo-relative path of the Project's working design document."""
-    return f"{design_doc_dir(dev_project.slug)}design.md"
-
-
-def section_heading(task: TaskRow) -> str:
-    """Return the heading of a Task's section in the design document."""
-    return f"## Task {task.position}: {task.title}"
-
-
-def _section_of(design_doc: str, task: TaskRow) -> str | None:
-    match = re.search(
-        rf"^{re.escape(section_heading(task))}\n.*?(?=^## |\Z)",
-        design_doc,
-        flags=re.DOTALL | re.MULTILINE,
-    )
-    return None if match is None else match[0].rstrip()
-
-
 def _task_list(tasks: list[TaskRow], task: TaskRow | None) -> str:
     return "\n".join(
         f"{t.position}. {t.title} ({t.state}, id {t.id})"
@@ -145,19 +122,24 @@ def _this_task(dev_project: DevProjectRow, task: TaskRow, dev_task: DevTaskRow) 
     )
 
 
-def _design_doc(
-    dev_project: DevProjectRow, task: TaskRow | None, design_doc: str
-) -> str:
-    lines = [f"- path: {design_doc_path(dev_project)}"]
-    if task is not None:
-        lines.append(f"- this Task's section heading: {section_heading(task)}")
-        section = _section_of(design_doc, task)
-        lines.append(
-            f"\nThe section as it stands:\n\n```markdown\n{section}\n```"
-            if section
-            else "\nThe section has not been written yet."
+def _working_documents(selection: Selection, step: StepRow) -> str:
+    """Name the documents copied into the worktree, read-only, and what is unwritten."""
+    lines = [
+        f"- {document.label}: `{document.relative}`" for document in selection.documents
+    ]
+    lines.extend(selection.unwritten)
+    if not lines:
+        lines.append("- none yet")
+    head = (
+        f"Read-only copies are in `{WORKING_DOCUMENTS_DIR}/` of your worktree, "
+        "which you never commit; a document holds its visuals as diagrams in it."
+    )
+    if step.kind == "plan" and step.task_id is not None:
+        head += (
+            " Write your document to `$ROBOT_DOCUMENT_DIR/document.md`, visuals as "
+            "diagrams in it; the system stores it, you do not commit it."
         )
-    return "\n".join(lines)
+    return head + "\n\n" + "\n".join(lines)
 
 
 def _comment(comment: CommentRef) -> str:
@@ -353,7 +335,7 @@ def render_context(  # noqa: PLR0913, PLR0917
     this_task: tuple[TaskRow, DevTaskRow] | None,
     step: StepRow,
     inp: StepInput,
-    design_doc: str,
+    selection: Selection,
     earlier_steps: list[StepRow] | None = None,
     lens_models: dict[str, str] | None = None,
     changed: ProjectChanges | None = None,
@@ -361,8 +343,8 @@ def render_context(  # noqa: PLR0913, PLR0917
     """Render the app's part of a Session's context as headed markdown sections.
 
     `this_task` is the Step's Task and its Development row; None for a Project
-    Step. `design_doc` is the document's current text, empty if it does not
-    exist yet. `earlier_steps` are the Task's Steps before this one, in order,
+    Step. `selection` is the working documents the Step may read. `earlier_steps`
+    are the Task's Steps before this one, in order,
     from which the review ledger is read. `lens_models` names the model each
     review lens runs on. `changed` is what the Project's merged pull requests
     touched, and what could not be read, which the Project review needs.
@@ -379,7 +361,7 @@ def render_context(  # noqa: PLR0913, PLR0917
         sections.append(("Review", _lenses(step, lens_models or {})))
     if step.kind == "review":
         sections.append(("Project review", _project_review(changed or ([], []))))
-    sections.append(("Design doc", _design_doc(dev_project, task, design_doc)))
+    sections.append(("Working documents", _working_documents(selection, step)))
     if rendered := _input(inp):
         sections.append(("Input", rendered))
     if step.kind in LEDGER_KINDS and (ledger := _ledger(earlier_steps or [])):

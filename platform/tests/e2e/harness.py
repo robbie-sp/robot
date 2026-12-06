@@ -313,18 +313,11 @@ def revision(title: str, goal: str) -> dict[str, Any]:
     }
 
 
-def task_plan(doc: str, section: str) -> dict[str, Any]:
-    """A Task plan Step writing the design doc, then committing and pushing it."""
+def task_plan(document: str) -> dict[str, Any]:
+    """A Task plan Step writing its document to its Session's document directory."""
     return {
-        "edits": {doc: section},
-        "commit": True,
-        "push": True,
-        "outcome": {
-            "status": "done",
-            "summary": "A plan.",
-            "commit_sha": "$SHA",
-            "section_md": section,
-        },
+        "document": document,
+        "outcome": {"status": "done", "summary": "A plan."},
     }
 
 

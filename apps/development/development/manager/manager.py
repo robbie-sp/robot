@@ -74,6 +74,7 @@ class Manager:
         self.services = services
         self.manifest = manifest
         self.config = config
+        self.artifacts = services.config.runtime_dir / "artifacts"
 
     def handle(self, db: Session, fact: FactRow) -> None:
         """React to `fact` if it belongs to this app, then pump its Project.

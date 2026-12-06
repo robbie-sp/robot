@@ -6,6 +6,8 @@ Projects and Tasks.
 
 from typing import TYPE_CHECKING, cast
 
+from sqlalchemy import select
+
 from core.history import FactRow, register_projector
 from core.sources import ItemArrived
 from core.tools.github import PrClosed, PrMerged, PrMergeRequested
@@ -18,10 +20,19 @@ from core.work import (
     TaskCreated,
     TaskRow,
 )
-from development.models import DevProjectRow, DevProjectSubject, DevTaskRow
+from development import documents
+from development.documents import DocumentStored
+from development.models import (
+    DevDocumentRow,
+    DevProjectRow,
+    DevProjectSubject,
+    DevTaskRow,
+)
 from development.slug import slugify
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sqlalchemy.orm import Session
 
 APP = "development"
@@ -62,7 +73,6 @@ def _task_created(db: Session, row: FactRow, _payload: TaskCreated) -> None:
             pr_number=None,
             pr_url=None,
             pr_state=None,
-            plan_commit=None,
             validate_failures=0,
         )
     )
@@ -81,15 +91,68 @@ def _task_activated(db: Session, _row: FactRow, payload: TaskActivated) -> None:
 
 
 def _step_accepted(db: Session, _row: FactRow, payload: StepAccepted) -> None:
-    """Record the accepted Task plan's commit; validate rounds start again."""
+    """Accept the plan's document; validate rounds start again."""
     step = db.get_one(StepRow, payload.step_id)
     if step.task_id is None or (task := _dev_task(db, step.task_id)) is None:
         return
-    if step.result is None:
-        msg = f"accepted Step {step.id} has no result"
-        raise ValueError(msg)
-    task.plan_commit = cast("str", step.result["commit_sha"])
+    document = db.scalars(
+        select(DevDocumentRow).where(DevDocumentRow.step_id == step.id)
+    ).first()
+    if document is not None:
+        documents.supersede(
+            db, document.project_id, document.task_id, document.kind, "accepted"
+        )
+        document.state = "accepted"
     task.validate_failures = 0
+
+
+def _stage_plan_document(
+    db: Session, step: StepRow, result: Mapping[str, object]
+) -> None:
+    """Stage the document a done Task plan Step wrote, from its outcome.
+
+    `parse_outcome` put the text of the Session's `document.md` in the outcome.
+    A Step whose outcome has none (Core's own tests append `StepDone` directly)
+    wrote none, so stages none.
+    """
+    text = result.get("document")
+    if not text:
+        return
+    project_id, task_id = cast("int", step.project_id), cast("int", step.task_id)
+    documents.supersede(db, project_id, task_id, documents.TASK_PLAN, "staged")
+    db.add(
+        DevDocumentRow(
+            project_id=project_id,
+            task_id=task_id,
+            kind=documents.TASK_PLAN,
+            version=documents.next_version(
+                db, project_id, task_id, documents.TASK_PLAN
+            ),
+            state="staged",
+            step_id=step.id,
+            body=cast("str", text),
+        )
+    )
+
+
+def _document_stored(db: Session, row: FactRow, payload: DocumentStored) -> None:
+    """Record a document no Step wrote as an accepted version."""
+    if row.app != APP or row.project_id is None:
+        return
+    documents.supersede(db, row.project_id, payload.task_id, payload.kind, "accepted")
+    db.add(
+        DevDocumentRow(
+            project_id=row.project_id,
+            task_id=payload.task_id,
+            kind=payload.kind,
+            version=documents.next_version(
+                db, row.project_id, payload.task_id, payload.kind
+            ),
+            state="accepted",
+            step_id=None,
+            body=payload.text,
+        )
+    )
 
 
 def _step_done(db: Session, _row: FactRow, payload: StepDone) -> None:
@@ -99,6 +162,9 @@ def _step_done(db: Session, _row: FactRow, payload: StepDone) -> None:
     """
     step = db.get_one(StepRow, payload.step_id)
     if step.task_id is None or (task := _dev_task(db, step.task_id)) is None:
+        return
+    if step.kind == "plan" and payload.result["status"] == "done":
+        _stage_plan_document(db, step, payload.result)
         return
     if step.kind == "execute" and payload.result.get("pr_url") is not None:
         task.pr_number = cast("int", payload.result["pr_number"])
@@ -146,6 +212,7 @@ register_projector(TaskCreated, _task_created)
 register_projector(TaskActivated, _task_activated)
 register_projector(StepAccepted, _step_accepted)
 register_projector(StepDone, _step_done)
+register_projector(DocumentStored, _document_stored)
 register_projector(PrMergeRequested, _pr_merge_requested)
 register_projector(ItemArrived, _item_arrived)
 register_projector(PrMerged, _pr_merged)

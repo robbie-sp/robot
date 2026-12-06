@@ -46,6 +46,7 @@ from core.inbox import (
     NoteRow,
 )
 from core.policy import ScopeDenied
+from core.registry import DocumentOut, DocumentSource
 from core.route import RequestNotHeld
 from core.sources import SweepRequested
 from core.tools.github import GitHubError
@@ -141,6 +142,19 @@ def _task(db: Session, apps: Mapping[str, InstalledApp], task_id: int) -> TaskDe
     if task is None:
         _not_found("Task", task_id)
     return task
+
+
+def _document_source(
+    db: Session, apps: Mapping[str, InstalledApp], project_id: int
+) -> DocumentSource:
+    """Return the Project's app's document source; 404 if it has none."""
+    project = db.get(ProjectRow, project_id)
+    if project is None:
+        _not_found("Project", project_id)
+    runtime = apps[project.app].runtime
+    if not isinstance(runtime, DocumentSource):
+        raise HTTPException(404, f"{project.app} keeps no documents")
+    return runtime
 
 
 def _raised_note_id(db: Session) -> int:
@@ -249,6 +263,21 @@ def _project_routes(app: FastAPI, services: Services) -> None:
     def get_project(project_id: int) -> ProjectDetailOut:
         with services.transaction() as db:
             return _project(db, services.apps, project_id)
+
+    @app.get("/api/projects/{project_id}/documents")
+    def list_documents(project_id: int) -> list[DocumentOut]:
+        with services.transaction() as db:
+            source = _document_source(db, services.apps, project_id)
+            return source.list_documents(db, project_id)
+
+    @app.get("/api/projects/{project_id}/documents/{doc_id}")
+    def get_document(project_id: int, doc_id: int) -> Response:
+        with services.transaction() as db:
+            source = _document_source(db, services.apps, project_id)
+            text = source.read_document(db, project_id, doc_id)
+        if text is None:
+            _not_found("Document", doc_id)
+        return Response(text, media_type="text/markdown; charset=utf-8")
 
     @app.post("/api/projects/{project_id}/abandon")
     def abandon_project(project_id: int, body: AbandonIn) -> ProjectDetailOut:

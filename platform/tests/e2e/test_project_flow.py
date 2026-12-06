@@ -20,7 +20,6 @@ from e2e.harness import (
     validate,
 )
 
-DOC = "docs/projects/project-demo/design.md"
 CLEANUP = "Project review: refactor and pitfalls"
 
 SCENARIO = {
@@ -31,9 +30,8 @@ SCENARIO = {
         revision("Demo, revised", "Demo, with a revised goal."),  # the owner's Note
     ],
     "plan": [
-        task_plan(DOC, "## Task one\n\n### Plan\n\nAdd src/one.py.\n"),
+        task_plan("## Task one\n\n### Plan\n\nAdd src/one.py.\n"),
         task_plan(
-            DOC,
             "## Task one\n\nAdd src/one.py.\n\n## Task two\n\n### Plan\n\n"
             "Add src/two.py.\n",
         ),
@@ -74,6 +72,19 @@ def origin_fact_types(db):
 
 def done_project_steps(db):
     return [step for step in project_steps(db) if step.state == "done"]
+
+
+async def assert_plans_stored(cut):
+    """Check each Task's plan was stored and accepted with its gate; return the id."""
+    project_id = await cut.read(lambda db: project(db).id)
+    listed = (await cut.api.get(f"/api/projects/{project_id}/documents")).json()
+    assert [(d["kind"], d["version"], d["state"]) for d in listed] == [
+        ("task_plan", 1, "accepted"),
+        ("task_plan", 1, "accepted"),
+    ]
+    first = await cut.api.get(f"/api/projects/{project_id}/documents/{listed[0]['id']}")
+    assert first.text.startswith("## Task one")
+    return project_id
 
 
 async def test_full_project(start_core):
@@ -151,7 +162,7 @@ async def test_full_project(start_core):
 
         # 5. A Note about the Project, a plan change, approved.
         await cut.wait_for(lambda db: len(done_project_steps(db)) == 3)
-        project_id = await cut.read(lambda db: project(db).id)
+        project_id = await assert_plans_stored(cut)
         about = await cut.api.post(
             "/api/notes", json={"text": "Rename the project", "project_id": project_id}
         )

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Details } from "../components/Details";
+import { Documents } from "../components/Documents";
 import { Pill } from "../components/Pill";
 import { RaiseNote } from "../components/RaiseNote";
 import { type ProjectDetailOut, type ProjectOut, post, useLiveQuery } from "../client";
@@ -148,6 +149,8 @@ function ProjectDetail({ id }: { id: number }) {
           ))}
         </tbody>
       </table>
+
+      <Documents projectId={id} />
 
       <h3>Project plan</h3>
       <details>

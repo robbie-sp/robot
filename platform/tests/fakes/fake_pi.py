@@ -9,13 +9,15 @@ entry of its kind; the counters, and the PR opened on each branch, live in
 
 An entry: `{"behaviour": "normal"|"crash"|"hang"|"no_outcome"|"bad_json"|
 "handled",
-"edits": {path: content}, "commit": bool, "push": bool, "open_pr": bool,
+"edits": {path: content}, "document": str, "commit": bool, "push": bool,
+"open_pr": bool,
 "comment": str|null, "outcome": {...}, "emit": [raw lines],
 "grandchild_pid_file": path, "broker_calls": [{"tool", "args"}],
 "broker_replies_file": path}`. `broker_calls` are made over `ROBOT_BROKER_SOCKET`
 and the raw JSON-RPC replies written to `broker_replies_file`. `grandchild_pid_file`
 makes the fake leave a `sleep 300` behind that inherits its stdout, and write the
 sleep's pid there.
+`document` is written to `$ROBOT_DOCUMENT_DIR/document.md`.
 In the outcome, the value `"$PR"` becomes the branch's PR number, `"$SHA"` the
 HEAD commit, and `"$ANSWERS"` an answer per finding and comment the prompt
 lists, which a done execute outcome must carry.
@@ -111,6 +113,11 @@ def act(entry, key):
     if "grandchild_pid_file" in entry:
         grandchild = subprocess.Popen(["sleep", "300"])
         Path(entry["grandchild_pid_file"]).write_text(str(grandchild.pid))
+    if "document" in entry:
+        # A plan Step's design and plan: a file in its Session's document directory.
+        directory = Path(os.environ["ROBOT_DOCUMENT_DIR"])
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "document.md").write_text(entry["document"])
     for name, content in entry.get("edits", {}).items():
         path = Path(name)
         path.parent.mkdir(parents=True, exist_ok=True)

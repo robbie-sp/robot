@@ -71,7 +71,7 @@ VISUAL_LABEL=after npm run e2e             # on the change (the default label)
 e2e/publish.sh <slug>                      # slug: [a-z0-9-]+, e.g. task-12-playwright-visual-record
 ```
 
-`npm run e2e` writes PNGs to `platform/ui/visual-record/<label>/` (gitignored) and a trace per test under `visual-record/<label>/trace/`; open one with `npx playwright show-trace <trace.zip>`. `publish.sh` commits the files to the orphan branch `visual-record` under `<slug>/before|after/`, so images are kept per pull request and survive the merge without entering `main` or the diff, pushes it, and prints blob URLs (`?raw=true`) for the pull request description. Fixtures are in `platform/ui/e2e/fixtures.ts`, typed from the API types, so a schema change breaks `tsc`.
+`npm run e2e` writes PNGs to `platform/ui/visual-record/<label>/` (gitignored) and a trace per test under `visual-record/<label>/trace/`, and fails a test whose page logs a console error or throws; open one with `npx playwright show-trace <trace.zip>`. `publish.sh` commits the files to the orphan branch `visual-record` under `<slug>/before|after/`, so images are kept per pull request and survive the merge without entering `main` or the diff, pushes it, and prints blob URLs (`?raw=true`) for the pull request description. Fixtures are in `platform/ui/e2e/fixtures.ts`, typed from the API types, so a schema change breaks `tsc`.
 
 ## Skills
 

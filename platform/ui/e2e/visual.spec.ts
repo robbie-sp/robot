@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./console-errors";
 import { fixtures } from "./fixtures";
 import { label } from "./label";
 

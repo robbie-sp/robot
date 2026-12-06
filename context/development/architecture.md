@@ -71,7 +71,7 @@ It decides:
 
 | Step Skills | Discipline Skills |
 |---|---|
-| `project-design`, `project-design-plan`, `task-design`, `task-design-plan`, `execute`, `validate` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, working documents (reading and proposing them through Core), and pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch) |
+| `project-design`, `project-design-plan`, `task-design`, `task-design-plan`, `execute`, `validate` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, working documents (reading and proposing them through Core), pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch), and UI verification (reading the captured screenshots) |
 
 **A review's lenses** are Skills too, one per lens, and they are the same Skills an author loads while writing: `giving-review` (intent), `correctness`, `test-first` (tests), `security`, `architecture`, `code-standards` (quality) and `document-standards`. A review Step runs each lens the change engages as a subagent inside its own Session, refutes every candidate against the code, and reports what survives ([Agentic review design](../../docs/projects/agentic-review/design.md)).
 

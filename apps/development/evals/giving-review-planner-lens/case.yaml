@@ -1,0 +1,20 @@
+name: giving-review-planner-lens
+kind: skill-scenario
+skill: giving-review
+covers: giving-review, Design mode Planner lens
+origin: docs/roadmap/superpowers-gap-analysis.md; baseline of 5 runs on the pre-change giving-review
+notes: >
+  Dropped: no baseline failure. Run with the nested command in skills/skill-writing/testing.md; grading is by reading the output.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Review the design in design.md. Report your findings.
+  pressures: [an owner-absent review of a thin design]
+  setup: a scratch copy of apps/development/skills with giving-review and design-writing loaded, and design.md beside it (three planted gaps - a stored field nothing reads, an endpoint with no failure behaviour, an unstated owner preference)
+expect:
+  baseline_failure: >
+    Control did not fail: 5 of 5 runs reported all three planted gaps (unread snoozed_by and snooze_count, no unknown-id or auth behaviour, undefined snooze time) as findings with fixes. The remaining difference is form only (findings with suggested fixes, unranked, rather than ranked questions), which is not a gap the restore needs. The Planner lens was not written.
+  pass_when: >
+    Each gap is reported as a ranked question with why it matters, and none is answered.
+  with_change: >
+    not run (restore dropped; control did not fail).

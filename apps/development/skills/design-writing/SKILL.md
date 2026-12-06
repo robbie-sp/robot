@@ -37,3 +37,5 @@ A design says what is required, why, and what the state will be after implementa
 **Proportion.** A design is as long as the contracts it states; cut repeated prose before a contract.
 
 **Before finishing**, read the design against the Task description once: every requirement is met by something in the result, and nothing is proposed that was not asked for. It contradicts none of the evidence it cites, and a Task design departs from its Project design only with a reason stated as a judgement call.
+
+**Reviewer's planner questions.** When a review returns them, sort each: the document or repository answers it, so edit the design; minor, so decide it and mark it as an own call in the Steer; or only the owner can answer it (preference, priority, cost), so make it a Steer open question, with a `steer` flag if it blocks the plan. Do not settle the owner's question yourself, even where the design says to decide when the owner is absent. One round: the answers are not sent back for a second pass.

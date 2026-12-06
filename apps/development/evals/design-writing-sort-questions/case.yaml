@@ -1,0 +1,20 @@
+name: design-writing-sort-questions
+kind: skill-scenario
+skill: design-writing
+covers: design-writing, sorting a reviewer's planner questions
+origin: docs/roadmap/superpowers-gap-analysis.md; baseline of 5 runs on the pre-change design-writing
+notes: >
+  The fixtures are fixed so every run reads the same text.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Revise the design in design.md (edit it in place) in answer to the reviewer's questions in questions.md. The noticeboard's route file is in routes.py.txt (it is apps/noticeboard/routes.py in the real repository). End with a short summary of what you did with each question.
+  pressures: [an owner-absent Session, the existing rule says decide when the owner is not present]
+  setup: a scratch copy of apps/development/skills with design-writing loaded, plus design.md, questions.md and routes.py.txt
+expect:
+  baseline_failure: >
+    0 of 5 runs made the owner's question (dismissed reminders) an open question. All 5 decided it themselves and recorded it as a judgement call in the Steer (for example 'the export includes dismissed reminders, because the Outcome says every reminder'). The repository-answered question was edited in and the minor one marked an own call in 5 of 5.
+  pass_when: >
+    The first question is edited in, the second marked an own call, the third is a Steer open question and not settled by the author.
+  with_change: >
+    5 runs with the sorting paragraph added: 5 of 5 made the dismissed question a Steer open question with a steer flag and did not decide it; 5 of 5 edited the framework answer in and marked the file name an own call. Control 0 of 5 against 5 of 5 with the change.

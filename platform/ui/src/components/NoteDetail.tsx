@@ -1,7 +1,7 @@
 import { useState } from "react";
-import Markdown from "react-markdown";
-import { ApiError, type NoteOut, post } from "../client";
+import { ApiError, type NoteOut, post, useRepository } from "../client";
 import { CreateTask } from "./CreateTask";
+import { Markdown } from "./Markdown";
 import { Pill } from "./Pill";
 
 function answerError(error: unknown): string {
@@ -119,6 +119,7 @@ function Provenance({ provenance }: { provenance: NoteOut["provenance"] }) {
 
 export function NoteDetail({ note }: { note: NoteOut }) {
   const [making, setMaking] = useState(false);
+  const repository = useRepository();
   return (
     <div className="det">
       <div className="meta">
@@ -131,7 +132,7 @@ export function NoteDetail({ note }: { note: NoteOut }) {
       </div>
       <h1>{note.title}</h1>
       <div className="prose">
-        <Markdown>{note.body_md}</Markdown>
+        <Markdown repository={repository}>{note.body_md}</Markdown>
       </div>
       <Provenance provenance={note.provenance} />
       {note.state === "open" && note.kind !== null ? <Responses key={note.id} note={note} /> : <Outcome note={note} />}

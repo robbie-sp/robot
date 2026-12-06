@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import Markdown from "react-markdown";
-import { type DocumentOut, getText, useLiveQuery } from "../client";
+import { type DocumentOut, type Repository, getText, useLiveQuery, useRepository } from "../client";
+import { Markdown } from "./Markdown";
 import { Pill } from "./Pill";
 
 /** The versions of a Project's documents, each a row; the selected one is highlighted. */
@@ -36,18 +36,20 @@ export function DocumentsView({
   documents,
   selected,
   text,
+  repository,
   onSelect,
 }: {
   documents: DocumentOut[];
   selected: number | null;
   text: string | undefined;
+  repository?: Repository;
   onSelect: (id: number) => void;
 }) {
   return (
     <>
       <DocumentList documents={documents} selected={selected} onSelect={onSelect} />
       {selected !== null && (
-        <div className="prose">{text === undefined ? "Loading…" : <Markdown>{text}</Markdown>}</div>
+        <div className="prose">{text === undefined ? "Loading…" : <Markdown repository={repository}>{text}</Markdown>}</div>
       )}
     </>
   );
@@ -62,6 +64,7 @@ export function Documents({ projectId, taskId }: { projectId: number; taskId?: n
   const { data } = useLiveQuery<DocumentOut[]>(`/api/projects/${projectId}/documents`);
   const [selected, setSelected] = useState<number | null>(null);
   const [text, setText] = useState<string | undefined>(undefined);
+  const repository = useRepository();
 
   useEffect(() => {
     setText(undefined);
@@ -85,7 +88,7 @@ export function Documents({ projectId, taskId }: { projectId: number; taskId?: n
   return (
     <>
       <h3>Documents</h3>
-      <DocumentsView documents={shown} selected={selected} text={text} onSelect={setSelected} />
+      <DocumentsView documents={shown} selected={selected} text={text} repository={repository} onSelect={setSelected} />
     </>
   );
 }

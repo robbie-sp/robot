@@ -209,6 +209,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/repository": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Repository */
+        get: operations["get_repository_api_repository_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/sessions/{session_id}/log": {
         parameters: {
             query?: never;
@@ -685,6 +702,16 @@ export interface components {
             };
             /** Text */
             text: string;
+        };
+        /**
+         * RepositoryOut
+         * @description The repository that holds Core and the ref its files are read at.
+         */
+        RepositoryOut: {
+            /** Ref */
+            ref: string;
+            /** Url */
+            url: string;
         };
         /**
          * RequestOut
@@ -1321,6 +1348,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_repository_api_repository_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RepositoryOut"];
                 };
             };
         };

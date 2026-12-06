@@ -12,6 +12,9 @@ test.beforeEach(async ({ page }) => {
     if (body === undefined) {
       return route.fulfill({ status: 404, json: { detail: `no fixture for ${path}` } });
     }
+    if (typeof body === "string") {
+      return route.fulfill({ body, contentType: "text/markdown" });
+    }
     return route.fulfill({ json: body });
   });
 });
@@ -36,4 +39,19 @@ test("projects", async ({ page }) => {
   await page.goto("/#/projects");
   await expect(page.getByText("Standards and Skills foundation").first()).toBeVisible();
   await page.screenshot({ path: `visual-record/${label()}/projects.png` });
+});
+
+test("documents", async ({ page }) => {
+  await page.goto("/#/projects/1");
+  await page.getByText("project_design").click();
+  await expect(page.getByText("Options")).toBeVisible();
+  await page.getByText("Options").scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `visual-record/${label()}/documents.png`, fullPage: true });
+});
+
+test("note body", async ({ page }) => {
+  await page.goto("/#/inbox");
+  await page.getByText("Review the reading design").click();
+  await expect(page.getByText("Options")).toBeVisible();
+  await page.screenshot({ path: `visual-record/${label()}/note-body.png`, fullPage: true });
 });

@@ -26,6 +26,13 @@ class AppOut(BaseModel):
     task_types: list[str]
 
 
+class RepositoryOut(BaseModel):
+    """The repository that holds Core and the ref its files are read at."""
+
+    url: str
+    ref: str
+
+
 class StoppedOut(BaseModel):
     """A stopped subscriber: the error it raised on Fact `fact_id`."""
 

@@ -535,10 +535,9 @@ def test_import_leaves_a_project_that_has_a_design(dev, tmp_path):
         assert row.body == "OWN"
 
 
-def test_the_bundled_designs_are_the_three_projects_with_a_development_design():
+def test_the_bundled_designs_are_the_two_projects_with_a_development_design():
     names = sorted(p.stem for p in IMPORTS_DIR.glob("*.md"))
     assert names == [
-        "core-completion-sessions-sources-and-sta",
         "implementation-of-roadmap-item-https-git",
         "new-project-robot-small-fixes-dec",
     ]

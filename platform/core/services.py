@@ -37,6 +37,11 @@ class Services:
     sweep_health: SweepHealth
     restart: RestartCoordinator
 
-    def transaction(self) -> AbstractContextManager[Session]:
-        """Open a transaction that wakes the Bus on commit."""
-        return transaction(self.engine, self.bus)
+    def transaction(
+        self, *, immediate: bool = False
+    ) -> AbstractContextManager[Session]:
+        """Open a transaction that wakes the Bus on commit.
+
+        `immediate` takes the write lock first, so every read sees one state.
+        """
+        return transaction(self.engine, self.bus, immediate=immediate)

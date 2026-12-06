@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from broker_support import add_item
+from race_support import Interloper
 from reader_support import RaisingReader, StubReader, batch, raw
 from sqlalchemy import select
 
@@ -59,7 +60,13 @@ def test_read_history_refuses_other_apps_facts(env):
 
 
 def test_create_task_is_of_the_sessions_app(env):
-    result = call(env, "create_task", type="build", title="Follow-up")
+    result = call(
+        env,
+        "create_task",
+        type="build",
+        title="Follow-up",
+        project_id=env.session.project_id,
+    )
     assert not result.is_error
     (created,) = [
         row for row in env.rows("TaskCreated") if row.id == result.data["task_id"]
@@ -75,6 +82,14 @@ def test_create_task_is_of_the_sessions_app(env):
     )
 
 
+def test_a_session_cannot_create_a_task_without_a_project(env):
+    result = call(env, "create_task", type="build", title="Loose")
+    assert result.is_error
+    assert "TaskWithoutProject" in result.data["error"]
+    (called,) = env.facts("ToolCalled")
+    assert called.outcome == "error"
+
+
 def test_a_session_cannot_name_its_app(env):
     result = call(env, "create_task", type="build", title="x", app="echo")
     assert result.is_error
@@ -85,7 +100,13 @@ def test_a_session_cannot_name_its_app(env):
 
 
 def test_create_task_unknown_type_errors_and_is_recorded(env):
-    result = call(env, "create_task", type="nonsense", title="x")
+    result = call(
+        env,
+        "create_task",
+        type="nonsense",
+        title="x",
+        project_id=env.session.project_id,
+    )
     assert result.is_error
     assert not env.session_rows("TaskCreateRequested")
     (called,) = env.facts("ToolCalled")
@@ -223,7 +244,7 @@ def test_read_history_of_other_facts_changes_nothing(env):
 
 
 def _make_all(env):
-    call(env, "create_task", type="build", title="T")
+    call(env, "create_task", type="build", title="T", project_id=env.session.project_id)
     call(env, "publish_domain_request", need="n")
     call(env, "stage_deliverable", kind="pr", title="T", body="b", gate="merge_pr")
 
@@ -282,7 +303,10 @@ def test_a_request_from_the_owner_is_stamped_none(env):
         env.services.router.submit(
             db,
             TaskCreateRequested(
-                project_id=None, task_type="build", title="t", description=""
+                project_id=env.session.project_id,
+                task_type="build",
+                title="t",
+                description="",
             ),
             FactContext(principal="owner", app="development"),
         )
@@ -402,3 +426,15 @@ def test_sweep_reads_before_the_transaction_writes(env):
 def test_sweep_is_listed():
     assert "sweep" in TOOLS
     assert TOOLS["sweep"].listing()["name"] == "sweep"
+
+
+def test_a_tool_call_holds_the_write_lock_from_its_first_check(env, monkeypatch):
+    policy = env.services.router._policy
+    interloper = Interloper(env.services.engine)
+    monkeypatch.setattr(policy, "decide", interloper.wrap(policy.decide))
+
+    result = call(env, "publish_domain_request", need="n")
+    interloper.dispose()
+
+    assert not result.is_error
+    assert interloper.landed is False

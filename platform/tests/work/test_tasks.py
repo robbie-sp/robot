@@ -25,11 +25,13 @@ from core.work import (
     TaskAbandonRequested,
     TaskBlockRequested,
     TaskCompleteRequested,
+    TaskCreateRequested,
     TaskNotBlocked,
     TaskNotOpen,
     TaskRow,
     TaskTypeInvalid,
     TaskUnblockRequested,
+    TaskWithoutProject,
 )
 
 
@@ -201,6 +203,22 @@ def test_projectless_task_cannot_be_closing(engine, router):
         with pytest.raises(ClosingTaskWithoutProject):
             create_projectless_task(db, router, closing=True)
         assert db.scalars(select(TaskRow)).all() == []
+
+
+def test_task_without_project_refused_when_manifest_requires_one(engine, router):
+    with transaction(engine) as db:
+        with pytest.raises(TaskWithoutProject, match="development"):
+            router.submit(
+                db,
+                TaskCreateRequested(
+                    project_id=None, task_type="build", title="T", description="T."
+                ),
+                OWNER,
+            )
+        assert db.scalars(select(TaskRow)).all() == []
+        assert (
+            db.scalars(select(FactRow).where(FactRow.type == "TaskCreated")).all() == []
+        )
 
 
 def test_projectless_task_type_checked_against_its_app(engine, router):

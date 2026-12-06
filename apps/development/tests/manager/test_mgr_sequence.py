@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from core.history import FactRow
 from core.work import StepAccepted, StepAcceptRequested
-from development.manager import manager, tasks
+from development.manager import manager, projects, tasks
 
 # The Fact types of a Task's flow, recorded on the Manager that sequenced Steps
 # itself, before Core's sequencer took that over.
@@ -113,10 +113,9 @@ def test_task_flow_fact_sequence(dev):
 
 
 def test_manager_does_not_sequence():
-    """Development holds no reaction on StepAccepted and no kind-to-kind table."""
-    assert StepAccepted not in manager.REACTIONS
+    """Development's one reaction on StepAccepted starts the plan after a design."""
+    assert manager.REACTIONS[StepAccepted] is projects.design_accepted
     assert not hasattr(tasks, "step_accepted")
     assert not hasattr(tasks, "task_step_done")
     source = Path(manager.__file__).read_text()
     assert "steps[0]" not in source
-    assert "StepAccepted" not in source

@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import shutil
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 from uuid import uuid4
@@ -171,25 +172,34 @@ class SessionRunner:
         or None when the Step is no longer startable, or the app's `spec`
         raised, which fails the Step.
         """
-        with self._services.transaction() as db:
+        # The app's `spec` reads GitHub, so it runs with no write lock held; the
+        # re-check under the lock below is what keeps a stale spec from starting.
+        with transaction(self._services.engine) as db:
             step = db.get_one(StepRow, step_id)
             if not self._still_startable(db, step):
                 return None
-            ctx = self._context(step)
             run_id = uuid4().hex
             artifacts_dir = (
                 self._services.config.runtime_dir / "artifacts" / "sessions" / run_id
             )
             artifacts_dir.mkdir(parents=True)
             outcome_path = artifacts_dir / "outcome.json"
+            failure = ""
+            spec = None
             try:
                 spec = self._apps[step.app].spec(db, step, workdir, outcome_path)
             except Exception as exc:
                 logger.exception("%s's spec raised on Step %s", step.app, step.id)
-                self._append_unstarted_failure(
-                    db, step, f"session spec raised {type(exc).__name__}: {exc}"
-                )
+                failure = f"session spec raised {type(exc).__name__}: {exc}"
+        if spec is None:
+            self._fail_unstarted(step_id, failure)
+            return None
+        with self._services.transaction(immediate=True) as db:
+            step = db.get_one(StepRow, step_id)
+            if not self._still_startable(db, step):
+                shutil.rmtree(artifacts_dir, ignore_errors=True)
                 return None
+            ctx = self._context(step)
             session_id = append(
                 db, SessionStarted(step_id=step.id, run_id=run_id), ctx
             ).id
@@ -213,7 +223,7 @@ class SessionRunner:
         No Session is recorded: none ran. The Manager retries or raises a Decide
         Note from the `StepFailed` like any other failure.
         """
-        with self._services.transaction() as db:
+        with self._services.transaction(immediate=True) as db:
             step = db.get_one(StepRow, step_id)
             if not self._still_startable(db, step):
                 return
@@ -290,7 +300,7 @@ class SessionRunner:
         result: HarnessResult,
         outcome_path: Path,
     ) -> None:
-        with self._services.transaction() as db:
+        with self._services.transaction(immediate=True) as db:
             self.finish(
                 db, db.get_one(StepRow, step_id), session_id, result, outcome_path
             )

@@ -562,6 +562,8 @@ export interface components {
             target_project_id: number | null;
             /** Task Id */
             task_id: number | null;
+            /** Task Title */
+            task_title: string | null;
             /** Title */
             title: string;
         };

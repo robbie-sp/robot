@@ -121,6 +121,7 @@ class NoteOut(Out):
     target_project_id: int | None
     link: str | None
     project_title: str | None
+    task_title: str | None
 
 
 class SessionOut(Out):

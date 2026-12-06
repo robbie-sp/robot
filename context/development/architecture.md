@@ -44,7 +44,8 @@ flowchart TD
 - Every gate's Policy default is always ask.
 - Which merge gate a pull request passes follows from the paths it touches: `merge_platform_pr` for anything platform architecture §11 makes always-ask, pinned there (Invariant 2); `merge_pr` for the rest. A change to an app has that app's evals run on its branch before it is offered for merge.
 - Requesting changes at a gate sends the same kind of Step again, with the owner's feedback.
-- A changed Project design is followed by a Project plan Step. The owner may ask for either at any time.
+- A changed Project design is followed by a Project plan Step: a breakdown while the Project has no Tasks but its closing one, a revisit of the plan otherwise. The owner may ask for either at any time.
+- The manifest names the gate of a Project Step in `project_gates`, as a Task type names a Task Step's in `gates`; Core derives the gate from it when the Step's result is submitted. `tasks_need_project` has Core refuse a Development Task that has no Project.
 - A Project that starts from a captured design (specification §3) still runs its Project design Step, which checks the design against the repository and the standards and completes what is missing.
 
 ## 3. Manager

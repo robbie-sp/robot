@@ -93,7 +93,7 @@ Each one pull request, in order within a lane. Lane A is Evals and Ratchet, B is
 
 **Lane C: Learnings.** Needs Lanes A and B.
 
-13. **Learnings app skeleton.** Manifest, State, Policy granting its Facts from every app, and a Trigger on outcome, failure and decline Facts. It records what it sees and proposes nothing. Needs Tasks 4 and 9, and **[Core]** Triggers as data (Core Task 8), or a code Trigger meanwhile.
+13. **Learnings app skeleton.** Manifest, State, Policy granting its Facts from every app, and a Trigger on outcome, failure and decline Facts. It records what it sees and proposes nothing. Needs Tasks 4 and 9, and **[Core]** Triggers as data (built), or a code Trigger meanwhile.
 14. **Eval-case proposals.** From a declined or corrected outcome, or a failure, the Learnings Manager proposes a new case as a pull request to the owning app, reviewed as a change to that app. Needs Tasks 1, 7 and 13.
 15. **Knowledge proposals.** From a correction or capture, it proposes a Knowledge change as a staged Deliverable in the Inbox, with provenance. Needs Tasks 9, 11 and 13.
 16. **Repeated-issue detection and Skill proposals.** Groups failures across Sessions and proposes a Skill change as a pull request, with the case that would have caught it. Needs Tasks 14 and 15.

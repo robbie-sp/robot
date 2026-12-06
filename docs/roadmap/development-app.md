@@ -6,15 +6,14 @@ The owner states a goal and Development carries it through every layer of the ta
 
 Today (platform architecture §24, checked against `apps/development/`):
 
-- The manifest lists `project_steps: [plan]`, and `build` has Steps `plan, execute, validate` with one gate, on the plan.
-- Working documents are kept by Development as versions in its State (the text, state and Step in one row), and shown on the Project and Task pages. The design and plan Steps write their document to their Session's output, and execute states departures in the pull request, so no pull request carries a design. The Task design Step is built; the Project design Step, and the diffs and rendering between versions, are not built.
+- The manifest lists `project_steps: [design, plan]`, and `build` has Steps `design, plan, execute, validate`, each of the first two with a gate.
+- Working documents are kept by Development as versions in its State (the text, state and Step in one row), and shown on the Project and Task pages. The design and plan Steps write their document to their Session's output, and execute states departures in the pull request, so no pull request carries a design. The Task design and Project design Steps are built; the diffs and rendering between versions are not.
 - The Manager is fixed code in `development/manager/` and decides the sequence.
 - Outcomes carry no flags, and check results are not read.
 - Tasks do not stack.
 - Notes render plain markdown.
 - Sessions load no Skills.
 - `apps/` merges go through `merge_pr`.
-- Tasks may exist without a Project.
 
 ## Scope
 
@@ -73,13 +72,13 @@ Each one pull request, in order. **[Core]** marks work that needs Core changes f
 
    Naming, indexing and how the owner's sessions reach Core are decided here (architecture §9). It needs nothing from Tasks 1 and 2, so it can go first. Until it lands, every Project adds design files to its repository and then removes them. It precedes the new Steps, which write their documents this way.
 4. **Task design Step and gate.** Add the Step and `accept_task_design` to the `build` Task type, ahead of Task plan, with the Step Skill `task-design`. Feedback at the gate repeats the Step. The manifest declares the order and Core sequences it. Built.
-5. **Project design Step and gate.** Add `accept_project_design` with the Skill `project-design`. A Project starting from a captured design still runs it (architecture §2). A changed design triggers a Project plan Step. Tasks may no longer exist without a Project in Development.
+5. **Project design Step and gate.** Add `accept_project_design` with the Skill `project-design`. A Project starting from a captured design still runs it (architecture §2). A changed design triggers a Project plan Step. Tasks may no longer exist without a Project in Development. Built: Core gained two generic manifest keys, `project_gates` (the gate that accepts a Project Step) and `tasks_need_project` (Core refuses a Task with no Project from that app), and Development sets both.
 6. **[Core] Manifest-driven Step sequencing.** Core runs the manifest's declared Steps and gates; the Manager only judges what the outcomes lead to. Needs the Core brief's engine work (§24 "Manifest Steps are checked, not driving"). Development's side is the manifest and removing the sequencing code from its Manager.
 7. **Project validate Step and `accept_project`.** The Manager recognises when the last build Task is done and no flag is open, and starts Project validate (the `validate` Skill in whole-Project mode). It checks the implementation against the Project design and the long-lived documents against the implementation. A failure becomes a new Task through a Project plan Step. Acceptance ends the Project. A Project with an unanswered flag is not validated.
 8. **Notes with rendered documents.** A Review Note carries the document with diagrams, images and mockups rendered; a merge Note carries the description, screenshots, validate report, a link to the accepted Task design and the diff link (architecture §7). The merge Note's review sections come from [Agentic review](../projects/agentic-review/design.md). This defines the Note body content so the Client UI can draw it; the drawing belongs to its brief. Screenshot storage is decided here, with the Standards Playwright convention (its Task 12).
 9. **Stacked Tasks.** The next build Task starts on a branch built on the previous one. When the base merges, the Task above is rebased; a conflict goes to execute. When a Task beneath is abandoned, the Manager decides for each Task above: rebase, re-plan or abandon. Uses the pull-request management Skill from Standards (its Task 8).
 10. **Agent Manager.** Replace fixed-code judgement with a Manager Session started by Triggers on Facts: Step ended, verdict, flag, gate answered, pull-request item arrived, Project quiet. Its instructions live in `apps/development/`. Note raising for a held Request stays fixed code. It uses the Core Session profile and comes after Tasks 1–9 so that it learns the full set of outcomes. The old code stays as a fallback until the owner accepts a first Project run, then is deleted. Needs Triggers as data from the Core brief **[Core]**, or declares them in the manifest as today.
-11. **[Core] Sessions load Development's Skills; prompts go thin.** This is the one place the thin prompts are built (Standards Task 11 moved here). Core completion Task 1 builds the Session profile (Skills plus the repository's `AGENTS.md`, nothing else from the machine). This Task names the Skills each Step loads and cuts each prompt to unattended rules, Step context, the outcome contract and the Step Skill's name. This closes the Skills item of §24. It waits for Core Task 1, which is small and early. [Agentic review](../projects/agentic-review/design.md) does this for validate and execute; this Task covers the planning Steps.
+11. **[Core] Sessions load Development's Skills; prompts go thin.** This is the one place the thin prompts are built (Standards Task 11 moved here). The Session profile (built in Core completion) is the Session profile (Skills plus the repository's `AGENTS.md`, nothing else from the machine). This Task names the Skills each Step loads and cuts each prompt to unattended rules, Step context, the outcome contract and the Step Skill's name. This closes the Skills item of §24. It builds on the Session profile. [Agentic review](../projects/agentic-review/design.md) does this for validate and execute; this Task covers the planning Steps.
 12. **[Core] `apps/` merge pin.** Decide whether an app's manifest Policy, capabilities and Manager changes are pinned always-ask, as architecture §19 (Invariant 2) and §11 require, and implement it. Core derives the gate from the changed files, so the change is small. The decision is the owner's; see the risks and the [roadmap overview](README.md#decisions-for-the-owner).
 13. **Branch per Project (decision, then build).** An owner decision first, recorded in the design (architecture §10). If accepted: Task pull requests merge into a Project branch under a gate that can ratchet, and one Project pull request reaches the base at the pinned gate. Execute and stacked Tasks then target the Project branch. It changes where everything merges, so it follows the others, apart from Task 14, which has no dependencies and can go first. If declined, the Task is removed and Invariant 2's reach (platform architecture §23) is left to Core.
 14. **Shared domain-request vocabulary.** Create `apps/shared/` with the vocabulary file for domain requests (specification: apps' offered requests), seeded with the entries the domains need first (*a dated commitment exists*, *a week of sessions is proposed*), and the rule for adding one. No dependencies, so it goes early; Platform app Task 2 and Migration Task 1 build on it. It is numbered 14 so earlier numbers hold.
@@ -95,7 +94,7 @@ Each one pull request, in order. **[Core]** marks work that needs Core changes f
 | Notes render plain markdown | 8 |
 | Tasks do not stack | 9 |
 | Manager is fixed code | 10 |
-| Sessions load no Skills | 11 (with Standards 4 and Core 1) |
+| Sessions load no Skills | 11 (with Standards 4 and the Session profile) |
 | Manifest Steps are checked, not driving | 6 |
 | `apps/` merges go through `merge_pr` | 12 |
 | Tasks may exist without a Project | 5 |

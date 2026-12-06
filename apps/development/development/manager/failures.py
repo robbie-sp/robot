@@ -13,6 +13,7 @@ from core.work import (
 from core.work.sessions.app import BaseOutcome
 from development.manager import projects, schedule
 from development.manager.notes import (
+    ACCEPTED,
     beyond_flag_note,
     failure_note,
     steer_flag_note,
@@ -59,14 +60,9 @@ def raise_flags(
     The owner's guidance reaches the Task's later Steps as owner
     direction (`tasks.owner_steer`).
     """
-    flags = StepFlags.model_validate(result).flags
-    if not flags:
-        return
-    project = db.get_one(ProjectRow, step.project_id)
-    task = _task_of(db, step)
-    for flag in flags:
+    for flag in StepFlags.model_validate(result).flags:
         make = steer_flag_note if flag.steer else beyond_flag_note
-        manager.note(db, make(project, task, step.id, flag))
+        manager.note(db, make(step, flag))
 
 
 def step_failed(
@@ -117,6 +113,11 @@ def _answer_text(answered: NoteAnswered) -> str:
     return answered.text
 
 
+def _flag_answer_text(answered: NoteAnswered) -> str:
+    """Return what the owner said to a flag: that they accept it, or their reply."""
+    return ACCEPTED if answered.response == "accept" else _answer_text(answered)
+
+
 def _answer_question(
     manager: Manager, db: Session, note: NoteRow, answered: NoteAnswered
 ) -> None:
@@ -140,8 +141,8 @@ def note_answered(
     reaction from the Manager. Answers to Review Notes decide their held
     Request, and are handled from the Request's own decision Facts. An answer
     to a Steer Note raised from a flag reaches the Task's later Steps as owner
-    direction, so it needs no reaction either. A response to any other flag
-    starts a Project plan Step.
+    direction, so it needs no reaction either. Accepting or replying to any
+    other flag starts a Project plan Step; dismissing it needs no reaction.
     """
     note = db.get_one(NoteRow, answered.note_id)
     if note.request_id is not None:
@@ -157,15 +158,15 @@ def note_answered(
             _rerun_from_note(manager, db, note, {})
         case "guidance":
             _rerun_from_note(manager, db, note, {"guidance": _answer_text(answered)})
-        case "respond":
-            projects.flag_response(manager, db, note, _answer_text(answered))
+        case "accept" | "respond":
+            projects.flag_response(manager, db, note, _flag_answer_text(answered))
         case "abandon_task":
             task = db.get_one(TaskRow, note.task_id)
             manager.abandon_task(db, task.id, "Owner abandoned the Task after failures")
         case "abandon_project":
             project = db.get_one(ProjectRow, note.project_id)
             manager.abandon_project(db, project.id, "Owner abandoned the Project")
-        case "acknowledge" | "later" | "restart_now" | "restart_when_idle":
+        case "acknowledge" | "dismiss" | "later" | "restart_now" | "restart_when_idle":
             return
         case response:
             msg = f"unknown response {response!r} to Note {note.id}"

@@ -1,5 +1,6 @@
 """The Notes the Manager raises, one builder per row of design § Notes."""
 
+import re
 from typing import TYPE_CHECKING
 
 from core.client.requests import CoreRestartRequested
@@ -12,6 +13,7 @@ if TYPE_CHECKING:
         ProjectPlanChangeRequested,
         ProjectRow,
         StepAcceptRequested,
+        StepRow,
         TaskRow,
     )
     from development.models import DevTaskRow
@@ -46,7 +48,11 @@ RESTART_WHEN_IDLE = NoteResponse(
 )
 LATER = NoteResponse(id="later", label="Later")
 ACKNOWLEDGE = NoteResponse(id="acknowledge", label="Acknowledge")
-RESPOND = NoteResponse(id="respond", label="Respond", takes_text=True)
+RESPOND = NoteResponse(id="respond", label="Reply", takes_text=True)
+ACCEPT = NoteResponse(id="accept", label="Accept suggestion")
+DISMISS = NoteResponse(id="dismiss", label="Dismiss")
+# The owner text a flag's plan Step reads when the owner accepts the flag.
+ACCEPTED = "Accepted: act on the flag's suggestion."
 
 
 def _provenance(**ids: int | str | None) -> dict[str, str]:
@@ -73,6 +79,32 @@ def project_plan_note(
             REQUEST_CHANGES,
             ABANDON_PROJECT if request.breakdown else DECLINE,
         ],
+        provenance=_provenance(
+            project_id=project.id, step_id=request.step_id, request_id=request_id
+        ),
+        project_id=project.id,
+        request_id=request_id,
+    )
+
+
+def project_design_note(
+    project: ProjectRow,
+    request_id: int,
+    request: StepAcceptRequested,
+    design_md: str,
+) -> NoteRaiseRequested:
+    """Review a Project design awaiting approval: the staged document's text.
+
+    The Project page lists the document's versions.
+    """
+    return NoteRaiseRequested(
+        kind="review",
+        title=f"Project design: {project.title}",
+        body_md=(
+            f"{request.summary}\n\n{design_md}\n\n"
+            f"**Links**\n\n- Project page: #/projects/{project.id}"
+        ),
+        responses=[APPROVE, REQUEST_CHANGES, ABANDON_PROJECT],
         provenance=_provenance(
             project_id=project.id, step_id=request.step_id, request_id=request_id
         ),
@@ -179,65 +211,84 @@ def steer_note(
     )
 
 
-def _flag_body(flag: Flag) -> str:
+FLAG_HEADLINE_MAX = 80
+
+
+def _flag_headline(flag: Flag) -> str:
+    """Return the first sentence of what the flag found, cut at a word if long.
+
+    It titles the Note, so the title says what was found. A Project or Task
+    title would go stale when the plan renames it, and the client shows the
+    current one beside the Note.
+    """
+    sentence = re.split(r"(?<=[.!?])\s", flag.what.strip(), maxsplit=1)[0]
+    if len(sentence) <= FLAG_HEADLINE_MAX:
+        return sentence
+    cut = sentence[: FLAG_HEADLINE_MAX + 1].rsplit(" ", 1)[0]
+    return f"{cut[:FLAG_HEADLINE_MAX].rstrip()}…"
+
+
+def _flag_body(step: StepRow, flag: Flag) -> str:
+    owner = "Project" if step.task_id is None else "Task"
     return (
+        f"Raised by the {owner}'s {step.kind} Step.\n\n"
         f"{flag.what}\n\n**Why it matters**\n\n{flag.why}\n\n"
         f"**Suggestion**\n\n{flag.suggestion}\n\n"
     )
 
 
-def beyond_flag_note(
-    project: ProjectRow, task: TaskRow | None, step_id: int, flag: Flag
-) -> NoteRaiseRequested:
+def beyond_flag_note(step: StepRow, flag: Flag) -> NoteRaiseRequested:
     """Tell the owner of a finding beyond a Step's scope; it asks for no steer.
 
-    The Note stays open until answered, which is what an open flag is. A
-    response starts a Project plan Step (`projects.flag_response`).
+    The Note stays open until answered, which is what an open flag is.
+    Accepting or replying starts a Project plan Step
+    (`projects.flag_response`); dismissing changes nothing.
     """
-    subject = project.title if task is None else task.title
     return NoteRaiseRequested(
         kind="info",
-        title=f"Flag: {subject}",
-        body_md=_flag_body(flag).rstrip("\n"),
-        responses=[RESPOND, ACKNOWLEDGE],
+        title=f"Flag: {_flag_headline(flag)}",
+        body_md=(
+            _flag_body(step, flag)
+            + f"**{ACCEPT.label}** asks a Project plan Step to act on the "
+            f"suggestion. **{RESPOND.label}** sends it your own answer instead. "
+            f"**{DISMISS.label}** closes the flag and changes nothing."
+        ),
+        responses=[ACCEPT, RESPOND, DISMISS],
         priority="low",
         provenance=_provenance(
-            project_id=project.id,
-            task_id=None if task is None else task.id,
-            step_id=step_id,
+            project_id=step.project_id,
+            task_id=step.task_id,
+            step_id=step.id,
             flag="beyond",
         ),
-        project_id=project.id,
-        task_id=None if task is None else task.id,
+        project_id=step.project_id,
+        task_id=step.task_id,
     )
 
 
-def steer_flag_note(
-    project: ProjectRow, task: TaskRow | None, step_id: int, flag: Flag
-) -> NoteRaiseRequested:
+def steer_flag_note(step: StepRow, flag: Flag) -> NoteRaiseRequested:
     """Tell the owner what a review Step wants steered, without stopping it.
 
     A blocking question is `steer_note`: the Step ends `needs_input` and waits.
     This one is raised as the Step ends, the Task carries on, and the owner's
     guidance reaches its later Steps as owner direction.
     """
-    subject = project.title if task is None else task.title
     return NoteRaiseRequested(
         kind="steer",
-        title=f"Steer: {subject}",
+        title=f"Steer: {_flag_headline(flag)}",
         body_md=(
-            _flag_body(flag)
+            _flag_body(step, flag)
             + "The Task carries on either way; your reply reaches its next Step."
         ),
         responses=[GUIDANCE, ACKNOWLEDGE],
         provenance=_provenance(
-            project_id=project.id,
-            task_id=None if task is None else task.id,
-            step_id=step_id,
+            project_id=step.project_id,
+            task_id=step.task_id,
+            step_id=step.id,
             steer="flag",
         ),
-        project_id=project.id,
-        task_id=None if task is None else task.id,
+        project_id=step.project_id,
+        task_id=step.task_id,
     )
 
 

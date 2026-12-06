@@ -21,6 +21,7 @@ function note(id: number, kind: NoteOut["kind"], overrides: Partial<NoteOut> = {
     target_project_id: null,
     link: null,
     project_title: null,
+    task_title: null,
     ...overrides,
   };
 }

@@ -1,4 +1,4 @@
-"""Reactions at the Project level: owner Notes, Project plan Steps, abandonment."""
+"""Reactions at the Project level: owner Notes, Project Steps, abandonment."""
 
 from typing import TYPE_CHECKING
 
@@ -13,8 +13,11 @@ from core.work import (
     ProjectCreateRequested,
     ProjectPlanChangeRequested,
     ProjectRow,
+    StepAccepted,
+    StepAcceptRequested,
     StepRow,
     TaskCreateRequested,
+    TaskRow,
 )
 from development import documents
 from development.manager.notes import empty_breakdown_note, info_note
@@ -25,7 +28,7 @@ from development.models import (
     OwnerNoteSubject,
     project_id_of,
 )
-from development.outcomes import ProjectPlanOutcome
+from development.outcomes import DocumentOutcome, ProjectPlanOutcome
 from development.slug import slugify
 from development.steps import FlagRef, StepInput
 
@@ -59,7 +62,8 @@ def _create_project(  # noqa: PLR0913
 ) -> int:
     """Create a Project from an owner Note's text, with its closing review Task.
 
-    With `is_design` the text is also stored as the Project's design, accepted.
+    With `is_design` the text is also stored as the Project's design, staged: the
+    Project's design Step checks and completes it, and the owner accepts it.
     Return the Project's id.
     """
     title = text.strip().splitlines()[0][:TITLE_MAX].strip()
@@ -102,6 +106,7 @@ def _create_project(  # noqa: PLR0913
             kind=documents.PROJECT_DESIGN,
             text=text,
             source="owner_note",
+            state="staged",
         )
     return project_id
 
@@ -160,8 +165,10 @@ def forwarded_note(
 ) -> None:
     """Create a Project for the repo the forwarded owner Note's `subject` names.
 
-    The Note's text is the Project's goal; the new Project's plan Step breaks it
-    down. The Note is cleared with a link to the Project.
+    The Note's text is the Project's goal; the new Project's design Step designs
+    it, from the Note's own design if it holds one, and the plan Step that follows
+    the accepted design breaks it down. The Note is cleared with a link to the
+    Project.
     """
     raised = NoteRaised.model_validate(
         db.scalars(
@@ -179,9 +186,65 @@ def forwarded_note(
         raised.body_md,
         is_design=subject.document == documents.PROJECT_DESIGN,
     )
-    inp = StepInput(owner_text=raised.body_md, breakdown=True)
-    manager.start_step(db, "plan", project_id, None, inp)
+    start_project_design(manager, db, project_id, StepInput(owner_text=raised.body_md))
     _clear_note(manager, db, raised.note_id, project_id, "Project created")
+
+
+def start_project_design(
+    manager: Manager, db: Session, project_id: int, inp: StepInput
+) -> None:
+    """Start a Project design Step; the Agent Manager calls it to ask for one."""
+    manager.start_step(db, "design", project_id, None, inp)
+
+
+def project_design_done(
+    manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
+) -> None:
+    """Submit a done Project design Step's document at `accept_project_design`."""
+    outcome = DocumentOutcome.model_validate(result)
+    manager.submit(
+        db,
+        StepAcceptRequested(step_id=step.id, summary=outcome.summary),
+        project_id=step.project_id,
+        step_id=step.id,
+    )
+
+
+def design_accepted(
+    manager: Manager, db: Session, _fact: FactRow, accepted: StepAccepted
+) -> None:
+    """Start the Project plan Step that follows an accepted Project design.
+
+    It is a breakdown while the Project has no Task but its closing one, else a
+    revisit of the plan against the changed design, which tells the owner so
+    if nothing changes. Any other Step's acceptance starts nothing.
+    """
+    step = db.get_one(StepRow, accepted.step_id)
+    if step.task_id is not None or step.kind != "design":
+        return
+    project_id = project_id_of(step)
+    has_tasks = db.scalars(
+        select(TaskRow.id)
+        .where(TaskRow.project_id == project_id, TaskRow.closing.is_(False))
+        .limit(1)
+    ).first()
+    if has_tasks is None:
+        inp = StepInput(
+            owner_text=db.get_one(ProjectRow, project_id).goal, breakdown=True
+        )
+    else:
+        design = documents.latest(
+            db, project_id, None, documents.PROJECT_DESIGN, "accepted"
+        )
+        version = "" if design is None else f" (version {design.version})"
+        inp = StepInput(
+            owner_text=(
+                f"The Project design{version} was accepted. Check the plan "
+                "against it and change it only where it no longer follows."
+            ),
+            owner_asked=True,
+        )
+    manager.start_step(db, "plan", project_id, None, inp)
 
 
 def start_project_plan(manager: Manager, db: Session, project_id: int) -> None:

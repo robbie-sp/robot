@@ -32,9 +32,13 @@ def test_development_manifest_valid():
     assert m.name == "development"
     assert m.runtime == "development.app:Development"
     assert m.front_door is False
-    assert m.project_steps == ["plan"]
+    assert m.project_steps == ["design", "plan"]
+    assert m.project_gates == {"design": "accept_project_design"}
+    assert m.tasks_need_project is True
+    assert m.policy_defaults["accept_project_design"] == "always_ask"
     assert m.gates == [
         "change_project_plan",
+        "accept_project_design",
         "accept_task_design",
         "accept_task_plan",
         "merge_pr",
@@ -94,7 +98,7 @@ def test_install_inserts_app_and_seeds_policy(engine):
         app = db.get_one(AppRow, "development")
         assert app.lifecycle == "live"
         assert app.manifest_hash
-        assert len(db.scalars(select(AutonomyRow)).all()) == 5
+        assert len(db.scalars(select(AutonomyRow)).all()) == 6
 
 
 def test_install_seeds_once(engine):
@@ -174,6 +178,26 @@ def with_build(**fields) -> dict:
 def test_manifest_rejects_inconsistent_steps_and_gates(fields, message):
     with pytest.raises(ValidationError, match=message):
         Manifest.model_validate(with_build(**fields))
+
+
+def test_project_gates_and_tasks_need_project_default_off():
+    data = manifest_data()
+    del data["project_gates"], data["tasks_need_project"]
+    m = Manifest.model_validate(data)
+    assert (m.project_gates, m.tasks_need_project) == ({}, False)
+
+
+@pytest.mark.parametrize(
+    ("project_gates", "message"),
+    [
+        ({"review": "accept_project_design"}, "kinds not in project_steps"),
+        ({"design": "nope"}, "gates not in gates"),
+    ],
+)
+def test_manifest_rejects_inconsistent_project_gates(project_gates, message):
+    data = manifest_data() | {"project_gates": project_gates}
+    with pytest.raises(ValidationError, match=message):
+        Manifest.model_validate(data)
 
 
 def test_every_installed_manifest_has_consistent_steps_and_gates():

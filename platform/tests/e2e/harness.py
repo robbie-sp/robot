@@ -403,6 +403,11 @@ def validate(
                 finding(problem, number=i) | {"lens": "quality"}
                 for i, problem in enumerate(deferred or [], start=1)
             ],
+            "check": {
+                "command": "platform/check",
+                "exit_code": 0,
+                "summary": "9 passed",
+            },
             "report": {
                 "ran": ["check: exit 0"],
                 "read": ["the diff"],

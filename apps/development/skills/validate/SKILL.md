@@ -11,7 +11,7 @@ This is a Step Skill: it gives the order of work for one kind of Step and is loa
 - **A Project's closing Task** (type `project_review`) has no plan document; review it by the closing-Task checks `giving-review` names.
 - **The summary goes into the Note** the owner answers at the merge gate, so an owner-versus-plan conflict stated there reaches them.
 - **Read-only.** Never commit, push or comment, and change no file.
-- **Report** as the outcome contract in your context says: the verdict, and the findings (each a concrete must-fix item; none for a pass). The summary states any owner-versus-plan conflict.
+- **Report** as the outcome contract in your context says: the verdict, the findings (each a concrete must-fix item; none for a pass), and `check`, the last full run of the check (`giving-review` step 2) with its exit code and summary line. A pass on a check that did not exit 0 is refused. The summary states any owner-versus-plan conflict.
 
 ## Project validate
 

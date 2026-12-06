@@ -63,6 +63,20 @@ class ReviewReport(BaseModel):
     risk: Said
 
 
+class FullCheck(BaseModel):
+    """The repository's whole check, as a review last ran it.
+
+    `summary` is the line that reports the result, such as pytest's
+    `1099 passed`.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    command: Said
+    exit_code: int
+    summary: Said
+
+
 class Flag(BaseModel):
     """A finding beyond the Step's scope, as `judgement` writes one.
 
@@ -229,7 +243,8 @@ class ValidateOutcome(DevOutcome):
 
     `findings` must be fixed before merge; `deferred` waits for the Project
     review; `dropped` records what was refuted, so a later round does not
-    raise it again.
+    raise it again. `check` is the full check the verdict rests on: a pass
+    needs it to exit 0, whatever the review thinks of a failure.
     """
 
     verdict: Literal["pass", "fail"] | None = None
@@ -237,10 +252,21 @@ class ValidateOutcome(DevOutcome):
     deferred: list[Finding] = Field(default_factory=list)
     dropped: list[Dropped] = Field(default_factory=list)
     report: ReviewReport | None = None
+    check: FullCheck | None = None
 
     @model_validator(mode="after")
     def _done_fields(self) -> Self:
-        _require(self, verdict=self.verdict, report=self.report)
+        _require(self, verdict=self.verdict, report=self.report, check=self.check)
+        if (
+            self.verdict == "pass"
+            and self.check is not None
+            and self.check.exit_code != 0
+        ):
+            msg = (
+                f"a pass requires the full check to exit 0; {self.check.command} "
+                f"exited with exit code {self.check.exit_code}"
+            )
+            raise ValueError(msg)
         return self
 
 

@@ -1,4 +1,4 @@
-from manager_support import REPO, execute_done, finding, report
+from manager_support import FULL_CHECK, REPO, execute_done, finding, report
 
 from core.inbox import NoteRequest
 from core.tools.github import PrMergeRequested
@@ -236,6 +236,7 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     dev.finish_step(
         step_id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Passed, with a doubt",
             verdict="pass",
@@ -281,6 +282,7 @@ def test_an_answered_steer_reaches_the_tasks_next_step(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Failed, with a doubt",
             verdict="fail",
@@ -312,6 +314,7 @@ def _flag_on_validate(dev, task_id):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Passed, with a finding beyond scope",
             verdict="pass",
@@ -383,6 +386,7 @@ def test_acknowledging_a_steer_carries_nothing_forward(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Passed, with a doubt",
             verdict="pass",
@@ -412,6 +416,7 @@ def test_the_steer_window_closes_on_the_step_that_judged_it(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Failed, with a doubt",
             verdict="fail",

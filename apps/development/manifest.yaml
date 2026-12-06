@@ -6,8 +6,10 @@ runtime: development.app:Development       # its Manager is fixed code in v1
 project_steps: [plan]
 task_types:
   build:
-    steps: [plan, execute, validate]
-    gates: {plan: accept_task_plan}         # a Task plan Step is accepted here
+    steps: [design, plan, execute, validate]
+    gates:                                  # each Step of the design and plan is accepted here
+      design: accept_task_design
+      plan: accept_task_plan
     deliverable: a pull request, applied by merge
     verification_cost: high
     on_failure: retry_once_then_block
@@ -18,9 +20,10 @@ task_types:
       review proposes, applied by merge
     verification_cost: high
     on_failure: retry_once_then_block
-gates: [change_project_plan, accept_task_plan, merge_pr, merge_platform_pr]
+gates: [change_project_plan, accept_task_design, accept_task_plan, merge_pr, merge_platform_pr]
 policy_defaults:
   change_project_plan: always_ask
+  accept_task_design:  always_ask
   accept_task_plan:    always_ask
   merge_pr:            always_ask
   merge_platform_pr:   always_ask      # pinned by policy regardless (Invariant 2)

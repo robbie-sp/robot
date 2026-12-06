@@ -421,9 +421,16 @@ class Dev:
         return project_id
 
     def task_at_task_plan_gate(self, *titles):
-        """The first Task of a new Project, held at `accept_task_plan`."""
+        """The first Task of a new Project, held at `accept_task_plan`.
+
+        Its design is accepted already.
+        """
         project_id = self.project_with_tasks(*(titles or ("One",)))
         task = self.build_tasks(project_id)[0]
+        self.finish_step(self.latest_step(task.id).id, task_plan_done())
+        self.drive()
+        self.answer(self.open_note(kind="review", task_id=task.id).id, "approve")
+        self.drive()
         self.finish_step(self.latest_step(task.id).id, task_plan_done())
         self.drive()
         return task.id

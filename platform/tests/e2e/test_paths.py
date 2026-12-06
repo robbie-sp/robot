@@ -28,6 +28,7 @@ def one_task_scenario(**kinds):
     """A Project of one build Task; `kinds` replaces a kind's entries."""
     return {
         "project-plan": [breakdown("Task one"), no_change(), no_change()],
+        "design": [task_plan("## Task one\n\nGoal.\n")],
         "plan": [task_plan("## Task one\n\nAdd src/one.py.\n")],
         "execute": [execute("src/one.py", "ONE = 1\n", open_pr=True), CLEANUP_EXECUTE],
         "validate": [validate("pass"), validate("pass")],
@@ -47,6 +48,9 @@ async def reach_pr_note(cut):
     """Start the Project, approve Task one's plan, return its PR Review Note."""
     await start_project(cut)
     await cut.answer(
+        (await cut.open_note(title_contains="Task design: Task one")).id, "approve"
+    )
+    await cut.answer(
         (await cut.open_note(title_contains="Task plan: Task one")).id, "approve"
     )
     return await cut.open_note(title_contains="ready: Task one")
@@ -63,7 +67,9 @@ def sessions_of(db, step):
 
 
 async def test_failure_retry_then_decide(start_core):
-    scenario = one_task_scenario(plan=[crash(), bad_json(), task_plan("## Task one\n")])
+    scenario = one_task_scenario(
+        design=[crash(), bad_json(), task_plan("## Task one\n")]
+    )
     async with start_core(scenario) as cut:
         await start_project(cut)
         decide = await cut.open_note(
@@ -76,13 +82,13 @@ async def test_failure_retry_then_decide(start_core):
             "failed",
         ]
         await cut.answer(decide.id, "retry")
-        await cut.open_note(title_contains="Task plan: Task one")
+        await cut.open_note(title_contains="Task design: Task one")
         await cut.wait_for(lambda db: task(db, "Task one").consecutive_failures == 0)
 
 
 async def test_needs_input_steer_answer(start_core):
     scenario = one_task_scenario(
-        plan=[needs_input("Which database?"), task_plan("## Task one\n")]
+        design=[needs_input("Which database?"), task_plan("## Task one\n")]
     )
     async with start_core(scenario) as cut:
         await start_project(cut)
@@ -90,9 +96,9 @@ async def test_needs_input_steer_answer(start_core):
         assert steer.body_md.endswith("Which database?")
         await cut.wait_for(lambda db: task(db, "Task one").state == "blocked")
         await cut.answer(steer.id, "answer", "SQLite")
-        await cut.open_note(title_contains="Task plan: Task one")
+        await cut.open_note(title_contains="Task design: Task one")
         plans = await cut.read(task_steps, "Task one")
-        assert [s.kind for s in plans] == ["plan", "plan"]
+        assert [s.kind for s in plans] == ["design", "design"]
         assert plans[1].input["qa"] == [
             {"question": "Which database?", "answer": "SQLite"}
         ]
@@ -114,13 +120,14 @@ async def test_merge_failure_reruns_execute(start_core):
         again = await cut.open_note(title_contains="ready: Task one")
         steps = await cut.read(task_steps, "Task one")
         assert [s.kind for s in steps] == [
+            "design",
             "plan",
             "execute",
             "validate",
             "execute",
             "validate",
         ]
-        assert "merge conflict in src/one.py" in steps[3].input["merge_error"]
+        assert "merge conflict in src/one.py" in steps[4].input["merge_error"]
         await cut.answer(again.id, "approve")
         await cut.wait_for(lambda db: task(db, "Task one").state == "done")
 
@@ -143,12 +150,12 @@ def hanging_in_plan(runtime_dir):
 
 
 async def test_restart_recovery(start_core):
-    scenario = one_task_scenario(plan=[hang(), task_plan("## Task one\n")])
+    scenario = one_task_scenario(design=[hang(), task_plan("## Task one\n")])
     async with start_core(scenario) as cut:
         await start_project(cut)
         await cut.wait_for(hanging_in_plan(cut.config.runtime_dir))
     async with start_core() as cut:
-        await cut.open_note(title_contains="Task plan: Task one")
+        await cut.open_note(title_contains="Task design: Task one")
         plans = await cut.read(task_steps, "Task one")
         assert [s.state for s in plans] == ["interrupted", "held"]
         assert [s.state for s in await cut.read(sessions_of, plans[0])] == [

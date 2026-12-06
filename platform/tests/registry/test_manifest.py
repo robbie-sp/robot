@@ -35,12 +35,17 @@ def test_development_manifest_valid():
     assert m.project_steps == ["plan"]
     assert m.gates == [
         "change_project_plan",
+        "accept_task_design",
         "accept_task_plan",
         "merge_pr",
         "merge_platform_pr",
     ]
-    assert m.task_types["build"].steps == ["plan", "execute", "validate"]
-    assert m.task_types["build"].gates == {"plan": "accept_task_plan"}
+    assert m.task_types["build"].steps == ["design", "plan", "execute", "validate"]
+    assert m.task_types["build"].gates == {
+        "design": "accept_task_design",
+        "plan": "accept_task_plan",
+    }
+    assert m.policy_defaults["accept_task_design"] == "always_ask"
     assert m.task_types["project_review"].gates == {}
     assert m.task_types["project_review"].steps == ["review", "execute", "validate"]
     assert m.task_types["project_review"].verification_cost == "high"
@@ -89,7 +94,7 @@ def test_install_inserts_app_and_seeds_policy(engine):
         app = db.get_one(AppRow, "development")
         assert app.lifecycle == "live"
         assert app.manifest_hash
-        assert len(db.scalars(select(AutonomyRow)).all()) == 4
+        assert len(db.scalars(select(AutonomyRow)).all()) == 5
 
 
 def test_install_seeds_once(engine):

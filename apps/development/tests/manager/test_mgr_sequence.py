@@ -66,9 +66,16 @@ EXPECTED = [
 
 
 def test_task_flow_fact_sequence(dev):
-    """plan, gate, approve, execute, failed validate, execute, passed validate."""
+    """Plan, gate, approve, execute, failed validate, execute, passed validate.
+
+    The design Step and its gate come first, before the Facts it measures.
+    """
     project_id = dev.project_with_tasks("One")
     task = dev.build_tasks(project_id)[0]
+    dev.finish_step(dev.latest_step(task.id).id, task_plan_done())
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", task_id=task.id).id, "approve")
+    dev.drive()
     dev.write_document(dev.latest_step(task.id).id)
     start = dev.last_fact_id()
     dev.finish_step(dev.latest_step(task.id).id, task_plan_done())
@@ -94,6 +101,7 @@ def test_task_flow_fact_sequence(dev):
             )
         )
     assert [s.kind for s in dev.steps(task_id=task.id)] == [
+        "design",
         "plan",
         "execute",
         "validate",

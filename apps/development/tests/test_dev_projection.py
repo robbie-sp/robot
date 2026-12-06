@@ -153,7 +153,7 @@ def test_step_accepted_resets_validate_failures(dev):
     task_id, _ = dev.task_validating()
     dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["bad"]))
     assert dev.get(DevTaskRow, task_id).validate_failures == 1
-    plan_step = dev.steps(task_id=task_id)[0]
+    plan_step = dev.steps(task_id=task_id)[1]
     assert plan_step.kind == "plan"
 
     with dev.tx() as db:

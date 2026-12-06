@@ -264,7 +264,7 @@ class ReviewOutcome(DevOutcome):
 
 def outcome_model(step: StepRow, task_type: str | None) -> type[DevOutcome]:
     """Return the outcome model for `step`; `task_type` is None for a Project Step."""
-    if step.kind == "plan":
+    if step.kind in {"design", "plan"}:
         return ProjectPlanOutcome if task_type is None else TaskPlanOutcome
     if step.kind == "execute":
         return ExecuteOutcome

@@ -95,7 +95,7 @@ def test_next_task_waits_for_project_plan_answer(dev):
     dev.drive()
 
     (one,) = dev.build_tasks(project_id)
-    assert dev.latest_step(one.id).kind == "plan"
+    assert dev.latest_step(one.id).kind == "design"
 
 
 def test_next_task_waits_for_project_plan_decide(dev):

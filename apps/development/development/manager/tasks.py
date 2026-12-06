@@ -148,7 +148,7 @@ def judge(
     task = db.get_one(TaskRow, step.task_id)
     if step.kind == "validate":
         return _validate_done(manager, db, step, task, result)
-    if step.kind == "plan":
+    if step.kind in {"design", "plan"}:
         return _task_plan_done()
     if step.kind == "review":
         return _review_done(result)

@@ -31,7 +31,7 @@ from development.manager.notes import github_failure_note, info_note, restart_no
 from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import Finding  # noqa: TC001 (a runtime signature)
 from development.pr_items import APP, read_pr
-from development.steps import CommentRef, StepInput
+from development.steps import CheckRef, CommentRef, StepInput
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -42,6 +42,8 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 COMMENT_KINDS = ("pr_comment", "review_comment", "review")
+CHECK_KINDS = ("check_failed", "pr_conflict")
+ANSWERABLE_KINDS = (*COMMENT_KINDS, *CHECK_KINDS)
 STARTED_TASK_STATES = ("active", "blocked")
 COMMENTS_ARRIVED = "PR comments arrived"
 PR_CLOSED = "PR closed on GitHub"
@@ -106,9 +108,9 @@ def request_merge(  # noqa: PLR0913, PLR0917
 
 
 def ingest_pr_comments(manager: Manager, db: Session, task: TaskRow) -> None:
-    """Record the comments now on the Task's PR that the reader has not yet polled.
+    """Record the comments and checks now on the Task's PR that the poll has not read.
 
-    Only comment kinds are recorded: a merge or close is left to the poll. A
+    Only the kinds execute answers are recorded: a merge or close is left to the poll. A
     GitHub failure is logged and ignored; the poll catches the comments later.
     """
     repo = _repo(db, task)
@@ -118,20 +120,20 @@ def ingest_pr_comments(manager: Manager, db: Session, task: TaskRow) -> None:
     except GitHubError:
         logger.exception("reading %s#%d failed; the poll will ingest it", repo, number)
         return
-    comments = [item for item in items if item.kind in COMMENT_KINDS]
+    comments = [item for item in items if item.kind in ANSWERABLE_KINDS]
     batch = ItemBatch(
         app=APP, project_id=task.project_id, task_id=task.id, items=comments
     )
     record_items(db, [("github", batch)])
 
 
-def _unhandled_comments(db: Session, task: TaskRow) -> list[ItemRow]:
+def _unhandled_items(db: Session, task: TaskRow) -> list[ItemRow]:
     return list(
         db.scalars(
             select(ItemRow)
             .where(
                 ItemRow.task_id == task.id,
-                ItemRow.kind.in_(COMMENT_KINDS),
+                ItemRow.kind.in_(ANSWERABLE_KINDS),
                 ItemRow.handled.is_(False),
             )
             .order_by(ItemRow.id)
@@ -139,14 +141,34 @@ def _unhandled_comments(db: Session, task: TaskRow) -> list[ItemRow]:
     )
 
 
+def _check_ref(item: ItemRow) -> CheckRef:
+    """Return the failing check or conflict `item` for an execute Step's input."""
+    if item.kind == "pr_conflict":
+        return CheckRef(
+            item_id=str(item.id),
+            kind="pr_conflict",
+            name="merge conflict",
+            url=item.url,
+            output=item.body,
+        )
+    head, _, output = item.body.partition("\n\n")
+    return CheckRef(
+        item_id=str(item.id),
+        kind="check_failed",
+        name=head.removesuffix(" failed."),
+        url=item.url,
+        output=output,
+    )
+
+
 def start_execute(
     manager: Manager, db: Session, task: TaskRow, feedback: str | None = None
 ) -> None:
-    """Start execute with the owner's feedback and the Task's unhandled comments.
+    """Start execute with the owner's feedback and the Task's unhandled items.
 
-    The comment items are marked handled.
+    The comments and the failing checks are marked handled.
     """
-    items = _unhandled_comments(db, task)
+    items = _unhandled_items(db, task)
     comments = [
         CommentRef(
             item_id=str(item.id),
@@ -157,13 +179,15 @@ def start_execute(
             line=item.line,
         )
         for item in items
+        if item.kind in COMMENT_KINDS
     ]
+    checks = [_check_ref(item) for item in items if item.kind in CHECK_KINDS]
     manager.start_step(
         db,
         "execute",
         project_id_of(task),
         task.id,
-        StepInput(feedback=feedback, comments=comments),
+        StepInput(feedback=feedback, comments=comments, checks=checks),
     )
     if items:
         manager.submit(
@@ -175,11 +199,11 @@ def start_execute(
 
 
 def execute_with_comments(manager: Manager, db: Session, task: TaskRow) -> bool:
-    """Start execute with the Task's unhandled comment items, if it has any.
+    """Start execute with the Task's unhandled comment and check items, if any.
 
     Return whether it did; the items are marked handled.
     """
-    if not _unhandled_comments(db, task):
+    if not _unhandled_items(db, task):
         return False
     start_execute(manager, db, task)
     return True
@@ -347,5 +371,7 @@ def item_arrived(
             _pr_merged(manager, db, task)
         case "pr_closed":
             _pr_closed(manager, db, task)
+        case "check_passed":
+            return
         case _:
             _comment_arrived(manager, db, task)

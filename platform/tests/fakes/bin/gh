@@ -117,6 +117,8 @@ def cmd_pr_create(args):
             "merged_by": None,
             "draft": "--draft" in args,
             "comments": [],
+            "checks": [],
+            "mergeable": "mergeable",
         }
     print(url_of(repo, number))
 
@@ -131,6 +133,14 @@ def cmd_pr_ready(args):
         pr["draft"] = False
 
 
+def head_sha(repo, pr):
+    """The commit the PR's head branch points at; its name once the branch is gone."""
+    try:
+        return git("--git-dir", bare_of(repo), "rev-parse", f"refs/heads/{pr['head']}")
+    except GhError:
+        return f"gone-{pr['head']}"
+
+
 def cmd_pr_view(args):
     repo = option(args, "-R") or repo_from_origin()
     fields = option(args, "--json").split(",")
@@ -143,6 +153,8 @@ def cmd_pr_view(args):
         "headRefName": pr["head"],
         "baseRefName": pr["base"],
         "mergedBy": None if pr["merged_by"] is None else {"login": pr["merged_by"]},
+        "headRefOid": head_sha(repo, pr),
+        "mergeable": pr.get("mergeable", "mergeable").upper(),
     }
     print(json.dumps({field: values[field] for field in fields}))
 
@@ -211,6 +223,27 @@ def cmd_api(args):
         with locked_state() as state:
             pr = dict(get_pr(state, repo, int(number)))
         print(json.dumps(pr_files(pr, repo)))
+        return
+    checks = re.fullmatch(r"repos/(.+/[^/]+)/commits/([^/]+)/check-runs", endpoint)
+    if checks is not None:
+        repo, sha = checks.groups()
+        with locked_state() as state:
+            prs = list(state["repos"][repo]["prs"].values())
+        runs = [
+            {
+                "id": c["id"],
+                "name": c["name"],
+                "status": c["status"],
+                "conclusion": c["conclusion"],
+                "html_url": f"https://github.com/{repo}/actions/runs/{c['id']}",
+                "app": {"slug": c["app"]},
+                "output": {k: c[k] for k in ("title", "summary", "text")},
+            }
+            for pr in prs
+            if head_sha(repo, pr) == sha
+            for c in pr.get("checks", [])
+        ]
+        print(json.dumps({"total_count": len(runs), "check_runs": runs}))
         return
     match = re.fullmatch(
         r"repos/(.+/[^/]+)/(issues|pulls)/(\d+)/(comments|reviews)", endpoint

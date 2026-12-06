@@ -6,7 +6,13 @@ import signal
 import subprocess
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from core.tools.github.tool import GitHubError, PrState, RemoteComment
+from core.tools.github.tool import (
+    CHECK_OUTPUT_LIMIT,
+    GitHubError,
+    PrState,
+    RemoteCheck,
+    RemoteComment,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -69,6 +75,44 @@ def _json_documents(output: str) -> list[Any]:
         document, index = decoder.raw_decode(output, index)
         documents.append(document)
     return documents
+
+
+_FAILED_CONCLUSIONS = frozenset(
+    {
+        "failure",
+        "timed_out",
+        "cancelled",
+        "action_required",
+        "stale",
+        "startup_failure",
+    }
+)
+_PASSED_CONCLUSIONS = frozenset({"success", "neutral", "skipped"})
+
+
+def _remote_check(run: dict[str, Any]) -> RemoteCheck:
+    """Map one check-runs API entry to a `RemoteCheck`."""
+    conclusion = run["conclusion"] if run["status"] == "completed" else None
+    if conclusion in _FAILED_CONCLUSIONS:
+        state: Literal["pass", "fail", "pending"] = "fail"
+    elif conclusion in _PASSED_CONCLUSIONS:
+        state = "pass"
+    else:
+        state = "pending"
+    output = run.get("output") or {}
+    text = "\n\n".join(
+        part
+        for part in (output.get("title"), output.get("summary"), output.get("text"))
+        if part
+    )
+    return RemoteCheck(
+        run_id=run["id"],
+        name=run["name"],
+        app=(run.get("app") or {}).get("slug") or "unknown",
+        state=state,
+        url=run["html_url"],
+        output=text[:CHECK_OUTPUT_LIMIT],
+    )
 
 
 class GhCli:
@@ -147,7 +191,7 @@ class GhCli:
             "-R",
             repo,
             "--json",
-            "number,url,state,headRefName,baseRefName,mergedBy",
+            "number,url,state,headRefName,baseRefName,mergedBy,headRefOid,mergeable",
         )
         merged_by = view["mergedBy"]
         return PrState(
@@ -157,6 +201,11 @@ class GhCli:
             head_ref=view["headRefName"],
             base_ref=view["baseRefName"],
             merged_by=None if merged_by is None else merged_by["login"],
+            head_sha=view["headRefOid"],
+            mergeable=cast(
+                "Literal['mergeable', 'conflicting', 'unknown']",
+                view["mergeable"].lower(),
+            ),
         )
 
     def pr_files(self, repo: str, number: int) -> list[str]:
@@ -226,6 +275,14 @@ class GhCli:
             if raw["body"]
         )
         return comments
+
+    def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
+        """Return the check runs on the head commit of a pull request."""
+        sha = self.pr_view(repo, number).head_sha
+        pages = _json_documents(
+            self._gh("api", "--paginate", f"repos/{repo}/commits/{sha}/check-runs")
+        )
+        return [_remote_check(run) for page in pages for run in page["check_runs"]]
 
     def _checkout_branch(self, path: Path, clone: Path, branch: str, base: str) -> None:
         """Check `branch` out in the existing worktree, keeping local commits."""

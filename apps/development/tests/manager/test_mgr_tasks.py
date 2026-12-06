@@ -763,3 +763,17 @@ def test_owner_direction_resets_at_the_gate(dev):
 def test_plain_execute_gives_validate_empty_input(dev):
     task_id, _ = dev.task_validating()
     assert StepInput.from_json(dev.latest_step(task_id).input) == StepInput()
+
+
+def test_owner_direction_ignores_checks(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_check(t.repo, t.pr_number, "lint", "failure")
+    dev.sweep()
+    dev.drive()
+    assert StepInput.from_json(dev.latest_step(t.id).input).checks
+    _finish_execute(dev, t)
+
+    inp = StepInput.from_json(dev.latest_step(t.id).input)
+
+    assert dev.latest_step(t.id).kind == "validate"
+    assert inp.checks == []

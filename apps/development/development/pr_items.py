@@ -11,11 +11,17 @@ APP = "development"
 
 
 def read_pr(tool: GitHubTool, repo: str, number: int) -> list[RawItem]:
-    """Return a pull request's comments, and a state item once merged or closed.
+    """Return a pull request's comments, and its checks and state items.
 
-    GitHub authenticates every comment author and merger, so those are verified.
-    Who closed a pull request is not reported, so its item names no one and is
-    unverified; so is a merge GitHub reports no merger for.
+    An open pull request also gives one item per completed check run and one
+    for a merge conflict; a run still pending gives none, and nor does a
+    mergeability GitHub has not yet worked out. A merged or closed one gives a
+    state item instead.
+
+    GitHub authenticates every comment author, check app and merger, so those
+    are verified. Who closed a pull request is not reported, so its item names
+    no one and is unverified; so is a merge GitHub reports no merger for, and a
+    conflict, which no one raises.
     """
     items = [
         RawItem(
@@ -31,7 +37,22 @@ def read_pr(tool: GitHubTool, repo: str, number: int) -> list[RawItem]:
         for comment in tool.pr_comments(repo, number)
     ]
     state = tool.pr_view(repo, number)
-    if state.state == "merged":
+    if state.state == "open":
+        items.extend(_check_items(tool, repo, number))
+        if state.mergeable == "conflicting":
+            items.append(
+                RawItem(
+                    external_id=f"{repo}#{number}:conflict:{state.head_sha}",
+                    kind="pr_conflict",
+                    originator="unknown",
+                    verified=False,
+                    body=f"Conflicts with {state.base_ref}.",
+                    url=state.url,
+                    path=None,
+                    line=None,
+                )
+            )
+    elif state.state == "merged":
         merger = "unknown" if state.merged_by is None else state.merged_by
         items.append(
             RawItem(
@@ -54,6 +75,31 @@ def read_pr(tool: GitHubTool, repo: str, number: int) -> list[RawItem]:
                 verified=False,
                 body="Closed without merging.",
                 url=state.url,
+                path=None,
+                line=None,
+            )
+        )
+    return items
+
+
+def _check_items(tool: GitHubTool, repo: str, number: int) -> list[RawItem]:
+    """Return an item for each check run of the pull request that has concluded."""
+    items = []
+    for check in tool.pr_checks(repo, number):
+        if check.state == "pending":
+            continue
+        passed = check.state == "pass"
+        body = f"{check.name} {'passed' if passed else 'failed'}."
+        if not passed and check.output:
+            body = f"{body}\n\n{check.output}"
+        items.append(
+            RawItem(
+                external_id=f"{repo}#{number}:check:{check.run_id}",
+                kind="check_passed" if passed else "check_failed",
+                originator=check.app,
+                verified=True,
+                body=body,
+                url=check.url,
                 path=None,
                 line=None,
             )

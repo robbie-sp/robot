@@ -251,3 +251,97 @@ def test_a_failure_marking_the_pr_ready_blocks_on_the_github_note(dev):
     assert "pr ready" in note.body_md
     assert note.provenance["step_id"] == str(step_id)
     assert dev.facts("PrMergeRequested") == []
+
+
+def _failing_check(dev, t, name="lint", **fields):
+    return dev.github.add_check(
+        t.repo, t.pr_number, name, "failure", title="2 errors", **fields
+    )
+
+
+def test_failing_check_clears_review_and_reruns_execute(dev):
+    t = dev.task_at_merge_gate()
+    note = dev.open_note(task_id=t.id, kind="review")
+    run = _failing_check(dev, t)
+
+    dev.sweep()
+    dev.drive()
+
+    assert dev.note(note.id).state == "cleared"
+    assert dev.request(note.request_id).state == "withdrawn"
+    step = dev.latest_step(t.id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    inp = StepInput.from_json(step.input)
+    (check,) = inp.checks
+    assert inp.comments == []
+    assert (check.kind, check.name) == ("check_failed", "lint")
+    assert check.output == "2 errors"
+    assert check.url == f"https://github.com/{t.repo}/actions/runs/{run}"
+    assert dev.item(int(check.item_id)).handled
+
+
+def test_conflict_reruns_execute_with_it(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.set_mergeable(t.repo, t.pr_number, "conflicting")
+
+    dev.sweep()
+    dev.drive()
+
+    (check,) = StepInput.from_json(dev.latest_step(t.id).input).checks
+    assert (check.kind, check.name) == ("pr_conflict", "merge conflict")
+    assert check.output == "Conflicts with main."
+
+
+def test_passing_check_starts_nothing_and_is_recorded(dev):
+    t = dev.task_at_merge_gate()
+    note = dev.open_note(task_id=t.id, kind="review")
+    dev.github.add_check(t.repo, t.pr_number, "tests", "success")
+
+    dev.sweep()
+    dev.drive()
+
+    assert dev.note(note.id).state == "open"
+    assert dev.latest_step(t.id).kind == "validate"
+    ((_, fact),) = dev.facts("ItemArrived")
+    assert fact.kind == "check_passed"
+
+
+def test_failing_check_during_session_waits_for_the_next_execute(dev):
+    task_id, number = dev.task_validating()
+    step = dev.latest_step(task_id)
+    dev.activate_step(step.id)
+    dev.github.add_check(REPO, number, "lint", "failure")
+
+    dev.sweep()
+    dev.drive()
+
+    assert dev.latest_step(task_id).id == step.id
+    ((item_row, _),) = dev.facts("ItemArrived")
+    assert not dev.item(item_row.id).handled
+
+
+def test_a_comment_and_a_failing_check_start_one_execute(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
+    _failing_check(dev, t)
+
+    dev.sweep()
+    dev.drive()
+
+    inp = StepInput.from_json(dev.latest_step(t.id).input)
+    assert [c.body for c in inp.comments] == ["rename foo"]
+    assert [c.name for c in inp.checks] == ["lint"]
+    assert len([s for s in dev.steps(task_id=t.id) if s.kind == "execute"]) == 2
+
+
+def test_the_same_failing_run_read_twice_starts_one_execute(dev):
+    t = dev.task_at_merge_gate()
+    _failing_check(dev, t)
+
+    dev.sweep()
+    dev.drive()
+    dev.sweep()
+    dev.drive()
+
+    assert len(dev.payloads("ItemArrived")) == 1
+    assert len([s for s in dev.steps(task_id=t.id) if s.kind == "execute"]) == 2

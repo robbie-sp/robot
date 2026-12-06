@@ -438,6 +438,42 @@ def test_a_done_execute_must_answer_every_input_comment(dev):
         sessions_of(dev).parse_outcome(db, step, done(pr_number=t.pr_number))
 
 
+def test_a_done_execute_must_answer_every_failing_check(dev):
+    t = dev.task_at_merge_gate()
+    run = dev.github.add_check(REPO, t.pr_number, "lint", "failure")
+    dev.sweep()
+    dev.drive()
+    step = dev.latest_step(t.id)
+    (check,) = StepInput.from_json(step.input).checks
+    ref = f"check:{check.item_id}"
+    assert run
+
+    with dev.tx() as db:
+        with pytest.raises(OutcomeInvalid, match=f"leaves {ref} unanswered"):
+            sessions_of(dev).parse_outcome(db, step, done(pr_number=t.pr_number))
+        with pytest.raises(OutcomeInvalid, match="check:999 is not an item"):
+            sessions_of(dev).parse_outcome(
+                db,
+                step,
+                done(
+                    pr_number=t.pr_number,
+                    answers=[
+                        {"to": ref, "disposition": "fixed", "evidence": "x"},
+                        {"to": "check:999", "disposition": "fixed", "evidence": "x"},
+                    ],
+                ),
+            )
+        parsed = sessions_of(dev).parse_outcome(
+            db,
+            step,
+            done(
+                pr_number=t.pr_number,
+                answers=[{"to": ref, "disposition": "fixed", "evidence": "abc"}],
+            ),
+        )
+    assert isinstance(parsed, ExecuteOutcome)
+
+
 def test_an_execute_may_not_answer_what_it_was_not_asked(dev):
     step, number = execute_after_failed_validate(dev, [finding("No test")])
 

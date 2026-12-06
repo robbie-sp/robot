@@ -36,3 +36,20 @@ def test_refused_merge_fails_once():
         fake.pr_merge(REPO, number, "squash")
     fake.pr_merge(REPO, number, "squash")
     assert fake.pr(REPO, number)["state"] == "merged"
+
+
+def test_checks_and_mergeability():
+    fake, number = make()
+    run = fake.add_check(REPO, number, "lint", "failure", title="bad", text="x")
+    fake.add_check(REPO, number, "tests", "success")
+    fake.add_check(REPO, number, "slow")
+    fake.set_mergeable(REPO, number, "conflicting")
+    checks = fake.pr_checks(REPO, number)
+    assert [(c.name, c.state) for c in checks] == [
+        ("lint", "fail"),
+        ("tests", "pass"),
+        ("slow", "pending"),
+    ]
+    assert (checks[0].run_id, checks[0].output) == (run, "bad\n\nx")
+    assert fake.pr_view(REPO, number).mergeable == "conflicting"
+    assert fake.pr_view(REPO, number).head_sha

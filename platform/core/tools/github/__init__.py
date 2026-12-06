@@ -10,9 +10,17 @@ from core.tools.github.facts import (
 )
 from core.tools.github.gh_cli import GhCli
 from core.tools.github.register import register, touches
-from core.tools.github.tool import GitHubError, GitHubTool, PrState, RemoteComment
+from core.tools.github.tool import (
+    CHECK_OUTPUT_LIMIT,
+    GitHubError,
+    GitHubTool,
+    PrState,
+    RemoteCheck,
+    RemoteComment,
+)
 
 __all__ = [
+    "CHECK_OUTPUT_LIMIT",
     "GhCli",
     "GitHubError",
     "GitHubTool",
@@ -23,6 +31,7 @@ __all__ = [
     "PrMergeRequested",
     "PrMerged",
     "PrState",
+    "RemoteCheck",
     "RemoteComment",
     "register",
     "touches",

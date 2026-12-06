@@ -32,7 +32,9 @@ class FakeGitHub:
         root.mkdir(parents=True, exist_ok=True)
         self._state_path = root / "state.json"
         self._lock_path = root / "state.lock"
-        self._state_path.write_text(json.dumps({"repos": {}, "next_comment_id": 1}))
+        self._state_path.write_text(
+            json.dumps({"repos": {}, "next_comment_id": 1, "next_check_id": 1})
+        )
 
     @property
     def remote_template(self) -> str:
@@ -111,6 +113,41 @@ class FakeGitHub:
                     "line": line,
                 }
             )
+
+    def add_check(  # noqa: PLR0913
+        self,
+        repo: str,
+        number: int,
+        name: str,
+        conclusion: str | None = None,
+        *,
+        app: str = "github-actions",
+        title: str = "",
+        summary: str = "",
+        text: str = "",
+    ) -> int:
+        """Add a check run; no `conclusion` leaves it in progress. Returns its id."""
+        with self._locked() as state:
+            run_id = state["next_check_id"]
+            state["next_check_id"] += 1
+            state["repos"][repo]["prs"][str(number)]["checks"].append(
+                {
+                    "id": run_id,
+                    "name": name,
+                    "app": app,
+                    "status": "in_progress" if conclusion is None else "completed",
+                    "conclusion": conclusion,
+                    "title": title,
+                    "summary": summary,
+                    "text": text,
+                }
+            )
+        return run_id
+
+    def set_mergeable(self, repo: str, number: int, mergeable: str) -> None:
+        """Set what GitHub reports: `mergeable`, `conflicting` or `unknown`."""
+        with self._locked() as state:
+            state["repos"][repo]["prs"][str(number)]["mergeable"] = mergeable
 
     def merge_on_github(self, repo: str, number: int, by: str) -> None:
         """Mark a pull request merged by `by`, as if done in the web UI."""

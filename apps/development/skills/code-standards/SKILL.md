@@ -25,10 +25,11 @@ This Skill is also the **quality and slop lens** of a review (`giving-review`). 
 1. **A duplicated helper.** For each function the diff adds, `rg` its distinctive terms and its shape elsewhere in the repository; a second near-copy of an existing helper is a candidate, and across Tasks of one Project it is the commonest one.
 2. **Defensive bloat.** A check for a state the caller cannot produce, a `try`/`except` around code that cannot raise, a validation repeated after the boundary that already did it.
 3. **Speculative generality.** A parameter, hook, option or layer with one caller and no second use named in the design.
-4. **Leftovers.** Dead code, an unused import a linter misses because something re-exports it, a commented-out block, a `TODO` with no owner, a scratch file, a debug print, a renamed concept still spelled the old way somewhere.
+4. **Leftovers.** Dead code, an unused import a linter misses because something re-exports it, a `TODO` with no owner, a scratch file, a renamed concept still spelled the old way somewhere. For anything the diff renames, replaces or supersedes, search for remaining references; none outside the diff means the old code is dead. A back-compat shim that is still called is not dead; say it was checked.
 5. **A hallucinated API.** A call, keyword or attribute the library does not have, or that it has under another name: read the installed source or its documentation, never memory.
 6. **A narrating comment.** A comment that restates the line below it, or explains what the code already says; `document-standards` holds the rule.
 7. **A long function or a long parameter list** that does more than one thing, where splitting it by responsibility is plainly better.
+8. **An unjustified suppression.** A specific `# noqa: CODE`, `# pyrefly: ignore` or `cast` that the Task does not justify. ruff already reports the blanket forms (PGH003, PGH004) and unused suppressions (RUF100).
 
 Seeded, distilled, from [Fowler's code smells](https://refactoring.guru/refactoring/smells) and from the five categories of inefficiency measured in generated Python ([Abbassi et al.](https://arxiv.org/abs/2503.06327)): redundancy, needless work, poor idiom, weak structure, and error handling that hides.
 

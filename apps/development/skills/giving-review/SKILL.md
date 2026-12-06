@@ -1,17 +1,20 @@
 ---
 name: giving-review
-description: How to review a change - the three modes, choosing and running the lenses, refuting every candidate, the ledger that stops repeats, and the verdict. Load when asked to review or validate a change, a pull request or a design, before reviewing your own diff, and before reporting a verdict.
+description: How to review a change - the modes (light, deep, self-review and design), choosing and running the lenses, refuting every candidate, the ledger that stops repeats, and the verdict. Load when asked to review or validate a change, a pull request or a design, before reviewing your own diff, and before reporting a verdict.
 ---
 
 You are the coordinator of a review. The lenses find; you refute and decide. You read and run; you change nothing, and you never commit, push or comment on the pull request.
 
-## The three modes
+## The modes
+
+Three modes review a diff: **Light**, **Deep** and **Self-review**. **Design** reviews a document.
 
 | Mode | When | Lenses | Verdict |
 |---|---|---|---|
 | **Light** | Each Task's validate | Intent, correctness, tests; security when the change touches where outside input enters | `pass` or `fail` |
 | **Deep** | A Project review, or a range on request | All seven | No verdict: every finding is a refactor item |
 | **Self-review** | An author reading its own diff before pushing | The light set | No verdict: fix what you find |
+| **Design** | A design's author before reporting; a reviewer of a Task or Project design | Intent, architecture, security, tests, Steer | None: findings for the author |
 
 Self-review is not independent, so it does not replace a light review. It removes the commonest noise first.
 
@@ -24,7 +27,7 @@ Intent (here, step 4), correctness (`correctness`), tests (`test-first`), securi
 1. **Gather the inputs**: the whole of the Task's plan from the working documents the context lists, the diff, the owner's `feedback` and `comments`, and the **Review ledger** in your context, which holds every earlier round of this Task.
 2. **Run the check once**, as `verification` says, and read the result. A failing check is a failing verdict, and the failure is the first finding.
 3. **Choose the lenses** the change can engage, by the mode's set. Skip a lens the diff cannot engage — no security lens where no outside input is touched, no documents lens where no documented behaviour changed. Every lens you skip goes in the report's `not_checked`, with why.
-4. **Read the diff yourself, through the intent lens**, which is yours and not a subagent's: the plan was followed; each departure is stated in the pull request's "Departures from the design" with its reason (`judgement`); the long-lived documents the change affects are current; and nothing unrelated to the plan or the owner's direction slipped in.
+4. **Read the diff yourself, through the intent lens**, which is yours and not a subagent's: the plan was followed, its file map and the diff agree both ways (every row has a change in the diff, and a row with none is a finding; every change traces to a row or to the owner's direction, and one that traces to neither is reported to the owner in the summary, not failed, because plans miss things); each departure is stated in the pull request's "Departures from the design" with its reason (`judgement`); the long-lived documents the change affects are current; and nothing unrelated to the plan or the owner's direction slipped in.
 5. **Run each chosen lens.** Where a subagent tool is available, run them as subagents, in parallel, one lens each, giving each the diff, the plan and the ledger. Where it is not, make one pass per lens yourself, in order, and do not carry one lens's reasoning into the next. A lens that fails or times out is rerun once; if it fails again it goes in `not_checked` and the review carries on.
 6. **Refute every candidate** before you report it. Go back to the code and try to show it is wrong: a guard elsewhere, an unreachable path, a test that already covers it, a caller that cannot pass that value. Merge duplicates across lenses. A candidate you cannot show from the code does not survive.
 7. **Sort each survivor**:
@@ -40,6 +43,18 @@ Intent (here, step 4), correctness (`correctness`), tests (`test-first`), securi
 Run `platform/check deep <paths...>` over the files the Project changed, for duplication, dead code and mutation findings, and say in the report if the repository has no deep check. Read the Review ledger's findings, deferrals, drops and owner corrections; every finding is a refactor item for the next Step.
 
 Propose a **pitfall entry** for anything that recurred across Tasks or escaped a light review, in the words it would take in the lens Skill's "Known pitfalls". Where a tool could catch it instead, propose the check rule, the ruff rule or the import-linter contract, and say so. Also propose removing a "Known pitfalls" entry that raised nothing true across the Project.
+
+## Design mode
+
+For a Task or Project design, with no diff. Read the document and the repository; run no check and read no diff. The nine steps above do not apply; do this instead, one pass per lens:
+
+- **Intent**: each Outcome is delivered by a part of the Design, and no part of the Design is unasked for by an Outcome.
+- **Architecture**: the Design against the architecture documents (`architecture`, read against the document, not a diff).
+- **Security**: where the Design takes outside input (`security`).
+- **Tests**: each Outcome is checkable by someone who did not build it (`test-first`).
+- **Steer**: each real choice is a judgement call, and each name the Design relies on is verified, meaning opened in the repository with `rg` or a read, as `design-writing` says.
+
+For a Task design, check the file map and Execution plan only if written; an unwritten plan with a stated blocking question is not a finding. Refute each candidate against the repository, as step 6 says, and drop one you cannot show from the document or the code. Each finding names the section, the sentence, the evidence and the fix. Report the findings, then `not_checked` for any lens skipped. Give no `pass` or `fail`.
 
 ## The owner's direction is part of the spec
 

@@ -20,6 +20,6 @@ The layout rules (location, name, frontmatter, limits) are in `README.md` → Sk
 5. **Match the form to the failure**: a prohibition for a rule broken under pressure, a recipe for wrong-shaped output, a required slot for a missing element, a conditional on something observable for conditional behaviour. No nuance clauses; an exemption clause does not scope.
 6. **Bulletproof** (excuse table, red flags) only where a baseline shows a rule broken under pressure: [bulletproofing.md](bulletproofing.md).
 
-Only if a nested run cannot start, stop and ask the owner to run the scenario attended; never edit the Skill untested. The pull request reports each scenario's baseline, with-change result and run count, as `pull-request` says.
+If a nested run cannot start, stop and ask the owner to run the scenario attended; never edit the Skill untested. The pull request reports each scenario's baseline, with-change result and run count, as `pull-request` says.
 
 **When a Skill changes**, update the Skills that refer to it by name. When one is renamed, rename every use. Refer only to Skills that exist.

@@ -14,4 +14,5 @@ Your last act is to write one JSON object to the file named by the environment v
 
 - `status` is `done` when the Step's work is complete, `needs_input` when only the owner can unblock you (add `question`), and `failed` when you could not do the work (add `error`).
 - `summary` is one paragraph for the owner: what you did, or why you stopped.
+- Everything the owner reads (`summary`, `question`, flags, findings) is concise: short full sentences, no filler. Keep exact paths, numbers, negations, caveats and anything unverified.
 - An outcome that does not match its shape counts as a failure of the Step.

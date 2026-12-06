@@ -7,10 +7,10 @@ The execute step builds the Task as its accepted plan describes and delivers it 
 
 This is a Step Skill: it gives the order of work for one kind of Step and is loaded first. The discipline Skills it names are loaded at the points it names, and hold the how.
 
-1. **Read** the Task's plan (its design, then its execution plan) from the working documents the context lists first, then the code it touches.
+1. **Read** the Task's plan (Goal to Execution plan) from the working documents the context lists first, then the code it touches.
 2. **Collect every item** of input: the owner's `feedback`, the pull request `comments`, validation `findings`, a merge error, `guidance`, `qa` answers. Load `receiving-review` and handle them as it says, including that the owner beats findings. Skip none.
 3. **Build** with `test-first`; when anything fails, load `debugging`. Apply `code-standards`.
-4. **Record departures** from the plan, and changes the owner asked for outside it, with their reason, as `judgement` says, under a "Departures from the design" heading in the pull request description. Apply `document-standards`.
+4. **Record departures** from the plan, only where the build departs from it (a build that follows it writes none), and changes the owner asked for outside it, with their reason, as `judgement` says, under a "Departures from the design" heading in the pull request description. Apply `document-standards`.
 5. **Run the check** and read the result, as `verification` says, before any push or report.
 6. **Deliver.** Load `pull-request`: commit, push, open the pull request or update it, and answer feedback there.
 7. **Report** as the outcome contract in your context says: the pull request number.

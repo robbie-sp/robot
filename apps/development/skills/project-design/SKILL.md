@@ -14,4 +14,5 @@ This is a Step Skill: it gives the order of work for one kind of Step and is loa
 5. **Revise** for any `feedback`, `qa` or `guidance` in the input; each must visibly change the design or be answered in it.
 6. **Apply** `document-standards` to the text.
 7. **Do not commit** the document: the system stores it.
-8. **Report** as the outcome contract in your context says, if there is one; otherwise say what the design now says and what is open.
+8. **Self-review last**: review the design as `giving-review`'s Design mode says, and fix what it finds. The Project design does not use the Task template of `plan-writing`.
+9. **Report** as the outcome contract in your context says, if there is one; otherwise say what the design now says and what is open.

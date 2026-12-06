@@ -1,26 +1,39 @@
 ---
 name: plan-writing
-description: How to write an implementation plan from an agreed design - ordered small steps, each with how it is tested. Load when a design exists and the work needs a plan before building.
+description: The Task template (Goal, Outcomes, Steer, Design, Execution plan) with the rules for each section, and how to write the Execution plan from an agreed design - ordered small steps, each with how it is tested. Load when writing any part of a Task's plan document.
 ---
 
-A plan takes a finished design (see `design-writing`) and says how to build it. It does not reopen design decisions: if a step reveals one, fix the design first.
+A Task's plan document has one template. Each Step writes its part: `task-design` writes Goal, Outcomes, Steer and Design and no Execution plan; `task-design-plan` writes all five. The Execution plan does not reopen design decisions: if a step reveals one, fix the design first.
 
-**Steps in order.** Each step:
-- is small enough to finish and check on its own;
-- says what it changes, naming the files, functions and interfaces involved;
-- says how it is tested; the failing test comes first (see `test-first`);
-- does not carry the full code. The plan says what is built; the code belongs in the implementation;
-- depends only on earlier steps.
+```markdown
+## Task <n>: <title>
 
-Order steps so the thing works end to end as early as possible, and risky or unknown parts come early.
+### Goal
+### Outcomes
+### Steer
+### Design
+### Execution plan
+```
 
-The plan ends with how the whole is verified (see `verification`) and what is checked against the design's requirements.
+**Goal.** At most two sentences. What and why, never how.
 
-**Where it goes.** In the Task's plan document, under `### Plan`, after the design. A plan with structure, sequence or states carries a diagram (see `visual-design`).
+**Outcomes.** Three to seven bullets, each a behaviour someone can check without reading the code: what a user, the owner or a calling Session sees, or what the system does. "The owner sees each document version in the client" is an Outcome; "add a `version` column" is not. Where they apply, include a security, a performance and an observability outcome, or say there is no new one.
 
-**Content rules**
-- No placeholders: nothing like "add validation" or "TBD". Say which validation.
-- Names are consistent from step to step.
-- Nothing the design does not call for.
+**Steer.** What the reader can act on, and nothing else; the owner reads it first at a gate.
+- **Uncertain:** what is not known, what rests on it, and what happens if it is wrong.
+- **Judgement call:** the choice, the alternatives rejected and why, marked owner or technical. One with an obvious answer is left out.
+- **Open question:** what the reader is asked to decide, marked "blocks the plan" where it does.
 
-**Before finishing**, read the plan against the design once: every requirement and interface has a step that delivers it, and no step adds what was not asked. Fix gaps in place.
+"None" is a valid Steer. When an open question blocks the plan, write no Execution plan: say in that section that it is unwritten and why, and raise the question as a `steer` flag (see `judgement`) so the owner can answer before the gate.
+
+**Design.** Highly visual (see `visual-design`): it opens with a Today-versus-After diagram or table, then a part for each thing that changes: architecture as a structure diagram, a user flow as a flow or sequence diagram, UI as a mockup, a code interface as its signature before and after, stored data, failure behaviour. Prose under each part is a few lines of reasoning. `design-writing` says how the content is worked out.
+
+**Execution plan.**
+- **A file map** first: each file created or changed, its action and its responsibility. A new abstraction names the requirement that needs it or the existing pattern it follows; one with neither is removed.
+- **Steps** in order. Each is small enough to finish and check alone, and says what it changes (files, functions, interfaces), what it *consumes* from earlier steps, what it *produces* and which later step uses it, its failing test first (see `test-first`), and which uncertainty from the Steer it *retires*. It depends only on earlier steps. Risky or unknown parts come early, and the thing works end to end as early as possible. A step does not carry the full code.
+- **Each assumption** says what the step does if it is wrong: take the alternative, or stop and flag.
+- **Verification** names, for each Outcome, how it is shown (see `verification`).
+
+A plan with structure, sequence or states carries a diagram.
+
+**Before finishing**: every Outcome has a step and a verification; no step builds what no Outcome asks for; no "TBD", "TODO", "later", "handle errors", "add validation" or "similar to step N"; every name, signature and path is spelled the same in every step. Fix gaps in place.

@@ -184,6 +184,26 @@ async def test_notes_carry_their_project_title(api, core, dev_state):
     assert got["project_title"] == title
 
 
+async def test_notes_carry_their_task_title(api, core, dev_state):
+    task_id = dev_state["task_id"]
+    title = (await api.get(f"/api/tasks/{task_id}")).json()["title"]
+    with core.services.transaction() as db:
+        core.services.router.submit(
+            db,
+            NoteRaiseRequested(
+                kind="info", title="For task", body_md="x", task_id=task_id
+            ),
+            MANAGER,
+        )
+        for_task = db.scalars(select(NoteRow.id).order_by(NoteRow.id.desc())).first()
+    plain = manager_note(core, "ack")
+
+    listed = {n["id"]: n for n in (await api.get("/api/notes")).json()}
+
+    assert listed[for_task]["task_title"] == title
+    assert listed[plain]["task_title"] is None
+
+
 async def test_notes_filter_by_state(api, core):
     open_id = manager_note(core, "ack")
     cleared_id = manager_note(core, "ack")

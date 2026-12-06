@@ -21,6 +21,7 @@ function note(id: number, state: NoteOut["state"] = "open"): NoteOut {
     target_project_id: null,
     link: null,
     project_title: null,
+    task_title: null,
   };
 }
 

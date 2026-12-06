@@ -88,15 +88,29 @@ class Router:
             request = validate(db, request)
         request_type = type(request).__name__
         gate = request.gate()
-        decision = self._policy.decide(db, ctx.principal, ctx.app, request_type, gate)
+        decision = self._policy.decide(
+            db,
+            ctx.principal,
+            ctx.app,
+            request_type,
+            gate,
+            source_trust=request.source_trust,
+            task_type=request.reaction_task_type(),
+        )
         self._handler(request)
         row = append(db, request, ctx)
         decided_ctx = ctx_of(row, ROUTE_PRINCIPAL, request_id=row.id)
         if decision.outcome == "hold":
-            if gate is None:
+            if gate is None and not decision.below_trust:
                 msg = f"{request_type} was held without a gate"
                 raise ValueError(msg)
-            append(db, RequestHeld(request_id=row.id, gate=gate), decided_ctx)
+            append(
+                db,
+                RequestHeld(
+                    request_id=row.id, gate=gate, below_trust=decision.below_trust
+                ),
+                decided_ctx,
+            )
             return "held"
         append(
             db,

@@ -4,6 +4,7 @@ from pydantic import BaseModel
 
 from core.policy.autonomy import Level, level
 from core.policy.scope import ScopeDenied, in_scope
+from core.policy.trust import TrustLevel, meets, threshold
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -14,29 +15,45 @@ class Decision(BaseModel):
 
     outcome: Literal["allow", "hold"]
     level: Level | None
+    below_trust: bool = False
 
 
 class Policy:
-    """Capability scope first, then autonomy for a Request that names a gate."""
+    """Capability scope, then the gate's autonomy, then trust; either may hold."""
 
-    def decide(
+    def decide(  # noqa: PLR0913 (the Request's whole context)
         self,
         db: Session,
         principal: str,
         app: str | None,
         request_type: str,
         gate: str | None,
+        *,
+        source_trust: TrustLevel | None = None,
+        task_type: str | None = None,
     ) -> Decision:
-        """Decide a Request; raises `ScopeDenied` when `principal` may not make it."""
+        """Decide a Request; raises `ScopeDenied` when `principal` may not make it.
+
+        A Request resting on material below the app's threshold (the Task type's,
+        if it has one) is held for trust. The owner and a Request with no
+        `source_trust` are never held for trust.
+        """
         if not in_scope(principal, request_type):
             msg = f"{principal} may not make {request_type}"
             raise ScopeDenied(msg)
-        if principal == "owner" or gate is None:
+        if principal == "owner":
             return Decision(outcome="allow", level=None)
-        if app is None:
+        if gate is not None and app is None:
             msg = f"{request_type} names gate {gate} but has no app"
             raise ValueError(msg)
-        current = level(db, app, gate)
+        current = None if gate is None or app is None else level(db, app, gate)
+        below_trust = (
+            source_trust is not None
+            and app is not None
+            and not meets(source_trust, threshold(db, app, task_type))
+        )
         return Decision(
-            outcome="hold" if current == "always_ask" else "allow", level=current
+            outcome="hold" if current == "always_ask" or below_trust else "allow",
+            level=current,
+            below_trust=below_trust,
         )

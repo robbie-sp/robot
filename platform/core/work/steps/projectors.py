@@ -1,5 +1,7 @@
 from typing import TYPE_CHECKING, cast
 
+from sqlalchemy import select
+
 from core.history import FactRow, register_projector
 from core.route import (
     RequestApproved,
@@ -78,17 +80,29 @@ def _step_interrupted(db: Session, row: FactRow, payload: StepInterrupted) -> No
     _step(db, row, payload.step_id, "interrupted")
 
 
-def _held(db: Session, row: FactRow, _payload: RequestHeld) -> None:
-    if row.step_id is not None:
+def _held(db: Session, row: FactRow, payload: RequestHeld) -> None:
+    """Hold the Step at a gate; a trust hold leaves its running Session alone."""
+    if row.step_id is not None and not payload.below_trust:
         _step(db, row, row.step_id, "held")
+
+
+def _held_for_trust(db: Session, request_id: int) -> bool:
+    """Whether the Request's hold was for trust, which never held its Step."""
+    below_trust = db.scalars(
+        select(FactRow.payload["below_trust"].as_boolean()).where(
+            FactRow.type == "RequestHeld",
+            FactRow.payload["request_id"].as_integer() == request_id,
+        )
+    ).first()
+    return bool(below_trust)
 
 
 def _decided(
     db: Session,
     row: FactRow,
-    _payload: RequestApproved | RequestDeclined | RequestWithdrawn,
+    payload: RequestApproved | RequestDeclined | RequestWithdrawn,
 ) -> None:
-    if row.step_id is not None:
+    if row.step_id is not None and not _held_for_trust(db, payload.request_id):
         _step(db, row, row.step_id, "done")
 
 

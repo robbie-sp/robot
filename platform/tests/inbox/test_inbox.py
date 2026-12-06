@@ -100,6 +100,7 @@ def test_manager_raises_review_note(engine, router):
             "id": "request_changes",
             "label": "Request changes",
             "takes_text": True,
+            "approves": False,
             "request": None,
         }
         assert fact_types(db) == [

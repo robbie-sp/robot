@@ -15,6 +15,10 @@ class Request(FactPayload, abstract=True):
         """Return the gate this Request is held at, or None when it names none."""
         return None
 
+    def reaction_task_type(self) -> str | None:
+        """Return the Task type whose trust threshold applies, or None for the app's."""
+        return None
+
 
 class RequestWithdrawRequested(Request):
     """The Manager withdraws a held Request; Core's route handles it."""

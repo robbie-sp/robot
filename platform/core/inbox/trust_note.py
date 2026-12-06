@@ -1,0 +1,128 @@
+"""The Note that holds a Request held for trust: what to build, and what it offers.
+
+Core builds it and the app's Manager raises it (only the owner or a Manager may
+raise a Note). Text that came from a Session is quoted and cut short, never run;
+the body of the item that lowered the Session's trust is not repeated.
+"""
+
+import json
+from typing import TYPE_CHECKING
+
+from sqlalchemy import select
+
+from core.history import FactRow, payload_of
+from core.inbox.notes import NoteRaiseRequested, NoteRequest, NoteResponse
+from core.policy import meets, threshold, trust_level
+from core.route import Request, RequestHeld
+from core.sources.facts import ItemArrived
+from core.sources.originators import OriginatorTrustRequested
+from core.work.sessions.models import SessionRow
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+APPROVE_ONCE = NoteResponse(id="approve_once", label="Approve once", approves=True)
+DECLINE = NoteResponse(id="decline", label="Decline")
+QUOTE_LIMIT = 300
+
+
+def _quoted(text: str) -> str:
+    """Return `text` cut short and quoted, one line per `>`."""
+    cut = text if len(text) <= QUOTE_LIMIT else f"{text[:QUOTE_LIMIT]}…"
+    return "\n".join(f"> {line}" for line in cut.splitlines() or [""])
+
+
+def _asked(request: Request) -> str:
+    fields = request.model_dump(mode="json", exclude={"source_trust"})
+    heading = str(fields.get("title") or fields.get("need") or "")
+    lines = [f"**{type(request).__name__}**" + (f": {heading}" if heading else "")]
+    content = fields.get("content")
+    if content is not None:
+        lines.append(_quoted(json.dumps(content)))
+    return "\n\n".join(lines)
+
+
+def _lowering_item(db: Session, row: FactRow) -> FactRow | None:
+    """Return the item that last lowered the Session behind the Request, if any."""
+    if row.step_id is None:
+        return None
+    session_id = db.scalars(
+        select(SessionRow.id)
+        .where(SessionRow.step_id == row.step_id, SessionRow.id < row.id)
+        .order_by(SessionRow.id.desc())
+    ).first()
+    if session_id is None:
+        return None
+    item_id = db.scalars(
+        select(FactRow.payload["item_id"].as_integer())
+        .where(
+            FactRow.type == "SessionTrustLowered",
+            FactRow.payload["session_id"].as_integer() == session_id,
+            FactRow.id < row.id,
+        )
+        .order_by(FactRow.id.desc())
+    ).first()
+    return None if item_id is None else db.get(FactRow, item_id)
+
+
+def trust_note(db: Session, held: RequestHeld) -> NoteRaiseRequested:
+    """Build the Note for a Request held for trust.
+
+    It offers *Approve once*, *Decline* and, only when it can help, *Approve and
+    trust this sender*: the sender's item was verified, the sender is not yet
+    listed and the app's threshold is Trusted or lower.
+    """
+    row = db.get_one(FactRow, held.request_id)
+    request = payload_of(row)
+    if not isinstance(request, Request):
+        msg = f"Fact {row.id} is a {row.type}, not a Request"
+        raise TypeError(msg)
+    if row.app is None:
+        msg = f"Request {row.id} names no app"
+        raise ValueError(msg)
+    required = threshold(db, row.app, request.reaction_task_type())
+    lines = [_asked(request)]
+    responses = [APPROVE_ONCE]
+    item_row = _lowering_item(db, row)
+    item = None if item_row is None else payload_of(item_row)
+    if isinstance(item, ItemArrived):
+        lines.append(
+            f"It rests on material from {item.originator} on {item.channel} "
+            f"({'verified' if item.verified else 'unverified'}, "
+            f"{item.trust_level}); this app needs {required} or better."
+        )
+        if (
+            item.verified
+            and meets("trusted", required)
+            and trust_level(db, item.channel, item.originator, verified=True)
+            == "unknown"
+        ):
+            responses.append(
+                NoteResponse(
+                    id="approve_and_trust",
+                    label="Approve and trust this sender",
+                    approves=True,
+                    request=NoteRequest.of(
+                        OriginatorTrustRequested(
+                            channel=item.channel,
+                            originator=item.originator,
+                            level="trusted",
+                        )
+                    ),
+                )
+            )
+    else:
+        lines.append(f"This app needs {required} or better.")
+    provenance = {"request_id": str(row.id)}
+    if row.step_id is not None:
+        provenance["step_id"] = str(row.step_id)
+    return NoteRaiseRequested(
+        kind="authorise",
+        title=f"Held for trust: {type(request).__name__}",
+        body_md="\n\n".join(lines),
+        responses=[*responses, DECLINE],
+        provenance=provenance,
+        project_id=row.project_id,
+        task_id=row.task_id,
+        request_id=row.id,
+    )

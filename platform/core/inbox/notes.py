@@ -24,11 +24,14 @@ class NoteResponse(BaseModel):
     """One response a Note accepts; `takes_text` means the answer needs text.
 
     Answering with a response that carries a `request` submits that Request.
+    On a Note that holds a Request, a response that `approves` (or has the id
+    "approve") approves it, which dispatches it; any other declines it.
     """
 
     id: str
     label: str
     takes_text: bool = False
+    approves: bool = False
     request: NoteRequest | None = None
 
 

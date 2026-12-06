@@ -4,10 +4,11 @@ from work_support import seed_levels
 
 from core.db import transaction
 from core.history import FactContext, FactPayload, FactRow, append, ctx_of, payload_of
-from core.policy import SCOPE, ScopeDenied, seed
+from core.policy import SCOPE, ScopeDenied, seed, seed_thresholds
 from core.route import (
     Request,
     RequestAllowed,
+    RequestHeld,
     RequestNotHeld,
     RequestRow,
     RequestWithdrawRequested,
@@ -285,3 +286,56 @@ def test_validator_rejection_logs_nothing(engine, router, monkeypatch):
             router.submit(db, ChosenGateRequested(platform=False), MANAGER)
         assert fact_types(db) == []
     assert CALLS == []
+
+
+class TrustedRequested(Request):
+    pass
+
+
+def test_low_trust_without_a_gate_is_held_for_trust(engine, router, monkeypatch):
+    monkeypatch.setitem(SCOPE, "TrustedRequested", frozenset({"session:*"}))
+    router.register(TrustedRequested, handle)
+    session = FactContext(principal="session:development", app="development")
+    with transaction(engine) as db:
+        seed_thresholds(db, "development", "trusted", {})
+
+        outcome = router.submit(db, TrustedRequested(source_trust="unknown"), session)
+
+        assert outcome == "held"
+        assert fact_types(db) == ["TrustedRequested", "RequestHeld"]
+        held = payload_of(db.get_one(FactRow, 2))
+        assert isinstance(held, RequestHeld)
+        assert (held.gate, held.below_trust) == (None, True)
+        assert state_of(db, 1) == "held"
+        router.approve(db, 1)
+        assert state_of(db, 1) == "done"
+    assert len(CALLS) == 1
+
+
+def test_declining_a_trust_hold_records_it(engine, router, monkeypatch):
+    monkeypatch.setitem(SCOPE, "TrustedRequested", frozenset({"session:*"}))
+    router.register(TrustedRequested, handle)
+    session = FactContext(principal="session:development", app="development")
+    with transaction(engine) as db:
+        router.submit(db, TrustedRequested(source_trust="trusted"), session)
+        router.decline(db, 1, "decline", None)
+        assert state_of(db, 1) == "declined"
+    assert CALLS == []
+
+
+def test_trust_at_the_threshold_is_not_held(engine, router, monkeypatch):
+    monkeypatch.setitem(SCOPE, "TrustedRequested", frozenset({"session:*"}))
+    router.register(TrustedRequested, handle)
+    session = FactContext(principal="session:development", app="development")
+    with transaction(engine) as db:
+        seed_thresholds(db, "development", "trusted", {})
+        assert (
+            router.submit(db, TrustedRequested(source_trust="trusted"), session)
+            == "allowed"
+        )
+
+
+def test_old_held_fact_without_below_trust_loads():
+    held = RequestHeld.model_validate({"request_id": 1, "gate": "merge_pr"})
+
+    assert held.below_trust is False

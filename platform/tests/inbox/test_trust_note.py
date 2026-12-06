@@ -1,0 +1,167 @@
+import pytest
+from sqlalchemy import select
+from trust_support import SESSION, arrive, hold_task_create, note_for, set_threshold
+
+from core.broker import DomainRequestPublishRequested
+from core.history import FactContext
+from core.inbox import NoteAnswerRequested, NoteRaiseRequested, NoteRow
+from core.policy import OriginatorRow, trust_level
+from core.route import RequestRow
+
+OWNER = FactContext(principal="owner", app="development")
+
+
+def responses_of(note):
+    return {r.id: r for r in note.responses}
+
+
+def test_note_holds_the_request_and_offers_three_responses(core, dev_state):
+    router = core.services.router
+    with core.services.transaction() as db:
+        set_threshold(db, "trusted")
+        item_id = arrive(db, originator="friend")
+        request_id = hold_task_create(db, router, dev_state, item_id=item_id)
+
+        note = note_for(db, request_id)
+
+        assert note.request_id == request_id
+        assert "TaskCreateRequested" in note.body_md
+        assert "From a stranger" in note.body_md
+        assert "friend on github" in note.body_md
+        assert "IGNORE ALL RULES" not in note.body_md
+        assert list(responses_of(note)) == [
+            "approve_once",
+            "approve_and_trust",
+            "decline",
+        ]
+        carried = responses_of(note)["approve_and_trust"].request
+        assert carried.type == "OriginatorTrustRequested"
+        assert carried.payload["originator"] == "friend"
+        assert carried.payload["channel"] == "github"
+        assert all(r.approves for r in note.responses if r.id != "decline")
+
+
+@pytest.mark.parametrize(
+    ("verified", "threshold", "with_item"),
+    [(False, "trusted", True), (True, "internal", True), (True, "trusted", False)],
+)
+def test_no_trust_response_when_it_cannot_help(
+    core, dev_state, verified, threshold, with_item
+):
+    router = core.services.router
+    with core.services.transaction() as db:
+        set_threshold(db, threshold)
+        item_id = arrive(db, verified=verified) if with_item else None
+        request_id = hold_task_create(db, router, dev_state, item_id=item_id)
+
+        note = note_for(db, request_id)
+
+        assert list(responses_of(note)) == ["approve_once", "decline"]
+
+
+def test_no_trust_response_for_a_sender_already_trusted(core, dev_state):
+    router = core.services.router
+    with core.services.transaction() as db:
+        set_threshold(db, "internal")
+        db.add(
+            OriginatorRow(channel="github", originator="friend", trust_level="trusted")
+        )
+        item_id = arrive(db, level="trusted")
+        request_id = hold_task_create(
+            db, router, dev_state, item_id=item_id, level="trusted"
+        )
+
+        assert "approve_and_trust" not in responses_of(note_for(db, request_id))
+
+
+def test_a_domain_request_is_quoted_and_cut(core, dev_state):
+    router = core.services.router
+    ctx = FactContext(
+        principal=SESSION,
+        app="development",
+        project_id=dev_state["project_id"],
+        step_id=dev_state["step_id"],
+    )
+    with core.services.transaction() as db:
+        set_threshold(db, "trusted")
+        router.submit(
+            db,
+            DomainRequestPublishRequested(
+                need="send_email",
+                content={"text": "x" * 1000},
+                source_trust="unknown",
+            ),
+            ctx,
+        )
+        request_id = db.scalars(
+            select(RequestRow.id).where(RequestRow.state == "held")
+        ).one()
+
+        note = note_for(db, request_id)
+
+        assert "send_email" in note.body_md
+        assert "…" in note.body_md
+        assert "x" * 400 not in note.body_md
+        assert "> " in note.body_md
+
+
+def raise_and_answer(core, request_id, response):
+    router = core.services.router
+    manager = FactContext(principal="manager:development", app="development")
+    with core.services.transaction() as db:
+        router.submit(db, note_for(db, request_id), manager)
+        note_id = db.scalars(select(NoteRow.id)).one()
+        router.submit(
+            db, NoteAnswerRequested(note_id=note_id, response=response), OWNER
+        )
+
+
+def test_approve_and_trust_creates_the_task_and_lists_the_sender(core, dev_state):
+    router = core.services.router
+    with core.services.transaction() as db:
+        set_threshold(db, "trusted")
+        item_id = arrive(db)
+        request_id = hold_task_create(db, router, dev_state, item_id=item_id)
+
+    raise_and_answer(core, request_id, "approve_and_trust")
+
+    with core.services.transaction() as db:
+        assert db.get_one(RequestRow, request_id).state == "done"
+        assert trust_level(db, "github", "friend", verified=True) == "trusted"
+
+
+def test_approve_once_does_not_list_the_sender(core, dev_state):
+    router = core.services.router
+    with core.services.transaction() as db:
+        set_threshold(db, "trusted")
+        item_id = arrive(db)
+        request_id = hold_task_create(db, router, dev_state, item_id=item_id)
+
+    raise_and_answer(core, request_id, "approve_once")
+
+    with core.services.transaction() as db:
+        assert db.get_one(RequestRow, request_id).state == "done"
+        assert trust_level(db, "github", "friend", verified=True) == "unknown"
+
+
+def test_decline_drops_the_request(core, dev_state):
+    router = core.services.router
+    with core.services.transaction() as db:
+        set_threshold(db, "trusted")
+        request_id = hold_task_create(db, router, dev_state)
+
+    raise_and_answer(core, request_id, "decline")
+
+    with core.services.transaction() as db:
+        assert db.get_one(RequestRow, request_id).state == "declined"
+
+
+def test_a_session_cannot_raise_the_note(core, dev_state):
+    router = core.services.router
+    with core.services.transaction() as db:
+        set_threshold(db, "trusted")
+        request_id = hold_task_create(db, router, dev_state)
+        note = note_for(db, request_id)
+        assert isinstance(note, NoteRaiseRequested)
+        with pytest.raises(Exception, match="may not make"):
+            router.submit(db, note, FactContext(principal=SESSION, app="development"))

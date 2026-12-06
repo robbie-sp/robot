@@ -2,6 +2,7 @@ from typing import TYPE_CHECKING
 
 from core.history import append, ctx_of
 from core.sources.facts import ItemsHandled, ItemsMarkHandledRequested, SweepRequested
+from core.sources.originators import OriginatorTrustRequested, trust_originator
 from core.sources.sweep import SOURCES_PRINCIPAL, read_all, record_items
 
 if TYPE_CHECKING:
@@ -68,3 +69,4 @@ def register(router: Router, readers: Sequence[Reader], services: Services) -> N
         validate=_make_read_before_writing(readers, services),
     )
     router.register(ItemsMarkHandledRequested, _mark_handled)
+    router.register(OriginatorTrustRequested, trust_originator)

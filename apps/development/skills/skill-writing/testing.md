@@ -23,7 +23,7 @@ A scenario is `apps/development/evals/<case>/case.yaml` with `kind: skill-scenar
 
 ## Counts
 
-Run at least five fresh runs per variant, a control and the change. Report counts: "4 of 5 skip the test", never "passes". Read every run that the count flags. With a split such as 2 of 5, add runs; variance is a result. A control that does not fail means no guidance is needed: write none, and report that.
+Run at least five fresh runs per variant: the change, and a control where you compare. Report counts: "4 of 5 skip the test", never "passes". Read every run that the count flags. With a split such as 2 of 5, add runs; variance is a result.
 
 ## Micro-tests
 

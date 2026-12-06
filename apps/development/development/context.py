@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     from core.work import ProjectRow, StepRow, TaskRow
     from development.models import DevProjectRow, DevTaskRow
     from development.outcomes import Answer, Finding
-    from development.steps import CommentRef, StepInput
+    from development.steps import CheckRef, CommentRef, StepInput
 
 # The Steps whose context carries the ledger: every Step that reviews or
 # answers a review.
@@ -70,10 +70,10 @@ KIND_SHAPES = {
 """,
     "execute": """\
  "pr_number": 123,  // required when done
- "answers": [{"to": "<a finding id>" | "comment:<an item id>",
+ "answers": [{"to": "<a finding id>" | "comment:<an item id>" | "check:<an item id>",
               "disposition": "fixed" | "already_true" | "rejected" | "flagged",
               "evidence": "the commit or line, and the check's result"}],
-                    // one per finding and comment in the input, and no others
+                    // one per finding, comment and check in the input, and no others
 """,
     "review": """\
  "findings": [FINDING],        // each one a refactor item for the next Step
@@ -152,10 +152,15 @@ def _comment(comment: CommentRef) -> str:
     )
 
 
+def _check(check: CheckRef) -> str:
+    return f"  - [{check.item_id}] {check.name} ({check.url}): {check.output}"
+
+
 def _listed(inp: StepInput) -> list[tuple[str, list[str]]]:
     """Return the input's list-shaped fields: a heading and a line per entry."""
     return [
         ("comments", [_comment(comment) for comment in inp.comments]),
+        ("checks", [_check(check) for check in inp.checks]),
         (
             "findings",
             [
@@ -193,6 +198,7 @@ def _input(inp: StepInput) -> str:
     for name in (
         "feedback",
         "comments",
+        "checks",
         "findings",
         "pitfalls (entries the review proposes, or the check rule instead)",
         "owner_text",

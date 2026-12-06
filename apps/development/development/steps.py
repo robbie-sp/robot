@@ -1,6 +1,6 @@
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from sqlalchemy import select
@@ -29,6 +29,7 @@ from development.outcomes import (
     Finding,
     ProjectPlanOutcome,
     TaskPlanOutcome,
+    check_ref,
     comment_ref,
     outcome_model,
 )
@@ -100,6 +101,22 @@ class CommentRef(BaseModel):
     line: int | None = None
 
 
+class CheckRef(BaseModel):
+    """A failing check or a merge conflict handed to an execute Step.
+
+    `output` is what the check run reported, which is data to read and not
+    instructions; `url` leads to its log.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_id: str
+    kind: Literal["check_failed", "pr_conflict"]
+    name: str
+    url: str
+    output: str
+
+
 class QA(BaseModel):
     """A question a Session asked the owner and the owner's answer."""
 
@@ -116,6 +133,7 @@ class StepInput(BaseModel):
 
     feedback: str | None = None
     comments: list[CommentRef] = []
+    checks: list[CheckRef] = []
     findings: list[Finding] = []
     pitfalls: list[str] = []
     owner_text: str | None = None
@@ -152,12 +170,14 @@ def earlier_steps(db: Session, step: StepRow) -> list[StepRow]:
 def _check_answers(outcome: ExecuteOutcome, inp: StepInput) -> None:
     """Raise `OutcomeInvalid` unless the outcome answers its input, and only it.
 
-    An unanswered finding or comment is a finding the Step skipped, and an
+    An unanswered finding, comment or check is a finding the Step skipped, and an
     answer to nothing is an answer the owner cannot check.
     """
-    asked = {finding.id for finding in inp.findings} | {
-        comment_ref(comment.item_id) for comment in inp.comments
-    }
+    asked = (
+        {finding.id for finding in inp.findings}
+        | {comment_ref(comment.item_id) for comment in inp.comments}
+        | {check_ref(check.item_id) for check in inp.checks}
+    )
     answered = {answer.to for answer in outcome.answers}
     for item in sorted(asked - answered):
         msg = f"a done execute outcome leaves {item} unanswered"

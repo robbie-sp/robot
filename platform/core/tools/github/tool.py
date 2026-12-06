@@ -6,6 +6,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+CHECK_OUTPUT_LIMIT = 4000
+
+
 class GitHubError(Exception):
     """A `gh` or `git` command failed."""
 
@@ -19,6 +22,19 @@ class PrState(BaseModel):
     head_ref: str
     base_ref: str
     merged_by: str | None
+    head_sha: str
+    mergeable: Literal["mergeable", "conflicting", "unknown"]
+
+
+class RemoteCheck(BaseModel):
+    """One check run on a pull request's head commit, as GitHub holds it."""
+
+    run_id: int
+    name: str
+    app: str
+    state: Literal["pass", "fail", "pending"]
+    url: str
+    output: str
 
 
 class RemoteComment(BaseModel):
@@ -77,4 +93,12 @@ class GitHubTool(Protocol):
 
     def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
         """Return the comments, review comments and reviews of a pull request."""
+        ...
+
+    def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
+        """Return the check runs on the head commit of a pull request.
+
+        A run not yet completed is `pending`; the output is cut at
+        `CHECK_OUTPUT_LIMIT` characters.
+        """
         ...

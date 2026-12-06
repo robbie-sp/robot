@@ -324,3 +324,54 @@ def test_prompts_disabled(tmp_path, tool, monkeypatch):
     recorded = json.loads(env_log.read_text())
     assert recorded["GIT_TERMINAL_PROMPT"] == "0"
     assert recorded["GH_PROMPT_DISABLED"] == "1"
+
+
+def test_pr_view_reports_head_commit_and_mergeability(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x\n"}
+    )
+    state = tool.pr_view(REPO, number)
+    assert state.head_sha == git(tmp_path / "wt", "rev-parse", "HEAD")
+    assert state.mergeable == "mergeable"
+    for reported in ("conflicting", "unknown"):
+        fake_github.set_mergeable(REPO, number, reported)
+        assert tool.pr_view(REPO, number).mergeable == reported
+
+
+def test_pr_checks_map_conclusions_and_cut_output(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x\n"}
+    )
+    other = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt2", "dev/p/2-two", {"y": "y"}
+    )
+    fake_github.add_check(REPO, other, "elsewhere", "failure")
+    failed = fake_github.add_check(
+        REPO,
+        number,
+        "lint",
+        "failure",
+        app="actions",
+        title="2 errors",
+        summary="E1\nE2",
+        text="t" * 5000,
+    )
+    fake_github.add_check(REPO, number, "tests", "success")
+    fake_github.add_check(REPO, number, "docs", "skipped")
+    fake_github.add_check(REPO, number, "slow")
+    fake_github.add_check(REPO, number, "timeout", "timed_out")
+
+    checks = tool.pr_checks(REPO, number)
+
+    assert [(c.name, c.state) for c in checks] == [
+        ("lint", "fail"),
+        ("tests", "pass"),
+        ("docs", "pass"),
+        ("slow", "pending"),
+        ("timeout", "fail"),
+    ]
+    lint = checks[0]
+    assert (lint.run_id, lint.app) == (failed, "actions")
+    assert lint.url == f"https://github.com/{REPO}/actions/runs/{failed}"
+    assert lint.output.startswith("2 errors\n\nE1\nE2\n\nttt")
+    assert len(lint.output) == 4000

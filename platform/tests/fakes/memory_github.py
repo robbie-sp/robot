@@ -8,9 +8,15 @@ anything needing real branches or merges. Tests switch with the `real_git`
 marker; `test_memory_github.py` pins this fake to the same behaviour.
 """
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
-from core.tools.github import GitHubError, PrState, RemoteComment
+from core.tools.github import (
+    CHECK_OUTPUT_LIMIT,
+    GitHubError,
+    PrState,
+    RemoteCheck,
+    RemoteComment,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -27,6 +33,17 @@ _ANCHOR = {
     "review_comment": "discussion_r",
     "review": "pullrequestreview",
 }
+_CHECK_STATE: dict[str, Literal["pass", "fail"]] = {
+    "success": "pass",
+    "neutral": "pass",
+    "skipped": "pass",
+    "failure": "fail",
+    "timed_out": "fail",
+    "cancelled": "fail",
+    "action_required": "fail",
+    "stale": "fail",
+    "startup_failure": "fail",
+}
 
 
 class MemoryGitHub:
@@ -40,6 +57,7 @@ class MemoryGitHub:
     def __init__(self) -> None:
         self._repos: dict[str, dict[str, Any]] = {}
         self._next_comment_id = 1
+        self._next_check_id = 1
         self._refuse_next_merge: str | None = None
 
     # The test's side
@@ -70,6 +88,9 @@ class MemoryGitHub:
             "merged_by": None,
             "draft": draft,
             "comments": [],
+            "checks": [],
+            "mergeable": "mergeable",
+            "head_sha": f"sha-{number}-0",
             "files": [{"filename": name} for name in files],
         }
         return number
@@ -99,6 +120,43 @@ class MemoryGitHub:
             }
         )
         self._next_comment_id += 1
+
+    def add_check(  # noqa: PLR0913
+        self,
+        repo: str,
+        number: int,
+        name: str,
+        conclusion: str | None = None,
+        *,
+        app: str = "github-actions",
+        title: str = "",
+        summary: str = "",
+        text: str = "",
+    ) -> int:
+        """Add a check run; no `conclusion` leaves it in progress. Returns its id."""
+        run_id = self._next_check_id
+        self._next_check_id += 1
+        self.pr(repo, number)["checks"].append(
+            {
+                "id": run_id,
+                "name": name,
+                "app": app,
+                "status": "in_progress" if conclusion is None else "completed",
+                "conclusion": conclusion,
+                "title": title,
+                "summary": summary,
+                "text": text,
+            }
+        )
+        return run_id
+
+    def set_mergeable(self, repo: str, number: int, mergeable: str) -> None:
+        """Set what GitHub reports: `mergeable`, `conflicting` or `unknown`."""
+        self.pr(repo, number)["mergeable"] = mergeable
+
+    def set_head_sha(self, repo: str, number: int, sha: str) -> None:
+        """Move the pull request's head commit, as a push does."""
+        self.pr(repo, number)["head_sha"] = sha
 
     def merge_on_github(self, repo: str, number: int, by: str) -> None:
         pr = self.pr(repo, number)
@@ -152,6 +210,8 @@ class MemoryGitHub:
             head_ref=pr["head"],
             base_ref=pr["base"],
             merged_by=pr["merged_by"],
+            head_sha=pr["head_sha"],
+            mergeable=pr["mergeable"],
         )
 
     def pr_files(self, repo: str, number: int) -> list[str]:
@@ -200,4 +260,20 @@ class MemoryGitHub:
             )
             for c in self._get(repo, number)["comments"]
             if c["kind"] != "review" or c["body"]
+        ]
+
+    def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
+        pr = self._get(repo, number)
+        return [
+            RemoteCheck(
+                run_id=c["id"],
+                name=c["name"],
+                app=c["app"],
+                state=_CHECK_STATE.get(c["conclusion"], "pending"),
+                url=f"https://github.com/{repo}/actions/runs/{c['id']}",
+                output="\n\n".join(
+                    part for part in (c["title"], c["summary"], c["text"]) if part
+                )[:CHECK_OUTPUT_LIMIT],
+            )
+            for c in pr["checks"]
         ]

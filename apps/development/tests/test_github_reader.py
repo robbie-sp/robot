@@ -180,3 +180,74 @@ def test_sweep_records_github_items_with_trust(dev):
     )
     assert (owner.trust_level, stranger.trust_level) == ("internal", "unknown")
     assert (owner_row.app, owner_row.task_id) == ("development", task_id)
+
+
+def test_read_pr_check_items(dev):
+    number = opened(dev)
+    failed = dev.github.add_check(
+        REPO, number, "lint", "failure", app="actions", title="2 errors", text="E1"
+    )
+    passed = dev.github.add_check(REPO, number, "tests", "success")
+    dev.github.add_check(REPO, number, "slow")
+
+    items = read_pr(dev.services.github, REPO, number)
+
+    assert [(i.kind, i.originator, i.verified, i.body) for i in items] == [
+        ("check_failed", "actions", True, "lint failed.\n\n2 errors\n\nE1"),
+        ("check_passed", "github-actions", True, "tests passed."),
+    ]
+    assert [i.external_id for i in items] == [
+        f"{REPO}#{number}:check:{failed}",
+        f"{REPO}#{number}:check:{passed}",
+    ]
+    assert items[0].url == f"https://github.com/{REPO}/actions/runs/{failed}"
+    assert (items[0].path, items[0].line) == (None, None)
+
+
+def test_read_pr_conflict_item_is_keyed_to_the_head_commit(dev):
+    number = opened(dev)
+    dev.github.set_mergeable(REPO, number, "unknown")
+    assert read_pr(dev.services.github, REPO, number) == []
+
+    dev.github.set_mergeable(REPO, number, "conflicting")
+    (item,) = read_pr(dev.services.github, REPO, number)
+
+    head = dev.services.github.pr_view(REPO, number).head_sha
+    assert (item.kind, item.originator, item.verified) == (
+        "pr_conflict",
+        "unknown",
+        False,
+    )
+    assert item.external_id == f"{REPO}#{number}:conflict:{head}"
+    assert item.body == "Conflicts with main."
+
+
+def test_read_pr_has_no_check_or_conflict_items_once_merged_or_closed(dev):
+    merged = opened(dev, "m")
+    closed = opened(dev, "c")
+    for number in (merged, closed):
+        dev.github.add_check(REPO, number, "lint", "failure")
+        dev.github.set_mergeable(REPO, number, "conflicting")
+    dev.github.merge_on_github(REPO, merged, "carol")
+    dev.github.close_on_github(REPO, closed)
+
+    kinds = [
+        [i.kind for i in read_pr(dev.services.github, REPO, number)]
+        for number in (merged, closed)
+    ]
+
+    assert kinds == [["pr_merged"], ["pr_closed"]]
+
+
+def test_github_reader_meets_the_contract_with_checks(dev):
+    _task_id, number = dev.task_validating()
+    dev.github.add_check(REPO, number, "lint", "failure")
+    dev.github.add_check(REPO, number, "tests", "success")
+
+    with dev.tx() as db:
+        result = assert_meets_reader_contract(GitHubReader(), db, dev.services)
+
+    assert [i.kind for b in result.batches for i in b.items] == [
+        "check_failed",
+        "check_passed",
+    ]

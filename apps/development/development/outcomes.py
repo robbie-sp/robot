@@ -81,7 +81,8 @@ class Flag(BaseModel):
 class Answer(BaseModel):
     """How a Step answered one finding or comment in its input.
 
-    `to` is a `Finding` id, or `comment:<item id>` for a pull request comment.
+    `to` is a `Finding` id, `comment:<item id>` for a pull request comment, or
+    `check:<item id>` for a failing check or a merge conflict.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -94,6 +95,11 @@ class Answer(BaseModel):
 def comment_ref(item_id: str) -> str:
     """Return the `Answer.to` that names the comment item `item_id`."""
     return f"comment:{item_id}"
+
+
+def check_ref(item_id: str) -> str:
+    """Return the `Answer.to` that names the failing check or conflict `item_id`."""
+    return f"check:{item_id}"
 
 
 class ReviewRound(BaseModel):

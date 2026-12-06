@@ -28,7 +28,7 @@ from development.outcomes import (
     Lens,
     ValidateOutcome,
 )
-from development.steps import CommentRef, DevelopmentSessions, StepInput
+from development.steps import CheckRef, CommentRef, DevelopmentSessions, StepInput
 
 OUTCOME_PATH = Path("/tmp/outcome.json")  # noqa: S108
 WORKDIR = Path("/tmp/worktree")  # noqa: S108
@@ -111,6 +111,15 @@ def test_context_renders_every_input_field(engine, router):
                 line=3,
             )
         ],
+        checks=[
+            CheckRef(
+                item_id="k1",
+                kind="check_failed",
+                name="lint",
+                url="https://example/run/1",
+                output="2 errors",
+            )
+        ],
         findings=[finding("missing test")],
         owner_text="steer me",
         qa=[{"question": "which db?", "answer": "sqlite"}],
@@ -127,6 +136,7 @@ def test_context_renders_every_input_field(engine, router):
         "fb",
         "rename this",
         "a.py:3",
+        "[k1] lint (https://example/run/1): 2 errors",
         "missing test",
         "steer me",
         "which db?",

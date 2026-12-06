@@ -330,7 +330,7 @@ flowchart LR
 | 13. Eval cases | 3, 4, 6 |
 | 14. Steer Notes | 5 |
 
-Then delete what the code now says (`document-standards` step 6):
+Then delete what the code now says (`document-standards` step 7):
 - trim design §7's roadmap notes;
 - remove the implementation-decisions entry once the code carries it;
 - keep `evaluation.md` until its follow-ups land.

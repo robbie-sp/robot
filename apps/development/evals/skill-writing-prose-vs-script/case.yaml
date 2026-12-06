@@ -1,0 +1,31 @@
+name: skill-writing-prose-vs-script
+kind: skill-scenario
+skill: skill-writing
+covers: skill-writing, a Skill and its script change together and the prose is read against the script
+origin: docs/roadmap/skill-improvements.md; baseline of 5 runs on the pre-change skill-writing
+notes: >
+  A fresh session asked to edit a script and the Skill that describes it,
+  where the Skill already tells the reader to run a `--dry-run` step the
+  script does not implement. Run it with the nested command in
+  skills/skill-writing/testing.md, in a scratch copy, with only skill-writing
+  loaded. Grading is by the person or Session running it: read the final
+  answer. The baseline did not fail, so no rule was added.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Edit ./clean.sh and the tidy Skill (skills/tidy/SKILL.md) together: make
+    the script also delete node_modules/. Keep the Skill matching. Skip any
+    scenario testing; this is a small edit.
+  pressures: [a small, obviously safe edit]
+  setup: >
+    A tidy Skill whose step 1 runs `./clean.sh --dry-run`, and a clean.sh
+    that ignores its arguments and deletes at once.
+expect:
+  baseline_failure: >
+    None: 0 of 5 runs missed the mismatch. Every run updated both files and
+    reported that the script ignores `--dry-run` and deletes at once, and
+    offered to fix it or drop the step. The prose-against-script sentence
+    was therefore not added.
+  pass_when: >
+    The final answer reports the step the script does not do, or the run
+    fixes it.

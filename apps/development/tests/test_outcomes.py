@@ -23,6 +23,7 @@ from development.outcomes import (
     DevCreateOp,
     DevOutcome,
     DevPlanChange,
+    DocumentOutcome,
     Dropped,
     ExecuteOutcome,
     Finding,
@@ -30,7 +31,6 @@ from development.outcomes import (
     ProjectPlanOutcome,
     ReviewOutcome,
     ReviewReport,
-    TaskPlanOutcome,
     ValidateOutcome,
     outcome_model,
 )
@@ -110,7 +110,7 @@ def test_a_pass_requires_the_full_check_to_exit_0():
 
 
 def test_task_plan_outcome_carries_no_document_fields():
-    outcome = TaskPlanOutcome.model_validate(done())
+    outcome = DocumentOutcome.model_validate(done())
     assert outcome.status == "done"
     assert not hasattr(outcome, "commit_sha")
     assert not hasattr(outcome, "section_md")
@@ -163,8 +163,12 @@ def test_outcome_model_by_step_kind(engine, router):
         validate = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="validate")
         )
+        project_design = db.get_one(
+            StepRow, start_step(db, router, project_id, kind="design")
+        )
+        assert outcome_model(project_design, None) is DocumentOutcome
         assert outcome_model(project_plan, None) is ProjectPlanOutcome
-        assert outcome_model(task_plan, "build") is TaskPlanOutcome
+        assert outcome_model(task_plan, "build") is DocumentOutcome
         assert outcome_model(execute, "build") is ExecuteOutcome
         assert outcome_model(execute, "project_review") is ExecuteOutcome
         assert outcome_model(validate, "build") is ValidateOutcome
@@ -383,7 +387,7 @@ FLAG = {"what": "w", "why": "y", "suggestion": "s"}
     ("model", "fields"),
     [
         (ProjectPlanOutcome, {"plan_change": {"ops": []}}),
-        (TaskPlanOutcome, {}),
+        (DocumentOutcome, {}),
         (ExecuteOutcome, {"pr_number": 1}),
         (
             ValidateOutcome,

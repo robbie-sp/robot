@@ -42,6 +42,10 @@ class Capabilities(BaseModel):
 class Manifest(BaseModel):
     """An app's contract with Core (specification §6).
 
+    `project_gates` maps a Project Step kind to the gate that accepts such a
+    Step's result. `tasks_need_project` makes Core refuse a Task with no Project
+    from this app.
+
     `runtime` names the app's `AppRuntime` class as `module:Class`. `triggers` are
     the Triggers the app declares; install makes them rows. `trust_threshold`
     is the app's default threshold, and a Task type may override it; absent, the
@@ -55,6 +59,8 @@ class Manifest(BaseModel):
     runtime: str
     front_door: bool = False
     project_steps: list[str]
+    project_gates: dict[str, str] = {}
+    tasks_need_project: bool = False
     task_types: dict[str, TaskTypeSpec]
     gates: list[str]
     policy_defaults: dict[str, Level]
@@ -62,11 +68,22 @@ class Manifest(BaseModel):
     triggers: list[TriggerSpec] = []
     trust_threshold: TrustLevel = "internal"
 
+    def _check_project_gates(self) -> None:
+        ungated_kinds = sorted(set(self.project_gates) - set(self.project_steps))
+        if ungated_kinds:
+            msg = f"project_gates kinds not in project_steps: {ungated_kinds}"
+            raise ValueError(msg)
+        undeclared = sorted(set(self.project_gates.values()) - set(self.gates))
+        if undeclared:
+            msg = f"project_gates names gates not in gates: {undeclared}"
+            raise ValueError(msg)
+
     @model_validator(mode="after")
     def _check(self) -> Self:
         if set(self.policy_defaults) != set(self.gates):
             msg = "policy_defaults must name exactly the gates"
             raise ValueError(msg)
+        self._check_project_gates()
         for name, task_type in self.task_types.items():
             if not task_type.steps:
                 msg = f"task type {name} has no steps"

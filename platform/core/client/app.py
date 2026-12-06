@@ -62,6 +62,7 @@ from core.work import (
     TaskCreateRequested,
     TaskNotOpen,
     TaskRow,
+    TaskWithoutProject,
 )
 
 if TYPE_CHECKING:
@@ -335,16 +336,19 @@ def _task_routes(app: FastAPI, services: Services) -> None:
     def create_task(body: CreateTaskIn) -> TaskDetailOut:
         title = _checked_new_task(services.apps, body)
         with services.transaction(immediate=True) as db:
-            router.submit(
-                db,
-                TaskCreateRequested(
-                    project_id=None,
-                    task_type=body.task_type,
-                    title=title,
-                    description=body.description,
-                ),
-                FactContext(principal=OWNER, app=body.app),
-            )
+            try:
+                router.submit(
+                    db,
+                    TaskCreateRequested(
+                        project_id=None,
+                        task_type=body.task_type,
+                        title=title,
+                        description=body.description,
+                    ),
+                    FactContext(principal=OWNER, app=body.app),
+                )
+            except TaskWithoutProject as error:
+                raise HTTPException(400, str(error)) from error
             # The owner's Request is never held and its handler appends one
             # TaskCreated; the write took the lock, so the newest Task is ours.
             task_id = db.scalars(

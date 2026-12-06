@@ -26,6 +26,7 @@ from core.work import (
     ProjectAbandonRequested,
     ProjectCompleted,
     ProjectRow,
+    StepAccepted,
     StepDone,
     StepFailed,
     StepInterrupted,
@@ -346,6 +347,8 @@ def _step_done(manager: Manager, db: Session, _fact: FactRow, done: StepDone) ->
     failures.raise_flags(manager, db, step, done.result)
     if outcome.status == "needs_input":
         failures.needs_input(manager, db, step, outcome)
+    elif step.task_id is None and step.kind == "design":
+        projects.project_design_done(manager, db, step, done.result)
     elif step.task_id is None:
         projects.project_plan_done(manager, db, step, done.result)
     # A done Task Step is sequenced by Core, which calls `Manager.judge`.
@@ -358,6 +361,7 @@ REACTIONS: dict[type[FactPayload], Reaction] = {
     NoteForwarded: projects.forwarded_note,
     NoteAnswered: failures.note_answered,
     StepDone: _step_done,
+    StepAccepted: projects.design_accepted,
     StepFailed: failures.step_failed,
     StepInterrupted: failures.step_interrupted,
     RequestHeld: gates.request_held,

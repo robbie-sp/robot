@@ -13,7 +13,7 @@ from core.history import FactContext, FactRow, payload_of
 from core.inbox import NoteAnswerRequested, NoteRow
 from core.policy import trust_level
 from core.route import RequestHeld, RequestRow
-from core.work import StepRow, TaskRow
+from core.work import ProjectRow, StepRow, TaskRow
 from core.work.sessions.runner import SessionRunner
 
 
@@ -32,6 +32,12 @@ def setup_step(services):
         return start_step(db, router, project_id, task_id=task_id, kind="execute")
 
 
+def project_id_of(services):
+    """The id of the one Project `setup_step` made."""
+    with services.transaction() as db:
+        return db.scalars(select(ProjectRow.id)).one()
+
+
 def make_env(make_services, tmp_path, monkeypatch, broker, **config):
     services = make_services(**config)
     runner = SessionRunner(services, {"development": EchoApp()}, broker(services))
@@ -41,6 +47,7 @@ def make_env(make_services, tmp_path, monkeypatch, broker, **config):
 async def test_fake_pi_uses_the_broker(make_services, tmp_path, monkeypatch):
     env = make_env(make_services, tmp_path, monkeypatch, Broker, broker_enabled=True)
     step_id = setup_step(env.services)
+    project_id = project_id_of(env.services)
     replies = tmp_path / "replies.json"
     env.scenario(
         {
@@ -51,7 +58,11 @@ async def test_fake_pi_uses_the_broker(make_services, tmp_path, monkeypatch):
                         {"tool": "read_history", "args": {"limit": 5}},
                         {
                             "tool": "create_task",
-                            "args": {"type": "build", "title": "N"},
+                            "args": {
+                                "type": "build",
+                                "title": "N",
+                                "project_id": project_id,
+                            },
                         },
                         {
                             "tool": "stage_deliverable",
@@ -62,7 +73,10 @@ async def test_fake_pi_uses_the_broker(make_services, tmp_path, monkeypatch):
                                 "gate": "merge_pr",
                             },
                         },
-                        {"tool": "create_task", "args": {"type": "build"}},
+                        {
+                            "tool": "create_task",
+                            "args": {"type": "build", "project_id": project_id},
+                        },
                     ],
                 }
             ]
@@ -120,6 +134,7 @@ async def test_unknown_reading_is_stamped_end_to_end(
 ):
     env = make_env(make_services, tmp_path, monkeypatch, Broker, broker_enabled=True)
     step_id = setup_step(env.services)
+    project_id = project_id_of(env.services)
     with env.services.transaction() as db:
         db.add(
             FactRow(
@@ -140,7 +155,11 @@ async def test_unknown_reading_is_stamped_end_to_end(
                         {"tool": "read_history", "args": {"types": ["ItemArrived"]}},
                         {
                             "tool": "create_task",
-                            "args": {"type": "build", "title": "N"},
+                            "args": {
+                                "type": "build",
+                                "title": "N",
+                                "project_id": project_id,
+                            },
                         },
                     ],
                 }
@@ -162,10 +181,15 @@ async def test_unknown_reading_is_stamped_end_to_end(
     assert len(lowered) == 1
 
 
-def read_then_create(replies, *, read):
+def read_then_create(replies, project_id, *, read):
     read_items = {"tool": "read_history", "args": {"types": ["ItemArrived"]}}
     calls: list[dict[str, Any]] = [read_items] if read else []
-    calls.append({"tool": "create_task", "args": {"type": "build", "title": "N"}})
+    calls.append(
+        {
+            "tool": "create_task",
+            "args": {"type": "build", "title": "N", "project_id": project_id},
+        }
+    )
     return {"execute": [{"broker_replies_file": str(replies), "broker_calls": calls}]}
 
 
@@ -183,7 +207,11 @@ async def test_unknown_reading_then_create_task_is_held_for_trust(
     with env.services.transaction() as db:
         set_threshold(db, "trusted")
         arrive(db, originator="friend")
-    env.scenario(read_then_create(tmp_path / "replies.json", read=True))
+    env.scenario(
+        read_then_create(
+            tmp_path / "replies.json", project_id_of(env.services), read=True
+        )
+    )
 
     await env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
 
@@ -217,7 +245,11 @@ async def test_a_session_that_reads_nothing_is_not_held(
     step_id = setup_step(env.services)
     with env.services.transaction() as db:
         set_threshold(db, "trusted")
-    env.scenario(read_then_create(tmp_path / "replies.json", read=False))
+    env.scenario(
+        read_then_create(
+            tmp_path / "replies.json", project_id_of(env.services), read=False
+        )
+    )
 
     await env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
 
@@ -249,6 +281,7 @@ async def test_sweep_then_read_then_create_task_is_held_for_trust(
 ):
     env = make_env(make_services, tmp_path, monkeypatch, Broker, broker_enabled=True)
     step_id = setup_step(env.services)
+    project_id = project_id_of(env.services)
     runtime = env.services.apps["development"].runtime
     monkeypatch.setattr(
         runtime,
@@ -272,7 +305,10 @@ async def test_sweep_then_read_then_create_task_is_held_for_trust(
     calls = [
         {"tool": "sweep", "args": {}},
         {"tool": "read_history", "args": {"types": ["ItemArrived"]}},
-        {"tool": "create_task", "args": {"type": "build", "title": "N"}},
+        {
+            "tool": "create_task",
+            "args": {"type": "build", "title": "N", "project_id": project_id},
+        },
     ]
     env.scenario(
         {"execute": [{"broker_replies_file": str(replies), "broker_calls": calls}]}

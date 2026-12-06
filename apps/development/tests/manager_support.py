@@ -26,13 +26,13 @@ from development.app import Development
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
     DevPlanChange,
+    DocumentOutcome,
     ExecuteOutcome,
     Finding,
     FullCheck,
     ProjectPlanOutcome,
     ReviewOutcome,
     ReviewReport,
-    TaskPlanOutcome,
     ValidateOutcome,
 )
 
@@ -73,7 +73,7 @@ PLAN_TEXT = "## One\n\n### Plan\nDo it."
 
 
 def task_plan_done():
-    return TaskPlanOutcome(status="done", summary="Task plan summary")
+    return DocumentOutcome(status="done", summary="Task plan summary")
 
 
 def execute_done(pr_number, answers=()):
@@ -126,7 +126,7 @@ def validate_done(verdict, findings=()):
     )
 
 
-def needs_input(question, model=TaskPlanOutcome):
+def needs_input(question, model=DocumentOutcome):
     return model(status="needs_input", summary="Stuck", question=question)
 
 
@@ -255,7 +255,7 @@ class Dev:
         A done Task plan Step has written `PLAN_TEXT` first, as a Session would,
         and `parse_outcome` has put it in the outcome.
         """
-        if isinstance(outcome, TaskPlanOutcome) and outcome.status == "done":
+        if isinstance(outcome, DocumentOutcome) and outcome.status == "done":
             self.write_document(step_id)
             outcome = outcome.model_copy(update={"document": PLAN_TEXT})
         with self.tx() as db:
@@ -391,14 +391,37 @@ class Dev:
 
     # Walks
 
-    def new_project(self, text=DEFAULT_TEXT, document=None):
-        """Raise an owner Note for a new Project; return the Project id."""
+    def project_at_design_gate(self, text=DEFAULT_TEXT, document=None):
+        """A new Project whose design Step is done and held at its gate.
+
+        Return the Project id.
+        """
+        project_id = self.project_designing(text, document)
+        self.finish_step(self.latest_project_step(project_id).id, task_plan_done())
+        self.drive()
+        return project_id
+
+    def project_designing(self, text=DEFAULT_TEXT, document=None):
+        """Raise an owner Note for a new Project; return the Project id.
+
+        Its design Step is pending.
+        """
         self.raise_note(text, repo=REPO, document=document)
         self.drive()
         with self.tx() as db:
             return db.scalars(
                 select(ProjectRow.id).order_by(ProjectRow.id.desc())
             ).first()
+
+    def new_project(self, text=DEFAULT_TEXT, document=None):
+        """A new Project whose design was approved; its plan Step is pending.
+
+        Return the Project id.
+        """
+        project_id = self.project_at_design_gate(text, document)
+        self.answer(self.open_note(kind="review", project_id=project_id).id, "approve")
+        self.drive()
+        return project_id
 
     def project_with_tasks(self, *titles):
         """A Project whose breakdown creating `titles` was approved."""

@@ -750,43 +750,20 @@ async def test_revise_project_rejections(api, dev_state):
     assert done.status_code == 422
 
 
-async def test_owner_creates_a_task_with_no_project(api, core):
+async def test_owner_cannot_create_a_development_task_with_no_project(api, core):
     r = await api.post(
         "/api/tasks",
         json={
             "app": "development",
             "task_type": "build",
-            "title": "  Fix it ",
+            "title": "Fix it",
             "description": "Now.",
         },
     )
-    assert r.status_code == 200
-    task = r.json()
-    assert (task["project_id"], task["position"], task["app"]) == (
-        None,
-        None,
-        "development",
-    )
-    assert (task["title"], task["description"]) == ("Fix it", "Now.")
-    listed = (await api.get("/api/tasks")).json()
-    assert task["id"] in [t["id"] for t in listed]
-    with core.services.transaction() as db:
-        request = db.scalars(
-            select(FactRow).where(FactRow.type == "TaskCreateRequested")
-        ).one()
-        assert (request.principal, request.app) == ("owner", "development")
-
-
-async def test_owner_creates_a_task_when_tasks_already_exist(api):
-    titles = []
-    for title in ("First", "Second"):
-        r = await api.post(
-            "/api/tasks",
-            json={"app": "development", "task_type": "build", "title": title},
-        )
-        assert r.status_code == 200
-        titles.append(r.json()["title"])
-    assert titles == ["First", "Second"]
+    assert r.status_code == 400
+    assert "Project" in r.json()["detail"]
+    assert (await api.get("/api/tasks")).json() == []
+    assert "TaskCreated" not in fact_types(core)
 
 
 @pytest.mark.parametrize(

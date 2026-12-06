@@ -22,13 +22,13 @@ from core.work.sessions.app import (
 )
 from development import documents
 from development.config import DevelopmentConfig
-from development.context import ProjectChanges, render_context
+from development.context import ProjectChanges, render_context, writes_document
 from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import (
+    DocumentOutcome,
     ExecuteOutcome,
     Finding,
     ProjectPlanOutcome,
-    TaskPlanOutcome,
     check_ref,
     comment_ref,
     outcome_model,
@@ -200,7 +200,7 @@ def _check_answers(outcome: ExecuteOutcome, inp: StepInput) -> None:
 def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
     """Return the prompt file's stem for `step`."""
     if task is None:
-        return "project-plan"
+        return "project-design" if step.kind == "design" else "project-plan"
     if step.kind in {"design", "plan"}:
         return step.kind
     if step.kind == "execute" and task.task_type == "project_review":
@@ -286,7 +286,7 @@ class DevelopmentSessions:
         selection = documents.select_for_step(db, step, tasks, task)
         documents.place(workdir, selection.documents)
         env: dict[str, str] = {}
-        if step.kind in {"design", "plan"} and task is not None:
+        if writes_document(step):
             document_dir = outcome_path.parent / documents.DOCUMENT_DIR_NAME
             document_dir.mkdir(parents=True, exist_ok=True)
             env["ROBOT_DOCUMENT_DIR"] = str(document_dir)
@@ -373,7 +373,7 @@ class DevelopmentSessions:
             )
             if errors:
                 raise OutcomeInvalid("; ".join(errors))
-        if isinstance(outcome, TaskPlanOutcome) and outcome.status == "done":
+        if isinstance(outcome, DocumentOutcome) and outcome.status == "done":
             outcome.document = self._read_document(db, step)
         if isinstance(outcome, ExecuteOutcome):
             if outcome.status == "done":

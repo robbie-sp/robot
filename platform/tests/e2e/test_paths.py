@@ -14,6 +14,7 @@ from e2e.harness import (
     needs_input,
     no_change,
     note,
+    project_design,
     project_steps,
     task,
     task_plan,
@@ -27,6 +28,7 @@ CLEANUP_EXECUTE = execute("NOTES.md", "Cleaned up.\n", open_pr=True)
 def one_task_scenario(**kinds):
     """A Project of one build Task; `kinds` replaces a kind's entries."""
     return {
+        "project-design": [project_design("# Demo\n")],
         "project-plan": [breakdown("Task one"), no_change(), no_change()],
         "design": [task_plan("## Task one\n\nGoal.\n")],
         "plan": [task_plan("## Task one\n\nAdd src/one.py.\n")],
@@ -36,11 +38,13 @@ def one_task_scenario(**kinds):
 
 
 async def start_project(cut):
-    """Raise the Note for a new Project and approve its breakdown."""
+    """Raise the Note for a new Project; approve its design, then its breakdown."""
     raised = await cut.api.post(
         "/api/notes", json={"text": "Project: demo", "subject": {"repo": REPO}}
     )
     raised.raise_for_status()
+    design = await cut.open_note(title_contains="Project design:")
+    await cut.answer(design.id, "approve")
     await cut.answer((await cut.open_note(title_contains="Plan for")).id, "approve")
 
 
@@ -174,7 +178,7 @@ async def test_pr_closed_on_github(start_core):
         await cut.wait_for(lambda db: note(db, pr_note.id).state == "cleared")
         await cut.open_note(kind="info", title_contains="Task abandoned: Task one")
         # The abandonment revisits the Project plan.
-        await cut.wait_for(lambda db: len(project_steps(db)) == 2)
+        await cut.wait_for(lambda db: len(project_steps(db)) == 3)
 
 
 async def test_platform_pr_uses_platform_gate(start_core):
@@ -195,8 +199,8 @@ async def test_platform_pr_uses_platform_gate(start_core):
         await cut.answer(restart.id, "later")
 
 
-async def test_task_with_no_project_is_created_and_listed(start_core):
-    """Development's Manager starts Steps only in a Project, so this Task waits."""
+async def test_task_with_no_project_is_refused(start_core):
+    """Development requires every Task to belong to a Project."""
     async with start_core() as cut:
         created = await cut.api.post(
             "/api/tasks",
@@ -207,9 +211,5 @@ async def test_task_with_no_project_is_created_and_listed(start_core):
                 "description": "No Project.",
             },
         )
-        created.raise_for_status()
-        shown = created.json()
-        assert (shown["project_id"], shown["position"]) == (None, None)
-        listed = (await cut.api.get("/api/tasks")).json()
-        assert [t["title"] for t in listed] == ["Loose task"]
-        assert await cut.read(task_steps, "Loose task") == []
+        assert created.status_code == 400
+        assert (await cut.api.get("/api/tasks")).json() == []

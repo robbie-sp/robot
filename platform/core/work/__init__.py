@@ -30,6 +30,7 @@ from core.work.handlers import (
     TaskNotBlocked,
     TaskNotOpen,
     TaskTypeInvalid,
+    TaskWithoutProject,
 )
 from core.work.plan_change import (
     AbandonOp,
@@ -166,6 +167,7 @@ __all__ = [
     "TaskTypeInvalid",
     "TaskUnblockRequested",
     "TaskUnblocked",
+    "TaskWithoutProject",
     "active_project_app",
     "first_step",
     "owner_initiated",

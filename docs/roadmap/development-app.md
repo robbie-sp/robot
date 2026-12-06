@@ -6,15 +6,14 @@ The owner states a goal and Development carries it through every layer of the ta
 
 Today (platform architecture §24, checked against `apps/development/`):
 
-- The manifest lists `project_steps: [plan]`, and `build` has Steps `plan, execute, validate` with one gate, on the plan.
-- Working documents are kept by Development as versions in its State (the text, state and Step in one row), and shown on the Project and Task pages. The design and plan Steps write their document to their Session's output, and execute states departures in the pull request, so no pull request carries a design. The Task design Step is built; the Project design Step, and the diffs and rendering between versions, are not built.
+- The manifest lists `project_steps: [design, plan]`, and `build` has Steps `design, plan, execute, validate`, each of the first two with a gate.
+- Working documents are kept by Development as versions in its State (the text, state and Step in one row), and shown on the Project and Task pages. The design and plan Steps write their document to their Session's output, and execute states departures in the pull request, so no pull request carries a design. The Task design and Project design Steps are built; the diffs and rendering between versions are not.
 - The Manager is fixed code in `development/manager/` and decides the sequence.
 - Outcomes carry no flags, and check results are not read.
 - Tasks do not stack.
 - Notes render plain markdown.
 - Sessions load no Skills.
 - `apps/` merges go through `merge_pr`.
-- Tasks may exist without a Project.
 
 ## Scope
 
@@ -73,7 +72,7 @@ Each one pull request, in order. **[Core]** marks work that needs Core changes f
 
    Naming, indexing and how the owner's sessions reach Core are decided here (architecture §9). It needs nothing from Tasks 1 and 2, so it can go first. Until it lands, every Project adds design files to its repository and then removes them. It precedes the new Steps, which write their documents this way.
 4. **Task design Step and gate.** Add the Step and `accept_task_design` to the `build` Task type, ahead of Task plan, with the Step Skill `task-design`. Feedback at the gate repeats the Step. The manifest declares the order and Core sequences it. Built.
-5. **Project design Step and gate.** Add `accept_project_design` with the Skill `project-design`. A Project starting from a captured design still runs it (architecture §2). A changed design triggers a Project plan Step. Tasks may no longer exist without a Project in Development.
+5. **Project design Step and gate.** Add `accept_project_design` with the Skill `project-design`. A Project starting from a captured design still runs it (architecture §2). A changed design triggers a Project plan Step. Tasks may no longer exist without a Project in Development. Built: Core gained two generic manifest keys, `project_gates` (the gate that accepts a Project Step) and `tasks_need_project` (Core refuses a Task with no Project from that app), and Development sets both.
 6. **[Core] Manifest-driven Step sequencing.** Core runs the manifest's declared Steps and gates; the Manager only judges what the outcomes lead to. Needs the Core brief's engine work (§24 "Manifest Steps are checked, not driving"). Development's side is the manifest and removing the sequencing code from its Manager.
 7. **Project validate Step and `accept_project`.** The Manager recognises when the last build Task is done and no flag is open, and starts Project validate (the `validate` Skill in whole-Project mode). It checks the implementation against the Project design and the long-lived documents against the implementation. A failure becomes a new Task through a Project plan Step. Acceptance ends the Project. A Project with an unanswered flag is not validated.
 8. **Notes with rendered documents.** A Review Note carries the document with diagrams, images and mockups rendered; a merge Note carries the description, screenshots, validate report, a link to the accepted Task design and the diff link (architecture §7). The merge Note's review sections come from [Agentic review](../projects/agentic-review/design.md). This defines the Note body content so the Client UI can draw it; the drawing belongs to its brief. Screenshot storage is decided here, with the Standards Playwright convention (its Task 12).

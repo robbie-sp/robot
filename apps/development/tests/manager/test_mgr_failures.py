@@ -147,7 +147,8 @@ def test_step_result_of_abandoned_task_ignored(dev):
     dev.drive()
 
     assert dev.task(one.id).state == "abandoned"
-    assert dev.payloads("StepAcceptRequested") == []
+    accepts = dev.payloads("StepAcceptRequested")
+    assert [a.step_id for a in accepts if a.step_id == step.id] == []
     assert dev.payloads("TaskBlockRequested") == []
     assert dev.last_fact_id() == before + 1
 

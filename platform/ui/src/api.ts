@@ -338,7 +338,8 @@ export interface components {
          * AppOut
          * @description An installed app: the fields of an owner Note raised to it, and its task types.
          *
-         *     `front_door` marks the app that receives owner Notes not about a Project.
+         *     `front_door` marks the app that receives owner Notes not about a Project, and
+         *     `tasks_need_project` an app that refuses a Task with no Project.
          */
         AppOut: {
             /** Front Door */
@@ -349,10 +350,14 @@ export interface components {
             note_fields: components["schemas"]["NoteField"][];
             /** Task Types */
             task_types: string[];
+            /** Tasks Need Project */
+            tasks_need_project: boolean;
         };
         /**
          * CreateTaskIn
-         * @description The owner creates a Task with no Project, of one of `app`'s task types.
+         * @description The owner creates a Task of one of `app`'s task types.
+         *
+         *     The Task belongs to `project_id`, an active Project of `app`, or to no Project.
          */
         CreateTaskIn: {
             /** App */
@@ -362,6 +367,8 @@ export interface components {
              * @default
              */
             description: string;
+            /** Project Id */
+            project_id?: number | null;
             /** Task Type */
             task_type: string;
             /** Title */

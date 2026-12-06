@@ -72,10 +72,18 @@ const health: HealthOut = {
 
 const apps: AppOut[] = [
   {
+    front_door: false,
+    name: "development",
+    note_fields: [],
+    task_types: ["build", "project_review"],
+    tasks_need_project: true,
+  },
+  {
     front_door: true,
     name: "noticeboard",
     note_fields: [{ name: "repo", label: "Repository", choices: ["robbie-sp/robot"] }],
     task_types: [],
+    tasks_need_project: false,
   },
 ];
 

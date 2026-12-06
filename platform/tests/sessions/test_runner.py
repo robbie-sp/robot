@@ -6,6 +6,7 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
+from race_support import Interloper
 from session_support import EchoApp, facts_of
 from sqlalchemy import event, select
 from work_support import (
@@ -634,3 +635,105 @@ async def test_an_app_method_raising_fails_the_step_and_the_runner_runs_on(
 def step_state(env, step_id, state):
     with env.services.transaction() as db:
         return db.get_one(StepRow, step_id).state == state
+
+
+def abandon_project(env, project_id):
+    with env.services.transaction() as db:
+        env.services.router.submit(
+            db, ProjectAbandonRequested(project_id=project_id, reason="x"), MANAGER
+        )
+
+
+def pending_step(env):
+    with env.services.transaction() as db:
+        project_id = create_project(db, env.services.router)
+        step_id = start_step(db, env.services.router, project_id)
+    return project_id, step_id
+
+
+def test_a_start_is_not_recorded_against_a_project_abandoned_during_spec(runner_env):
+    project_id, step_id = pending_step(runner_env)
+    workdir = runner_env.app.prepare_workdir(runner_env.services, step_id)
+    spec = runner_env.app.spec
+
+    def abandon_then_spec(*args):
+        abandon_project(runner_env, project_id)
+        return spec(*args)
+
+    runner_env.monkeypatch.setattr(runner_env.app, "spec", abandon_then_spec)
+
+    assert runner_env.runner._record_start(step_id, workdir) is None
+
+    with runner_env.services.transaction() as db:
+        assert not facts_of(db, "SessionStarted")
+        assert db.get_one(StepRow, step_id).state == "pending"
+    sessions = runner_env.services.config.runtime_dir / "artifacts" / "sessions"
+    assert not list(sessions.iterdir())
+
+
+def test_a_start_holds_no_write_lock_while_the_app_builds_its_spec(runner_env):
+    _, step_id = pending_step(runner_env)
+    workdir = runner_env.app.prepare_workdir(runner_env.services, step_id)
+    interloper = Interloper(runner_env.services.engine)
+    runner_env.monkeypatch.setattr(
+        runner_env.app, "spec", interloper.wrap(runner_env.app.spec)
+    )
+
+    assert runner_env.runner._record_start(step_id, workdir) is not None
+    interloper.dispose()
+
+    assert interloper.landed is True
+
+
+def test_a_start_takes_the_write_lock_to_recheck_and_record(runner_env):
+    _, step_id = pending_step(runner_env)
+    workdir = runner_env.app.prepare_workdir(runner_env.services, step_id)
+    interloper = Interloper(runner_env.services.engine)
+    runner = runner_env.runner
+    original = runner._still_startable
+    calls = []
+
+    def second_check_only(db, step):
+        calls.append(1)
+        if len(calls) == 2:
+            interloper.try_write()
+        return original(db, step)
+
+    runner_env.monkeypatch.setattr(runner, "_still_startable", second_check_only)
+
+    assert runner._record_start(step_id, workdir) is not None
+    interloper.dispose()
+
+    assert interloper.landed is False
+
+
+def test_an_unstarted_failure_is_checked_under_the_write_lock(runner_env):
+    _, step_id = pending_step(runner_env)
+    interloper = Interloper(runner_env.services.engine)
+    runner = runner_env.runner
+    runner_env.monkeypatch.setattr(
+        runner, "_still_startable", interloper.wrap(runner._still_startable)
+    )
+
+    runner._fail_unstarted(step_id, "no workdir")
+    interloper.dispose()
+
+    assert interloper.landed is False
+    with runner_env.services.transaction() as db:
+        assert db.get_one(StepRow, step_id).state == "failed"
+
+
+def test_a_session_end_is_recorded_under_the_write_lock(runner_env):
+    step_id, session_id = project_step(runner_env)
+    interloper = Interloper(runner_env.services.engine)
+    runner = runner_env.runner
+    runner_env.monkeypatch.setattr(runner, "_outcome", interloper.wrap(runner._outcome))
+    outcome_path = runner_env.tmp_path / "outcome.json"
+    outcome_path.write_text(json.dumps({"status": "done", "summary": "s"}))
+
+    runner._finish_in_transaction(step_id, session_id, settled(), outcome_path)
+    interloper.dispose()
+
+    assert interloper.landed is False
+    with runner_env.services.transaction() as db:
+        assert db.get_one(StepRow, step_id).state == "done"

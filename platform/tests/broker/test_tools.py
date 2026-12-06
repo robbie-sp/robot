@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from broker_support import add_item
+from race_support import Interloper
 from reader_support import RaisingReader, StubReader, batch, raw
 from sqlalchemy import select
 
@@ -402,3 +403,15 @@ def test_sweep_reads_before_the_transaction_writes(env):
 def test_sweep_is_listed():
     assert "sweep" in TOOLS
     assert TOOLS["sweep"].listing()["name"] == "sweep"
+
+
+def test_a_tool_call_holds_the_write_lock_from_its_first_check(env, monkeypatch):
+    policy = env.services.router._policy
+    interloper = Interloper(env.services.engine)
+    monkeypatch.setattr(policy, "decide", interloper.wrap(policy.decide))
+
+    result = call(env, "publish_domain_request", need="n")
+    interloper.dispose()
+
+    assert not result.is_error
+    assert interloper.landed is False

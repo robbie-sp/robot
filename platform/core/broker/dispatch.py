@@ -75,7 +75,7 @@ def dispatch(
         _record(services, session, tool_name, "error", detail)
         return ToolResult(is_error=True, data={"error": detail})
     try:
-        with services.transaction() as db:
+        with services.transaction(immediate=tool.immediate) as db:
             data = tool.run(ToolEnv(services, db, session), args)
             append(
                 db,

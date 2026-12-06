@@ -19,7 +19,7 @@ The move also ends a problem that the old design could not fix. `robot/ARCHITECT
 
 **Out:** (with the project that owns each item)
 - Skill layout, manifest conventions and the Standards Skills the ported Skills use: Standards and Skills foundation.
-- The capability broker, the reader contract, trust assignment, the shared email reader, Triggers as data and app table ownership: Core completion. This brief writes the domain readers and Tool servers on top.
+- The capability broker, the reader contract, trust assignment, Triggers as data and app table ownership: Core completion. This brief writes the domain readers (including the shared email reader, which Core completion did not build) and Tool servers on top.
 - Knowledge repo, scoped search, Evals, the Ratchet and the Learnings app: Knowledge, Evals, Ratchet and Learnings. This brief supplies the content and the cases from the domains.
 - Platform app shell, route directory and front-door Skill: Platform app and front door.
 - Notes, Web Push, WebAuthn, A2UI Views and the Android client: Client UI briefs.
@@ -32,7 +32,7 @@ The move also ends a problem that the old design could not fix. `robot/ARCHITECT
 - **Standards and Skills foundation**, for the Skill layout and the Step Skills that the ported Skills sit beside (its Tasks 4, 9).
 - **Core completion**:
   - Task 8 (Triggers as data), because the morning brief, Sunday digest and weekly review are Triggers.
-  - Tasks 10–12 (reader contract, reaction check, shared email reader), for the Sources and untrusted-content handling.
+  - Tasks 10–11 (reader contract, reaction check), for the Sources and untrusted-content handling. Its email reader (Task 12) was not built; Kid-admin Task 5 builds it.
   - Tasks 2 and 3 (broker, trust tracking), since a Session reads email and writes calendar entries only through broker Tools.
   - Task 14 (app table ownership), so each app's State tables are written only by its projectors.
 - **Knowledge, Evals, Ratchet and Learnings**: Tasks 8–10 (Knowledge repo, commits, scoped search) before kid-admin and fitness context moves. Tasks 1, 5 and 6 (fixtures, Ratchet, Session cases) before any gate is allowed to rise above the floor. Task 13 (Learnings skeleton) before Task 10 below.
@@ -54,7 +54,7 @@ The move also ends a problem that the old design could not fix. `robot/ARCHITECT
 | Order | Domain | Why here | What it proves |
 |---|---|---|---|
 | 1 (pilot) | Scheduler | The simplest and most visible: one Google connector, four Skills, daily value, and every other domain hands dates to it. | The whole contract end to end: a Calendar Source and Tool server, scheduled Triggers, a gate with Autonomy (*act and report* for invites, *propose* for events), app State, Notes replacing messenger sends, and shadow-run parity. |
-| 2 | Kid-admin | Adds untrusted Gmail content, and the first cross-app domain request, which needs the scheduler app to exist. | Trust handling at the reaction (Core Tasks 11–12), Knowledge-backed context and a domain request between apps. |
+| 2 | Kid-admin | Adds untrusted Gmail content, and the first cross-app domain request, which needs the scheduler app to exist. | Trust handling at the reaction (Core Task 11), Knowledge-backed context and a domain request between apps. |
 | 3 | Fitness | Independent of the others except for scheduling, and it needs credentialed non-Google Sources and Tool servers, which are the least certain in Core. | A Source and Tool server that is not Google, with the credential held by Core, and a second domain request to scheduler. |
 | After | Robot-level pieces | The orchestrator, messenger, memory and log serve all three, so they go only when none depends on them. | Replacing them leaves nothing the Routines still use. |
 
@@ -128,7 +128,7 @@ Each one pull request, in order. Cut-over Tasks name their parity check and roll
 
 **Kid-admin**
 
-5. **Kid-admin app.** Gmail Source (read-only, untrusted) using Core's shared email reader, the email-scan Skill with its evals, daily-brief and weekly-digest Triggers, State for `kid-admin-state.json`, and the Knowledge content for kids, schools and clubs. It needs Knowledge Task 9 and Core Tasks 11–12.
+5. **Kid-admin app.** Gmail Source (read-only, untrusted) with a shared email reader built here on the reader contract, the email-scan Skill with its evals, daily-brief and weekly-digest Triggers, State for `kid-admin-state.json`, and the Knowledge content for kids, schools and clubs. It needs Knowledge Task 9 and Core Task 11.
 6. **Diary hand-off, and kid-admin cut-over.** Replace the `[DIARY: …]` trailer with the domain request *a dated commitment exists*, handled by the scheduler app under its propose gate. Then shadow run and cut-over of kid-admin. Parity check: the same diary items are found, and none are added twice. Rollback: re-enable the Routine entries and restore the trailer-based hand-off, which stays in the orchestrator until Task 9.
 
 **Fitness**

@@ -10,7 +10,7 @@ This closes the Core shortcuts in [platform architecture §24](../../context/pla
 
 **In:**
 - The capability broker, trust tracking in it, and the Session profile (named Skills plus `AGENTS.md`).
-- Sources: reader contract, trust assignment from Policy, `ItemArrived`, a webhook adapter, a shared email reader, Session-started sweeps.
+- Sources: reader contract, trust assignment from Policy, `ItemArrived`, Session-started and manual sweeps. The shared email reader and the webhook adapter (Tasks 12 and 13) were not built here; the first domain that needs them builds them.
 - Manifest-driven Step sequencing.
 - Triggers as data.
 - App table ownership: a write guard in Core's database layer.
@@ -67,8 +67,8 @@ Each one pull request, in order within a lane.
 
 10. **Reader contract and trust assignment.** A reader reports items with originator and verified flag. Sources assigns trust from Policy's one list, stores the artifact and records `ItemArrived` (§8). The GitHub reader moves onto the contract with no change in behaviour. Per-app trust thresholds in Policy are added if not present.
 11. **Reaction check and growing trust.** When a Session reaction is below the app's threshold, Policy answers *ask* and the Request is held with a Note offering *approve once* and *approve and trust this sender*. Depends on Tasks 3 and 10.
-12. **Shared email reader.** The proving reader: fetch, verify sender (SPF, DKIM, DMARC), originator, and forwards and attachments taking trust per §8. It has a scheduled sweep, a manual sweep, and a sweep started from a Session through a broker Tool. Core holds the credentials, authorised through an Authorise Note. Depends on Task 10; the sweep Tool on Task 2.
-13. **Hook adapter.** An authenticated webhook endpoint (Tailscale Funnel) that starts a Sources sweep (§20 seam). It is last in the lane and optional; build it only when a domain needs it, to avoid exposing an endpoint for nothing.
+12. **Not built: shared email reader.** The first domain that reads mail (kid-admin, in [Migrating existing robot domains](migrating-existing-domains.md)) builds it. Proposed scope: the proving reader: fetch, verify sender (SPF, DKIM, DMARC), originator, and forwards and attachments taking trust per §8. It has a scheduled sweep, a manual sweep, and a sweep started from a Session through a broker Tool. Core holds the credentials, authorised through an Authorise Note. Depends on Task 10; the sweep Tool on Task 2.
+13. **Not built: hook adapter.** An authenticated webhook endpoint (Tailscale Funnel) that starts a Sources sweep (§20 seam). It is last in the lane and optional; build it only when a domain needs it, to avoid exposing an endpoint for nothing.
 
 **Lane D: State**
 
@@ -84,7 +84,7 @@ Each one pull request, in order within a lane.
 |---|---|
 | No capability broker | 2, 3 |
 | Minimal profile, no skills | 1 |
-| Polling; GitHub the only Source | 10, 12, 13 |
+| Polling; GitHub the only Source | 10 (email reader and hook adapter, 12 and 13, not built) |
 | Trust (§8) enforced at the reaction | 3, 11 |
 | App tables written only by their app's projectors | 14 |
 | Manifest Steps checked, not driving | 7 |
@@ -97,8 +97,8 @@ Each one pull request, in order within a lane.
 ## Done when
 
 - A Session calls Tools through the broker: each call is checked against Policy's capability scope, recorded in History, and stamped with the lowest trust level the Session has read.
-- A Session that reads an Unknown email and then creates a Task is held with an approve Note.
-- A new email reaches an `ItemArrived` Fact with the right trust, and an app Trigger on it fires from the data table.
+- A Session that reads an Unknown item and then creates a Task is held with an approve Note (proven with GitHub; the email case waits for the email reader).
+- A new GitHub item reaches an `ItemArrived` Fact with the right trust, and an app Trigger on it fires from the data table.
 - Core runs a manifest's declared Steps with no sequencing code in the app.
 - A write to an app's tables from outside that app's projectors is refused, and backup and restore are unchanged.
 - With the limit at one, two Ready Tasks run in the documented order.

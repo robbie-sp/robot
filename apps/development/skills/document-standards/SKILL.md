@@ -40,6 +40,7 @@ This Skill is also the **documents lens** of a review (`giving-review`). The sta
 ### Known pitfalls
 
 - **Facts only in a working document.** A Task's plan or a pull request's "Departures from the design" can hold facts nothing else records (tool behaviours, open flags). Before the Project review closes the Project, check each such fact against a lasting home. Origin: the Standards and Skills foundation Project.
+- **Stale Task numbers after work moves between briefs.** A brief that marks Tasks moved or not built leaves other documents citing the old numbers. Search the repository for the old references (for example `rg 'Core completion Task'`) in the same change. Origin: the Core completion Project.
 
 One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). An entry that holds for one repository only names that repository. The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
 

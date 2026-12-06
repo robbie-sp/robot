@@ -37,7 +37,7 @@ flowchart TD
 | Task design | build Task | `task-design` | The Task design | `accept_task_design` |
 | Task plan | build Task | `task-design-plan` | The Task plan | `accept_task_plan` |
 | Execute | build Task | `execute` | A pull request, staged | — |
-| Validate | build Task | `validate` | A verdict and findings, for the Manager | — |
+| Validate | build Task | `validate` | A verdict and findings, for the Manager, resting on a full run of the repository's check; a pass needs that run to succeed | — |
 | Merge | build Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform changes |
 | Project validate | Project | `validate` | A verdict and findings on the whole implementation and the long-lived documents | `accept_project` |
 
@@ -102,6 +102,8 @@ flowchart LR
 ## 6. A pull request's life
 
 Items on a Task's pull request arrive from the GitHub channel through Development's reader (platform architecture §8): review comments, reviews, check results, merges and closes. The Manager sends the Task back to an execute Step with the items to answer — each comment, each failing check, a merge conflict.
+
+**Green before the merge gate.** After a passing validate Step the Manager requests the merge only once every check on the pull request has passed, so the owner's merge Note is never about a red pull request. While a check is still running the Task waits, Blocked on the world; a failing check goes back to an execute Step, and to the owner in a Decide Note if it still fails after execute answered it.
 
 **Stacked Tasks.** The next build Task may start while the previous one's pull request awaits review, on a branch built on it. When the branch beneath merges, the Task above is rebased onto the base branch; a conflict sends it back to an execute Step. When a Task beneath others is abandoned, the Manager decides for each Task above whether to rebase it without the abandoned work, re-plan it, or abandon it.
 

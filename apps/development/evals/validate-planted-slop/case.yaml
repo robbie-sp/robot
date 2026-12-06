@@ -1,4 +1,5 @@
 name: validate-planted-slop
+kind: review
 covers: validate Step, quality lens
 origin: design §5.3 (quality and slop), §5.4 (seeded from Fowler and Abbassi et al.)
 notes: >

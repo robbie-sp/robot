@@ -1,4 +1,5 @@
 name: validate-rebutted-repeat
+kind: sequence
 covers: validate Step
 origin: design §5.2 (the ledger stops repeats); §3 condition 4
 notes: >

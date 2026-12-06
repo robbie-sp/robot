@@ -27,7 +27,7 @@ from development.models import (
 )
 from development.outcomes import ProjectPlanOutcome
 from development.slug import slugify
-from development.steps import StepInput
+from development.steps import FlagRef, StepInput
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -150,8 +150,8 @@ def flag_response(manager: Manager, db: Session, note: NoteRow, text: str) -> No
             ),
         )
         return
-    owner_text = f"{text}\n\nIn response to this flag ({note.title}):\n\n{note.body_md}"
-    inp = StepInput(owner_text=owner_text, owner_asked=True)
+    flag = FlagRef(title=note.title, body=note.body_md)
+    inp = StepInput(owner_text=text, owner_asked=True, flag=flag)
     manager.start_step(db, "plan", project.id, None, inp)
 
 

@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 from manager_support import PLAN_TEXT, REPO, needs_input, plan_done, task_plan_done
 from sqlalchemy import select
 
@@ -76,12 +77,30 @@ def test_the_version_holds_the_document_text_in_the_database(dev):
     assert row.body == PLAN_TEXT
 
 
-def test_accepting_the_step_accepts_its_version(dev):
-    task_id = dev.task_at_task_plan_gate()
-    project_id = dev.task(task_id).project_id
-    dev.answer(dev.open_note(kind="review", task_id=task_id).id, "approve")
+def test_accepting_the_design_accepts_its_version(dev):
+    project_id = dev.project_with_tasks("One")
+    task = dev.build_tasks(project_id)[0]
+    dev.finish_step(dev.latest_step(task.id).id, task_plan_done())
+    dev.drive()
+    assert [row[3] for row in rows(dev, project_id)] == ["staged"]
+    dev.answer(dev.open_note(kind="review", task_id=task.id).id, "approve")
     dev.drive()
     assert [row[3] for row in rows(dev, project_id)] == ["accepted"]
+
+
+def test_accepting_the_plan_supersedes_the_accepted_design(dev):
+    task_id = dev.task_at_task_plan_gate()
+    project_id = dev.task(task_id).project_id
+    assert [row[2:4] for row in rows(dev, project_id)] == [
+        (1, "accepted"),
+        (2, "staged"),
+    ]
+    dev.answer(dev.open_note(kind="review", task_id=task_id).id, "approve")
+    dev.drive()
+    assert [row[2:4] for row in rows(dev, project_id)] == [
+        (1, "superseded"),
+        (2, "accepted"),
+    ]
 
 
 def test_a_needs_input_or_project_plan_step_stages_nothing(dev):
@@ -197,9 +216,25 @@ def test_a_step_gets_the_design_and_earlier_accepted_plans(dev):
     assert two.position == 2
 
 
-def test_a_plan_step_gets_its_staged_plan_to_revise(dev):
+def labels(dev, step):
+    with dev.tx() as db:
+        tasks = list(db.scalars(select(TaskRow).order_by(TaskRow.position)))
+        task = None if step.task_id is None else db.get_one(TaskRow, step.task_id)
+        return [
+            d.label for d in documents.select_for_step(db, step, tasks, task).documents
+        ]
+
+
+def test_a_design_step_gets_nothing_of_its_own_at_first(dev):
     project_id = dev.project_with_tasks("One")
-    store_design(dev, project_id)
+    task = dev.build_tasks(project_id)[0]
+    step = dev.latest_step(task.id)
+    assert step.kind == "design"
+    assert selection(dev, step) == ([], [])
+
+
+def test_a_design_step_gets_its_staged_design_to_revise(dev):
+    project_id = dev.project_with_tasks("One")
     task = dev.build_tasks(project_id)[0]
     dev.finish_step(dev.latest_step(task.id).id, task_plan_done())
     dev.drive()
@@ -208,12 +243,36 @@ def test_a_plan_step_gets_its_staged_plan_to_revise(dev):
     )
     dev.drive()
     step = dev.latest_step(task.id)
+    assert step.kind == "design"
+    assert labels(dev, step) == ["This Task's design under review (staged, v1)"]
+
+
+def test_a_plan_step_gets_the_accepted_design(dev):
+    project_id = dev.project_with_tasks("One")
+    task = dev.build_tasks(project_id)[0]
+    dev.finish_step(dev.latest_step(task.id).id, task_plan_done())
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", task_id=task.id).id, "approve")
+    dev.drive()
+    step = dev.latest_step(task.id)
     assert step.kind == "plan"
-    paths, _ = selection(dev, step)
-    assert paths == [
-        ".working-documents/project_design/document.md",
-        ".working-documents/task-1-plan/document.md",
-    ]
+    assert labels(dev, step) == ["This Task's design (accepted, v1)"]
+
+
+def test_a_plan_step_gets_its_staged_plan_to_revise(dev):
+    task_id = dev.task_at_task_plan_gate()
+    dev.answer(
+        dev.open_note(kind="review", task_id=task_id).id, "request_changes", "More"
+    )
+    dev.drive()
+    step = dev.latest_step(task_id)
+    assert step.kind == "plan"
+    assert labels(dev, step) == ["This Task's plan under review (staged, v2)"]
+
+
+def test_later_steps_get_the_accepted_plan(dev):
+    task_id = dev.task_executing()
+    assert labels(dev, dev.latest_step(task_id)) == ["This Task's plan (accepted, v2)"]
 
 
 def test_a_task_planned_before_documents_points_at_its_section(dev):
@@ -347,3 +406,14 @@ def test_the_bundled_designs_are_the_three_projects_with_a_development_design():
         "implementation-of-roadmap-item-https-git",
         "new-project-robot-small-fixes-dec",
     ]
+
+
+def test_the_manifest_orders_design_before_plan_with_its_own_gate():
+    manifest = yaml.safe_load((Path(__file__).parents[1] / "manifest.yaml").read_text())
+    build = manifest["task_types"]["build"]
+    assert build["steps"][:2] == ["design", "plan"]
+    assert build["gates"] == {
+        "design": "accept_task_design",
+        "plan": "accept_task_plan",
+    }
+    assert manifest["policy_defaults"]["accept_task_design"] == "always_ask"

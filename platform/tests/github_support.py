@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
     from fakes.github_state import FakeGitHub
 
-    from core.tools.github import GitHubTool, PrState, RemoteComment
+    from core.tools.github import GitHubTool, PrState, RemoteCheck, RemoteComment
 
 GIT_IDENTITY = ["-c", "user.name=test", "-c", "user.email=test@localhost"]
 
@@ -104,3 +104,9 @@ class FailingPrTool:
             msg = f"gh api repos/{repo}/issues/{number}/comments: HTTP 502"
             raise GitHubError(msg)
         return self._tool.pr_comments(repo, number)
+
+    def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
+        if number in self.failing:
+            msg = f"gh api repos/{repo}/commits/HEAD/check-runs: HTTP 502"
+            raise GitHubError(msg)
+        return self._tool.pr_checks(repo, number)

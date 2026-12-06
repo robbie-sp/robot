@@ -127,9 +127,7 @@ def _validate_done(
     if outcome.verdict == "fail" and failures <= rounds:
         return Rerun("execute", StepInput(findings=outcome.findings).to_json())
     if not github.execute_with_comments(manager, db, task):
-        github.request_merge(
-            manager, db, task, step.id, outcome.summary, outcome.findings
-        )
+        github.request_merge(manager, db, task, step)
     return Settled()
 
 
@@ -148,7 +146,7 @@ def judge(
     task = db.get_one(TaskRow, step.task_id)
     if step.kind == "validate":
         return _validate_done(manager, db, step, task, result)
-    if step.kind == "plan":
+    if step.kind in {"design", "plan"}:
         return _task_plan_done()
     if step.kind == "review":
         return _review_done(result)

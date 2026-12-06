@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
-from manager_support import REPO, finding, report, validate_done
+from manager_support import FULL_CHECK, REPO, finding, report, validate_done
 from sqlalchemy import select
 from work_support import add_tasks, closing_id, create_project, start_step
 
@@ -28,7 +28,13 @@ from development.outcomes import (
     Lens,
     ValidateOutcome,
 )
-from development.steps import CheckRef, CommentRef, DevelopmentSessions, StepInput
+from development.steps import (
+    CheckRef,
+    CommentRef,
+    DevelopmentSessions,
+    FlagRef,
+    StepInput,
+)
 
 OUTCOME_PATH = Path("/tmp/outcome.json")  # noqa: S108
 WORKDIR = Path("/tmp/worktree")  # noqa: S108
@@ -122,6 +128,7 @@ def test_context_renders_every_input_field(engine, router):
         ],
         findings=[finding("missing test")],
         owner_text="steer me",
+        flag=FlagRef(title="Flag: split it", body="the body"),
         qa=[{"question": "which db?", "answer": "sqlite"}],
         merge_error="conflict",
         guidance="try again",
@@ -139,6 +146,9 @@ def test_context_renders_every_input_field(engine, router):
         "[k1] lint (https://example/run/1): 2 errors",
         "missing test",
         "steer me",
+        "flag (the flag the owner responded to)",
+        "title: Flag: split it",
+        "body: the body",
         "which db?",
         "sqlite",
         "merge_error",
@@ -148,6 +158,13 @@ def test_context_renders_every_input_field(engine, router):
         "breakdown",
     ):
         assert expected in rendered
+
+
+def test_input_shows_no_flag_when_there_is_none(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        text = render(db, step_id, StepInput(owner_text="hi"))
+    assert "flag" not in section(text, "Input")
 
 
 def test_context_without_documents_says_so(engine, router):
@@ -248,6 +265,8 @@ def test_validate_contract_renders_every_review_shape(engine, router):
         assert field in contract, field
     assert '"steer": false' in contract
     assert "not_checked" in contract
+    assert '"exit_code": 0' in contract
+    assert "a pass needs exit 0" in contract
 
 
 @pytest.mark.parametrize("kind", ["validate", "review"])
@@ -351,6 +370,7 @@ def test_common_prompt_has_the_rules():
 
 STEP_SKILL_OF = {
     "project-plan.md": "project-design-plan",
+    "design.md": "task-design",
     "plan.md": "task-design-plan",
     "execute.md": "execute",
     "refactor.md": "cleanup",
@@ -488,6 +508,7 @@ def test_two_rounds_render_in_order_joined_by_finding_id(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Round 2",
             verdict="fail",

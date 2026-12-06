@@ -64,20 +64,49 @@ def test_execute_needs_input_does_not_require_pr_number():
     assert outcome.question == "which?"
 
 
-def test_validate_done_requires_verdict_and_report():
+def full_check(exit_code=0):
+    return {"command": "platform/check", "exit_code": exit_code, "summary": "9 passed"}
+
+
+def test_validate_done_requires_verdict_report_and_check():
     with pytest.raises(ValueError, match="verdict"):
-        ValidateOutcome.model_validate(done(report=report().model_dump()))
+        ValidateOutcome.model_validate(
+            done(report=report().model_dump(), check=full_check())
+        )
     with pytest.raises(ValueError, match="report"):
-        ValidateOutcome.model_validate(done(verdict="pass"))
+        ValidateOutcome.model_validate(done(verdict="pass", check=full_check()))
+    with pytest.raises(ValueError, match="check"):
+        ValidateOutcome.model_validate(
+            done(verdict="pass", report=report().model_dump())
+        )
     outcome = ValidateOutcome.model_validate(
         done(
             verdict="fail",
             findings=[finding("No test").model_dump()],
             report=report().model_dump(),
+            check=full_check(),
         )
     )
     assert outcome.verdict == "fail"
     assert [f.problem for f in outcome.findings] == ["No test"]
+
+
+def test_a_pass_requires_the_full_check_to_exit_0():
+    """A failing check, flaky or not, is a failing verdict (`giving-review`)."""
+    with pytest.raises(ValueError, match="exit code 1"):
+        ValidateOutcome.model_validate(
+            done(verdict="pass", report=report().model_dump(), check=full_check(1))
+        )
+    outcome = ValidateOutcome.model_validate(
+        done(
+            verdict="fail",
+            findings=[finding("The check fails").model_dump()],
+            report=report().model_dump(),
+            check=full_check(1),
+        )
+    )
+    assert outcome.check is not None
+    assert outcome.check.exit_code == 1
 
 
 def test_task_plan_outcome_carries_no_document_fields():
@@ -324,6 +353,7 @@ def test_validate_keeps_findings_deferred_dropped_and_flags_apart():
     outcome = ValidateOutcome.model_validate(
         done(
             verdict="fail",
+            check=full_check(),
             findings=[FINDING_JSON],
             deferred=[FINDING_JSON | {"id": "487:r1:2", "lens": "quality"}],
             dropped=[
@@ -355,7 +385,10 @@ FLAG = {"what": "w", "why": "y", "suggestion": "s"}
         (ProjectPlanOutcome, {"plan_change": {"ops": []}}),
         (TaskPlanOutcome, {}),
         (ExecuteOutcome, {"pr_number": 1}),
-        (ValidateOutcome, {"verdict": "pass", "report": {"risk": "r"}}),
+        (
+            ValidateOutcome,
+            {"verdict": "pass", "report": {"risk": "r"}, "check": full_check()},
+        ),
         (ReviewOutcome, {"report": {"risk": "r"}}),
     ],
 )

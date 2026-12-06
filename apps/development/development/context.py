@@ -64,6 +64,10 @@ KIND_SHAPES = {
      {"op": "move", "task_id": 14, "after": 11},
      {"op": "abandon", "task_id": 13, "reason": "..."}]}
 """,
+    "design": """\
+                    // the document is no field: write `$ROBOT_DOCUMENT_DIR/document.md`
+                    // before you end; a done outcome without it is invalid
+""",
     "plan": """\
                     // the document is no field: write `$ROBOT_DOCUMENT_DIR/document.md`
                     // before you end; a done outcome without it is invalid
@@ -96,6 +100,10 @@ KIND_SHAPES = {
             "not_checked": ["a lens you skipped or a file unread, and why"],
             "risk": "blast radius, reversibility, migrations, hot paths"}
                                // report required when done
+ "check": {"command": "platform/check", "exit_code": 0,
+           "summary": "the line that reports the result, e.g. 1099 passed"}
+                               // required when done: the last full run of the
+                               // repository's whole check; a pass needs exit 0
 """,
 }
 
@@ -134,7 +142,7 @@ def _working_documents(selection: Selection, step: StepRow) -> str:
         f"Read-only copies are in `{WORKING_DOCUMENTS_DIR}/` of your worktree, "
         "which you never commit; a document holds its visuals as diagrams in it."
     )
-    if step.kind == "plan" and step.task_id is not None:
+    if step.kind in {"design", "plan"} and step.task_id is not None:
         head += (
             " Write your document to `$ROBOT_DOCUMENT_DIR/document.md`, visuals as "
             "diagrams in it; the system stores it, you do not commit it."
@@ -193,6 +201,11 @@ def _input(inp: StepInput) -> str:
         "breakdown": "true" if inp.breakdown else None,
     }
     listed = dict(_listed(inp))
+    if inp.flag:
+        listed["flag (the flag the owner responded to)"] = [
+            f"  title: {inp.flag.title}",
+            f"  body: {inp.flag.body}",
+        ]
     lines: list[str] = []
     # One order for both, so the rendering reads the same whatever is set.
     for name in (
@@ -202,6 +215,7 @@ def _input(inp: StepInput) -> str:
         "findings",
         "pitfalls (entries the review proposes, or the check rule instead)",
         "owner_text",
+        "flag (the flag the owner responded to)",
         "owner steer (the owner's reply to a Steer Note)",
         "qa",
         "merge_error",

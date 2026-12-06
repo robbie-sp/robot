@@ -8,35 +8,125 @@ pattern it relies on.
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 EVALS = ROOT / "evals"
 SKILLS = ROOT / "skills"
-CASES = (
+KINDS = {"review", "sequence", "skill-scenario"}
+COMMON_KEYS = {"name", "kind", "covers", "origin", "notes", "expect"}
+DISPOSITIONS = {"finding", "deferred", "flag", "dropped"}
+# The review cases that plant one diff; the rest plant something else.
+DIFF_CASES = (
     "validate-planted-slop",
     "validate-weakened-test",
     "validate-architecture-breach",
     "validate-false-positive-bait",
 )
-DISPOSITIONS = {"finding", "deferred", "flag", "dropped"}
 
 
-def load(name):
-    return yaml.safe_load((EVALS / name / "case.yaml").read_text())
+def cases(root=EVALS):
+    """Every case directory under `root`; one without a case.yaml is a failure."""
+    return sorted(p.name for p in root.iterdir() if p.is_dir())
 
 
-def test_every_case_is_well_formed():
-    for name in CASES:
+def load(name, root=EVALS):
+    return yaml.safe_load((root / name / "case.yaml").read_text())
+
+
+def check_scenario(case, skills):
+    """What is wrong with a skill-scenario case beyond the common checks."""
+    problems = []
+    skill = case.get("skill")
+    if not skill or not (skills / skill / "SKILL.md").is_file():
+        problems.append("skill must name a directory holding SKILL.md")
+    if not (case.get("scenario") or {}).get("prompt", "").strip():
+        problems.append("scenario.prompt must not be empty")
+    expect = case.get("expect") or {}
+    problems += [
+        f"expect.{key} must not be empty"
+        for key in ("baseline_failure", "pass_when")
+        if not str(expect.get(key) or "").strip()
+    ]
+    return problems
+
+
+def check_case(name, case, skills=SKILLS):
+    """Return what is wrong with one case, by its kind; empty when well formed."""
+    problems = []
+    if case.get("name") != name:
+        problems.append("name must equal the directory")
+    missing = COMMON_KEYS - set(case)
+    if missing:
+        problems.append(f"missing keys {sorted(missing)}")
+    kind = case.get("kind")
+    if kind not in KINDS:
+        problems.append(f"kind must be one of {sorted(KINDS)}")
+    if kind == "sequence" and not case.get("sequence"):
+        problems.append("sequence must not be empty")
+    if kind == "review" and "plant" not in case:
+        problems.append("a review case needs plant")
+    if kind == "skill-scenario":
+        problems += check_scenario(case, skills)
+    return problems
+
+
+def test_every_case_directory_is_discovered():
+    names = cases()
+    assert names == sorted(p.name for p in EVALS.iterdir() if p.is_dir())
+    assert len(names) >= 8
+    for name in names:
+        assert (EVALS / name / "case.yaml").is_file(), name
+        assert "kind" in load(name), name
+
+
+def test_every_discovered_case_is_well_formed():
+    for name in cases():
+        assert check_case(name, load(name)) == [], name
+
+
+def test_a_directory_without_a_case_file_fails(tmp_path):
+    (tmp_path / "empty-case").mkdir()
+    (name,) = cases(tmp_path)
+    with pytest.raises(FileNotFoundError):
+        load(name, tmp_path)
+
+
+SCENARIO = {
+    "name": "x",
+    "kind": "skill-scenario",
+    "skill": "skill-writing",
+    "covers": "c",
+    "origin": "o",
+    "notes": "n",
+    "scenario": {"prompt": "do it"},
+    "expect": {"baseline_failure": "it fails", "pass_when": "it passes"},
+}
+
+
+def test_a_skill_scenario_needs_its_expectations():
+    assert check_case("x", SCENARIO) == []
+    broken = {**SCENARIO, "expect": {"baseline_failure": "it fails", "pass_when": " "}}
+    assert any("pass_when" in p for p in check_case("x", broken))
+    assert any("prompt" in p for p in check_case("x", {**SCENARIO, "scenario": {}}))
+    assert any("skill" in p for p in check_case("x", {**SCENARIO, "skill": "nope"}))
+
+
+def test_a_case_with_no_kind_or_wrong_name_fails():
+    assert check_case("x", {k: v for k, v in SCENARIO.items() if k != "kind"})
+    assert check_case("y", SCENARIO)
+
+
+def test_the_diff_cases_plant_a_diff():
+    for name in DIFF_CASES:
         case = load(name)
-        assert case["name"] == name
-        assert {"name", "covers", "origin", "notes", "plant", "expect"} <= set(case)
         assert case["plant"]["what"]
         assert case["plant"]["diff"].strip()
 
 
 def test_every_case_names_a_disposition_the_outcome_has():
-    for name in CASES:
+    for name in DIFF_CASES:
         expect = load(name)["expect"]
         named = {
             value
@@ -49,7 +139,7 @@ def test_every_case_names_a_disposition_the_outcome_has():
 
 def test_the_skill_each_case_relies_on_holds_the_pattern():
     """A case is only a test of the review if its Skill names what it plants."""
-    for name in CASES:
+    for name in DIFF_CASES:
         case = load(name)
         expect = case["expect"]
         skill = expect.get("lens_skill", "giving-review")

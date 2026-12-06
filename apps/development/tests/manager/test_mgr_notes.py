@@ -1,4 +1,4 @@
-from manager_support import REPO, execute_done, finding, report
+from manager_support import FULL_CHECK, REPO, execute_done, finding, report
 
 from core.inbox import NoteRequest
 from core.tools.github import PrMergeRequested
@@ -236,6 +236,7 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     dev.finish_step(
         step_id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Passed, with a doubt",
             verdict="pass",
@@ -267,6 +268,7 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     assert steers[0].request_id is None
     assert dev.task(task_id).blocked_reason != "awaiting an answer"
     assert [s.kind for s in dev.steps(task_id=task_id)] == [
+        "design",
         "plan",
         "execute",
         "validate",
@@ -281,6 +283,7 @@ def test_an_answered_steer_reaches_the_tasks_next_step(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Failed, with a doubt",
             verdict="fail",
@@ -312,6 +315,7 @@ def _flag_on_validate(dev, task_id):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Passed, with a finding beyond scope",
             verdict="pass",
@@ -335,10 +339,12 @@ def test_a_response_to_a_flag_starts_a_project_plan_step(dev):
     assert (step.kind, step.state, step.task_id) == ("plan", "pending", None)
     inp = StepInput.from_json(step.input)
     assert inp.owner_asked
-    # The plan Step reads the owner's words with the flag they answer.
-    assert inp.owner_text is not None
-    for part in ("Yes: add a Task to merge them.", BEYOND.what, BEYOND.suggestion):
-        assert part in inp.owner_text
+    # The owner's words stay apart from the flag they answer.
+    assert inp.owner_text == "Yes: add a Task to merge them."
+    assert inp.flag is not None
+    assert inp.flag.title == flag.title
+    for part in (BEYOND.what, BEYOND.suggestion):
+        assert part in inp.flag.body
     assert dev.note(flag.id).state == "answered"
 
 
@@ -383,6 +389,7 @@ def test_acknowledging_a_steer_carries_nothing_forward(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Passed, with a doubt",
             verdict="pass",
@@ -412,6 +419,7 @@ def test_the_steer_window_closes_on_the_step_that_judged_it(dev):
     dev.finish_step(
         dev.latest_step(task_id).id,
         ValidateOutcome(
+            check=FULL_CHECK,
             status="done",
             summary="Failed, with a doubt",
             verdict="fail",

@@ -6,13 +6,14 @@ from pathlib import Path
 import pytest
 from manager_support import (
     DEFAULT_TEXT,
+    FULL_CHECK,
     REPO,
     finding,
     report,
     review_done,
     validate_done,
 )
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 from work_support import add_tasks, create_project, start_step
 
 from core.db import transaction
@@ -34,6 +35,7 @@ from development.steps import (
     QA,
     CommentRef,
     DevelopmentSessions,
+    FlagRef,
     StepInput,
     _prompt_kind,
 )
@@ -58,6 +60,7 @@ def test_step_input_defaults():
     inp = StepInput()
     assert inp.feedback is None
     assert inp.owner_text is None
+    assert inp.flag is None
     assert inp.merge_error is None
     assert inp.guidance is None
     assert inp.comments == []
@@ -78,6 +81,13 @@ def test_step_input_round_trip_with_comments_qa_and_findings():
     data = inp.to_json()
     assert [f.problem for f in StepInput.from_json(data).findings] == ["one", "two"]
     assert StepInput.from_json(data) == inp
+
+
+def test_step_input_round_trips_a_flag_and_loads_an_old_row_without_one():
+    inp = StepInput(owner_text="yes", flag=FlagRef(title="t", body="b"))
+    assert StepInput.from_json(inp.to_json()) == inp
+    old: dict[str, JsonValue] = {"owner_text": "old text", "owner_asked": True}
+    assert StepInput.from_json(old).flag is None
 
 
 def test_comment_path_and_line_default_to_none():
@@ -248,9 +258,32 @@ def test_parse_outcome_for_a_validate_step(dev):
     step = dev.latest_step(task_id)
     with dev.tx() as db:
         parsed = sessions_of(dev).parse_outcome(
-            db, step, done(verdict="pass", report=report().model_dump())
+            db,
+            step,
+            done(
+                verdict="pass",
+                report=report().model_dump(),
+                check=FULL_CHECK.model_dump(),
+            ),
         )
         assert type(parsed) is ValidateOutcome
+
+
+def test_a_pass_on_a_failing_check_is_an_invalid_outcome(dev):
+    """The Step fails, so it is retried and then goes to the owner."""
+    task_id, _ = dev.task_validating()
+    step = dev.latest_step(task_id)
+    failing = FULL_CHECK.model_copy(update={"exit_code": 1})
+    with dev.tx() as db, pytest.raises(OutcomeInvalid, match="exit 0"):
+        sessions_of(dev).parse_outcome(
+            db,
+            step,
+            done(
+                verdict="pass",
+                report=report().model_dump(),
+                check=failing.model_dump(),
+            ),
+        )
 
 
 def test_project_plan_errors_are_joined(dev):

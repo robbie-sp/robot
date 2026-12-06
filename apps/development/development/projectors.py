@@ -106,10 +106,8 @@ def _step_accepted(db: Session, _row: FactRow, payload: StepAccepted) -> None:
     task.validate_failures = 0
 
 
-def _stage_plan_document(
-    db: Session, step: StepRow, result: Mapping[str, object]
-) -> None:
-    """Stage the document a done Task plan Step wrote, from its outcome.
+def _stage_document(db: Session, step: StepRow, result: Mapping[str, object]) -> None:
+    """Stage the document a done Task design or plan Step wrote, from its outcome.
 
     `parse_outcome` put the text of the Session's `document.md` in the outcome.
     A Step whose outcome has none (Core's own tests append `StepDone` directly)
@@ -163,8 +161,8 @@ def _step_done(db: Session, _row: FactRow, payload: StepDone) -> None:
     step = db.get_one(StepRow, payload.step_id)
     if step.task_id is None or (task := _dev_task(db, step.task_id)) is None:
         return
-    if step.kind == "plan" and payload.result["status"] == "done":
-        _stage_plan_document(db, step, payload.result)
+    if step.kind in {"design", "plan"} and payload.result["status"] == "done":
+        _stage_document(db, step, payload.result)
         return
     if step.kind == "execute" and payload.result.get("pr_url") is not None:
         task.pr_number = cast("int", payload.result["pr_number"])

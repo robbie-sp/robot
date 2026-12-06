@@ -30,6 +30,8 @@ Considered and not chosen:
 | brainstorming | The basis of `project-design`: visual first, writing the Project design as a working document (architecture §5), its questions going to the Manager |
 | writing-skills | Writing Skills, for maintaining Development's own |
 
+`writing-skills` was restored with its testing method: baseline first, micro-tests against a control, and pressure scenarios for rule-based Skills, as set out in `skill-writing`.
+
 Not used:
 
 | Superpowers skill | Why |
@@ -57,7 +59,7 @@ A change to a user interface is covered by end-to-end tests whose recorded steps
 
 ## 6. Working documents
 
-- **Identity.** A document is identified by Project, optional Task, `kind` and an integer `version` from 1 within that key. The kinds are `project_design` (Project-level) and `task_plan` (Task-level); a Task's design and plan are one `task_plan` document until the Task design Step splits them. A version is one markdown text; visuals are diagrams inside it.
+- **Identity.** A document is identified by Project, optional Task, `kind` and an integer `version` from 1 within that key. The kinds are `project_design` (Project-level) and `task_plan` (Task-level); a Task's design and plan are one `task_plan` document: the Task design Step writes its first four sections (v1, accepted at `accept_task_design`) and the Task plan Step adds the Execution plan as a later version. A version is one markdown text; visuals are diagrams inside it.
 - **Storage.** The document text is a column of the version's row in Development's database, next to its version and state, so what a version is and whether it is accepted are one record, backed up with the database. A plan Step still writes `document.md` to its Session's output, because a Session can write only files; `parse_outcome` reads it into the outcome, so the `StepDone` Fact carries the text and replay rebuilds the row. A document with no Step (imported, or captured from the owner) carries its text in `DocumentStored`. Nothing is rewritten, which keeps an accepted version fixed. Images and other files beside a document are not kept.
 - **Index.** Development's `dev_documents` table (project, Task, kind, version, state, step, body), projected from Facts: a done plan Step stages a version, its gate accepts it, and `DocumentStored` (declared by Development) creates an accepted version for the two documents with no Step. States are `staged`, `accepted` and `superseded`.
 - **Core stays ignorant of documents.** Core's client API lists and reads them through an optional app protocol (`DocumentSource`); an app without it answers 404.

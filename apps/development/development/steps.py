@@ -101,6 +101,15 @@ class CommentRef(BaseModel):
     line: int | None = None
 
 
+class FlagRef(BaseModel):
+    """The flag Note an owner's response answers: Core-written, not owner text."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    body: str
+
+
 class CheckRef(BaseModel):
     """A failing check or a merge conflict handed to an execute Step.
 
@@ -137,6 +146,7 @@ class StepInput(BaseModel):
     findings: list[Finding] = []
     pitfalls: list[str] = []
     owner_text: str | None = None
+    flag: FlagRef | None = None
     owner_steer: list[str] = []
     qa: list[QA] = []
     merge_error: str | None = None
@@ -191,8 +201,8 @@ def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
     """Return the prompt file's stem for `step`."""
     if task is None:
         return "project-plan"
-    if step.kind == "plan":
-        return "plan"
+    if step.kind in {"design", "plan"}:
+        return step.kind
     if step.kind == "execute" and task.task_type == "project_review":
         return "refactor"
     return step.kind
@@ -276,7 +286,7 @@ class DevelopmentSessions:
         selection = documents.select_for_step(db, step, tasks, task)
         documents.place(workdir, selection.documents)
         env: dict[str, str] = {}
-        if step.kind == "plan" and task is not None:
+        if step.kind in {"design", "plan"} and task is not None:
             document_dir = outcome_path.parent / documents.DOCUMENT_DIR_NAME
             document_dir.mkdir(parents=True, exist_ok=True)
             env["ROBOT_DOCUMENT_DIR"] = str(document_dir)
@@ -399,7 +409,7 @@ class DevelopmentSessions:
         text = path.read_text() if path.is_file() else ""
         if not text.strip():
             msg = (
-                "a done plan outcome requires a non-empty document.md in "
+                "a done design or plan outcome requires a non-empty document.md in "
                 "$ROBOT_DOCUMENT_DIR"
             )
             raise OutcomeInvalid(msg)

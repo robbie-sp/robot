@@ -18,6 +18,10 @@ class TaskCreateRequested(Request):
     description: str
     closing: bool = False
 
+    def reaction_task_type(self) -> str | None:
+        """Return the Task type, whose trust threshold may override the app's."""
+        return self.task_type
+
 
 class TaskBlockRequested(Request):
     """Block a Task on the owner, on its app or on the world."""

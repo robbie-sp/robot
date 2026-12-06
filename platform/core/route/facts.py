@@ -10,10 +10,14 @@ class RequestAllowed(FactPayload):
 
 
 class RequestHeld(FactPayload):
-    """Policy held a Request at its gate."""
+    """Policy held a Request at its gate, or for trust, or both.
+
+    `gate` is None when only trust held it; `below_trust` is False in old Facts.
+    """
 
     request_id: int
-    gate: str
+    gate: str | None
+    below_trust: bool = False
 
 
 class RequestApproved(FactPayload):

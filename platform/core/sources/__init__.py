@@ -16,6 +16,7 @@ from core.sources.facts import (
 )
 from core.sources.health import SweepHealth
 from core.sources.models import ItemRow
+from core.sources.originators import OriginatorTrusted, OriginatorTrustRequested
 from core.sources.readers import ItemBatch, RawItem, Reader, ReadResult
 from core.sources.register import register
 from core.sources.schedule import SweepSchedule
@@ -33,6 +34,8 @@ __all__ = [
     "ItemRow",
     "ItemsHandled",
     "ItemsMarkHandledRequested",
+    "OriginatorTrustRequested",
+    "OriginatorTrusted",
     "RawItem",
     "ReadResult",
     "Reader",

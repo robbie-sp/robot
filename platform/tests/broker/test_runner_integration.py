@@ -1,13 +1,17 @@
 import json
 from datetime import UTC, datetime
+from typing import Any
 
 from session_support import EchoApp, RunnerEnv, facts_of
 from sqlalchemy import select
+from trust_support import arrive, note_for, set_threshold
 from work_support import add_tasks, create_project, start_step
 
 from core.broker import Broker, ToolCalled
-from core.history import FactRow
-from core.route import RequestRow
+from core.history import FactContext, FactRow, payload_of
+from core.inbox import NoteAnswerRequested, NoteRow
+from core.policy import trust_level
+from core.route import RequestHeld, RequestRow
 from core.work import StepRow, TaskRow
 from core.work.sessions.runner import SessionRunner
 
@@ -155,3 +159,85 @@ async def test_unknown_reading_is_stamped_end_to_end(
         ).all()
     assert [p["source_trust"] for p in stamps] == ["unknown"]
     assert len(lowered) == 1
+
+
+def read_then_create(replies, *, read):
+    read_items = {"tool": "read_history", "args": {"types": ["ItemArrived"]}}
+    calls: list[dict[str, Any]] = [read_items] if read else []
+    calls.append({"tool": "create_task", "args": {"type": "build", "title": "N"}})
+    return {"execute": [{"broker_replies_file": str(replies), "broker_calls": calls}]}
+
+
+def raise_trust_note(services, request_id):
+    manager = FactContext(principal="manager:development", app="development")
+    with services.transaction() as db:
+        services.router.submit(db, note_for(db, request_id), manager)
+
+
+async def test_unknown_reading_then_create_task_is_held_for_trust(
+    make_services, tmp_path, monkeypatch
+):
+    env = make_env(make_services, tmp_path, monkeypatch, Broker, broker_enabled=True)
+    step_id = setup_step(env.services)
+    with env.services.transaction() as db:
+        set_threshold(db, "trusted")
+        arrive(db, originator="friend")
+    env.scenario(read_then_create(tmp_path / "replies.json", read=True))
+
+    await env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
+
+    with env.services.transaction() as db:
+        held = db.scalars(
+            select(RequestRow).where(
+                RequestRow.state == "held", RequestRow.type == "TaskCreateRequested"
+            )
+        ).one()
+        titles = db.scalars(select(TaskRow.title)).all()
+        request_id = held.id
+    assert "N" not in titles
+    raise_trust_note(env.services, request_id)
+    with env.services.transaction() as db:
+        note = db.scalars(select(NoteRow).where(NoteRow.request_id == request_id)).one()
+        note_id = note.id
+        assert "approve_and_trust" in [r["id"] for r in note.responses]
+        env.services.router.submit(
+            db,
+            NoteAnswerRequested(note_id=note_id, response="approve_and_trust"),
+            FactContext(principal="owner"),
+        )
+        assert "N" in db.scalars(select(TaskRow.title)).all()
+        assert trust_level(db, "github", "friend", verified=True) == "trusted"
+
+
+async def test_a_session_that_reads_nothing_is_not_held(
+    make_services, tmp_path, monkeypatch
+):
+    env = make_env(make_services, tmp_path, monkeypatch, Broker, broker_enabled=True)
+    step_id = setup_step(env.services)
+    with env.services.transaction() as db:
+        set_threshold(db, "trusted")
+    env.scenario(read_then_create(tmp_path / "replies.json", read=False))
+
+    await env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
+
+    with env.services.transaction() as db:
+        assert "N" in db.scalars(select(TaskRow.title)).all()
+
+
+async def test_with_the_broker_off_nothing_is_held_for_trust(
+    make_services, tmp_path, monkeypatch
+):
+    env = make_env(make_services, tmp_path, monkeypatch, lambda _s: None)
+    step_id = setup_step(env.services)
+    with env.services.transaction() as db:
+        set_threshold(db, "internal")
+    env.scenario({"execute": [{}]})
+
+    await env.run_until(lambda db: db.get_one(StepRow, step_id).state == "done")
+
+    with env.services.transaction() as db:
+        held = db.scalars(select(FactRow).where(FactRow.type == "RequestHeld"))
+        assert not any(
+            isinstance(p := payload_of(row), RequestHeld) and p.below_trust
+            for row in held
+        )

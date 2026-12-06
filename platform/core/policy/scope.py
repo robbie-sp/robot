@@ -24,6 +24,7 @@ SCOPE: dict[str, frozenset[str]] = {
     "ProjectCompleteRequested": frozenset({"manager:*"}),
     "SweepRequested": frozenset({"owner", "core:sources"}),
     "ItemsMarkHandledRequested": frozenset({"manager:*"}),
+    "OriginatorTrustRequested": frozenset({"owner"}),
     "CoreRestartRequested": frozenset({"owner"}),
     "SubscriberSkipRequested": frozenset({"owner"}),
     "DomainRequestPublishRequested": frozenset({SESSION_WILDCARD}),
@@ -35,7 +36,9 @@ SCOPE: dict[str, frozenset[str]] = {
 }
 
 # The Request types a Note response may carry; answering submits them as the owner.
-NOTE_CARRIED_REQUESTS: frozenset[str] = frozenset({"CoreRestartRequested"})
+NOTE_CARRIED_REQUESTS: frozenset[str] = frozenset(
+    {"CoreRestartRequested", "OriginatorTrustRequested"}
+)
 
 MANAGER_WILDCARD = "manager:*"
 

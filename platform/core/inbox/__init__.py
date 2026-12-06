@@ -19,6 +19,7 @@ from core.inbox.notes import (
     NoteResponse,
 )
 from core.inbox.register import register
+from core.inbox.trust_note import trust_note
 
 __all__ = [
     "InvalidNoteResponse",
@@ -38,4 +39,5 @@ __all__ = [
     "NoteResponse",
     "NoteRow",
     "register",
+    "trust_note",
 ]

@@ -166,7 +166,7 @@ def make_answer_handler(router: Router) -> Callable[[Session, FactRow, Request],
     """Build the NoteAnswerRequested handler, submitting and deciding via `router`.
 
     A response that carries a Request submits it as the owner; a Note that
-    holds a Request approves it on "approve" and declines it otherwise.
+    holds a Request approves it when the response approves and declines it otherwise.
     """
 
     def answer(db: Session, row: FactRow, request: Request) -> None:
@@ -195,7 +195,7 @@ def make_answer_handler(router: Router) -> Callable[[Session, FactRow, Request],
         if response.request is not None:
             router.submit(db, _carried_request(response.request), ctx_of(row, OWNER))
         if note.request_id is not None:
-            if answer_request.response == "approve":
+            if response.approves or answer_request.response == "approve":
                 router.approve(db, note.request_id)
             else:
                 router.decline(

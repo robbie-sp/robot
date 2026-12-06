@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from core.history import FactRow, payload_of
+from core.inbox import trust_note
 from core.route import (
     Request,
     RequestAllowed,
@@ -119,16 +120,33 @@ def _review_note(
             raise TypeError(msg)
 
 
+def _held_for_trust(db: Session, request_id: int) -> bool:
+    """Whether the Request was held for trust, which no gate reaction handles."""
+    below_trust = db.scalars(
+        select(FactRow.payload["below_trust"].as_boolean()).where(
+            FactRow.type == "RequestHeld",
+            FactRow.payload["request_id"].as_integer() == request_id,
+        )
+    ).first()
+    return bool(below_trust)
+
+
 def request_held(
     manager: Manager, db: Session, _fact: FactRow, held: RequestHeld
 ) -> None:
     """Raise the gate's Review Note; a Task gate also blocks the Task on the owner.
+
+    A Request held for trust gets Core's trust Note instead, and blocks nothing:
+    its Session is still running.
 
     Ignored once the gated Step's Task is closed or its Project inactive: the
     Manager can read this Fact after the owner abandoned them.
     """
     row, request = _request(db, held.request_id)
     if not schedule.step_is_live(db, db.get_one(StepRow, row.step_id)):
+        return
+    if held.below_trust:
+        manager.note(db, trust_note(db, held))
         return
     manager.note(db, _review_note(manager, db, held.request_id, request))
     if isinstance(request, ProjectPlanChangeRequested):
@@ -180,6 +198,8 @@ def request_approved(
     `PrMergeFailed` unblocks it to execute again.
     """
     row, request = _request(db, approved.request_id)
+    if _held_for_trust(db, approved.request_id):
+        return
     if isinstance(request, ProjectPlanChangeRequested | PrMergeRequested):
         return
     _task_gated(request)
@@ -212,6 +232,8 @@ def request_declined(
 ) -> None:
     """Act on the owner's other responses to a Review Note."""
     row, request = _request(db, declined.request_id)
+    if _held_for_trust(db, declined.request_id):
+        return
     match declined.response:
         case "request_changes":
             if declined.text is None:

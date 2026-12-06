@@ -344,6 +344,7 @@ def test_common_prompt_has_the_rules():
         "needs_input",
         "never merge",
         "worktree",
+        "concise",
     ):
         assert expected.lower() in text.lower()
 

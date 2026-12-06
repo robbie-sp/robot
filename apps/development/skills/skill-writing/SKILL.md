@@ -1,6 +1,6 @@
 ---
 name: skill-writing
-description: How to write and change one of Development's own Skills. Load when creating a Skill, editing a Skill, or when a Skill is not being chosen or followed.
+description: How to write, change and test one of Development's own Skills. Load when creating a Skill, editing a Skill, or when a Skill is not being chosen or followed.
 ---
 
 The layout rules (location, name, frontmatter, limits) are in `README.md` → Skills; follow them, do not copy them into a Skill.
@@ -11,14 +11,15 @@ The layout rules (location, name, frontmatter, limits) are in `README.md` → Sk
 
 **The `description`** says what the Skill does and when to load it. It does not summarise the procedure: a model that reads a summary may follow it instead of loading the Skill. Keep the Skill to one screen.
 
-**Every rule has a source.** Write a rule only where there is evidence for it: a failure seen in a Session, a review or a test run, a practice taken from another project or tool, or experience. No rule "just in case". The pull request names the source of each rule it adds or changes, as `pull-request` says.
+**Every rule has a source**: a failure seen in a Session, a review or a test run, a practice taken from another project or tool, or experience. **Testing is a tool, not a gate**: use it where the evidence is unclear or to choose between wordings; a Skill without a test is not a finding. The commands, the case file and the counts are in [testing.md](testing.md).
 
-**Match the form to the problem**: a prohibition for a rule broken under pressure, a recipe for wrong-shaped output, a required slot for a missing element, a conditional on something observable for conditional behaviour. No nuance clauses; an exemption clause does not scope.
+1. **Baseline first.** Write the scenario as a case (`apps/development/evals/<case>/case.yaml`). Run it with no change, at least five fresh runs, and quote each failure exactly.
+2. **Smallest wording** for the failures seen, then rerun the scenario. Close each new loophole and rerun.
+3. **Micro-tests** of wording: five or more fresh runs per variant, against a control, reported as counts ("4 of 5"). Read every flagged run yourself; variance is a result, and a split count means more runs.
+4. **Pressure scenarios** for a rule-based Skill, with the pressures an unattended Session feels.
+5. **Match the form to the failure**: a prohibition for a rule broken under pressure, a recipe for wrong-shaped output, a required slot for a missing element, a conditional on something observable for conditional behaviour. No nuance clauses; an exemption clause does not scope.
+6. **Bulletproof** (excuse table, red flags) only where there is evidence of a rule broken under pressure: [bulletproofing.md](bulletproofing.md).
 
-**A rule that must always hold goes in a check.** A model ignores a sentence some of the time. Where a test, the check or a harness hook can fail on the breach, put the rule there, and let the Skill point to it.
-
-**Test a Skill** where the evidence is unclear, to choose between wordings, or to see whether it is chosen and followed: [testing.md](testing.md). A test is a tool, not a gate.
-
-**Bulletproof** (excuse table, red flags) only a rule there is evidence of being broken under pressure: [bulletproofing.md](bulletproofing.md).
+If a nested run cannot start, say the change is untested; the owner can run the scenario attended. The pull request names each rule's source and, where scenarios were run, each one's baseline, with-change result and run count, as `pull-request` says.
 
 **When a Skill changes**, update the Skills that refer to it by name. When one is renamed, rename every use. Refer only to Skills that exist.

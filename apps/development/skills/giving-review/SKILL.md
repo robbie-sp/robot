@@ -21,7 +21,7 @@ Intent (here, step 4), correctness (`correctness`), tests (`test-first`), securi
 
 ## The procedure
 
-1. **Gather the inputs**: the Task's plan from the working documents the context lists (Goal to Execution plan), the diff, the owner's `feedback` and `comments`, and the **Review ledger** in your context, which holds every earlier round of this Task.
+1. **Gather the inputs**: the whole of the Task's plan from the working documents the context lists, the diff, the owner's `feedback` and `comments`, and the **Review ledger** in your context, which holds every earlier round of this Task.
 2. **Run the check once**, as `verification` says, and read the result. A failing check is a failing verdict, and the failure is the first finding.
 3. **Choose the lenses** the change can engage, by the mode's set. Skip a lens the diff cannot engage — no security lens where no outside input is touched, no documents lens where no documented behaviour changed. Every lens you skip goes in the report's `not_checked`, with why.
 4. **Read the diff yourself, through the intent lens**, which is yours and not a subagent's: the plan was followed; each departure is stated in the pull request's "Departures from the design" with its reason (`judgement`); the long-lived documents the change affects are current; and nothing unrelated to the plan or the owner's direction slipped in.

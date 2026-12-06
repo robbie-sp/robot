@@ -1,6 +1,6 @@
 ---
 name: plan-writing
-description: The Task template (Goal, Outcomes, Steer, Design, Execution plan) with the rules for each section, and how to write the Execution plan from an agreed design - ordered small steps, each with how it is tested. Load when writing any part of a Task's plan document.
+description: The Task template with the rules for each section, and how to write the Execution plan from an agreed design - ordered small steps, each with how it is tested. Load when writing any part of a Task's plan document.
 ---
 
 A Task's plan document has one template. Each Step writes its part: `task-design` writes Goal, Outcomes, Steer and Design and no Execution plan; `task-design-plan` writes all five. The Execution plan does not reopen design decisions: if a step reveals one, fix the design first.

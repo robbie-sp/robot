@@ -3,11 +3,11 @@ name: execute
 description: How to build a Task from its accepted plan and deliver it as a pull request, including handling owner feedback, comments and findings. Load when asked to implement a build Task, or to revise its pull request.
 ---
 
-The execute step builds the Task as its accepted plan describes and delivers it as a pull request. The plan is the Task's `task_plan` working document (see `working-documents`), with its design and execution plan; you read it and never edit it.
+The execute step builds the Task as its accepted plan describes and delivers it as a pull request. The plan is the Task's `task_plan` working document (see `working-documents`), with its whole text; you read it and never edit it.
 
 This is a Step Skill: it gives the order of work for one kind of Step and is loaded first. The discipline Skills it names are loaded at the points it names, and hold the how.
 
-1. **Read** the Task's plan (Goal to Execution plan) from the working documents the context lists first, then the code it touches.
+1. **Read** the whole of the Task's plan from the working documents the context lists first, then the code it touches.
 2. **Collect every item** of input: the owner's `feedback`, the pull request `comments`, validation `findings`, a merge error, `guidance`, `qa` answers. Load `receiving-review` and handle them as it says, including that the owner beats findings. Skip none.
 3. **Build** with `test-first`; when anything fails, load `debugging`. Apply `code-standards`.
 4. **Record departures** from the plan, only where the build departs from it (a build that follows it writes none), and changes the owner asked for outside it, with their reason, as `judgement` says, under a "Departures from the design" heading in the pull request description. Apply `document-standards`.

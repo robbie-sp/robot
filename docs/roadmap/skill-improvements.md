@@ -4,7 +4,7 @@ Recommended changes to Development's Skills in `apps/development/skills/`, by Sk
 
 The largest change is a fixed template for a Task's design and plan (Goal, Outcomes, Steer, Design, Execution plan), held by `plan-writing`. Today a Task section is just `### Design` and `### Plan`, with no fixed parts. The rest adds a method to design work: today `design-writing` lists what a design covers, and `architecture` checks the shape only after the code exists.
 
-Related projects: [Spike](spike.md) adds the spike Step and its Skill; [Superpowers gap analysis](superpowers-gap-analysis.md) compares the Skills with the superpowers originals they were trimmed from.
+Related projects: [Spike](spike.md) adds the spike Step and its Skill; [Skill testing](skill-testing.md) says how each change is tested; [Superpowers gap analysis](superpowers-gap-analysis.md) compares the Skills with the superpowers originals they were trimmed from.
 
 ## Summary
 
@@ -218,7 +218,7 @@ This repository builds paths that way, for example `test_skill_layout.py`.
 
 ## Proposed Tasks
 
-1. **Skill updates.** Every change above in one pull request, with the harness listener. The pull request names the evidence for each change, as `skill-writing` says.
+1. **Skill updates.** Every change above in one pull request, with the harness listener. Each change is tested as [Skill testing](skill-testing.md) says, and a change whose baseline shows no failure is dropped.
 
 ## Done when
 

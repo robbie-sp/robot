@@ -2,8 +2,6 @@
 
 Adapted from the testing reference of superpowers' `writing-skills` (github.com/obra/superpowers, MIT), shortened and changed to run unattended.
 
-A test is a tool, not a gate. Use it where the evidence for a rule is unclear, to choose between wordings, or to check that a Skill is chosen and followed. A rule needs no test to be written, and a Skill without one is not a finding.
-
 ## The nested run
 
 A pi-subagents child loads the deployed Skills, so it tests the old text, not your edit. Run a fresh pi instead, from a scratch copy of the repository (a run that edits must not touch your worktree), with only the Skill under test loaded:
@@ -17,7 +15,7 @@ pi -p --no-session --no-skills --no-extensions --no-context-files \
 - A control is the same command without `--skill`, or with the Skill's old text.
 - It authenticates from the same agent directory as your Session and needs no prompt. A run costs about $0.003 to $0.07, by model and Skill size; ten runs of a scenario, about $0.03 to $0.70. Record the model in the case: cost and behaviour differ by model.
 - The JSON events hold the tool calls in order and the final answer. Read the order: "ran the baseline before the first edit" is a fact about the sequence.
-- If a run fails to start or authenticate, record the exact error and say the change is untested; the owner can run the scenario attended with this command.
+- If a run fails to start or authenticate, stop. Record the exact error, do not edit the Skill untested, and ask the owner to run the scenario attended with this command.
 
 ## The case
 
@@ -25,9 +23,7 @@ A scenario is `apps/development/evals/<case>/case.yaml` with `kind: skill-scenar
 
 ## Counts
 
-Run at least five fresh runs per variant, a control and the change. Report counts: "4 of 5 skip the test", never "passes". Read every run that the count flags. With a split such as 2 of 5, add runs; variance is a result.
-
-A few runs show that a failure exists; they cannot show that it does not. A control clean in five runs still hides a 1-in-10 failure more often than not (0.9⁵ ≈ 59%), and ruling out 1 in 10 needs about 30 clean runs. So a clean control is no reason on its own to drop a rule that has other evidence. A result holds for the model it ran on.
+Run at least five fresh runs per variant: the change, and a control where you compare. Report counts: "4 of 5 skip the test", never "passes". Read every run that the count flags. With a split such as 2 of 5, add runs; variance is a result.
 
 ## Micro-tests
 
@@ -47,7 +43,7 @@ Quote each excuse a failing run gives, word for word; `bulletproofing.md` uses t
 
 ## The report
 
-A pull request that changes a Skill and ran scenarios carries one row per scenario, as `pull-request` says:
+A pull request that changes a Skill carries one row per scenario, as `pull-request` says:
 
 | Scenario | Baseline | With change | Runs |
 |---|---|---|---|

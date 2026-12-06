@@ -30,7 +30,7 @@ Considered and not chosen:
 | brainstorming | The basis of `project-design`: visual first, writing the Project design as a working document (architecture §5), its questions going to the Manager |
 | writing-skills | Writing Skills, for maintaining Development's own |
 
-`writing-skills` is restored with its testing method (baselines, micro-tests against a control, pressure scenarios) as a tool, not as a gate. A rule rests on stated evidence, as `skill-writing` says; it does not need a failing baseline, and a Skill without a test is not a finding. A handful of runs cannot show a rule is unneeded: a control clean in five runs hides a 1-in-10 failure more often than not, and a result holds only for the model it ran on.
+`writing-skills` was restored with its testing method: baseline first, micro-tests against a control, and pressure scenarios for rule-based Skills, as set out in `skill-writing`.
 
 Not used:
 

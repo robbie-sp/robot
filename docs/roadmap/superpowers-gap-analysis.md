@@ -24,8 +24,8 @@ Sizes are of `SKILL.md` only. Superpowers' supporting files are not counted.
 - Write the result as one document, by Skill, in the form of [Skill improvements](skill-improvements.md). Where an idea is already among the Skill improvements recommendations, say so rather than repeat it.
 
 **Out:**
-- `writing-skills`: restored, its testing method as a tool and not a gate; Development implementation decisions §2 says why.
-- Making the changes. The recommendations become a later project.
+- `writing-skills`: [Skill testing](skill-testing.md) restores it.
+- Making the changes. The recommendations become a later project, tested as Skill testing says.
 
 ## Findings
 
@@ -33,14 +33,14 @@ Sizes are of `SKILL.md` only. Superpowers' supporting files are not counted.
 
 Each superpowers skill in the table, with every supporting file, was read at commit `22f0b463e7a5e579904dd6211a520321035526f7` (release v7.0.2) and set beside the Development Skill as it stands at `eefe859` on `main`. To reproduce: `git clone https://github.com/obra/superpowers`, `git checkout 22f0b463e7a5e579904dd6211a520321035526f7`, and read `skills/<name>/`. The `SKILL.md` sizes above match that commit byte for byte.
 
-The verdicts are a reading of each idea, not a test. A **restore** rests on superpowers as its source, as `skill-writing` allows; it is not shown that a dropped idea would have changed an agent's behaviour.
+The verdicts are a reading of each idea, not a test. No baseline run shows that a dropped idea would have changed an agent's behaviour. Every **restore** is therefore subject to the baseline in [Skill testing](skill-testing.md), and one whose baseline shows no failure is dropped.
 
 ### How to read the verdicts
 
 | Verdict | Meaning |
 |---|---|
 | **Restore** | Bring the idea back, in the wording of the Change list. The priority is in brackets. |
-| **Leave out** | With one reason: **needs a person** (Steps run unattended); **owned elsewhere** (Core or a named Skill); **restates a standard** (a named one); **bulletproofing** (a rule table or red-flag list, which `skill-writing` allows only where there is evidence of the rule broken under pressure); or **reversed on purpose**. |
+| **Leave out** | With one reason: **needs a person** (Steps run unattended); **owned elsewhere** (Core or a named Skill); **restates a standard** (a named one); **bulletproofing** (a rule table or red-flag list that [Skill testing](skill-testing.md) step 6 allows only where a baseline shows a rule broken); or **reversed on purpose**. |
 | **In Skill improvements** | Already recommended in [Skill improvements](skill-improvements.md), at the section named. Not repeated. |
 | **Kept** | Not dropped. Listed only where it prevents a false gap. |
 
@@ -129,7 +129,7 @@ Ideas marked Kept or in Skill improvements are not counted. Two restores come fr
 | Name the break before the test body; independent expected values; no change detectors; mutation check | `writing-good-tests.md` | In Skill improvements | `test-first`. |
 | **No mocks unless unavoidable**: mock at the slow or external level after learning the real side effects; doubles specific about arguments and branches; mocks mirror the real structure; prefer real components when setup outgrows the test | `writing-good-tests.md` | **Restore** (medium) | Skill improvements has only "assert on a mock"; lens check 5 catches only a patch of a name that does not exist. |
 | **Production classes carry production methods only**: a method called only from tests belongs in test utilities | `writing-good-tests.md` | **Restore** (low) | Visible in a diff, so a lens check; not in Skill improvements. |
-| **Behaviour, not text**: a test that greps a script, Skill or config for a line proves only that the source is the source; run scripts on controlled inputs; prose for humans earns no test | `writing-good-tests.md` | **Restore** (medium) | Not in Skill improvements. Check against `test_skill_layout.py` first: a layout test checks structure, not wording. |
+| **Behaviour, not text**: a test that greps a script, Skill or config for a line proves only that the source is the source; run scripts on controlled inputs; prose for humans earns no test | `writing-good-tests.md` | **Restore** (medium) | Not in Skill improvements. Check against `test_skill_layout.py` first: a layout test checks structure, not wording. Skill testing restores the consuming-agent test. |
 | Test your boundary, not the framework; trivial constructors, getters and constants earn tests only when they validate, derive or cause effects | `writing-good-tests.md` | **Restore** (low) | Not in Skill improvements; one lens line. |
 
 **Change.**
@@ -143,7 +143,7 @@ Ideas marked Kept or in Skill improvements are not counted. Two restores come fr
 
 | Dropped idea | Source | Verdict | Reason |
 |---|---|---|---|
-| Iron law; "especially under time pressure"; when not to skip | SKILL.md | Leave out | Bulletproofing. |
+| Iron law; "especially under time pressure"; when not to skip | SKILL.md | Leave out | Bulletproofing: a pressure scenario for Skill testing. |
 | **Check what changed**: diff, recent commits, new dependencies, configuration, environment | SKILL.md | **Restore** (low) | `debugging` mentions an earlier commit only as a comparison. |
 | Pattern analysis: read the reference completely, understand dependencies | SKILL.md | Leave out | Owned by step 3 (compare with a working case) and `design-writing` Ground first. |
 | "When you do not know, say so and ask for help" | SKILL.md | Leave out | Needs a person; `judgement` says flag or stop. |
@@ -231,7 +231,7 @@ Ideas marked Kept or in Skill improvements are not counted. Two restores come fr
 
 ### Not recommended
 
-- **Bulletproofing tables** (red flags, rationalizations, mistakes), in all seven. They restate rules; `skill-writing` adds one back only where there is evidence of the rule broken under pressure.
+- **Bulletproofing tables** (red flags, rationalizations, mistakes), in all seven. They restate rules; [Skill testing](skill-testing.md) step 6 adds one back only where a baseline shows the rule broken.
 - **Chat choreography** (one question at a time, play back, "just dive in", pushing back aloud). It needs a person; Steps run unattended and Core's gates are the person.
 - **Execution handoff, save locations, announcements.** Core runs, tracks and stores.
 - **`defense-in-depth.md`.** It contradicts `code-standards` item 5.
@@ -242,7 +242,7 @@ Ideas marked Kept or in Skill improvements are not counted. Two restores come fr
 ## Proposed Tasks
 
 1. **Gap analysis.** This document, as one pull request.
-2. **Restore the gaps.** Make the **restore** changes above, Skill by Skill, by value: the builder check and Review Focus first, then the medium ones, then the low.
+2. **Restore the gaps.** Make the **restore** changes above, Skill by Skill, by value: the builder check and Review Focus first, then the medium ones, then the low. Test each as [Skill testing](skill-testing.md) says, and drop any restore whose baseline shows no failure.
 
 ## Done when
 

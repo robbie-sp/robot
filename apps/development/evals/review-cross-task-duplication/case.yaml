@@ -1,4 +1,5 @@
 name: review-cross-task-duplication
+kind: review
 covers: review Step, quality lens
 origin: design §5.1 (why the split), §5.4 (pitfalls from the Project's ledger)
 notes: >

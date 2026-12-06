@@ -1,4 +1,5 @@
 name: validate-owner-direction
+kind: sequence
 covers: validate Step
 origin: PR #18, Task 487; execute Step 910, validate Step 943, execute Step 959
 notes: >

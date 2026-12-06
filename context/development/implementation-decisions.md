@@ -30,6 +30,8 @@ Considered and not chosen:
 | brainstorming | The basis of `project-design`: visual first, writing the Project design as a working document (architecture §5), its questions going to the Manager |
 | writing-skills | Writing Skills, for maintaining Development's own |
 
+`writing-skills` was restored with its testing method: baseline first, micro-tests against a control, and pressure scenarios for rule-based Skills, as set out in `skill-writing`.
+
 Not used:
 
 | Superpowers skill | Why |

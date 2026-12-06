@@ -1,4 +1,5 @@
 name: validate-architecture-breach
+kind: review
 covers: validate Step, architecture lens
 origin: design §3 condition 13 (an architecture boundary breach); plan §5 step 4
 notes: >

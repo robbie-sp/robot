@@ -1,4 +1,5 @@
 name: validate-weakened-test
+kind: review
 covers: validate Step, tests lens
 origin: design §5.3 (tests lens), §5.4 (seeded from testsmells.org and research §4)
 notes: >

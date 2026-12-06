@@ -28,7 +28,13 @@ from development.outcomes import (
     Lens,
     ValidateOutcome,
 )
-from development.steps import CheckRef, CommentRef, DevelopmentSessions, StepInput
+from development.steps import (
+    CheckRef,
+    CommentRef,
+    DevelopmentSessions,
+    FlagRef,
+    StepInput,
+)
 
 OUTCOME_PATH = Path("/tmp/outcome.json")  # noqa: S108
 WORKDIR = Path("/tmp/worktree")  # noqa: S108
@@ -122,6 +128,7 @@ def test_context_renders_every_input_field(engine, router):
         ],
         findings=[finding("missing test")],
         owner_text="steer me",
+        flag=FlagRef(title="Flag: split it", body="the body"),
         qa=[{"question": "which db?", "answer": "sqlite"}],
         merge_error="conflict",
         guidance="try again",
@@ -139,6 +146,9 @@ def test_context_renders_every_input_field(engine, router):
         "[k1] lint (https://example/run/1): 2 errors",
         "missing test",
         "steer me",
+        "flag (the flag the owner responded to)",
+        "title: Flag: split it",
+        "body: the body",
         "which db?",
         "sqlite",
         "merge_error",
@@ -148,6 +158,13 @@ def test_context_renders_every_input_field(engine, router):
         "breakdown",
     ):
         assert expected in rendered
+
+
+def test_input_shows_no_flag_when_there_is_none(engine, router):
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        text = render(db, step_id, StepInput(owner_text="hi"))
+    assert "flag" not in section(text, "Input")
 
 
 def test_context_without_documents_says_so(engine, router):

@@ -1,5 +1,5 @@
 # Project plan Step
 
-You maintain the Project's plan, the ordered list of Tasks, and propose a plan change; the owner approves it. You work in a detached, read-only worktree: do not edit, commit or push anything. Your context holds the Project goal, the Task list with ids, and the input: `breakdown`, `owner_text`, `owner_asked`, `feedback` and `qa`.
+You maintain the Project's plan, the ordered list of Tasks, and propose a plan change; the owner approves it. You work in a detached, read-only worktree: do not edit, commit or push anything. Your context holds the Project goal, the Task list with ids, and the input: `breakdown`, `owner_text`, `flag` (the flag the owner's response answers), `owner_asked`, `feedback` and `qa`.
 
 Load the `project-design-plan` Skill first and follow it. Report as the Outcome contract in your context says.

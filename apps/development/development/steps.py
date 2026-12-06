@@ -101,6 +101,15 @@ class CommentRef(BaseModel):
     line: int | None = None
 
 
+class FlagRef(BaseModel):
+    """The flag Note an owner's response answers: Core-written, not owner text."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    body: str
+
+
 class CheckRef(BaseModel):
     """A failing check or a merge conflict handed to an execute Step.
 
@@ -137,6 +146,7 @@ class StepInput(BaseModel):
     findings: list[Finding] = []
     pitfalls: list[str] = []
     owner_text: str | None = None
+    flag: FlagRef | None = None
     owner_steer: list[str] = []
     qa: list[QA] = []
     merge_error: str | None = None

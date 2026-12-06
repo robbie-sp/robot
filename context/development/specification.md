@@ -94,6 +94,6 @@ The standards are held in Skills, each loaded when its work arises:
 Development's way of working is held in Skills (platform §9): versioned procedures that can be wrong and are verified like any other work.
 
 - **Step Skills**, one per layer of work, each carrying its layer's procedure.
-- **Discipline Skills**, each one way of working used across layers — writing a design visually, writing a plan, test-driven development, debugging, verification, giving and receiving review, the standards of §7, judgement, and managing a pull request through its life.
+- **Discipline Skills**, each one way of working used across layers — writing a design visually, writing a plan, test-driven development, debugging, verification, giving and receiving review, the standards of §7, judgement, managing a pull request through its life, and verifying a UI change from its screenshots.
 
 A Step Skill calls the discipline Skills it needs rather than repeating them; each way of working is written once. The same Skills serve every Session that does Development's work, attended or not. Where a Skill needs a decision beyond its Step, it goes to the Manager — whether the Manager is the owner or an agent.

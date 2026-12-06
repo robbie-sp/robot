@@ -7,7 +7,7 @@ const CORE = "http://127.0.0.1:8765";
 
 export default defineConfig({
   plugins: [react()],
-  test: { exclude: [...configDefaults.exclude, "e2e/**"] },
+  test: { exclude: [...configDefaults.exclude, "e2e/**/*.spec.ts"] },
   server: {
     proxy: {
       "/api": { target: CORE, changeOrigin: true, ws: true, headers: { Origin: CORE } },

@@ -7,6 +7,7 @@ from core.work import (
     ProjectPlanChangeRequested,
     ProjectRow,
     StepAcceptRequested,
+    StepRow,
     TaskAbandonRequested,
     TaskRow,
 )
@@ -229,6 +230,48 @@ BEYOND = Flag(
 )
 
 
+def step(kind, task_id):
+    return StepRow(id=7, app="development", project_id=1, task_id=task_id, kind=kind)
+
+
+def test_a_flag_note_is_titled_by_the_flags_first_sentence():
+    flag = Flag(
+        what="Repo links lack a ref. Open question 1 asks which.",
+        why="w",
+        suggestion="s",
+    )
+
+    beyond = notes.beyond_flag_note(step("plan", None), flag)
+    steer = notes.steer_flag_note(step("validate", 2), flag)
+
+    assert beyond.title == "Flag: Repo links lack a ref."
+    assert steer.title == "Steer: Repo links lack a ref."
+
+
+def test_a_long_flag_title_is_cut_at_a_word():
+    flag = Flag(what="a" * 70 + " " + "b" * 15 + " ccc", why="w", suggestion="s")
+
+    title = notes.beyond_flag_note(step("plan", None), flag).title
+
+    assert title == "Flag: " + "a" * 70 + "…"
+
+
+def test_a_flag_note_says_which_step_raised_it():
+    on_project = notes.beyond_flag_note(step("plan", None), BEYOND)
+    on_task = notes.steer_flag_note(step("validate", 2), STEER)
+
+    assert on_project.body_md.startswith("Raised by the Project's plan Step.\n\n")
+    assert on_task.body_md.startswith("Raised by the Task's validate Step.\n\n")
+    assert (on_project.project_id, on_project.task_id) == (1, None)
+    assert (on_task.project_id, on_task.task_id) == (1, 2)
+    assert on_task.provenance == {
+        "project_id": "1",
+        "task_id": "2",
+        "step_id": "7",
+        "steer": "flag",
+    }
+
+
 def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     task_id, number = dev.task_validating()
     step_id = dev.latest_step(task_id).id
@@ -249,18 +292,18 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     # A Steer Note for the steer flag, an Info Note for the one beyond scope.
     steers = [n for n in dev.notes(kind="steer", task_id=task_id) if n.state == "open"]
     assert len(steers) == 1
-    assert steers[0].title == "Steer: One"
+    assert steers[0].title == "Steer: The owner asked to cap the ledger at 3 rounds."
     assert STEER.what in steers[0].body_md
     assert STEER.why in steers[0].body_md
     assert STEER.suggestion in steers[0].body_md
     assert [r["id"] for r in steers[0].responses] == ["guidance", "acknowledge"]
     assert steers[0].provenance["steer"] == "flag"
     infos = [n for n in dev.notes(kind="info", task_id=task_id) if n.state == "open"]
-    beyond = [n for n in infos if n.title == "Flag: One"]
+    beyond = [n for n in infos if n.title.startswith("Flag:")]
     assert len(beyond) == 1
     for part in (BEYOND.what, BEYOND.why, BEYOND.suggestion):
         assert part in beyond[0].body_md
-    assert [r["id"] for r in beyond[0].responses] == ["respond", "acknowledge"]
+    assert [r["id"] for r in beyond[0].responses] == ["accept", "respond", "dismiss"]
     assert beyond[0].provenance["flag"] == "beyond"
     # The Task carried on: the Note holds no Request, nothing waits on the
     # answer, and the Task reached its merge gate, where it waits on the owner
@@ -345,6 +388,51 @@ def test_a_response_to_a_flag_starts_a_project_plan_step(dev):
     assert inp.flag.title == flag.title
     for part in (BEYOND.what, BEYOND.suggestion):
         assert part in inp.flag.body
+    assert dev.note(flag.id).state == "answered"
+
+
+def test_a_flag_note_says_what_each_response_does():
+    beyond = notes.beyond_flag_note(step("plan", None), BEYOND)
+
+    assert [r.label for r in beyond.responses] == [
+        "Accept suggestion",
+        "Reply",
+        "Dismiss",
+    ]
+    assert beyond.responses[1].takes_text
+    assert beyond.body_md.endswith(
+        "**Accept suggestion** asks a Project plan Step to act on the suggestion. "
+        "**Reply** sends it your own answer instead. "
+        "**Dismiss** closes the flag and changes nothing."
+    )
+
+
+def test_accepting_a_flag_starts_a_project_plan_step_to_act_on_it(dev):
+    task_id, _number = dev.task_validating()
+    project_id = dev.task(task_id).project_id
+    flag = _flag_on_validate(dev, task_id)
+
+    dev.answer(flag.id, "accept")
+    dev.drive()
+
+    step = dev.latest_project_step(project_id)
+    assert (step.kind, step.state, step.task_id) == ("plan", "pending", None)
+    inp = StepInput.from_json(step.input)
+    assert inp.owner_text == "Accepted: act on the flag's suggestion."
+    assert inp.flag is not None
+    assert BEYOND.suggestion in inp.flag.body
+
+
+def test_dismissing_a_flag_starts_no_step(dev):
+    task_id, _number = dev.task_validating()
+    project_id = dev.task(task_id).project_id
+    flag = _flag_on_validate(dev, task_id)
+    steps_before = len(dev.project_steps(project_id))
+
+    dev.answer(flag.id, "dismiss")
+    dev.drive()
+
+    assert len(dev.project_steps(project_id)) == steps_before
     assert dev.note(flag.id).state == "answered"
 
 

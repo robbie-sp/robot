@@ -659,7 +659,7 @@ def test_abandoned_cleanup_completes_project(dev):
     assert len(dev.payloads("ProjectCompleteRequested")) == 1
     (complete,) = dev.notes(state="open", kind="info")
     assert complete.title == "Project complete: Add widgets"
-    assert len(dev.project_steps(project_id)) == 1
+    assert [s.kind for s in dev.project_steps(project_id)] == ["design", "plan"]
 
 
 def test_abandoned_cleanup_waits_for_task_held_at_merge_gate(dev):

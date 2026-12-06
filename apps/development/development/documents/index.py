@@ -5,7 +5,7 @@ A document is identified by its Project, optional Task, `kind` and an integer
 markdown, its state and the Step that wrote it.
 """
 
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Literal
 
 from sqlalchemy import select
 
@@ -24,14 +24,18 @@ DOCUMENT_DIR_NAME: Final = "document"
 class DocumentStored(FactPayload):
     """A document version that no Step wrote: imported, or the owner's own.
 
-    `text` is the markdown; the version is accepted at once. `source` says where
-    it came from (`import`, `owner_note`).
+    `text` is the markdown. `state` is `accepted` for a document imported
+    with a Project that predates its gate, and `staged` for a captured design,
+    which its Project's design Step checks and completes before the owner
+    accepts it; Facts written before `state` existed replay as accepted.
+    `source` says where it came from (`import`, `owner_note`).
     """
 
     kind: str
     task_id: int | None
     text: str
     source: str
+    state: Literal["staged", "accepted"] = "accepted"
 
 
 def step_document_path(run_id: str) -> str:
@@ -107,13 +111,16 @@ def store(  # noqa: PLR0913
     text: str,
     source: str,
     task_id: int | None = None,
+    state: Literal["staged", "accepted"] = "accepted",
 ) -> None:
-    """Store `text` as the next version of a document with no Step, accepted.
+    """Store `text` as the next version of a document with no Step, in `state`.
 
     It appends `DocumentStored`, which the projector turns into the version.
     """
     append(
         db,
-        DocumentStored(kind=kind, task_id=task_id, text=text, source=source),
+        DocumentStored(
+            kind=kind, task_id=task_id, text=text, source=source, state=state
+        ),
         FactContext(principal=principal, app="development", project_id=project_id),
     )

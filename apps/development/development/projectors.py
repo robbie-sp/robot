@@ -91,9 +91,9 @@ def _task_activated(db: Session, _row: FactRow, payload: TaskActivated) -> None:
 
 
 def _step_accepted(db: Session, _row: FactRow, payload: StepAccepted) -> None:
-    """Accept the plan's document; validate rounds start again."""
+    """Accept the Step's document; a Task's validate rounds start again."""
     step = db.get_one(StepRow, payload.step_id)
-    if step.task_id is None or (task := _dev_task(db, step.task_id)) is None:
+    if step.app != APP:
         return
     document = db.scalars(
         select(DevDocumentRow).where(DevDocumentRow.step_id == step.id)
@@ -103,11 +103,15 @@ def _step_accepted(db: Session, _row: FactRow, payload: StepAccepted) -> None:
             db, document.project_id, document.task_id, document.kind, "accepted"
         )
         document.state = "accepted"
-    task.validate_failures = 0
+    if step.task_id is not None and (task := _dev_task(db, step.task_id)) is not None:
+        task.validate_failures = 0
 
 
 def _stage_document(db: Session, step: StepRow, result: Mapping[str, object]) -> None:
-    """Stage the document a done Task design or plan Step wrote, from its outcome.
+    """Stage the document a done design or plan Step wrote, from its outcome.
+
+    A Task's Step writes its `task_plan`; a Project's design Step, its
+    `project_design`.
 
     `parse_outcome` put the text of the Session's `document.md` in the outcome.
     A Step whose outcome has none (Core's own tests append `StepDone` directly)
@@ -116,16 +120,15 @@ def _stage_document(db: Session, step: StepRow, result: Mapping[str, object]) ->
     text = result.get("document")
     if not text:
         return
-    project_id, task_id = cast("int", step.project_id), cast("int", step.task_id)
-    documents.supersede(db, project_id, task_id, documents.TASK_PLAN, "staged")
+    project_id, task_id = cast("int", step.project_id), step.task_id
+    kind = documents.PROJECT_DESIGN if task_id is None else documents.TASK_PLAN
+    documents.supersede(db, project_id, task_id, kind, "staged")
     db.add(
         DevDocumentRow(
             project_id=project_id,
             task_id=task_id,
-            kind=documents.TASK_PLAN,
-            version=documents.next_version(
-                db, project_id, task_id, documents.TASK_PLAN
-            ),
+            kind=kind,
+            version=documents.next_version(db, project_id, task_id, kind),
             state="staged",
             step_id=step.id,
             body=cast("str", text),
@@ -134,10 +137,15 @@ def _stage_document(db: Session, step: StepRow, result: Mapping[str, object]) ->
 
 
 def _document_stored(db: Session, row: FactRow, payload: DocumentStored) -> None:
-    """Record a document no Step wrote as an accepted version."""
+    """Record a document no Step wrote, in the state the Fact names.
+
+    It supersedes the earlier version in that same state.
+    """
     if row.app != APP or row.project_id is None:
         return
-    documents.supersede(db, row.project_id, payload.task_id, payload.kind, "accepted")
+    documents.supersede(
+        db, row.project_id, payload.task_id, payload.kind, payload.state
+    )
     db.add(
         DevDocumentRow(
             project_id=row.project_id,
@@ -146,7 +154,7 @@ def _document_stored(db: Session, row: FactRow, payload: DocumentStored) -> None
             version=documents.next_version(
                 db, row.project_id, payload.task_id, payload.kind
             ),
-            state="accepted",
+            state=payload.state,
             step_id=None,
             body=payload.text,
         )
@@ -159,8 +167,13 @@ def _step_done(db: Session, _row: FactRow, payload: StepDone) -> None:
     A failed verdict adds one to the count; a pass resets it.
     """
     step = db.get_one(StepRow, payload.step_id)
-    if step.task_id is None or (task := _dev_task(db, step.task_id)) is None:
+    if step.app != APP:
         return
+    if step.task_id is None:
+        if step.kind == "design" and payload.result["status"] == "done":
+            _stage_document(db, step, payload.result)
+        return
+    task = db.get_one(DevTaskRow, step.task_id)
     if step.kind in {"design", "plan"} and payload.result["status"] == "done":
         _stage_document(db, step, payload.result)
         return

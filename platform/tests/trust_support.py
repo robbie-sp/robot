@@ -78,7 +78,7 @@ def hold_task_create(
     outcome = router.submit(
         db,
         TaskCreateRequested(
-            project_id=None,
+            project_id=dev_state["project_id"],
             task_type="build",
             title="From a stranger",
             description="d",

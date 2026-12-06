@@ -321,6 +321,13 @@ def task_plan(document: str) -> dict[str, Any]:
     }
 
 
+def project_design(document: str) -> dict[str, Any]:
+    """A Project design Step writing its document to its document directory."""
+    return task_plan(document) | {
+        "outcome": {"status": "done", "summary": "A Project design."}
+    }
+
+
 def execute(path: str, content: str, *, open_pr: bool = False) -> dict[str, Any]:
     """An execute Step writing `path`, pushing it and (first time) opening the PR.
 

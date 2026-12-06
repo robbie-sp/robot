@@ -26,6 +26,7 @@ from development.manager import github, schedule
 from development.manager.notes import (
     info_note,
     pr_note,
+    project_design_note,
     project_plan_note,
     task_plan_note,
 )
@@ -51,6 +52,16 @@ def _request(db: Session, request_id: int) -> tuple[FactRow, Request]:
         msg = f"Fact {request_id} is a {row.type}, not a Request"
         raise TypeError(msg)
     return row, request
+
+
+def _project_gated(db: Session, request: Request) -> bool:
+    """Whether the Request is held at a gate of a Project (not a Task) Step."""
+    if isinstance(request, ProjectPlanChangeRequested):
+        return True
+    return (
+        isinstance(request, StepAcceptRequested)
+        and db.get_one(StepRow, request.step_id).task_id is None
+    )
 
 
 def _task_gated(request: Request) -> TaskGated:
@@ -104,6 +115,11 @@ def _review_note(
             return project_plan_note(project, tasks, request_id, request)
         case StepAcceptRequested():
             step = db.get_one(StepRow, request.step_id)
+            if step.task_id is None:
+                project = db.get_one(ProjectRow, step.project_id)
+                return project_design_note(
+                    project, request_id, request, _staged_plan(db, step)
+                )
             task = db.get_one(TaskRow, step.task_id)
             return task_plan_note(
                 task, request_id, request, _staged_plan(db, step), step.kind
@@ -151,7 +167,7 @@ def request_held(
         manager.note(db, trust_note(db, held))
         return
     manager.note(db, _review_note(manager, db, held.request_id, request))
-    if isinstance(request, ProjectPlanChangeRequested):
+    if _project_gated(db, request):
         return
     _task_gated(request)
     task = db.get_one(TaskRow, _gated_task_id(row))
@@ -166,6 +182,13 @@ def _reported_note(
         project = db.get_one(ProjectRow, request.project_id)
         return info_note(
             f"Plan changed: {project.title}",
+            request.summary + footer,
+            project_id=project.id,
+        )
+    if isinstance(request, StepAcceptRequested) and _project_gated(db, request):
+        project = db.get_one(ProjectRow, row.project_id)
+        return info_note(
+            f"Project design accepted: {project.title}",
             request.summary + footer,
             project_id=project.id,
         )
@@ -194,7 +217,7 @@ def request_allowed(
 def request_approved(
     manager: Manager, db: Session, _fact: FactRow, approved: RequestApproved
 ) -> None:
-    """Unblock a Task held at its plan gate.
+    """Unblock a Task held at its plan gate; a Project gate has none to unblock.
 
     An approved merge leaves its Task blocked: `PrMerged` completes it, and
     `PrMergeFailed` unblocks it to execute again.
@@ -202,7 +225,7 @@ def request_approved(
     row, request = _request(db, approved.request_id)
     if _held_for_trust(db, approved.request_id):
         return
-    if isinstance(request, ProjectPlanChangeRequested | PrMergeRequested):
+    if _project_gated(db, request) or isinstance(request, PrMergeRequested):
         return
     _task_gated(request)
     manager.unblock_if_blocked(db, _gated_task_id(row))

@@ -498,3 +498,54 @@ def test_step_accept_gate_comes_from_manifest(engine, router):
         ).one()
         assert payload_of(accepted) == StepAccepted(step_id=step_id)
         assert (accepted.task_id, accepted.step_id) == (task_id, step_id)
+
+
+def project_design_step(db, router, project_id, *, done=True, kind="design"):
+    step_id = start_step(db, router, project_id, kind=kind)
+    if done:
+        append_fact(
+            db,
+            StepDone(step_id=step_id, result={"status": "done", "summary": "s"}),
+            project_id,
+            step_id=step_id,
+        )
+    return step_id
+
+
+def accept_project_step(db, router, project_id, step_id):
+    return router.submit(
+        db,
+        StepAcceptRequested(step_id=step_id, summary="s", gate_name="nope"),
+        MANAGER.model_copy(update={"project_id": project_id, "step_id": step_id}),
+    )
+
+
+def test_project_step_gate_comes_from_project_gates(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        seed(db, "development", {"accept_project_design": "always_ask"})
+        step_id = project_design_step(db, router, project_id)
+        assert accept_project_step(db, router, project_id, step_id) == "held"
+        held = db.scalars(select(FactRow).where(FactRow.type == "RequestHeld")).one()
+        assert held.payload["gate"] == "accept_project_design"
+        router.approve(db, held.request_id)
+        accepted = db.scalars(
+            select(FactRow).where(FactRow.type == "StepAccepted")
+        ).one()
+        assert (accepted.task_id, accepted.step_id) == (None, step_id)
+
+
+def test_project_step_accept_requires_a_done_step(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        step_id = project_design_step(db, router, project_id, done=False)
+        with pytest.raises(StepNotDone, match="pending"):
+            accept_project_step(db, router, project_id, step_id)
+
+
+def test_project_step_without_a_gate_is_refused(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        step_id = project_design_step(db, router, project_id, kind="plan")
+        with pytest.raises(StepKindInvalid, match="project_gates"):
+            accept_project_step(db, router, project_id, step_id)

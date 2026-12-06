@@ -102,6 +102,18 @@ def _own_plan(
     return Selection([], [])
 
 
+def _with_earlier(
+    db: Session,
+    project_id: int,
+    tasks: list[TaskRow],
+    task: TaskRow | None,
+    first: WorkingDocument,
+) -> Selection:
+    """Choose `first`, then the accepted plan of each Task before `task`."""
+    earlier = _earlier_plans(db, project_id, tasks, task)
+    return Selection([first, *earlier.documents], earlier.unwritten)
+
+
 def select_for_step(
     db: Session, step: StepRow, tasks: list[TaskRow], task: TaskRow | None
 ) -> Selection:
@@ -110,10 +122,23 @@ def select_for_step(
     Every Step gets the accepted Project design and the accepted plan of each
     earlier Task. A Task's design and plan Steps also get its latest staged
     version, to revise on feedback; a plan Step with none gets the accepted
-    design; its other Steps get its own accepted version.
+    design; its other Steps get its own accepted version. A Project's design
+    Step gets the staged design (a captured one, or its own to revise on
+    feedback) in place of the accepted one, when there is one.
     """
     project_id = cast("int", step.project_id)
     design = latest(db, project_id, None, PROJECT_DESIGN, "accepted")
+    if task is None and step.kind == "design":
+        staged = latest(db, project_id, None, PROJECT_DESIGN, "staged")
+        if staged is not None:
+            label = f"Project design under review (staged, v{staged.version})"
+            return _with_earlier(
+                db,
+                project_id,
+                tasks,
+                task,
+                WorkingDocument(label, staged, PROJECT_DESIGN),
+            )
     parts = [_earlier_plans(db, project_id, tasks, task)]
     if task is not None:
         parts.append(

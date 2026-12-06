@@ -10,6 +10,7 @@ from core.inbox import NoteClearRequested, NoteForwarded, NoteRaised, NoteRow
 from core.work import (
     ProjectAbandoned,
     ProjectCompleted,
+    ProjectCompleteRequested,
     ProjectCreateRequested,
     ProjectPlanChangeRequested,
     ProjectRow,
@@ -20,6 +21,7 @@ from core.work import (
     TaskRow,
 )
 from development import documents
+from development.manager import schedule
 from development.manager.notes import empty_breakdown_note, info_note
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import (
@@ -28,7 +30,7 @@ from development.models import (
     OwnerNoteSubject,
     project_id_of,
 )
-from development.outcomes import DocumentOutcome, ProjectPlanOutcome
+from development.outcomes import DocumentOutcome, ProjectPlanOutcome, ValidateOutcome
 from development.slug import slugify
 from development.steps import FlagRef, StepInput
 
@@ -210,18 +212,26 @@ def project_design_done(
     )
 
 
-def design_accepted(
+def step_accepted(
     manager: Manager, db: Session, _fact: FactRow, accepted: StepAccepted
 ) -> None:
+    """Act on an accepted Project Step: a design starts a plan, a validate ends it."""
+    step = db.get_one(StepRow, accepted.step_id)
+    if step.task_id is not None:
+        return
+    if step.kind == "design":
+        design_accepted(manager, db, step)
+    elif step.kind == "validate":
+        project_validated(manager, db, step)
+
+
+def design_accepted(manager: Manager, db: Session, step: StepRow) -> None:
     """Start the Project plan Step that follows an accepted Project design.
 
     It is a breakdown while the Project has no Task but its closing one, else a
     revisit of the plan against the changed design, which tells the owner so
-    if nothing changes. Any other Step's acceptance starts nothing.
+    if nothing changes.
     """
-    step = db.get_one(StepRow, accepted.step_id)
-    if step.task_id is not None or step.kind != "design":
-        return
     project_id = project_id_of(step)
     has_tasks = db.scalars(
         select(TaskRow.id)
@@ -247,6 +257,85 @@ def design_accepted(
     manager.start_step(db, "plan", project_id, None, inp)
 
 
+VALIDATE_FAILED_TEXT = (
+    "Project validate failed. Plan a Task for each finding below, so that "
+    "each finding is fixed by a Task."
+)
+
+
+def validate_if_ready(manager: Manager, db: Session, project_id: int) -> None:
+    """Start the Project validate Step once nothing is left to do or wait for.
+
+    Ready means the Project's Tasks are all done or abandoned and no flag is
+    open. A new Step starts when none has run since the last Task Step; a
+    passing one that a flag held back is submitted for acceptance.
+    """
+    if not schedule.no_open_tasks(db, project_id):
+        return
+    if schedule.open_flags(db, project_id):
+        return
+    latest = schedule.latest_validate(db, project_id)
+    last_task_step = schedule.last_task_step_id(db, project_id)
+    if latest is None or (last_task_step is not None and latest.id < last_task_step):
+        manager.start_step(db, "validate", project_id, None, StepInput())
+    elif latest.state == "done" and _verdict(latest.result) == "pass":
+        _submit_acceptance(manager, db, latest)
+
+
+def _verdict(result: dict[str, JsonValue] | None) -> str | None:
+    return ValidateOutcome.model_validate(result).verdict if result else None
+
+
+def _submit_acceptance(manager: Manager, db: Session, step: StepRow) -> None:
+    summary = ValidateOutcome.model_validate(step.result).summary
+    manager.submit(
+        db,
+        StepAcceptRequested(step_id=step.id, summary=summary),
+        project_id=step.project_id,
+        step_id=step.id,
+    )
+
+
+def project_validate_done(
+    manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
+) -> None:
+    """Hold a passing Project validate at its gate; plan Tasks for a failure.
+
+    A pass with a flag open waits: the pump submits it once the flag is answered.
+    """
+    outcome = ValidateOutcome.model_validate(result)
+    project_id = project_id_of(step)
+    if outcome.verdict == "pass":
+        if not schedule.open_flags(db, project_id):
+            _submit_acceptance(manager, db, step)
+        return
+    inp = StepInput(
+        findings=outcome.findings,
+        owner_asked=True,
+        owner_text=VALIDATE_FAILED_TEXT,
+        validate_step_id=step.id,
+    )
+    manager.start_step(db, "plan", project_id, None, inp)
+
+
+def project_validated(manager: Manager, db: Session, step: StepRow) -> None:
+    """Complete the Project whose validate Step the owner accepted; tell the owner."""
+    project = db.get_one(ProjectRow, step.project_id)
+    if project.state != "active":
+        return
+    manager.submit(
+        db, ProjectCompleteRequested(project_id=project.id), project_id=project.id
+    )
+    manager.note(
+        db,
+        info_note(
+            f"{PROJECT_COMPLETED}: {project.title}",
+            f"Every Task of {project.title!r} is done or abandoned.",
+            project_id=project.id,
+        ),
+    )
+
+
 def start_project_plan(manager: Manager, db: Session, project_id: int) -> None:
     """Start a Project plan Step to revisit the plan."""
     manager.start_step(db, "plan", project_id, None, StepInput())
@@ -258,7 +347,9 @@ def project_plan_done(
     """Submit a Project plan Step's proposed change at its gate.
 
     An empty change submits nothing: a new Project's breakdown asks the owner
-    to retry or abandon, and a plan Step the owner asked for says so.
+    to retry or abandon, and a plan Step the owner asked for says so. The plan
+    Step of a failed Project validate that finds no Task submits that Step for
+    acceptance instead, so the owner decides with its findings in front of them.
     """
     outcome = ProjectPlanOutcome.model_validate(result)
     if outcome.plan_change is None:
@@ -267,7 +358,11 @@ def project_plan_done(
     inp = StepInput.from_json(step.input)
     if outcome.plan_change.is_empty:
         project = db.get_one(ProjectRow, step.project_id)
-        if inp.breakdown:
+        if inp.validate_step_id is not None:
+            failed = db.get_one(StepRow, inp.validate_step_id)
+            if failed.state == "done":
+                _submit_acceptance(manager, db, failed)
+        elif inp.breakdown:
             manager.note(db, empty_breakdown_note(project, step.id, outcome.summary))
         elif inp.owner_asked:
             manager.note(

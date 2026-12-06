@@ -398,6 +398,7 @@ STEP_SKILL_OF = {
     "execute.md": "execute",
     "refactor.md": "cleanup",
     "validate.md": "validate",
+    "project-validate.md": "validate",
     "review.md": "giving-review",
 }
 
@@ -579,3 +580,8 @@ def test_every_contract_shows_flags_and_a_stop(kind):
     assert '"flags"' in contract
     assert "what is done so far" in contract
     assert "the one answer needed" in contract
+
+
+def test_the_project_plan_prompt_names_findings_and_the_validate_prompt_its_skill():
+    assert "findings" in (PROMPTS / "project-plan.md").read_text()
+    assert "Project validate" in (PROMPTS / "project-validate.md").read_text()

@@ -316,7 +316,7 @@ def _ledger(steps: list[StepRow]) -> str:
 
 def _lenses(step: StepRow, lens_models: dict[str, str]) -> str:
     """Name the mode's lenses, and the model each lens subagent runs on."""
-    light = step.kind == "validate"
+    light = step.kind == "validate" and step.task_id is not None
     lines = [
         f"- mode: {'light' if light else 'deep'}",
         "- lenses: "
@@ -337,7 +337,7 @@ def _lenses(step: StepRow, lens_models: dict[str, str]) -> str:
 
 def _contract(step: StepRow) -> str:
     kind = step.kind
-    if step.task_id is None:
+    if step.task_id is None and step.kind != "validate":
         kind = "project-design" if step.kind == "design" else "project-plan"
     shape = KIND_SHAPES[kind]
     legend = (
@@ -388,6 +388,8 @@ def render_context(  # noqa: PLR0913, PLR0917
         sections.append(("Review", _lenses(step, lens_models or {})))
     if step.kind == "review":
         sections.append(("Project review", _project_review(changed or ([], []))))
+    elif step.kind == "validate" and task is None:
+        sections.append(("Merged changes", _project_review(changed or ([], []))))
     sections.append(("Working documents", _working_documents(selection, step)))
     if rendered := _input(inp):
         sections.append(("Input", rendered))

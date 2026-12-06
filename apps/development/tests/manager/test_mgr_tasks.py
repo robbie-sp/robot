@@ -463,7 +463,7 @@ def test_completed_without_core_change_has_no_restart_note(dev):
     assert dev.notes(kind="decide") == []
 
 
-def test_the_project_review_completes_the_project(dev):
+def test_the_project_review_is_followed_by_project_validate(dev):
     project_id = dev.project_at_closing_task()
     project_steps = len(dev.project_steps(project_id))
     cleanup = dev.closing_task(project_id)
@@ -494,11 +494,16 @@ def test_the_project_review_completes_the_project(dev):
     dev.answer(dev.open_note(kind="review", task_id=cleanup.id).id, "approve")
     dev.drive()
 
+    assert dev.project(project_id).state == "active"
+    assert dev.payloads("ProjectCompleteRequested") == []
+    assert dev.latest_project_step(project_id).kind == "validate"
+    dev.finish_project(project_id)
+
     assert dev.project(project_id).state == "done"
     assert len(dev.payloads("ProjectCompleteRequested")) == 1
     titles = [n.title for n in dev.notes(kind="info")]
     assert "Project complete: Add widgets" in titles
-    assert len(dev.project_steps(project_id)) == project_steps
+    assert len(dev.project_steps(project_id)) == project_steps + 1
 
 
 def test_merge_failure_reruns_execute(dev):
@@ -633,6 +638,9 @@ def test_project_completed_withdraws_held_and_clears_awaiting_notes(dev):
 
     dev.answer(dev.open_note(kind="review", task_id=cleanup.id).id, "approve")
     dev.drive()
+    assert dev.project(project_id).state == "active"
+    assert dev.request(plan_review.request_id).state == "held"
+    dev.manager_completes(project_id)
 
     assert dev.project(project_id).state == "done"
     assert dev.request(plan_review.request_id).state == "withdrawn"
@@ -642,24 +650,26 @@ def test_project_completed_withdraws_held_and_clears_awaiting_notes(dev):
     assert sorted(n.title for n in still_open) == [
         "Core changed — restart now or later?",
         f"Merged: {cleanup.title}",
-        "Project complete: Add widgets",
     ]
 
 
-def test_abandoned_cleanup_completes_project(dev):
-    project_id = dev.new_project()
-    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
-    dev.drive()
-    cleanup = dev.closing_task(project_id)
+def test_abandoned_cleanup_ends_the_project_through_project_validate(dev):
+    project_id = dev.project_at_validate()
 
-    dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
-    dev.drive()
+    assert dev.project(project_id).state == "active"
+    assert dev.payloads("ProjectCompleteRequested") == []
+    dev.finish_project(project_id)
 
     assert dev.project(project_id).state == "done"
     assert len(dev.payloads("ProjectCompleteRequested")) == 1
     (complete,) = dev.notes(state="open", kind="info")
     assert complete.title == "Project complete: Add widgets"
-    assert [s.kind for s in dev.project_steps(project_id)] == ["design", "plan"]
+    assert [s.kind for s in dev.project_steps(project_id)] == [
+        "design",
+        "plan",
+        "plan",
+        "validate",
+    ]
 
 
 def test_abandoned_cleanup_waits_for_task_held_at_merge_gate(dev):
@@ -676,6 +686,8 @@ def test_abandoned_cleanup_waits_for_task_held_at_merge_gate(dev):
     dev.drive()
 
     assert dev.task(t.id).state == "done"
+    assert dev.project(t.project_id).state == "active"
+    dev.finish_project(t.project_id)
     assert dev.project(t.project_id).state == "done"
     assert len(dev.payloads("ProjectCompleteRequested")) == 1
     titles = [n.title for n in dev.notes(state="open", kind="info")]
@@ -718,6 +730,8 @@ def test_abandoned_cleanup_then_last_task_merges_completes_project(dev):
     dev.drive()
 
     assert dev.task(one.id).state == "done"
+    assert dev.project(project_id).state == "active"
+    dev.finish_project(project_id)
     assert dev.project(project_id).state == "done"
     assert len(dev.payloads("ProjectCompleteRequested")) == 1
 

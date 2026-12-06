@@ -3,8 +3,10 @@ subject: >
   Changes to the owner's GitHub repositories: planning, implementation, validation and merge.
   Not deployment; nothing outside a repository.
 runtime: development.app:Development       # its Manager is fixed code in v1
-project_steps: [design, plan]
-project_gates: {design: accept_project_design}   # a Project's design Step is accepted here
+project_steps: [design, plan, validate]
+project_gates:                                   # a Project Step is accepted at its gate
+  design: accept_project_design
+  validate: accept_project
 tasks_need_project: true                         # Core refuses a Development Task with no Project
 task_types:
   build:
@@ -22,8 +24,9 @@ task_types:
       review proposes, applied by merge
     verification_cost: high
     on_failure: retry_once_then_block
-gates: [change_project_plan, accept_project_design, accept_task_design, accept_task_plan, merge_pr, merge_platform_pr]
+gates: [accept_project, change_project_plan, accept_project_design, accept_task_design, accept_task_plan, merge_pr, merge_platform_pr]
 policy_defaults:
+  accept_project: always_ask
   change_project_plan: always_ask
   accept_project_design: always_ask
   accept_task_design:  always_ask

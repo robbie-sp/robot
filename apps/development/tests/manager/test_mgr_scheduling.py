@@ -5,7 +5,12 @@ from core.inbox import NoteRaised
 from core.work import TaskAbandonRequested
 from core.work.sessions.runner import SessionRunner
 from development.manager import schedule
-from development.outcomes import ProjectPlanOutcome
+from development.manager.notes import (
+    beyond_flag_note,
+    info_note,
+    steer_flag_note,
+)
+from development.outcomes import Flag, ProjectPlanOutcome
 
 
 def next_task_id(db, project_id):
@@ -222,3 +227,60 @@ def test_pending_step_of_merged_task_does_not_hold_project(dev):
 
     cleanup = dev.closing_task(t.project_id)
     assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["review"]
+
+
+def raise_flag(dev, step, *, steer):
+    flag = Flag(what="A thing.", why="It matters.", suggestion="Do it.", steer=steer)
+    with dev.tx() as db:
+        step = db.get_one(type(step), step.id)
+        dev.manager.note(
+            db, (steer_flag_note if steer else beyond_flag_note)(step, flag)
+        )
+
+
+def test_open_flags_are_the_open_steer_and_beyond_flag_notes_of_the_project(dev):
+    project_id = dev.project_with_tasks("One")
+    other_id = dev.project_with_tasks("Other")
+    (one,) = dev.build_tasks(project_id)
+    step = dev.latest_step(one.id)
+    raise_flag(dev, step, steer=True)
+    raise_flag(dev, step, steer=False)
+    dev.drive()
+    answered = dev.open_note(kind="info", project_id=project_id)
+    dev.answer(answered.id, "dismiss")
+    raise_flag(dev, step, steer=False)
+    dev.drive()
+    raise_flag(dev, dev.latest_step(dev.build_tasks(other_id)[0].id), steer=False)
+    dev.drive()
+    with dev.tx() as db:
+        schedule_notes = schedule.open_flags(db, project_id)
+        assert [
+            n.provenance.get("steer") or n.provenance.get("flag")
+            for n in schedule_notes
+        ] == [
+            "flag",
+            "beyond",
+        ]
+        assert all(
+            n.state == "open" and n.project_id == project_id for n in schedule_notes
+        )
+
+
+def test_a_merged_info_note_is_not_a_flag(dev):
+    project_id = dev.project_with_tasks("One")
+    with dev.tx() as db:
+        dev.manager.note(db, info_note("Merged", "done", project_id=project_id))
+    dev.drive()
+    with dev.tx() as db:
+        assert schedule.open_flags(db, project_id) == []
+
+
+def test_latest_validate_and_last_task_step_id(dev):
+    project_id = dev.project_with_tasks("One")
+    with dev.tx() as db:
+        assert schedule.latest_validate(db, project_id) is None
+        (one,) = dev.build_tasks(project_id)
+        assert schedule.last_task_step_id(db, project_id) == dev.latest_step(one.id).id
+    empty = dev.new_project()
+    with dev.tx() as db:
+        assert schedule.last_task_step_id(db, empty) is None

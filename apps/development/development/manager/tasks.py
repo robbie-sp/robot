@@ -10,8 +10,6 @@ from core.inbox import NoteRow
 from core.work import (
     Advance,
     Judgement,
-    ProjectCompleteRequested,
-    ProjectRow,
     Rerun,
     Settled,
     StepRow,
@@ -21,7 +19,6 @@ from core.work import (
     TaskRow,
 )
 from development.manager import github, schedule
-from development.manager.notes import info_note
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
@@ -156,27 +153,9 @@ def judge(
     raise ValueError(msg)
 
 
-def _complete_project(manager: Manager, db: Session, project_id: int) -> None:
-    """Complete the Project and tell the owner."""
-    project = db.get_one(ProjectRow, project_id)
-    manager.submit(
-        db, ProjectCompleteRequested(project_id=project.id), project_id=project.id
-    )
-    manager.note(
-        db,
-        info_note(
-            f"Project complete: {project.title}",
-            f"Every Task of {project.title!r} is done or abandoned.",
-            project_id=project.id,
-        ),
-    )
-
-
-def _complete_or_replan(manager: Manager, db: Session, project_id: int) -> None:
-    """Complete the Project once no Task is open; else replan if any is Ready."""
-    if schedule.no_open_tasks(db, project_id):
-        _complete_project(manager, db, project_id)
-    elif schedule.ready_tasks_remain(db, project_id):
+def _replan_if_ready(manager: Manager, db: Session, project_id: int) -> None:
+    """Revisit the plan if any Task is Ready; the Project's end is `pump`'s."""
+    if schedule.ready_tasks_remain(db, project_id):
         start_project_plan(manager, db, project_id)
 
 
@@ -191,7 +170,7 @@ def pr_merged(manager: Manager, db: Session, fact: FactRow, merged: PrMerged) ->
 def task_completed(
     manager: Manager, db: Session, fact: FactRow, completed: TaskCompleted
 ) -> None:
-    """Tidy up, then complete or revisit the Project.
+    """Tidy up, then revisit the plan if a Task is Ready.
 
     Only the Task's review, steer and decide Notes raised before it completed
     are cleared: the "Merged" and restart Notes raised with its completion, and
@@ -207,7 +186,7 @@ def task_completed(
         raised_before=fact.id,
         kinds=("review", *AWAITING_ANSWER_KINDS),
     )
-    _complete_or_replan(manager, db, project_id_of(task))
+    _replan_if_ready(manager, db, project_id_of(task))
 
 
 def merge_failed(
@@ -224,7 +203,7 @@ def merge_failed(
 def task_abandoned(
     manager: Manager, db: Session, fact: FactRow, abandoned: TaskAbandoned
 ) -> None:
-    """Close the Task's open PR; tidy up; revisit the plan or complete the Project.
+    """Close the Task's open PR; tidy up; revisit the plan.
 
     Every abandonment closes the PR. Only a `TaskAbandonRequested` counts for
     the rest: Tasks abandoned by a plan change or with their Project are
@@ -243,4 +222,4 @@ def task_abandoned(
         task_id=task.id,
         raised_before=fact.id,
     )
-    _complete_or_replan(manager, db, project_id_of(task))
+    _replan_if_ready(manager, db, project_id_of(task))

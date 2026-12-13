@@ -58,6 +58,14 @@ DOCUMENT_SHAPE = """\
                     // before you end; a done outcome without it is invalid
 """
 
+# A Task's design or plan Step may also ask for a spike when it needs input.
+TASK_DOCUMENT_SHAPE = (
+    """\
+ "spikes": ["one question"],   // optional; needs_input only, at most 2
+"""
+    + DOCUMENT_SHAPE
+)
+
 KIND_SHAPES = {
     "project-plan": """\
  "plan_change": {      // required when done: never omit it; "no change" is {"ops": []}
@@ -72,6 +80,11 @@ KIND_SHAPES = {
     "design": DOCUMENT_SHAPE,
     "plan": DOCUMENT_SHAPE,
     "project-design": DOCUMENT_SHAPE,
+    "spike": """\
+ "answered": true | false,   // required when done
+ "conclusion": "...",        // required when done
+ "evidence": ["command and result, or file and line"]   // required when answered
+""",
     "execute": """\
  "pr_number": 123,  // required when done
  "answers": [{"to": "<a finding id>" | "comment:<an item id>" | "check:<an item id>",
@@ -236,6 +249,24 @@ def _input(inp: StepInput) -> str:
     return "\n".join(lines)
 
 
+def _spike(inp: StepInput) -> str:
+    """Render the question a spike Step answers, and the Step that asked it."""
+    if inp.spike is None:
+        return "- none"
+    return f"- question: {inp.spike.question}\n- asked by Step {inp.spike.asked_by}"
+
+
+def _spike_results(inp: StepInput) -> str:
+    """Render what the spikes this Step asked for answered."""
+    return "\n".join(
+        f"- question: {result.question}\n"
+        f"  - answered: {'yes' if result.answered else 'no'}\n"
+        f"  - conclusion: {result.conclusion}\n"
+        + "".join(f"  - evidence: {line}\n" for line in result.evidence).rstrip("\n")
+        for result in inp.spike_results
+    )
+
+
 def _project_review(changed: ProjectChanges) -> str:
     """Render what the Project review reads, and what it cannot."""
     files, unread = changed
@@ -339,7 +370,10 @@ def _contract(step: StepRow) -> str:
     kind = step.kind
     if step.task_id is None:
         kind = "project-design" if step.kind == "design" else "project-plan"
-    shape = KIND_SHAPES[kind]
+    if step.task_id is not None and kind in {"design", "plan"}:
+        shape = TASK_DOCUMENT_SHAPE
+    else:
+        shape = KIND_SHAPES[kind]
     legend = (
         f"\n\n```\n{FINDING_SHAPE}\n```\n\n{LENS_SHAPE}" if "FINDING" in shape else ""
     )
@@ -384,6 +418,8 @@ def render_context(  # noqa: PLR0913, PLR0917
     if this_task is not None:
         sections.append(("This Task", _this_task(dev_project, *this_task)))
     sections.append(("Step", f"- kind: {step.kind}\n- id: {step.id}"))
+    if step.kind == "spike":
+        sections.append(("Spike", _spike(inp)))
     if step.kind in REVIEW_KINDS:
         sections.append(("Review", _lenses(step, lens_models or {})))
     if step.kind == "review":
@@ -391,6 +427,8 @@ def render_context(  # noqa: PLR0913, PLR0917
     sections.append(("Working documents", _working_documents(selection, step)))
     if rendered := _input(inp):
         sections.append(("Input", rendered))
+    if inp.spike_results:
+        sections.append(("Spike results", _spike_results(inp)))
     if step.kind in LEDGER_KINDS and (ledger := _ledger(earlier_steps or [])):
         sections.append(("Review ledger", ledger))
     sections.append(("Outcome contract", _contract(step)))

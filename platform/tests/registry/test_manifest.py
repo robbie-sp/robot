@@ -44,7 +44,13 @@ def test_development_manifest_valid():
         "merge_pr",
         "merge_platform_pr",
     ]
-    assert m.task_types["build"].steps == ["design", "plan", "execute", "validate"]
+    assert m.task_types["build"].steps == [
+        "design",
+        "plan",
+        "execute",
+        "validate",
+        "spike",
+    ]
     assert m.task_types["build"].gates == {
         "design": "accept_task_design",
         "plan": "accept_task_plan",

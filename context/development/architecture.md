@@ -38,11 +38,13 @@ flowchart TD
 | Task plan | build Task | `task-design-plan` | The Task plan | `accept_task_plan` |
 | Execute | build Task | `execute` | A pull request, staged | — |
 | Validate | build Task | `validate` | A verdict and findings, for the Manager, resting on a full run of the repository's check; a pass needs that run to succeed | — |
+| Spike | build Task, on request | `spike` | `answered`, `conclusion`, `evidence`; no pull request | — |
 | Merge | build Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform changes |
 | Project validate | Project | `validate` | A verdict and findings on the whole implementation and the long-lived documents | `accept_project` |
 
 - Every gate's Policy default is always ask.
 - Which merge gate a pull request passes follows from the paths it touches: `merge_platform_pr` for anything platform architecture §11 makes always-ask, pinned there (Invariant 2); `merge_pr` for the rest. A change to an app has that app's evals run on its branch before it is offered for merge.
+- A spike starts only when a Task's design or plan Step ends `needs_input` with `spikes`: the Manager starts one spike Step per question, one at a time, with no Note and no block on the Task. When the last finishes, the asking Step reruns with the results. Nothing advances into a spike, so the diagram is unchanged; the Manager rejects a spike outcome that names a pull request.
 - Requesting changes at a gate sends the same kind of Step again, with the owner's feedback.
 - A changed Project design is followed by a Project plan Step: a breakdown while the Project has no Tasks but its closing one, a revisit of the plan otherwise. The owner may ask for either at any time.
 - The manifest names the gate of a Project Step in `project_gates`, as a Task type names a Task Step's in `gates`; Core derives the gate from it when the Step's result is submitted. `tasks_need_project` has Core refuse a Development Task that has no Project.
@@ -62,7 +64,7 @@ It decides:
 
 **A Session's workspace** is a fresh clone of the target repository on the Task's branch, and its network may add the package registries the repository needs. Before the agent starts, the workspace runs the repository's setup command, named per repository in Development's configuration, so dependencies that are not committed are installed whatever the agent runs; a failed setup fails the Step.
 
-**A Session's context** is the Step's: the Project and its Tasks, this Task, the accepted working documents (§5), the Step's input (feedback, findings, comments, answers), the review ledger and chosen lenses where the Step reviews, and the outcome contract. The prompt frames the Step and names its Step Skill; the procedure is in the Skill.
+**A Session's context** is the Step's: the Project and its Tasks, this Task, the accepted working documents (§5), the Step's input (feedback, findings, comments, answers), a spike's question, the results of the spikes a rerun planning Step asked for, the review ledger and chosen lenses where the Step reviews, and the outcome contract. The prompt frames the Step and names its Step Skill; the procedure is in the Skill.
 
 **An outcome** carries the Step's result, its summary for the owner, and any flags (specification §6).
 
@@ -72,7 +74,7 @@ It decides:
 
 | Step Skills | Discipline Skills |
 |---|---|
-| `project-design`, `project-design-plan`, `task-design`, `task-design-plan`, `execute`, `validate` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, working documents (reading and proposing them through Core), pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch), and UI verification (reading the captured screenshots) |
+| `project-design`, `project-design-plan`, `task-design`, `task-design-plan`, `execute`, `validate`, `spike` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, working documents (reading and proposing them through Core), pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch), and UI verification (reading the captured screenshots) |
 
 **A review's lenses** are Skills too, one per lens, and they are the same Skills an author loads while writing: `giving-review` (intent), `correctness`, `test-first` (tests), `security`, `architecture`, `code-standards` (quality) and `document-standards`. A review Step runs each lens the change engages as a subagent inside its own Session, refutes every candidate against the code, and reports what survives ([Agentic review design](../../docs/projects/agentic-review/design.md)).
 

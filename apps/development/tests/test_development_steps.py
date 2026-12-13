@@ -229,6 +229,14 @@ def test_parse_outcome_picks_model_by_step(dev):
             sessions.parse_outcome(db, project_step, "not an object")
 
 
+def test_parse_outcome_refuses_spikes_from_a_project_design_step(dev):
+    project_id = dev.project_at_design_gate()
+    step = next(s for s in dev.project_steps(project_id) if s.kind == "design")
+    asking = {"status": "needs_input", "summary": "s", "spikes": ["a?"]}
+    with dev.tx() as db, pytest.raises(OutcomeInvalid, match="spikes"):
+        sessions_of(dev).parse_outcome(db, step, asking)
+
+
 def test_parse_outcome_for_a_task_plan_step_needs_its_document(dev):
     project_id = dev.project_with_tasks("One")
     step = dev.latest_step(dev.build_tasks(project_id)[0].id)

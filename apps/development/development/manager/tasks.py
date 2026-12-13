@@ -25,8 +25,13 @@ from development.manager.notes import info_note
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
-from development.outcomes import ReviewOutcome, ValidateOutcome
-from development.steps import CommentRef, StepInput
+from development.outcomes import (
+    ReviewOutcome,
+    SpikeOutcome,
+    StepSpikes,
+    ValidateOutcome,
+)
+from development.steps import CommentRef, SpikeAsk, SpikeResult, StepInput
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -139,6 +144,63 @@ def _review_done(result: dict[str, JsonValue]) -> Judgement:
     )
 
 
+def start_spike(manager: Manager, db: Session, asker: StepRow, index: int) -> None:
+    """Start a spike Step for the `index`th question `asker` asked."""
+    question = StepSpikes.model_validate(asker.result).spikes[index]
+    manager.start_step(
+        db,
+        "spike",
+        project_id_of(asker),
+        asker.task_id,
+        StepInput(spike=SpikeAsk(question=question, asked_by=asker.id)),
+    )
+
+
+def _spike_done(db: Session, step: StepRow) -> Judgement:
+    """Start the asker's next spike, or rerun the asker once every one is done."""
+    ask = StepInput.from_json(step.input).spike
+    asker = None if ask is None else db.get(StepRow, ask.asked_by)
+    if ask is None or asker is None:
+        msg = f"spike Step {step.id} names no asking Step"
+        raise ValueError(msg)
+    questions = StepSpikes.model_validate(asker.result).spikes
+    done: dict[str, StepRow] = {}
+    for spike in db.scalars(
+        select(StepRow)
+        .where(
+            StepRow.task_id == step.task_id,
+            StepRow.kind == "spike",
+            StepRow.state == "done",
+        )
+        .order_by(StepRow.id)
+    ):
+        spiked = StepInput.from_json(spike.input).spike
+        if spiked is not None and spiked.asked_by == asker.id:
+            done[spiked.question] = spike
+    for question in questions:
+        if question not in done:
+            return Rerun(
+                "spike",
+                StepInput(
+                    spike=SpikeAsk(question=question, asked_by=asker.id)
+                ).to_json(),
+            )
+    results = []
+    for question in questions:
+        outcome = SpikeOutcome.model_validate(done[question].result)
+        results.append(
+            SpikeResult(
+                question=question,
+                answered=bool(outcome.answered),
+                conclusion=outcome.conclusion or "",
+                evidence=outcome.evidence,
+            )
+        )
+    inp = StepInput.from_json(asker.input)
+    rerun = inp.model_copy(update={"spike_results": [*inp.spike_results, *results]})
+    return Rerun(asker.kind, rerun.to_json())
+
+
 def judge(
     manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
 ) -> Judgement:
@@ -150,6 +212,8 @@ def judge(
         return _task_plan_done()
     if step.kind == "review":
         return _review_done(result)
+    if step.kind == "spike":
+        return _spike_done(db, step)
     if step.kind == "execute":
         return Advance(owner_direction(db, task).to_json())
     msg = f"unknown Step kind {step.kind!r}"

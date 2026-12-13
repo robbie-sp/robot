@@ -15,6 +15,8 @@ A design says what is required, why, and what the state will be after implementa
 
 **2. Options.** For each real choice, name the alternatives, pick one, and give the reason and what was rejected. Prefer the simplest that meets the requirements.
 
+**Asking for a spike.** End `needs_input` with `spikes` only when (1) the answer decides between recorded options or changes an interface or the plan's order, (2) reading the repository, installed source and documentation cannot answer it, and (3) it is about behaviour, not what the owner wants. One question per spike, at most two per design; more means flagging the Task as too uncertain to design. When you rerun with the results, record each under the choice it informs, in the Options and the Steer, as evidence.
+
 **3. The result.** Sketch the state after implementation, and say what differs from now (and what stays the same). Cover whichever apply:
 - **UI and user flows**: what the user or calling Session does, step by step, and what they see.
 - **Key interfaces**: a new interface or component boundary is designed twice, under opposing constraints; record what each gives up, and the rejected one as a judgement call. Check each interface: can it have fewer methods or parameters, can more complexity move behind it, is it a pass-through that only forwards, does testing it need everything around it mocked (too coupled)? Every option it exposes traces to an Outcome or an owner decision. The boundaries other parts depend on (commands, endpoints, files, function signatures, data shapes). Where an interface changes, show it as a code snippet: the signature or shape before and after, not the body.

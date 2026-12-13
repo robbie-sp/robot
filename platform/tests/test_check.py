@@ -50,6 +50,19 @@ def test_the_contracts_are_the_two_boundaries_the_design_names():
     assert independence["modules"] == ["development", "noticeboard"]
 
 
+def test_mutmut_also_copy_files_have_a_parent_the_copy_makes():
+    mutmut = tomllib.loads(PYPROJECT.read_text())["tool"]["mutmut"]
+    made = {Path(source.rstrip("/")).parent for source in mutmut["source_paths"]}
+    made.add(Path())
+    for entry in mutmut["also_copy"]:
+        assert (REPO_ROOT / entry).exists(), f"{entry} does not exist"
+        if not entry.endswith("/"):
+            assert Path(entry).parent in made, (
+                f"{entry} is a single file whose parent mutmut does not create "
+                f"in mutants/; copy its directory instead"
+            )
+
+
 def copy_packages(root: Path) -> None:
     """Copy each package into `root`, where it is importable by its own name."""
     for name, source in PACKAGES.items():

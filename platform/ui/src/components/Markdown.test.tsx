@@ -76,3 +76,39 @@ test("each block carries its source lines and text is not wrapped", () => {
 test("empty text renders nothing", () => {
   expect(render("")).toBe("");
 });
+
+const decode = (html: string) =>
+  html.replace(/<[^>]*>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
+
+test("a python fence is highlighted and its text is the source", () => {
+  const source = "def f(x):\n    return x\n";
+  const html = render("```python\n" + source + "```");
+  expect(html).toContain('<span style="color:');
+  expect(decode(html)).toBe(source);
+});
+
+test("a ts alias is highlighted", () => {
+  expect(render("```ts\nconst a: number = 1\n```")).toContain('<span style="color:');
+});
+
+test("mermaid, unknown and no-language fences stay plain", () => {
+  for (const fence of ["```mermaid\nA-->B\n```", "```rust\nfn main() {}\n```", "```\nx\n```"]) {
+    const html = render(fence);
+    expect(html).toContain("<pre");
+    expect(html).not.toContain("<span");
+  }
+});
+
+test("a highlighted pre keeps its source lines", () => {
+  expect(render("text\n\n```python\nx = 1\ny = 2\n```")).toMatch(/<pre[^>]*data-line-start="3"[^>]*data-line-end="6"/);
+});
+
+test("a script in a highlighted fence is escaped", () => {
+  const html = render("```ts\nconst a = '<script>alert(1)</script>'\n```");
+  expect(html).toContain("&lt;script&gt;");
+  expect(html).not.toContain("<script");
+});
+
+test("inline code is not highlighted", () => {
+  expect(render("a `x` b")).toContain("<code>x</code>");
+});

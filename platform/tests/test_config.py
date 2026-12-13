@@ -38,6 +38,7 @@ def test_implementation_defaults(tmp_path):
     ]
     assert c.pi_model is None
     assert c.core_repo == "robbie-sp/robot"
+    assert c.core_ref == "main"
     assert c.pi_command == ["pi"]
     assert c.gh_bin == "gh"
     assert c.gh_timeout_s == 120

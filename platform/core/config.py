@@ -45,6 +45,7 @@ class Config(BaseModel):
     ]
     pi_model: str | None = None
     core_repo: str = "robbie-sp/robot"
+    core_ref: str = "main"
     pi_command: list[str] = ["pi"]
     gh_bin: str = "gh"
     gh_timeout_s: int = 120

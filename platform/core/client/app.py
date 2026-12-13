@@ -26,6 +26,7 @@ from core.client.schemas import (
     ProjectOut,
     ProjectReviseIn,
     RaiseNoteIn,
+    RepositoryOut,
     SessionLogEntry,
     SkipIn,
     StoppedOut,
@@ -421,6 +422,14 @@ def _task_routes(app: FastAPI, services: Services) -> None:
         return condense(events)
 
 
+def _repository_route(app: FastAPI, services: Services) -> None:
+    @app.get("/api/repository")
+    def get_repository() -> RepositoryOut:
+        config = services.config
+        url = f"https://github.com/{config.core_repo}"
+        return RepositoryOut(url=url, ref=config.core_ref)
+
+
 def _core_routes(
     app: FastAPI,
     services: Services,
@@ -538,6 +547,7 @@ def create_app(
     for error, status in ERROR_STATUS.items():
         app.add_exception_handler(error, _error_handler(status))
     _core_routes(app, services, notifier, stopped_subscribers)
+    _repository_route(app, services)
     _note_routes(app, services)
     _project_routes(app, services)
     _task_routes(app, services)

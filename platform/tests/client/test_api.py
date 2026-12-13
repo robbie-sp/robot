@@ -930,6 +930,29 @@ async def test_health_reports_the_limit_and_queued_steps(api, core, dev_state):
     ]
 
 
+# Repository
+
+
+async def test_repository_names_the_core_repo_and_ref(api):
+    read = await api.get("/api/repository")
+    assert read.json() == {"url": "https://github.com/robbie-sp/robot", "ref": "main"}
+
+
+async def test_repository_follows_the_config(tmp_path):
+    config = Config(
+        runtime_dir=tmp_path / "runtime",
+        apps_dir=FIXTURE_APPS,
+        core_repo="a/b",
+        core_ref="x",
+    )
+    core = build_core(config)
+    transport = httpx.ASGITransport(app=core.app)
+    async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client:
+        read = await client.get("/api/repository")
+    core.services.engine.dispose()
+    assert read.json() == {"url": "https://github.com/a/b", "ref": "x"}
+
+
 @pytest.fixture
 def interloper(core):
     found = Interloper(core.services.engine)

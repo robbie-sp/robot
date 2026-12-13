@@ -46,6 +46,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # pi_args = ["--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files"]
 # pi_model = "<provider>/<model>"  # unset by default: pi uses its own default
 # core_repo = "robbie-sp/robot"
+# core_ref = "main"
 # pi_command = ["pi"]
 # gh_bin = "gh"
 # gh_timeout_s = 120

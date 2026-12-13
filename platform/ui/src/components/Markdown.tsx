@@ -2,6 +2,7 @@ import type { ComponentProps, ReactNode } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Repository } from "../client";
+import { rehypeHighlight } from "../lib/highlight";
 import { resolveLink } from "../lib/links";
 import { remarkShowHtml } from "../lib/showHtml";
 
@@ -45,10 +46,11 @@ function link(repository: Repository | undefined) {
 }
 
 const REMARK_PLUGINS = [remarkGfm, remarkShowHtml];
+const REHYPE_PLUGINS = [rehypeHighlight];
 
 /**
  * Markdown as formatted, safe React elements: GitHub Flavoured Markdown, raw HTML shown as source text,
- * relative links resolved to files in `repository`, and every block carrying its source line range.
+ * fenced code syntax highlighted, relative links resolved to files in `repository`, and every block carrying its source line range.
  */
 export function Markdown({ children, repository }: { children: string; repository?: Repository }) {
   const components: Components = {
@@ -67,7 +69,7 @@ export function Markdown({ children, repository }: { children: string; repositor
     a: link(repository),
   };
   return (
-    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
+    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components}>
       {children}
     </ReactMarkdown>
   );

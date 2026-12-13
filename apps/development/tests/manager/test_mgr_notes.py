@@ -451,6 +451,9 @@ def test_a_response_to_a_flag_of_a_finished_project_is_not_lost(dev):
     cleanup = dev.closing_task(project_id)
     dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
     dev.drive()
+    # The open flag holds the Project validate Step, so the owner ends the Project.
+    assert dev.steps(project_id=project_id)[-1].kind == "plan"
+    dev.manager_completes(project_id)
     assert dev.project(project_id).state == "done"
     (flag,) = [
         n

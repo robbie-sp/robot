@@ -32,11 +32,16 @@ def test_development_manifest_valid():
     assert m.name == "development"
     assert m.runtime == "development.app:Development"
     assert m.front_door is False
-    assert m.project_steps == ["design", "plan"]
-    assert m.project_gates == {"design": "accept_project_design"}
+    assert m.project_steps == ["design", "plan", "validate"]
+    assert m.project_gates == {
+        "design": "accept_project_design",
+        "validate": "accept_project",
+    }
     assert m.tasks_need_project is True
     assert m.policy_defaults["accept_project_design"] == "always_ask"
+    assert m.policy_defaults["accept_project"] == "always_ask"
     assert m.gates == [
+        "accept_project",
         "change_project_plan",
         "accept_project_design",
         "accept_task_design",
@@ -98,7 +103,7 @@ def test_install_inserts_app_and_seeds_policy(engine):
         app = db.get_one(AppRow, "development")
         assert app.lifecycle == "live"
         assert app.manifest_hash
-        assert len(db.scalars(select(AutonomyRow)).all()) == 6
+        assert len(db.scalars(select(AutonomyRow)).all()) == 7
 
 
 def test_install_seeds_once(engine):

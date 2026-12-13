@@ -317,13 +317,17 @@ class Manager:
             self.clear_note(db, note_id, reason)
 
     def pump(self, db: Session, project_id: int) -> None:
-        """Start the Project's next Task if the Project is active and not busy."""
+        """Start the Project's next Task if the Project is active and not busy.
+
+        With no Task left to start, validate the Project if it is ready.
+        """
         if db.get_one(ProjectRow, project_id).state != "active":
             return
         if schedule.project_busy(db, project_id):
             return
         task = schedule.next_task(db, project_id)
         if task is None:
+            projects.validate_if_ready(self, db, project_id)
             return
         kind = first_step(self.manifest, task)
         self.start_step(db, kind, project_id, task.id, StepInput())
@@ -349,6 +353,8 @@ def _step_done(manager: Manager, db: Session, _fact: FactRow, done: StepDone) ->
         failures.needs_input(manager, db, step, outcome)
     elif step.task_id is None and step.kind == "design":
         projects.project_design_done(manager, db, step, done.result)
+    elif step.task_id is None and step.kind == "validate":
+        projects.project_validate_done(manager, db, step, done.result)
     elif step.task_id is None:
         projects.project_plan_done(manager, db, step, done.result)
     # A done Task Step is sequenced by Core, which calls `Manager.judge`.
@@ -361,7 +367,7 @@ REACTIONS: dict[type[FactPayload], Reaction] = {
     NoteForwarded: projects.forwarded_note,
     NoteAnswered: failures.note_answered,
     StepDone: _step_done,
-    StepAccepted: projects.design_accepted,
+    StepAccepted: projects.step_accepted,
     StepFailed: failures.step_failed,
     StepInterrupted: failures.step_interrupted,
     RequestHeld: gates.request_held,

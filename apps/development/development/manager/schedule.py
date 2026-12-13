@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from core.inbox import NoteRow
 from core.work import ProjectRow, StepRow, TaskRow
@@ -88,3 +88,48 @@ def step_is_live(db: Session, step: StepRow) -> bool:
         step.task_id is None
         or db.get_one(TaskRow, step.task_id).state not in CLOSED_TASK_STATES
     )
+
+
+def open_flags(db: Session, project_id: int) -> list[NoteRow]:
+    """Return the Manager's open Notes on the Project that came from a flag.
+
+    A steer flag or a beyond flag (`notes.steer_flag_note`, `beyond_flag_note`).
+    Any other open Note, such as "Merged", is not a flag and holds nothing.
+    """
+    notes = db.scalars(
+        select(NoteRow)
+        .where(
+            NoteRow.project_id == project_id,
+            NoteRow.raised_by == "manager:development",
+            NoteRow.state == "open",
+        )
+        .order_by(NoteRow.id)
+    )
+    return [
+        note
+        for note in notes
+        if note.provenance.get("steer") == "flag"
+        or note.provenance.get("flag") == "beyond"
+    ]
+
+
+def latest_validate(db: Session, project_id: int) -> StepRow | None:
+    """Return the Project's latest Project `validate` Step, if any."""
+    return db.scalars(
+        select(StepRow)
+        .where(
+            StepRow.project_id == project_id,
+            StepRow.task_id.is_(None),
+            StepRow.kind == "validate",
+        )
+        .order_by(StepRow.id.desc())
+    ).first()
+
+
+def last_task_step_id(db: Session, project_id: int) -> int | None:
+    """Return the highest id of any Step of a Task of the Project, if any."""
+    return db.scalars(
+        select(func.max(StepRow.id)).where(
+            StepRow.project_id == project_id, StepRow.task_id.is_not(None)
+        )
+    ).one()

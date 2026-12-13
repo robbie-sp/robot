@@ -28,10 +28,12 @@ from development.manager.notes import (
     pr_note,
     project_design_note,
     project_plan_note,
+    project_validate_note,
     task_plan_note,
 )
 from development.manager.review_note import review_body
 from development.models import DevDocumentRow, DevTaskRow
+from development.outcomes import ValidateOutcome
 from development.steps import StepInput
 
 if TYPE_CHECKING:
@@ -117,6 +119,13 @@ def _review_note(
             step = db.get_one(StepRow, request.step_id)
             if step.task_id is None:
                 project = db.get_one(ProjectRow, step.project_id)
+                if step.kind == "validate":
+                    return project_validate_note(
+                        project,
+                        request_id,
+                        request,
+                        ValidateOutcome.model_validate(step.result),
+                    )
                 return project_design_note(
                     project, request_id, request, _staged_plan(db, step)
                 )
@@ -187,8 +196,10 @@ def _reported_note(
         )
     if isinstance(request, StepAcceptRequested) and _project_gated(db, request):
         project = db.get_one(ProjectRow, row.project_id)
+        kind = db.get_one(StepRow, request.step_id).kind
+        verb = "validated" if kind == "validate" else "design accepted"
         return info_note(
-            f"Project design accepted: {project.title}",
+            f"Project {verb}: {project.title}",
             request.summary + footer,
             project_id=project.id,
         )

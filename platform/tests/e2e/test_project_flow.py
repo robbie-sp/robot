@@ -58,6 +58,7 @@ SCENARIO = {
         validate("pass"),
         validate("pass"),
     ],
+    "project-validate": [validate("pass")],
 }
 
 
@@ -200,10 +201,16 @@ async def test_full_project(start_core):
         await cut.answer(change_note.id, "approve")
         await cut.wait_for(lambda db: project(db).title == "Demo, revised")
 
-        # 6. Cleanup, then the Project is complete.
+        # 6. Cleanup, then Project validate, then the Project is complete.
         await cut.answer(
             (await cut.open_note(title_contains=f"ready: {CLEANUP}")).id, "approve"
         )
+        validated = await cut.open_note(
+            kind="review", title_contains="Project validate: Demo, revised"
+        )
+        assert "**Verdict:** pass" in validated.body_md
+        assert await cut.read(lambda db: project(db).state) == "active"
+        await cut.answer(validated.id, "approve")
         await cut.wait_for(lambda db: project(db).state == "done")
         await cut.open_note(kind="info", title_contains="Project complete")
         assert file_on_main(cut.github, "NOTES.md") is not None

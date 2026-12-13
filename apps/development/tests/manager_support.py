@@ -9,6 +9,7 @@ from core.policy import AutonomyRow
 from core.route import RequestRow
 from core.sources import ItemRow, SweepRequested
 from core.work import (
+    ProjectCompleteRequested,
     ProjectRow,
     Sequencer,
     SessionEnded,
@@ -446,6 +447,40 @@ class Dev:
         self.finish_step(self.latest_project_step(project_id).id, plan_done())
         self.drive()
         return project_id
+
+    def project_at_validate(self):
+        """A Project whose every Task is abandoned: its validate Step is pending.
+
+        Return the Project id.
+        """
+        project_id = self.project_at_closing_task()
+        closing = self.closing_task(project_id)
+        self.owner(TaskAbandonRequested(task_id=closing.id, reason="Not needed"))
+        self.drive()
+        return project_id
+
+    def finish_project(self, project_id):
+        """Pass the pending Project validate Step and approve its gate."""
+        step = self.latest_project_step(project_id)
+        assert step.kind == "validate", step.kind
+        self.finish_step(step.id, validate_done("pass"))
+        self.drive()
+        self.answer(self.open_note(kind="review", project_id=project_id).id, "approve")
+        self.drive()
+
+    def owner_abandons_task(self, task_id):
+        self.owner(TaskAbandonRequested(task_id=task_id, reason="Not needed"))
+        self.drive()
+
+    def manager_completes(self, project_id):
+        """Complete the Project as its Manager does (the owner may not)."""
+        with self.tx() as db:
+            self.manager.submit(
+                db,
+                ProjectCompleteRequested(project_id=project_id),
+                project_id=project_id,
+            )
+        self.drive()
 
     def task_at_task_plan_gate(self, *titles):
         """The first Task of a new Project, held at `accept_task_plan`.

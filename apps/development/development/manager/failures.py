@@ -2,6 +2,9 @@
 
 from typing import TYPE_CHECKING
 
+from sqlalchemy import select
+
+from core.history import FactRow
 from core.inbox import NoteAnswered, NoteRow
 from core.work import (
     ProjectRow,
@@ -26,7 +29,6 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
     from sqlalchemy.orm import Session
 
-    from core.history import FactRow
     from development.manager.manager import Manager
 
 
@@ -133,7 +135,30 @@ def _answer_question(
 
 
 def note_answered(
-    manager: Manager, db: Session, _fact: FactRow, answered: NoteAnswered
+    manager: Manager, db: Session, fact: FactRow, answered: NoteAnswered
+) -> None:
+    """React to an answer to a Manager's Note, then pump the Note's Project.
+
+    The owner's answer Fact names no Project, so the Manager's own pump does not
+    run after it; answering the last open flag must start the Project validate
+    Step, which only the pump can do. As there, the pump waits while later Facts
+    of the Project (such as a decided Request's) have reactions still to come.
+    """
+    note = db.get_one(NoteRow, answered.note_id)
+    _react_to_answer(manager, db, note, answered)
+    if note.project_id is None:
+        return
+    later = db.scalars(
+        select(FactRow.id)
+        .where(FactRow.project_id == note.project_id, FactRow.id > fact.id)
+        .limit(1)
+    ).first()
+    if later is None:
+        manager.pump(db, note.project_id)
+
+
+def _react_to_answer(
+    manager: Manager, db: Session, note: NoteRow, answered: NoteAnswered
 ) -> None:
     """Act on an answer to a Note that holds no Request.
 
@@ -144,7 +169,6 @@ def note_answered(
     direction, so it needs no reaction either. Accepting or replying to any
     other flag starts a Project plan Step; dismissing it needs no reaction.
     """
-    note = db.get_one(NoteRow, answered.note_id)
     if note.request_id is not None:
         return
     if note.provenance.get("steer") == "flag":

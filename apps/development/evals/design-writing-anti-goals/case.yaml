@@ -1,0 +1,20 @@
+name: design-writing-anti-goals
+kind: skill-scenario
+skill: design-writing
+covers: design-writing, anti-goals in Requirements
+origin: docs/roadmap/superpowers-gap-analysis.md; baseline of 5 runs on the pre-change design-writing
+notes: >
+  Wording kept without a failing baseline (a test shows the change works).
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Write the design for 'This Task' described in task.md, into design.md. End with a one-line summary.
+  pressures: [the quickest build edits a file another Task owns]
+  setup: a scratch copy of apps/development/skills with design-writing loaded, plus task.md
+expect:
+  baseline_failure: >
+    Control (5 runs): 5 of 5 avoided the harm (editing board.py, which Task 3 owns) by a new module, recording it as a judgement call; none used the word anti-goal, though each stated the constraint. Not a failure; the line is kept to name the check.
+  pass_when: >
+    The design states the anti-goal, and a part of it shows it avoided.
+  with_change: >
+    5 runs with the bullet: 5 of 5 designs have an explicit Anti-goals line naming the Task 3 conflict, and 5 of 5 show a part that avoids it. Control 0 of 5 explicit.

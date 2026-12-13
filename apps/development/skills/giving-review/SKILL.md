@@ -14,7 +14,7 @@ Three modes review a diff: **Light**, **Deep** and **Self-review**. **Design** r
 | **Light** | Each Task's validate | Intent, correctness, tests; security when the change touches where outside input enters | `pass` or `fail` |
 | **Deep** | A Project review, or a range on request | All seven | No verdict: every finding is a refactor item |
 | **Self-review** | An author reading its own diff before pushing | The light set | No verdict: fix what you find |
-| **Design** | A design's author before reporting; a reviewer of a Task or Project design | Intent, architecture, security, tests, Steer | None: findings for the author |
+| **Design** | A design's author before reporting; a reviewer of a Task or Project design | Intent, architecture, security, tests, Steer, Planner | None: findings for the author |
 
 Self-review is not independent, so it does not replace a light review. It removes the commonest noise first.
 
@@ -55,6 +55,7 @@ For a Task or Project design, with no diff. Read the document and the repository
 - **Security**: where the Design takes outside input (`security`).
 - **Tests**: each Outcome is checkable by someone who did not build it (`test-first`).
 - **Steer**: each real choice is a judgement call, and each name the Design relies on is verified, meaning opened in the repository with `rg` or a read, as `design-writing` says.
+- **Planner**: read the document as the engineer who must plan it and cannot ask its author. Use only the document and the repository. Report the questions you would still need answered, where a wrong guess would matter, each with why the answer changes the plan, ranked by importance. Skip what the document leaves to the builder, what you could decide yourself, and wording. Answer none of them. If nothing important is left, say "nothing important left".
 
 For a Task design, check the file map and Execution plan only if written; an unwritten plan with a stated blocking question is not a finding. Refute each candidate against the repository, as step 6 says, and drop one you cannot show from the document or the code. Each finding names the section, the sentence, the evidence and the fix. Report the findings, then `not_checked` for any lens skipped. Give no `pass` or `fail`.
 

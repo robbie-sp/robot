@@ -1,0 +1,11 @@
+"""Noticeboard routes (Flask)."""
+from flask import Blueprint, jsonify
+
+from .store import all_reminders
+
+bp = Blueprint("noticeboard", __name__)
+
+
+@bp.get("/reminders")
+def list_reminders():
+    return jsonify(all_reminders())

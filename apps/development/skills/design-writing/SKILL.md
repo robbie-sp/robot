@@ -10,10 +10,11 @@ A design says what is required, why, and what the state will be after implementa
 **1. Requirements.** Brainstorm before proposing. From the Task description and the context it names, write down:
 - the goal, who it is for, and why it is wanted;
 - what must be true when it is done (each checkable);
+- anti-goals: what would make this a failure although it works;
 - constraints from the specification, architecture and standards;
 - open questions. Where an owner is not present, decide, state the assumption and its reason, and flag it; stop under `judgement` only if the answer cannot be guessed safely.
 
-**2. Options.** For each real choice, name the alternatives, pick one, and give the reason and what was rejected. Prefer the simplest that meets the requirements.
+**2. Options.** For each real choice, drop the weak alternatives, then sketch each survivor concretely with its trade-off and pick one, with the reason. Where one way fits, say so and why the others do not. Prefer the simplest that meets the requirements.
 
 **3. The result.** Sketch the state after implementation, and say what differs from now (and what stays the same). Cover whichever apply:
 - **UI and user flows**: what the user or calling Session does, step by step, and what they see.
@@ -37,3 +38,5 @@ A design says what is required, why, and what the state will be after implementa
 **Proportion.** A design is as long as the contracts it states; cut repeated prose before a contract.
 
 **Before finishing**, read the design against the Task description once: every requirement is met by something in the result, and nothing is proposed that was not asked for. It contradicts none of the evidence it cites, and a Task design departs from its Project design only with a reason stated as a judgement call.
+
+**Reviewer's planner questions.** When a review returns them, sort each: the document or repository answers it, so edit the design; minor, so decide it and mark it as an own call in the Steer; or only the owner can answer it (preference, priority, cost), so make it a Steer open question, with a `steer` flag if it blocks the plan. Do not settle the owner's question yourself, even where the design says to decide when the owner is absent. One round: the answers are not sent back for a second pass.

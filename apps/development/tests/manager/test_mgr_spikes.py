@@ -102,3 +102,22 @@ def test_a_spike_that_names_no_asker_is_refused(dev):
         row.input = StepInput(spike=SpikeAsk(question="q", asked_by=9999)).to_json()
         with pytest.raises(ValueError, match="no asking Step"):
             dev.manager.judge(db, row, row.result)
+
+
+def test_a_rerun_asker_re_asking_an_answered_question_goes_to_the_owner(dev):
+    task, _design = asking(dev, QUESTIONS[0])
+    (spike,) = spikes_of(dev, task)
+    dev.finish_step(spike.id, spike_outcome("A holds"))
+    dev.drive()
+    rerun = dev.latest_step(task.id)
+
+    dev.finish_step(
+        rerun.id,
+        needs_input("Which?", DocumentOutcome).model_copy(
+            update={"spikes": [QUESTIONS[0]]}
+        ),
+    )
+    dev.drive()
+
+    assert len(spikes_of(dev, task)) == 1
+    assert dev.task(task.id).blocked_on == "owner"

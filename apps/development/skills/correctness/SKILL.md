@@ -17,6 +17,7 @@ Seeded from two public lists, distilled: generated code miscounts boundaries, in
 ## Known pitfalls
 
 - **A check-then-write path with a deferred transaction.** A path that checks State and then writes must open its transaction `immediate=True`: a deferred one takes the lock only at its first write, so another writer can land between check and write. The exception is a path that reads GitHub first, which reads outside the lock and re-checks under it. Spot a new mutating route or Tool with a plain `transaction()`. Origin: Project Additional fixes, Task 2.
+- **A bound that resets on a rerun.** A Step that can restart another Step (a rerun) needs a bound that survives the restart: a count or dedupe keyed on the Step's id starts again with every rerun. Spot a cap or a done-set keyed on `step.id` where the Step can be rerun. Origin: Project Spike Step and Skill, review.
 
 One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
 

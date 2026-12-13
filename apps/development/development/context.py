@@ -78,8 +78,7 @@ KIND_SHAPES = {
      {"op": "move", "task_id": 14, "after": 11},
      {"op": "abandon", "task_id": 13, "reason": "..."}]}
 """,
-    "design": DOCUMENT_SHAPE,
-    "plan": DOCUMENT_SHAPE,
+    "task-document": TASK_DOCUMENT_SHAPE,
     "project-design": DOCUMENT_SHAPE,
     "spike": """\
  "answered": true | false,   // required when done
@@ -375,9 +374,8 @@ def _contract(step: StepRow) -> str:
     if step.task_id is None and step.kind != "validate":
         kind = "project-design" if step.kind == "design" else "project-plan"
     if step.task_id is not None and kind in {"design", "plan"}:
-        shape = TASK_DOCUMENT_SHAPE
-    else:
-        shape = KIND_SHAPES[kind]
+        kind = "task-document"
+    shape = KIND_SHAPES[kind]
     legend = (
         f"\n\n```\n{FINDING_SHAPE}\n```\n\n{LENS_SHAPE}" if "FINDING" in shape else ""
     )

@@ -17,13 +17,22 @@ class Out(BaseModel):
 class AppOut(BaseModel):
     """An installed app: the fields of an owner Note raised to it, and its task types.
 
-    `front_door` marks the app that receives owner Notes not about a Project.
+    `front_door` marks the app that receives owner Notes not about a Project, and
+    `tasks_need_project` an app that refuses a Task with no Project.
     """
 
     name: str
     note_fields: list[NoteField]
     front_door: bool
     task_types: list[str]
+    tasks_need_project: bool
+
+
+class RepositoryOut(BaseModel):
+    """The repository that holds Core and the ref its files are read at."""
+
+    url: str
+    ref: str
 
 
 class StoppedOut(BaseModel):
@@ -251,12 +260,16 @@ class RaiseNoteIn(BaseModel):
 
 
 class CreateTaskIn(BaseModel):
-    """The owner creates a Task with no Project, of one of `app`'s task types."""
+    """The owner creates a Task of one of `app`'s task types.
+
+    The Task belongs to `project_id`, an active Project of `app`, or to no Project.
+    """
 
     app: str
     task_type: str
     title: str
     description: str = ""
+    project_id: int | None = None
 
 
 class AnswerNoteIn(BaseModel):

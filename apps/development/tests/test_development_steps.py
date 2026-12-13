@@ -138,6 +138,7 @@ def task_row(task_type):
         ("review", "project_review", "review"),
         ("validate", "build", "validate"),
         ("validate", "project_review", "validate"),
+        ("validate", None, "project-validate"),
     ],
 )
 def test_prompt_kind(kind, task_type, expected):

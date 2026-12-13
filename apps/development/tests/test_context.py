@@ -102,7 +102,7 @@ def test_context_includes_only_nonempty_input(engine, router):
         text = render(db, step_id, StepInput(feedback="Please add tests"))
     inp = section(text, "Input")
     assert "Please add tests" in inp
-    assert "merge_error" not in text
+    assert "merge_error" not in inp
     assert "findings" not in inp
 
 
@@ -150,7 +150,7 @@ def test_context_renders_every_input_field(engine, router):
         "steer me",
         "flag (the flag the owner responded to)",
         "title: Flag: split it",
-        "body: the body",
+        "body:\n    the body",
         "which db?",
         "sqlite",
         "merge_error",
@@ -160,6 +160,14 @@ def test_context_renders_every_input_field(engine, router):
         "breakdown",
     ):
         assert expected in rendered
+
+
+def test_a_multi_paragraph_flag_body_stays_indented_under_the_flag(engine, router):
+    inp = StepInput(flag=FlagRef(title="T", body="first\n\nsecond"))
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        text = render(db, step_id, inp)
+    assert "  body:\n    first\n\n    second" in section(text, "Input")
 
 
 def test_input_shows_no_flag_when_there_is_none(engine, router):
@@ -400,6 +408,7 @@ STEP_SKILL_OF = {
     "execute.md": "execute",
     "refactor.md": "cleanup",
     "validate.md": "validate",
+    "project-validate.md": "validate",
     "review.md": "giving-review",
     "spike.md": "spike",
 }
@@ -437,6 +446,12 @@ def test_kind_prompts_do_not_restate_the_rules():
 def test_the_contract_states_the_plan_change_rules_the_prompt_dropped():
     assert 'never omit it; "no change" is {"ops": []}' in KIND_SHAPES["project-plan"]
     assert "both keys, null if unchanged" in KIND_SHAPES["project-plan"]
+
+
+def test_the_contract_says_where_feedback_is_answered_since_answers_reject_it():
+    """An answer to the owner's feedback failed Step 14338: it has no item id."""
+    assert "feedback, merge_error, guidance and qa have no id" in KIND_SHAPES["execute"]
+    assert "answer them in the summary" in KIND_SHAPES["execute"]
 
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
@@ -619,3 +634,8 @@ def test_only_a_task_planning_step_may_ask_for_spikes(engine, router):
         project_text = render(db, project_step, StepInput())
     assert '"spikes"' in section(task_text, "Outcome contract")
     assert '"spikes"' not in section(project_text, "Outcome contract")
+
+
+def test_the_project_plan_prompt_names_findings_and_the_validate_prompt_its_skill():
+    assert "findings" in (PROMPTS / "project-plan.md").read_text()
+    assert "Project validate" in (PROMPTS / "project-validate.md").read_text()

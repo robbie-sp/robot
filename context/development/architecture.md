@@ -48,6 +48,7 @@ flowchart TD
 - Requesting changes at a gate sends the same kind of Step again, with the owner's feedback.
 - A changed Project design is followed by a Project plan Step: a breakdown while the Project has no Tasks but its closing one, a revisit of the plan otherwise. The owner may ask for either at any time.
 - The manifest names the gate of a Project Step in `project_gates`, as a Task type names a Task Step's in `gates`; Core derives the gate from it when the Step's result is submitted. `tasks_need_project` has Core refuse a Development Task that has no Project.
+- Project validate starts once every Task is done or abandoned, the closing Project review Task included, and no flag Note of the Project is open. It is fixed code in the Manager's pump: answering the last flag starts it. A pass waits at `accept_project`, where accepting ends the Project and requesting changes validates again. A failed verdict starts a Project plan Step whose input is the findings; the Tasks it plans pass `change_project_plan` and run, and Project validate then runs again. If that plan Step finds no Task to add, the failed verdict goes to `accept_project` with its findings, so the owner decides.
 - A Project that starts from a captured design (specification §3) still runs its Project design Step, which checks the design against the repository and the standards and completes what is missing.
 
 ## 3. Manager
@@ -58,7 +59,7 @@ It decides:
 
 - what a failed verdict leads to — another execute Step with the findings, a new Task through a Project plan Step when Project validate fails, or the owner;
 - what each flag and stop becomes — a new Task through a Project plan Step, a Project design Step, a Note, or nothing; every flag is a Note while absorption is deferred;
-- when the last build Task is done and no flag is open, that the Project is ready for Project validate.
+- ~~when the last build Task is done and no flag is open, that the Project is ready for Project validate~~ is fixed code (§2); the agent Manager's part is what follows a stalled Project.
 
 ## 4. Sessions and Skills
 

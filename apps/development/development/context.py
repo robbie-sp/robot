@@ -1,3 +1,4 @@
+import textwrap
 from typing import TYPE_CHECKING, get_args
 
 from development.documents import WORKING_DOCUMENTS_DIR, Selection
@@ -90,7 +91,9 @@ KIND_SHAPES = {
  "answers": [{"to": "<a finding id>" | "comment:<an item id>" | "check:<an item id>",
               "disposition": "fixed" | "already_true" | "rejected" | "flagged",
               "evidence": "the commit or line, and the check's result"}],
-                    // one per finding, comment and check in the input, and no others
+                    // one per finding, comment and check in the input, and no others:
+                    // feedback, merge_error, guidance and qa have no id, so never
+                    // put them here; answer them in the summary
 """,
     "review": """\
  "findings": [FINDING],        // each one a refactor item for the next Step
@@ -222,7 +225,8 @@ def _input(inp: StepInput) -> str:
     if inp.flag:
         listed["flag (the flag the owner responded to)"] = [
             f"  title: {inp.flag.title}",
-            f"  body: {inp.flag.body}",
+            "  body:",
+            textwrap.indent(inp.flag.body, "    "),
         ]
     lines: list[str] = []
     # One order for both, so the rendering reads the same whatever is set.
@@ -347,7 +351,7 @@ def _ledger(steps: list[StepRow]) -> str:
 
 def _lenses(step: StepRow, lens_models: dict[str, str]) -> str:
     """Name the mode's lenses, and the model each lens subagent runs on."""
-    light = step.kind == "validate"
+    light = step.kind == "validate" and step.task_id is not None
     lines = [
         f"- mode: {'light' if light else 'deep'}",
         "- lenses: "
@@ -368,7 +372,7 @@ def _lenses(step: StepRow, lens_models: dict[str, str]) -> str:
 
 def _contract(step: StepRow) -> str:
     kind = step.kind
-    if step.task_id is None:
+    if step.task_id is None and step.kind != "validate":
         kind = "project-design" if step.kind == "design" else "project-plan"
     if step.task_id is not None and kind in {"design", "plan"}:
         shape = TASK_DOCUMENT_SHAPE
@@ -424,6 +428,8 @@ def render_context(  # noqa: PLR0913, PLR0917
         sections.append(("Review", _lenses(step, lens_models or {})))
     if step.kind == "review":
         sections.append(("Project review", _project_review(changed or ([], []))))
+    elif step.kind == "validate" and task is None:
+        sections.append(("Merged changes", _project_review(changed or ([], []))))
     sections.append(("Working documents", _working_documents(selection, step)))
     if rendered := _input(inp):
         sections.append(("Input", rendered))

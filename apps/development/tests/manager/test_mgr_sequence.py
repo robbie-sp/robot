@@ -113,8 +113,8 @@ def test_task_flow_fact_sequence(dev):
 
 
 def test_manager_does_not_sequence():
-    """Development's one reaction on StepAccepted starts the plan after a design."""
-    assert manager.REACTIONS[StepAccepted] is projects.design_accepted
+    """Development's one reaction on StepAccepted acts on Project Steps only."""
+    assert manager.REACTIONS[StepAccepted] is projects.step_accepted
     assert not hasattr(tasks, "step_accepted")
     assert not hasattr(tasks, "task_step_done")
     source = Path(manager.__file__).read_text()

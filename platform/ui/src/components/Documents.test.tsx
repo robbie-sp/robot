@@ -25,6 +25,21 @@ test("the selected version is shown as rendered markdown", () => {
   );
 
   expect(html).toContain('class="cl on"');
-  expect(html).toContain("<h1>The plan</h1>");
+  expect(html).toContain('<h1 data-line-start="1" data-line-end="1">The plan</h1>');
   expect(html).toContain("<li>one</li>");
+});
+
+test("a table and a relative link in a document are formatted and resolved", () => {
+  const html = renderToStaticMarkup(
+    <DocumentsView
+      documents={documents}
+      selected={2}
+      text={"| a |\n|---|\n| b |\n\n[spec](context/specification.md)"}
+      repository={{ url: "https://github.com/robbie-sp/robot", ref: "main" }}
+      onSelect={() => {}}
+    />,
+  );
+
+  expect(html).toContain("<table");
+  expect(html).toContain('href="https://github.com/robbie-sp/robot/blob/main/context/specification.md"');
 });

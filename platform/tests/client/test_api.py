@@ -84,12 +84,14 @@ async def test_apps_lists_note_fields(api):
             "note_fields": [REPO_FIELD],
             "front_door": False,
             "task_types": ["build", "project_review"],
+            "tasks_need_project": True,
         },
         {
             "name": "noticeboard",
             "note_fields": [REPO_FIELD],
             "front_door": True,
             "task_types": [],
+            "tasks_need_project": False,
         },
     ]
 
@@ -786,6 +788,45 @@ async def test_owner_cannot_create_a_development_task_with_no_project(api, core)
     assert "TaskCreated" not in fact_types(core)
 
 
+async def test_owner_creates_a_task_in_a_project_before_its_closing_task(api, core):
+    with core.services.transaction() as db:
+        project_id = create_project(db, core.services.router)
+    r = await api.post(
+        "/api/tasks",
+        json={
+            "app": "development",
+            "task_type": "build",
+            "title": "Fix it",
+            "description": "Now.",
+            "project_id": project_id,
+        },
+    )
+    assert r.status_code == 200
+    assert (r.json()["title"], r.json()["project_id"]) == ("Fix it", project_id)
+    tasks = (await api.get(f"/api/projects/{project_id}")).json()["tasks"]
+    assert [(t["title"], t["position"]) for t in tasks] == [
+        ("Fix it", 1),
+        ("Project review: refactor and pitfalls", 2),
+    ]
+
+
+async def test_create_task_refuses_a_project_that_is_not_active(api, core):
+    with core.services.transaction() as db:
+        project_id = create_project(db, core.services.router)
+    await api.post(f"/api/projects/{project_id}/abandon", json={})
+    before = fact_types(core)
+    for body in (
+        {"app": "development", "project_id": project_id},
+        {"app": "development", "project_id": 9999},
+    ):
+        r = await api.post(
+            "/api/tasks", json={"task_type": "build", "title": "T", **body}
+        )
+        assert r.status_code == 400
+        assert "active development Project" in r.json()["detail"]
+    assert fact_types(core) == before
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -887,6 +928,29 @@ async def test_health_reports_the_limit_and_queued_steps(api, core, dev_state):
             "owner_initiated": False,
         }
     ]
+
+
+# Repository
+
+
+async def test_repository_names_the_core_repo_and_ref(api):
+    read = await api.get("/api/repository")
+    assert read.json() == {"url": "https://github.com/robbie-sp/robot", "ref": "main"}
+
+
+async def test_repository_follows_the_config(tmp_path):
+    config = Config(
+        runtime_dir=tmp_path / "runtime",
+        apps_dir=FIXTURE_APPS,
+        core_repo="a/b",
+        core_ref="x",
+    )
+    core = build_core(config)
+    transport = httpx.ASGITransport(app=core.app)
+    async with httpx.AsyncClient(transport=transport, base_url=BASE_URL) as client:
+        read = await client.get("/api/repository")
+    core.services.engine.dispose()
+    assert read.json() == {"url": "https://github.com/a/b", "ref": "x"}
 
 
 @pytest.fixture

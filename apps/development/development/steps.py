@@ -175,6 +175,7 @@ class StepInput(BaseModel):
     breakdown: bool = False
     spike: SpikeAsk | None = None
     spike_results: list[SpikeResult] = []
+    validate_step_id: int | None = None
 
     def to_json(self) -> dict[str, JsonValue]:
         """Return the input as a JSON object, for `StepStartRequested.input`."""
@@ -222,7 +223,9 @@ def _check_answers(outcome: ExecuteOutcome, inp: StepInput) -> None:
 def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
     """Return the prompt file's stem for `step`."""
     if task is None:
-        return "project-design" if step.kind == "design" else "project-plan"
+        return {"design": "project-design", "validate": "project-validate"}.get(
+            step.kind, "project-plan"
+        )
     if step.kind in {"design", "plan"}:
         return step.kind
     if step.kind == "execute" and task.task_type == "project_review":
@@ -346,11 +349,15 @@ class DevelopmentSessions:
     def project_changes(self, db: Session, step: StepRow) -> ProjectChanges:
         """Return what the Project's merged PRs touched, and what cannot be read.
 
-        The Project review reads those files at the head of the base branch. A
-        Task whose files GitHub will not say is listed as unread, with the
-        error: the review reports what it could not read rather than guessing.
+        The Project review and the Project validate Step read those files at the
+        head of the base branch. A Task whose files GitHub will not say is listed
+        as unread, with the error: the Step reports what it could not read
+        rather than guessing.
         """
-        if step.kind != "review" or step.project_id is None:
+        reads_merged = step.kind == "review" or (
+            step.kind == "validate" and step.task_id is None
+        )
+        if not reads_merged or step.project_id is None:
             return [], []
         if self.github is None:
             msg = "Development's Sessions have no GitHub Tool: no Manager was built"

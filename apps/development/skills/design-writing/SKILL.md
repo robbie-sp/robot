@@ -10,10 +10,11 @@ A design says what is required, why, and what the state will be after implementa
 **1. Requirements.** Brainstorm before proposing. From the Task description and the context it names, write down:
 - the goal, who it is for, and why it is wanted;
 - what must be true when it is done (each checkable);
+- anti-goals: what would make this a failure although it works;
 - constraints from the specification, architecture and standards;
 - open questions. Where an owner is not present, decide, state the assumption and its reason, and flag it; stop under `judgement` only if the answer cannot be guessed safely.
 
-**2. Options.** For each real choice, name the alternatives, pick one, and give the reason and what was rejected. Prefer the simplest that meets the requirements.
+**2. Options.** For each real choice, drop the weak alternatives, then sketch each survivor concretely with its trade-off and pick one, with the reason. Where one way fits, say so and why the others do not. Prefer the simplest that meets the requirements.
 
 **Asking for a spike.** End `needs_input` with `spikes` only when (1) the answer decides between recorded options or changes an interface or the plan's order, (2) reading the repository, installed source and documentation cannot answer it, and (3) it is about behaviour, not what the owner wants. One question per spike, at most two per design; more means flagging the Task as too uncertain to design. When you rerun with the results, record each under the choice it informs, in the Options and the Steer, as evidence.
 
@@ -39,3 +40,5 @@ A design says what is required, why, and what the state will be after implementa
 **Proportion.** A design is as long as the contracts it states; cut repeated prose before a contract.
 
 **Before finishing**, read the design against the Task description once: every requirement is met by something in the result, and nothing is proposed that was not asked for. It contradicts none of the evidence it cites, and a Task design departs from its Project design only with a reason stated as a judgement call.
+
+**Reviewer's planner questions.** When a review returns them, sort each: the document or repository answers it, so edit the design; minor, so decide it and mark it as an own call in the Steer; or only the owner can answer it (preference, priority, cost), so make it a Steer open question, with a `steer` flag if it blocks the plan. Do not settle the owner's question yourself, even where the design says to decide when the owner is absent. One round: the answers are not sent back for a second pass.

@@ -671,6 +671,22 @@ def test_a_start_is_not_recorded_against_a_project_abandoned_during_spec(runner_
     assert not list(sessions.iterdir())
 
 
+def test_a_raising_spec_leaves_no_artifacts_directory(runner_env):
+    _, step_id = pending_step(runner_env)
+    workdir = runner_env.app.prepare_workdir(runner_env.services, step_id)
+
+    def broken(*args):
+        msg = "spec broke"
+        raise RuntimeError(msg)
+
+    runner_env.monkeypatch.setattr(runner_env.app, "spec", broken)
+
+    assert runner_env.runner._record_start(step_id, workdir) is None
+
+    sessions = runner_env.services.config.runtime_dir / "artifacts" / "sessions"
+    assert not list(sessions.iterdir())
+
+
 def test_a_start_holds_no_write_lock_while_the_app_builds_its_spec(runner_env):
     _, step_id = pending_step(runner_env)
     workdir = runner_env.app.prepare_workdir(runner_env.services, step_id)

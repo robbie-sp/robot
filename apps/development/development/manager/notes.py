@@ -17,7 +17,7 @@ if TYPE_CHECKING:
         TaskRow,
     )
     from development.models import DevTaskRow
-    from development.outcomes import Flag
+    from development.outcomes import Flag, ValidateOutcome
 
 APPROVE = NoteResponse(id="approve", label="Approve")
 
@@ -104,6 +104,46 @@ def project_design_note(
             f"{request.summary}\n\n{design_md}\n\n"
             f"**Links**\n\n- Project page: #/projects/{project.id}"
         ),
+        responses=[APPROVE, REQUEST_CHANGES, ABANDON_PROJECT],
+        provenance=_provenance(
+            project_id=project.id, step_id=request.step_id, request_id=request_id
+        ),
+        project_id=project.id,
+        request_id=request_id,
+    )
+
+
+def project_validate_note(
+    project: ProjectRow,
+    request_id: int,
+    request: StepAcceptRequested,
+    outcome: ValidateOutcome,
+) -> NoteRaiseRequested:
+    """Review a Project validate Step's verdict awaiting the owner's acceptance.
+
+    The body is the verdict, summary, the full check it rests on, what was
+    deferred, and the findings when the verdict is a fail.
+    """
+    check = outcome.check
+    lines = [f"**Verdict:** {outcome.verdict}", "", request.summary, ""]
+    if check is not None:
+        lines += [
+            f"**Check:** `{check.command}` exited {check.exit_code}: {check.summary}",
+            "",
+        ]
+    for heading, items in (
+        ("Findings", outcome.findings),
+        ("Deferred", outcome.deferred),
+    ):
+        if items:
+            lines += [f"**{heading}**", ""]
+            lines += [f"- [{item.id}] {item.as_line()}" for item in items]
+            lines.append("")
+    lines += ["**Links**", "", f"- Project page: #/projects/{project.id}"]
+    return NoteRaiseRequested(
+        kind="review",
+        title=f"Project validate: {project.title}",
+        body_md="\n".join(lines),
         responses=[APPROVE, REQUEST_CHANGES, ABANDON_PROJECT],
         provenance=_provenance(
             project_id=project.id, step_id=request.step_id, request_id=request_id

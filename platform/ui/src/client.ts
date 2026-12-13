@@ -122,3 +122,38 @@ export function useLiveQuery<T>(path: string): LiveQuery<T> {
 
   return state;
 }
+
+/** The repository that holds Core, and the ref its files are read at; `undefined` when unknown. */
+export type Repository = Schemas["RepositoryOut"];
+
+let repository: Promise<Repository | undefined> | undefined;
+
+/** Load the repository once; a failure is `undefined` and is not remembered, so the next call retries. */
+export function loadRepository(fetcher: () => Promise<Repository>): Promise<Repository | undefined> {
+  repository ??= fetcher().then(
+    (value) => value,
+    () => {
+      repository = undefined;
+      return undefined;
+    },
+  );
+  return repository;
+}
+
+/** Forget the loaded repository, for tests. */
+export function resetRepository(): void {
+  repository = undefined;
+}
+
+/** The repository, `undefined` while loading or when the request failed. */
+export function useRepository(): Repository | undefined {
+  const [value, setValue] = useState<Repository | undefined>(undefined);
+  useEffect(() => {
+    let current = true;
+    void loadRepository(() => api<Repository>("/api/repository")).then((loaded) => current && setValue(loaded));
+    return () => {
+      current = false;
+    };
+  }, []);
+  return value;
+}

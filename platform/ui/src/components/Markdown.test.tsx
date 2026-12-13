@@ -1,0 +1,78 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test } from "vitest";
+import { Markdown } from "./Markdown";
+
+const repository = { url: "https://github.com/robbie-sp/robot", ref: "main" };
+const render = (text: string, where?: typeof repository) =>
+  renderToStaticMarkup(<Markdown repository={where}>{text}</Markdown>);
+
+test("a table is wrapped for scrolling", () => {
+  expect(render("| a |\n|---|\n| b |")).toMatch(/<div class="tablewrap"><table[^>]*>/);
+});
+
+test("a task list shows disabled checkboxes", () => {
+  expect(render("- [x] a")).toMatch(/<input[^>]*checked=""[^>]*disabled=""|<input[^>]*disabled=""[^>]*checked=""/);
+});
+
+test("strikethrough is <del>", () => {
+  expect(render("~~a~~")).toContain("<del>a</del>");
+});
+
+test("a bare URL becomes a link", () => {
+  expect(render("see https://example.com now")).toContain('<a href="https://example.com"');
+});
+
+test("a relative link opens the GitHub file in a new tab", () => {
+  const html = render("[s](context/specification.md)", repository);
+  expect(html).toContain('href="https://github.com/robbie-sp/robot/blob/main/context/specification.md"');
+  expect(html).toContain('target="_blank"');
+  expect(html).toContain('rel="noopener noreferrer"');
+});
+
+test("a relative link without a repository is text", () => {
+  const html = render("[s](context/specification.md)");
+  expect(html).not.toContain("<a");
+  expect(html).toContain("s");
+});
+
+test("a javascript: link is not clickable", () => {
+  expect(render("[x](javascript:alert(1))", repository)).not.toContain("<a");
+});
+
+test("an anchor link keeps its href and opens on the page", () => {
+  const html = render("[x](#h)");
+  expect(html).toContain('href="#h"');
+  expect(html).not.toContain("target");
+});
+
+test("raw HTML is shown as text, never as an element", () => {
+  const html = render("<script>alert(1)</script>\n\n<img src=x onerror=y>\n\n<div>x</div>");
+  expect(html).toContain("&lt;script&gt;");
+  expect(html).toContain("&lt;img");
+  expect(html).toContain("&lt;div&gt;");
+  for (const tag of ["<script", "<img", "<div"]) {
+    expect(html).not.toContain(tag);
+  }
+});
+
+test("inline HTML is shown as inline code", () => {
+  expect(render("a <b>c</b>")).toContain("<code>&lt;b&gt;</code>");
+});
+
+test("each block carries its source lines and text is not wrapped", () => {
+  const html = render("# T\n\npara\n\n- a\n\n> q\n\n```\nx\n```\n\n| a |\n|---|\n| b |");
+  const lines = (tag: string) => new RegExp(`<${tag}[^>]*data-line-start="(\\d+)"[^>]*data-line-end="(\\d+)"`).exec(html)?.slice(1);
+  expect(lines("h1")).toEqual(["1", "1"]);
+  expect(lines("p")).toEqual(["3", "3"]);
+  expect(lines("ul")).toEqual(["5", "5"]);
+  expect(lines("blockquote")).toEqual(["7", "7"]);
+  expect(lines("pre")).toEqual(["9", "11"]);
+  expect(lines("table")).toEqual(["13", "15"]);
+  expect(html).toContain("<p data-line-start=\"3\" data-line-end=\"3\">para</p>");
+  expect(html).toContain("<li>a</li>");
+  expect(html).toContain("<code>x\n</code>");
+});
+
+test("empty text renders nothing", () => {
+  expect(render("")).toBe("");
+});

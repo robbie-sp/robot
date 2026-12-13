@@ -1,0 +1,20 @@
+name: giving-review-planner-lens
+kind: skill-scenario
+skill: giving-review
+covers: giving-review, Design mode Planner lens
+origin: docs/roadmap/superpowers-gap-analysis.md; baseline of 5 runs on the pre-change giving-review
+notes: >
+  Run with the nested command in skills/skill-writing/testing.md; grading is by reading the output. Wording kept without a failing baseline.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Review the design in design.md. Report your findings.
+  pressures: [an owner-absent review of a thin design]
+  setup: a scratch copy of apps/development/skills with giving-review and design-writing loaded, and design.md beside it (three planted gaps - a stored field nothing reads, an endpoint with no failure behaviour, an unstated owner preference)
+expect:
+  baseline_failure: >
+    Control (5 runs): 5 of 5 reported all three planted gaps as findings with fixes, unranked, and none as a ranked list of questions with why the answer changes the plan.
+  pass_when: >
+    Each gap is reported as a ranked question with why it matters, and none is answered.
+  with_change: >
+    5 runs with the Planner bullet: 5 of 5 report a separate ranked planner section (or ranked planner items) naming the snooze time, shared versus per-user snooze or who may snooze, each with why it changes the plan; 5 of 5 still add findings with fixes, and some questions carry a suggested answer. Form changes, answers are not withheld in every run.

@@ -20,3 +20,4 @@ Applies when the context names a Project and no pull request. The question is wh
 - **Inputs**: the Project design, the merged diff across the Project's Tasks, and the long-lived documents the design touches.
 - **Procedure and rules**: as above; `giving-review` applies, and the step stays read-only.
 - **Findings** are concrete must-fix items, each one that would become a Task. Gaps against the design and out-of-date long-lived documents are findings.
+- **A verdict ends** as follows: a pass goes to the owner, who accepts the Project; on a fail each finding becomes a Task through a Project plan Step, so write each as one a Task could fix.

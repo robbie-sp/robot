@@ -29,6 +29,13 @@ test("flag note", async ({ page }) => {
   await page.screenshot({ path: `visual-record/${label()}/flag-note.png` });
 });
 
+test("make a task from a flag note", async ({ page }) => {
+  await page.goto("/#/inbox/4");
+  await page.getByRole("button", { name: "Make a Task" }).click();
+  await expect(page.getByText("New Task")).toBeVisible();
+  await page.screenshot({ path: `visual-record/${label()}/make-a-task.png` });
+});
+
 test("raise note on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/#/inbox");

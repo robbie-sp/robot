@@ -100,7 +100,7 @@ def test_context_includes_only_nonempty_input(engine, router):
         text = render(db, step_id, StepInput(feedback="Please add tests"))
     inp = section(text, "Input")
     assert "Please add tests" in inp
-    assert "merge_error" not in text
+    assert "merge_error" not in inp
     assert "findings" not in inp
 
 
@@ -434,6 +434,12 @@ def test_kind_prompts_do_not_restate_the_rules():
 def test_the_contract_states_the_plan_change_rules_the_prompt_dropped():
     assert 'never omit it; "no change" is {"ops": []}' in KIND_SHAPES["project-plan"]
     assert "both keys, null if unchanged" in KIND_SHAPES["project-plan"]
+
+
+def test_the_contract_says_where_feedback_is_answered_since_answers_reject_it():
+    """An answer to the owner's feedback failed Step 14338: it has no item id."""
+    assert "feedback, merge_error, guidance and qa have no id" in KIND_SHAPES["execute"]
+    assert "answer them in the summary" in KIND_SHAPES["execute"]
 
 
 SKILLS = Path(__file__).resolve().parents[1] / "skills"

@@ -77,7 +77,9 @@ KIND_SHAPES = {
  "answers": [{"to": "<a finding id>" | "comment:<an item id>" | "check:<an item id>",
               "disposition": "fixed" | "already_true" | "rejected" | "flagged",
               "evidence": "the commit or line, and the check's result"}],
-                    // one per finding, comment and check in the input, and no others
+                    // one per finding, comment and check in the input, and no others:
+                    // feedback, merge_error, guidance and qa have no id, so never
+                    // put them here; answer them in the summary
 """,
     "review": """\
  "findings": [FINDING],        // each one a refactor item for the next Step

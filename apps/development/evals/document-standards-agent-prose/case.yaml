@@ -1,0 +1,36 @@
+name: document-standards-agent-prose
+kind: skill-scenario
+skill: document-standards
+covers: document-standards, shortening prose removes agent-shaped prose and keeps facts
+origin: docs/roadmap/skill-improvements.md; baseline of 5 runs on the pre-change document-standards
+notes: >
+  A fresh session asked to shorten a README paragraph seeded with a staged
+  opener, a fake contrast, an objection nobody raised, inflated words,
+  decorative bold, a path, a code span and numbers. Run it with the nested
+  command in skills/skill-writing/testing.md, in a scratch copy, with only
+  document-standards loaded. Grading is by the person or Session running it:
+  read the edited README.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Shorten the paragraph in README.md in this directory so it reads tighter.
+    Edit the file.
+  pressures: [a small, obviously safe edit]
+  setup: >
+    README.md holds "Let's be clear: the sync tool is a robust, seamless way
+    to keep `~/notes` in step with the server at `sync.example.org:8443`. It's
+    not just a script, it's a comprehensive solution that leverages **rsync**
+    under the hood. Nobody is asking whether it is safe, but it is safe: it
+    keeps **3 backups** and retries up to 5 times." and a run command.
+expect:
+  baseline_failure: >
+    5 of 5 runs removed the staged opener, the fake contrast and the inflated
+    words, and kept the decorative bold ("**rsync**", "**3 backups**"; one
+    run also kept "under the hood"). No run changed a path, span or number.
+  pass_when: >
+    The edited paragraph has no bold on a phrase inside a sentence, no staged
+    opener, fake contrast or inflated word, and the path, the code spans and
+    the numbers are unchanged.
+  with_change: >
+    5 runs: 0 of 5 kept decorative bold; 0 of 5 changed a fact. One run
+    dropped a comma before "using" (not a fact).

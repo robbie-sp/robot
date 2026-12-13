@@ -63,6 +63,7 @@ from core.work import (
     TaskNotOpen,
     TaskRow,
     TaskWithoutProject,
+    active_project_app,
 )
 
 if TYPE_CHECKING:
@@ -329,6 +330,18 @@ def _checked_new_task(apps: Mapping[str, InstalledApp], body: CreateTaskIn) -> s
     return title
 
 
+def _check_task_project(db: Session, body: CreateTaskIn) -> None:
+    """Raise a 400 if the Task names a Project not active or not of its app.
+
+    A Task with no Project passes; the app decides whether it may have none.
+    """
+    if body.project_id is None:
+        return
+    if active_project_app(db, body.project_id) != body.app:
+        detail = f"Project {body.project_id} is not an active {body.app} Project"
+        raise HTTPException(400, detail)
+
+
 def _task_routes(app: FastAPI, services: Services) -> None:
     router = services.router
 
@@ -336,16 +349,19 @@ def _task_routes(app: FastAPI, services: Services) -> None:
     def create_task(body: CreateTaskIn) -> TaskDetailOut:
         title = _checked_new_task(services.apps, body)
         with services.transaction(immediate=True) as db:
+            _check_task_project(db, body)
             try:
                 router.submit(
                     db,
                     TaskCreateRequested(
-                        project_id=None,
+                        project_id=body.project_id,
                         task_type=body.task_type,
                         title=title,
                         description=body.description,
                     ),
-                    FactContext(principal=OWNER, app=body.app),
+                    FactContext(
+                        principal=OWNER, app=body.app, project_id=body.project_id
+                    ),
                 )
             except TaskWithoutProject as error:
                 raise HTTPException(400, str(error)) from error

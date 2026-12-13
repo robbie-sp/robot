@@ -31,6 +31,7 @@ from development.outcomes import (
     ProjectPlanOutcome,
     ReviewOutcome,
     ReviewReport,
+    SpikeOutcome,
     ValidateOutcome,
     outcome_model,
 )
@@ -402,3 +403,51 @@ def test_every_outcome_carries_flags(model, fields):
     assert [f.what for f in outcome.flags] == ["w"]
     with pytest.raises(ValidationError):
         model.model_validate(done(flags=[{"what": "w"}], **fields))
+
+
+# spikes
+
+
+def test_a_spike_outcome_needs_its_answer_and_evidence():
+    ok = SpikeOutcome(
+        status="done", summary="s", answered=True, conclusion="c", evidence=["e"]
+    )
+    assert ok.answered
+    for bad in (
+        {"answered": True, "evidence": ["e"]},
+        {"answered": True, "conclusion": "c", "evidence": []},
+        {"answered": False},
+    ):
+        with pytest.raises(ValidationError):
+            SpikeOutcome.model_validate({"status": "done", "summary": "s", **bad})
+    unanswered = SpikeOutcome(
+        status="done", summary="s", answered=False, conclusion="needs a credential"
+    )
+    assert unanswered.evidence == []
+
+
+@pytest.mark.parametrize("field", [{"pr_number": 3}, {"pr_url": "https://x/pull/3"}])
+def test_a_spike_outcome_naming_a_pull_request_is_invalid(field):
+    with pytest.raises(ValidationError, match="no pull request"):
+        SpikeOutcome.model_validate(
+            done(answered=True, conclusion="c", evidence=["e"], **field)
+        )
+
+
+def test_spikes_stand_for_the_question_and_only_when_asking():
+    asking = DocumentOutcome(status="needs_input", summary="s", spikes=["a?", "b?"])
+    assert asking.question == "a?; b?"
+    with pytest.raises(ValidationError):
+        DocumentOutcome(status="done", summary="s", spikes=["a?"])
+    with pytest.raises(ValidationError):
+        DocumentOutcome(status="needs_input", summary="s", spikes=["a?", "b?", "c?"])
+
+
+def test_outcome_model_for_a_spike_step(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router, slug="attended")
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="spike")
+        )
+        assert outcome_model(step, "build") is SpikeOutcome

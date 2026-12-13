@@ -15,6 +15,8 @@ type Lens = Literal[
 # A string that says nothing is the same as a missing one, and a Finding that
 # says nothing is what the review is meant to stop producing.
 type Said = Annotated[str, Field(min_length=1)]
+# What a Task's design may ask a spike in one outcome.
+MAX_SPIKES = 2
 
 
 class Finding(BaseModel):
@@ -142,6 +144,14 @@ class StepFlags(BaseModel):
     flags: list[Flag] = Field(default_factory=list)
 
 
+class StepSpikes(BaseModel):
+    """Only the spikes a Step asked for, whatever else its outcome holds."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    spikes: list[str] = Field(default_factory=list)
+
+
 def _require(outcome: BaseOutcome, **fields: object) -> None:
     """Raise unless every named field of a done `outcome` is set."""
     if outcome.status != "done":
@@ -222,6 +232,48 @@ class DocumentOutcome(DevOutcome):
     """
 
     document: str | None = None
+    # A Task's design or plan Step asks for spikes only when it needs input.
+    spikes: list[Said] = Field(default_factory=list, max_length=MAX_SPIKES)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _question_from_spikes(cls, data: object) -> object:
+        """Let `spikes` stand for the question that `needs_input` requires."""
+        if isinstance(data, dict) and data.get("spikes") and not data.get("question"):
+            return {**data, "question": "; ".join(map(str, data["spikes"]))}
+        return data
+
+    @model_validator(mode="after")
+    def _spikes_need_input(self) -> Self:
+        if self.spikes and self.status != "needs_input":
+            msg = "spikes are asked only by a needs_input outcome"
+            raise ValueError(msg)
+        return self
+
+
+class SpikeOutcome(DevOutcome):
+    """A spike Step's outcome: whether it answered, the conclusion and its evidence.
+
+    A spike keeps nothing and opens no pull request, so one that names a pull
+    request is invalid.
+    """
+
+    answered: bool | None = None
+    conclusion: str | None = None
+    evidence: list[Said] = Field(default_factory=list)
+    pr_number: int | None = None
+    pr_url: str | None = None
+
+    @model_validator(mode="after")
+    def _done_fields(self) -> Self:
+        if self.pr_number is not None or self.pr_url is not None:
+            msg = "a spike opens no pull request"
+            raise ValueError(msg)
+        _require(self, answered=self.answered, conclusion=self.conclusion)
+        if self.status == "done" and self.answered and not self.evidence:
+            msg = "an answered spike requires evidence"
+            raise ValueError(msg)
+        return self
 
 
 class ExecuteOutcome(DevOutcome):
@@ -300,4 +352,6 @@ def outcome_model(step: StepRow, task_type: str | None) -> type[DevOutcome]:
         return ExecuteOutcome
     if step.kind == "review":
         return ReviewOutcome
+    if step.kind == "spike":
+        return SpikeOutcome
     return ValidateOutcome

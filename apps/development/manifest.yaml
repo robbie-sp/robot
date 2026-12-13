@@ -10,7 +10,10 @@ project_gates:                                   # a Project Step is accepted at
 tasks_need_project: true                         # Core refuses a Development Task with no Project
 task_types:
   build:
-    steps: [design, plan, execute, validate]
+    # spike runs only on request: nothing advances into it. A planning Step
+    # that needs one asks, and the Manager starts it; validate only reruns
+    # execute or settles.
+    steps: [design, plan, execute, validate, spike]
     gates:                                  # each Step of the design and plan is accepted here
       design: accept_task_design
       plan: accept_task_plan

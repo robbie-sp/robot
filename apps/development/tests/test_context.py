@@ -33,6 +33,8 @@ from development.steps import (
     CommentRef,
     DevelopmentSessions,
     FlagRef,
+    SpikeAsk,
+    SpikeResult,
     StepInput,
 )
 
@@ -408,6 +410,7 @@ STEP_SKILL_OF = {
     "validate.md": "validate",
     "project-validate.md": "validate",
     "review.md": "giving-review",
+    "spike.md": "spike",
 }
 
 
@@ -594,6 +597,43 @@ def test_every_contract_shows_flags_and_a_stop(kind):
     assert '"flags"' in contract
     assert "what is done so far" in contract
     assert "the one answer needed" in contract
+
+
+def test_a_spike_step_sees_its_question_and_asker(engine, router):
+    ask = SpikeAsk(question="Does A hold?", asked_by=7)
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router, "spike", spike=ask.model_dump())
+        text = render(db, step_id, StepInput(spike=ask))
+    assert "Does A hold?" in section(text, "Spike")
+    assert "Step 7" in section(text, "Spike")
+    contract = section(text, "Outcome contract")
+    assert '"answered"' in contract
+    assert "pr_number" not in contract
+
+
+def test_a_rerun_planning_step_sees_the_spike_results(engine, router):
+    result = SpikeResult(
+        question="Does A hold?", answered=True, conclusion="Yes", evidence=["ran it"]
+    )
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router, "design")
+        text = render(db, step_id, StepInput(spike_results=[result]))
+    shown = section(text, "Spike results")
+    for wanted in ("Does A hold?", "yes", "Yes", "ran it"):
+        assert wanted in shown
+    assert text.index("## Spike results") < text.index("## Outcome contract")
+
+
+def test_only_a_task_planning_step_may_ask_for_spikes(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router, slug="attended")
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        task_step = start_step(db, router, project_id, task_id, kind="design")
+        project_step = start_step(db, router, project_id, kind="design")
+        task_text = render(db, task_step, StepInput())
+        project_text = render(db, project_step, StepInput())
+    assert '"spikes"' in section(task_text, "Outcome contract")
+    assert '"spikes"' not in section(project_text, "Outcome contract")
 
 
 def test_the_project_plan_prompt_names_findings_and_the_validate_prompt_its_skill():

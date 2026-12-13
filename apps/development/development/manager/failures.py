@@ -14,7 +14,7 @@ from core.work import (
     TaskRow,
 )
 from core.work.sessions.app import BaseOutcome
-from development.manager import projects, schedule
+from development.manager import projects, schedule, tasks
 from development.manager.notes import (
     ACCEPTED,
     beyond_flag_note,
@@ -22,7 +22,7 @@ from development.manager.notes import (
     steer_flag_note,
     steer_note,
 )
-from development.outcomes import StepFlags
+from development.outcomes import StepFlags, StepSpikes
 from development.steps import QA, StepInput
 
 if TYPE_CHECKING:
@@ -43,6 +43,9 @@ def needs_input(
     if outcome.question is None:
         msg = f"needs_input Step {step.id} has no question"
         raise ValueError(msg)
+    if StepSpikes.model_validate(step.result).spikes:
+        tasks.start_spike(manager, db, step, 0)
+        return
     project = db.get_one(ProjectRow, step.project_id)
     task = _task_of(db, step)
     if task is not None:

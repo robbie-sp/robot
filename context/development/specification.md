@@ -49,6 +49,8 @@ flowchart TD
 | **Validate** | Checking | Whether the change meets its Task design, or justifies departing from it, and meets the standards (§7) | — |
 | **Project validate** | Checking, on the Project | Whether the whole implementation meets the Project design, and the repository's long-lived documents describe it | — |
 
+A planning Step on a Task may ask for a **spike**: a Step that answers one question about behaviour, which reading cannot, with evidence, and keeps nothing it changed. The asking Step reruns with the result. A spike runs only on request and is not a layer.
+
 A Project begins either from the owner's request, with the Project design drafted for the owner to shape, or from a design the owner has already settled in an Open Session and captured as a new Project (platform §8). Either way the Project design passes its gate before the Project plan.
 
 Every design records its real choices: the options considered, the one chosen, and why. A choice with one obvious answer is not recorded.

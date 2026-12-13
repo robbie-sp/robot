@@ -135,6 +135,26 @@ class QA(BaseModel):
     answer: str
 
 
+class SpikeAsk(BaseModel):
+    """The question a spike Step answers, and the Step that asked it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str
+    asked_by: int
+
+
+class SpikeResult(BaseModel):
+    """What a finished spike answered, shown to the Step that asked it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    question: str
+    answered: bool
+    conclusion: str
+    evidence: list[str]
+
+
 class StepInput(BaseModel):
     """What sent a Step off: stored as the Step's `input`."""
 
@@ -153,6 +173,8 @@ class StepInput(BaseModel):
     guidance: str | None = None
     owner_asked: bool = False
     breakdown: bool = False
+    spike: SpikeAsk | None = None
+    spike_results: list[SpikeResult] = []
     validate_step_id: int | None = None
 
     def to_json(self) -> dict[str, JsonValue]:
@@ -374,6 +396,13 @@ class DevelopmentSessions:
             outcome = outcome_model(step, task_type).model_validate(data)
         except ValidationError as exc:
             raise OutcomeInvalid(str(exc)) from exc
+        if (
+            isinstance(outcome, DocumentOutcome)
+            and outcome.spikes
+            and step.task_id is None
+        ):
+            msg = "a Project's design Step cannot ask for spikes"
+            raise OutcomeInvalid(msg)
         if isinstance(outcome, ProjectPlanOutcome) and outcome.plan_change:
             errors = plan_change_errors(
                 db, project_id_of(step), outcome.plan_change.to_core()

@@ -192,6 +192,7 @@ class SessionRunner:
                 logger.exception("%s's spec raised on Step %s", step.app, step.id)
                 failure = f"session spec raised {type(exc).__name__}: {exc}"
         if spec is None:
+            shutil.rmtree(artifacts_dir, ignore_errors=True)
             self._fail_unstarted(step_id, failure)
             return None
         with self._services.transaction(immediate=True) as db:

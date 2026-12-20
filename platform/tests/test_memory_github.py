@@ -53,6 +53,7 @@ def test_checks_and_mergeability():
     assert (checks[0].run_id, checks[0].output) == (run, "bad\n\nx")
     assert fake.pr_view(REPO, number).mergeable == "conflicting"
     assert fake.pr_view(REPO, number).head_sha
+    assert fake.pr_view(REPO, number).body == "B"
 
 
 def test_completing_a_pending_check():

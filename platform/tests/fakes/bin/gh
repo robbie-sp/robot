@@ -155,6 +155,7 @@ def cmd_pr_view(args):
         "mergedBy": None if pr["merged_by"] is None else {"login": pr["merged_by"]},
         "headRefOid": head_sha(repo, pr),
         "mergeable": pr.get("mergeable", "mergeable").upper(),
+        "body": pr.get("body"),
     }
     print(json.dumps({field: values[field] for field in fields}))
 

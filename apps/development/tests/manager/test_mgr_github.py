@@ -1,6 +1,6 @@
 import pytest
 from github_support import FailingPrTool
-from manager_support import REPO, plan_done, validate_done
+from manager_support import REPO, plan_done, task_plan_done, validate_done
 
 from core.history import FactContext, append
 from core.sources import ItemArrived
@@ -348,3 +348,87 @@ def test_the_same_failing_run_read_twice_starts_one_execute(dev):
 
     assert len(dev.payloads("ItemArrived")) == 1
     assert len([s for s in dev.steps(task_id=t.id) if s.kind == "execute"]) == 2
+
+
+class _DescriptionFails:
+    """A GitHub Tool whose `pr_view` raises, and which passes the rest on."""
+
+    def __init__(self, tool):
+        self._tool = tool
+
+    def __getattr__(self, name):
+        return getattr(self._tool, name)
+
+    def pr_view(self, repo, number):
+        msg = f"gh pr view {number} -R {repo}: HTTP 502"
+        raise GitHubError(msg)
+
+
+GOOD_IMAGE = f"https://github.com/{REPO}/blob/abc123/slug/after/home.png?raw=true"
+
+
+def test_the_merge_note_carries_the_description_and_the_design_version(dev):
+    t, number = dev.task_validating()
+    dev.github.pr(REPO, number)["body"] = (
+        f"Did it.\n\n![ok]({GOOD_IMAGE})\n\n![bad](https://evil.example/x.png)"
+    )
+
+    dev.finish_step(dev.latest_step(t).id, validate_done("pass"))
+    dev.drive()
+
+    body = dev.open_note(kind="review", task_id=t).body_md
+    assert f"**Description**\n\nDid it.\n\n![ok]({GOOD_IMAGE})" in body
+    assert "bad (https://evil.example/x.png)" in body
+    assert "![bad]" not in body
+    assert f"- Design: accepted Task design v2 · #/tasks/{t}" in body
+
+
+def test_an_unreadable_description_is_said_logged_and_does_not_hold_the_merge(
+    dev, caplog
+):
+    t, _ = dev.task_validating()
+    dev.services.github = _DescriptionFails(dev.services.github)
+
+    dev.finish_step(dev.latest_step(t).id, validate_done("pass"))
+    dev.drive()
+
+    body = dev.open_note(kind="review", task_id=t).body_md
+    assert "**Description**\n\nUnknown: GitHub would not say." in body
+    assert "reading the description" in caplog.text
+    assert dev.task(t).blocked_reason == "awaiting approval: merge_pr"
+
+
+def test_a_staged_task_design_keeps_its_blocks_and_refuses_foreign_images(dev):
+    project_id = dev.project_with_tasks("One")
+    task = dev.build_tasks(project_id)[0]
+    document = (
+        "## Design\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n"
+        '```html mockup\n<div style="x"><img src="https://e.x/m.png"></div>\n```\n\n'
+        f"![ok]({GOOD_IMAGE})\n\n![bad](https://evil.example/x.png)\n"
+    )
+
+    dev.finish_step(dev.latest_step(task.id).id, task_plan_done(), document)
+    dev.drive()
+
+    body = dev.open_note(kind="review", task_id=task.id).body_md
+    assert "```mermaid\nflowchart LR\n  A --> B\n```" in body
+    assert (
+        '```html mockup\n<div style="x"><img src="https://e.x/m.png"></div>\n```'
+        in body
+    )
+    assert f"![ok]({GOOD_IMAGE})" in body
+    assert "bad (https://evil.example/x.png)" in body
+    assert "![bad]" not in body
+
+
+def test_a_staged_project_design_refuses_foreign_images(dev):
+    project_id = dev.project_designing()
+    document = f"## D\n\n![ok]({GOOD_IMAGE})\n\n![bad](https://evil.example/x.png)"
+
+    dev.finish_step(dev.latest_project_step(project_id).id, task_plan_done(), document)
+    dev.drive()
+
+    body = dev.open_note(kind="review", project_id=project_id).body_md
+    assert f"![ok]({GOOD_IMAGE})" in body
+    assert "bad (https://evil.example/x.png)" in body
+    assert "![bad]" not in body

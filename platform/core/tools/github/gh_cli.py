@@ -191,7 +191,7 @@ class GhCli:
             "-R",
             repo,
             "--json",
-            "number,url,state,headRefName,baseRefName,mergedBy,headRefOid,mergeable",
+            "number,url,state,headRefName,baseRefName,mergedBy,headRefOid,mergeable,body",
         )
         merged_by = view["mergedBy"]
         return PrState(
@@ -206,6 +206,7 @@ class GhCli:
                 "Literal['mergeable', 'conflicting', 'unknown']",
                 view["mergeable"].lower(),
             ),
+            body=view["body"] or "",
         )
 
     def pr_files(self, repo: str, number: int) -> list[str]:

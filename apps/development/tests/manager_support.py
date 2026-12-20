@@ -250,15 +250,15 @@ class Dev:
     def artifacts(self):
         return self.services.config.runtime_dir / "artifacts"
 
-    def finish_step(self, step_id, outcome):
+    def finish_step(self, step_id, outcome, document=PLAN_TEXT):
         """Record the Step as done with `outcome`.
 
         A done Task plan Step has written `PLAN_TEXT` first, as a Session would,
-        and `parse_outcome` has put it in the outcome.
+        and `parse_outcome` has put it in the outcome; `document` is its text.
         """
         if isinstance(outcome, DocumentOutcome) and outcome.status == "done":
-            self.write_document(step_id)
-            outcome = outcome.model_copy(update={"document": PLAN_TEXT})
+            self.write_document(step_id, document)
+            outcome = outcome.model_copy(update={"document": document})
         with self.tx() as db:
             append(
                 db,

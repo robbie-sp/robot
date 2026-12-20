@@ -338,6 +338,23 @@ def test_pr_view_reports_head_commit_and_mergeability(tmp_path, fake_github, too
         assert tool.pr_view(REPO, number).mergeable == reported
 
 
+def test_pr_view_reports_the_description_and_reads_null_as_empty(
+    tmp_path, fake_github, tool, monkeypatch
+):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x\n"}
+    )
+    assert tool.pr_view(REPO, number).body == "B"
+
+    real = tool._gh_json
+
+    def null_body(*args):
+        return {**real(*args), "body": None}
+
+    monkeypatch.setattr(tool, "_gh_json", null_body)
+    assert tool.pr_view(REPO, number).body == ""
+
+
 def test_pr_checks_map_conclusions_and_cut_output(tmp_path, fake_github, tool):
     number = open_pr(
         fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x\n"}

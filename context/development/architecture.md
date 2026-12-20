@@ -116,6 +116,17 @@ Items on a Task's pull request arrive from the GitHub channel through Developmen
 - A gate on a working document raises a Review Note carrying the document itself — its diagrams, images and mockups rendered (platform architecture §12).
 - A pull request's merge Note carries its description, its screenshots, the validate Step's report — what was checked and what was found — a link to the accepted Task design it was judged against, and a link to the diff, so the owner reviews the check as well as the change.
 
+A Note body is CommonMark with GitHub tables. Four things in it are drawn; everything else is plain Markdown, and raw HTML outside a mockup block is text, never markup.
+
+| In the body | Written as | The client draws |
+|---|---|---|
+| Diagram | a fenced block with info string `mermaid` | the rendered diagram |
+| Image | `![alt](https://github.com/<repo>/blob/<sha>/<slug>/before\|after/<name>.png?raw=true)` | the image, its alt text if it fails |
+| Mockup | a fenced block with info string `html mockup` | the block in a `sandbox` frame (no scripts, no same-origin) |
+| Link | `#/tasks/<id>`, `#/projects/<id>` or a full URL | an in-client route or an external link |
+
+Screenshots are stored on the `visual-record` branch, where `publish.sh` puts them, and reach a Note through the pull request's description. An image at any other address becomes its alt text and address, as plain text (`development.manager.note_images.vet_images`). A merge Note's order is: summary, description, the validate report, then links to the accepted Task design (with its version) and the diff. A description GitHub would not give shows as unknown; the Note is still raised.
+
 ## 8. Evals and the ratchet
 
 Development's verification set holds cases for its checking and planning, grown by the Learnings app from Development's Facts (platform architecture §16) — above all from the owner's corrections at a gate the validate Step had passed. Each of Development's gates ratchets on its own outcomes (platform architecture §9), except `merge_platform_pr`.

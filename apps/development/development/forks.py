@@ -4,7 +4,7 @@ A fork is a place where fixed code cannot say what the work does next
 (`manager.ask`). The code that asks names the fork and the Fact that raised it.
 """
 
-from typing import TYPE_CHECKING, Literal, cast, get_args
+from typing import TYPE_CHECKING, Literal, get_args
 
 from sqlalchemy import select
 
@@ -79,4 +79,4 @@ def done_fact_id(db: Session, step: StepRow) -> int:
     if found is None:
         msg = f"Step {step.id} has no StepDone Fact"
         raise ValueError(msg)
-    return cast("int", found)
+    return found

@@ -220,6 +220,7 @@ def test_a_project_that_is_abandoned_starts_no_manage_step(dev):
     dev.raise_note("More please", project_id=project_id)
     dev.drive()
     asked = StepInput.from_json(dev.latest_manage(project_id).input)
+    assert asked.trigger_fact_id is not None
     with dev.tx() as db:
         dev.manager.abandon_project(db, project_id, "No longer wanted")
     dev.drive()

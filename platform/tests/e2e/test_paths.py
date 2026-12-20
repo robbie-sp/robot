@@ -11,6 +11,7 @@ from e2e.harness import (
     crash,
     execute,
     hang,
+    manage,
     needs_input,
     no_change,
     note,
@@ -92,12 +93,14 @@ async def test_failure_retry_then_decide(start_core):
 
 async def test_needs_input_steer_answer(start_core):
     scenario = one_task_scenario(
-        design=[needs_input("Which database?"), task_plan("## Task one\n")]
+        design=[needs_input("Which database?"), task_plan("## Task one\n")],
+        **{"project-manage": [manage("none", "No document names the database.")]},
     )
     async with start_core(scenario) as cut:
         await start_project(cut)
         steer = await cut.open_note(kind="steer", title_contains="Question: Task one")
         assert steer.body_md.endswith("Which database?")
+        assert "No document names the database." in steer.body_md
         await cut.wait_for(lambda db: task(db, "Task one").state == "blocked")
         await cut.answer(steer.id, "answer", "SQLite")
         await cut.open_note(title_contains="Task design: Task one")

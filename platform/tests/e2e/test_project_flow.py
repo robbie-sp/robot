@@ -8,6 +8,7 @@ from e2e.harness import (
     breakdown,
     execute,
     file_on_main,
+    manage,
     no_change,
     note,
     project,
@@ -59,6 +60,10 @@ SCENARIO = {
         validate("pass"),
     ],
     "project-validate": [validate("pass")],
+    "project-manage": [
+        manage("execute", "It is a real change.", item_ids="$ITEMS"),  # a comment
+        manage("plan", "The owner wants the project renamed."),  # the owner's Note
+    ],
 }
 
 
@@ -114,6 +119,14 @@ async def approve_design_and_plan(cut, title):
     for what in ("design", "plan"):
         note = await cut.open_note(title_contains=f"Task {what}: {title}")
         await cut.answer(note.id, "approve")
+
+
+async def approve_manager(cut, what):
+    """Approve the Manager's recommendation to `what`."""
+    note = await cut.open_note(
+        kind="decide", title_contains=f"Manager recommends: {what}"
+    )
+    await cut.answer(note.id, "do_it")
 
 
 async def assert_plans_stored(cut):
@@ -178,6 +191,7 @@ async def test_full_project(start_core):
         cut.github.add_comment(REPO, two_pr, "robbie-sp", "please rename TWO")
         await cut.sweep()
         await cut.wait_for(lambda db: note(db, held.id).state == "cleared")
+        await approve_manager(cut, "execute again")
         again = await cut.open_note(title_contains="ready: Task two")
         assert again.id != held.id
         comment_execute = (await cut.read(task_steps, "Task two"))[-2]
@@ -196,6 +210,7 @@ async def test_full_project(start_core):
             "/api/notes", json={"text": "Rename the project", "project_id": project_id}
         )
         about.raise_for_status()
+        await approve_manager(cut, "revisit the plan")
         change_note = await cut.open_note(kind="review", title_contains="Plan for")
         assert "Demo, revised" in change_note.body_md
         await cut.answer(change_note.id, "approve")

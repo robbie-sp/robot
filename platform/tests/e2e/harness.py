@@ -437,6 +437,17 @@ def needs_input(question: str) -> dict[str, Any]:
     }
 
 
+def manage(action: str, reason: str, **fields: Any) -> dict[str, Any]:
+    """A Manager Step that recommends `action`; `item_ids` may be `"$ITEMS"`."""
+    return {
+        "outcome": {
+            "status": "done",
+            "summary": f"Recommend {action}.",
+            "move": {"action": action, "reason": reason, **fields},
+        }
+    }
+
+
 def crash() -> dict[str, Any]:
     """A Session whose pi exits before settling."""
     return {"behaviour": "crash"}

@@ -50,19 +50,6 @@ def test_the_contracts_are_the_two_boundaries_the_design_names():
     assert independence["modules"] == ["development", "noticeboard"]
 
 
-def test_mutmut_also_copy_files_have_a_parent_the_copy_makes():
-    mutmut = tomllib.loads(PYPROJECT.read_text())["tool"]["mutmut"]
-    made = {Path(source.rstrip("/")).parent for source in mutmut["source_paths"]}
-    made.add(Path())
-    for entry in mutmut["also_copy"]:
-        assert (REPO_ROOT / entry).exists(), f"{entry} does not exist"
-        if not entry.endswith("/"):
-            assert Path(entry).parent in made, (
-                f"{entry} is a single file whose parent mutmut does not create "
-                f"in mutants/; copy its directory instead"
-            )
-
-
 def copy_packages(root: Path) -> None:
     """Copy each package into `root`, where it is importable by its own name."""
     for name, source in PACKAGES.items():
@@ -137,7 +124,7 @@ def deep(tmp_path, monkeypatch, *paths, **env):
     return result, calls
 
 
-def test_deep_runs_all_three_tools_over_the_given_paths(tmp_path, monkeypatch):
+def test_deep_runs_both_tools_over_the_given_paths(tmp_path, monkeypatch):
     result, calls = deep(tmp_path, monkeypatch, "apps/development/development/slug.py")
 
     assert result.returncode == 0, result.stdout + result.stderr
@@ -150,28 +137,7 @@ def test_deep_runs_all_three_tools_over_the_given_paths(tmp_path, monkeypatch):
             "run pylint --disable=all --enable=duplicate-code "
             "apps/development/development/slug.py"
         ),
-        "run mutmut run apps.development.development.slug.*",
     ]
-
-
-def test_deep_time_boxes_mutation_testing(tmp_path, monkeypatch):
-    result, _calls = deep(
-        tmp_path,
-        monkeypatch,
-        "platform/core/slug.py",
-        ROBOT_DEEP_MUTATION_MINUTES="3",
-    )
-
-    assert "mutmut (surviving mutants, 3m)" in result.stdout
-    assert "15m" not in result.stdout
-
-
-def test_deep_defaults_the_mutation_time_box_to_fifteen_minutes(tmp_path, monkeypatch):
-    monkeypatch.delenv("ROBOT_DEEP_MUTATION_MINUTES", raising=False)
-
-    result, _calls = deep(tmp_path, monkeypatch, "platform/core/slug.py")
-
-    assert "mutmut (surviving mutants, 15m)" in result.stdout
 
 
 def test_deep_passes_findings_through_without_failing(tmp_path, monkeypatch):
@@ -182,11 +148,10 @@ def test_deep_passes_findings_through_without_failing(tmp_path, monkeypatch):
         "platform/core/config.py",
         SHIM_EXIT_vulture="3",
         SHIM_EXIT_pylint="8",
-        SHIM_EXIT_mutmut="1",
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert len(calls) == 3
+    assert len(calls) == 2
 
 
 def test_deep_fails_when_a_tool_could_not_run(tmp_path, monkeypatch):
@@ -197,23 +162,7 @@ def test_deep_fails_when_a_tool_could_not_run(tmp_path, monkeypatch):
     assert result.returncode != 0
     assert "could not run (exit 9)" in result.stderr
     # Every tool still ran: one that cannot run does not stop the others.
-    assert len(calls) == 3
-
-
-def test_deep_fails_when_mutmut_ran_no_mutant(tmp_path, monkeypatch):
-    bin_dir = tmp_path / "bin"
-    write_shim(bin_dir, "uv", 'echo "failed to collect stats. runner returned 1"')
-    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
-
-    result = subprocess.run(
-        [str(CHECK), "deep", "platform/core/config.py"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-    assert result.returncode != 0
-    assert "mutmut ran no mutant" in result.stderr
+    assert len(calls) == 2
 
 
 def test_deep_without_a_path_says_how_to_call_it(tmp_path, monkeypatch):
@@ -263,3 +212,8 @@ def test_setup_fails_when_the_install_fails(tmp_path, monkeypatch):
 def test_the_check_tests_after_setting_up():
     text = CHECK.read_text()
     assert text.index("platform/setup") < text.index("uv run pytest")
+
+
+def test_the_check_script_and_readme_name_no_mutation_tool():
+    for path in (CHECK, REPO_ROOT / "README.md"):
+        assert "mutmut" not in path.read_text(), path

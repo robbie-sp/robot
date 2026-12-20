@@ -39,10 +39,9 @@ This Skill is also the **tests lens** of a review (`giving-review`). The cycle a
 4. **A test skipped, marked expected-to-fail or deleted** in the same change as the code it covered, with no reason in the pull request's "Departures from the design".
 5. **A mock of something that does not exist**, or of the thing under test. `rg` each patched name: a patch target the code never calls passes whatever the code does.
 6. **A test that cannot fail.** No assertion, an assertion inside a branch nothing reaches, or a tautology.
-7. **Surviving mutants** (deep review only). Read `platform/check deep`'s mutation output: a surviving mutant in changed code names a behaviour no test pins.
-8. **A mirror assertion.** The expected value comes from the code under test or its helper. Name the assertion line and the call that produces both sides.
-9. **A change detector.** A test only a deliberate decision can fail: a constant's value, a message's exact wording. Name the test and the constant or string it repeats.
-10. **An assertion on a mock** rather than on the component. Name the assertion and the mock it reads.
+7. **A mirror assertion.** The expected value comes from the code under test or its helper. Name the assertion line and the call that produces both sides.
+8. **A change detector.** A test only a deliberate decision can fail: a constant's value, a message's exact wording. Name the test and the constant or string it repeats.
+9. **An assertion on a mock** rather than on the component. Name the assertion and the mock it reads.
 
 Seeded from the [test-smells catalogue](https://testsmells.org), taking only the smells a reviewer can see in a diff.
 

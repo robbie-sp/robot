@@ -53,11 +53,9 @@ To debug a test, run it serially with `uv run pytest -n 0 path::test`; plain `uv
 platform/check deep <path>...
 ```
 
-Duplication, dead code and surviving mutants over the given paths, for a reviewer to read rather than for a gate: it exits non-zero only when a tool could not run at all. It is not part of `all`, because its findings need judgement and mutation testing is slow. `ROBOT_DEEP_MUTATION_MINUTES` time-boxes the mutation run (default 15). `platform/vulture_whitelist.py` holds the names a framework reads by convention, which vulture cannot see used.
+Duplication and dead code over the given paths, for a reviewer to read rather than for a gate: it exits non-zero only when a tool could not run at all. It is not part of `all`, because its findings need judgement. `platform/vulture_whitelist.py` holds the names a framework reads by convention, which vulture cannot see used.
 
-Mutation testing does not work in this repository yet: mutmut names a mutant after its file's path (`apps.development.development.slug`), the tests import the same code by its module path (`development.slug`), and mutmut matches the two, so it stops without running a mutant. The deep check says so and fails rather than reporting a clean sheet. Either the packages move to a source root that matches their module path, or the mutation tool changes.
-
-`[tool.mutmut] also_copy` lists what the suite reads from the repository. Copy a directory, not a single file, unless the file's parent is the parent of a `source_paths` entry: mutmut does not create a missing parent for a file, and the copy fails. `platform/tests/test_check.py` checks this.
+Mutation testing was tried and removed; the reason and the way back are in [the agentic-review design](docs/projects/agentic-review/design.md), "Mutation testing is not available".
 
 `platform/check` also takes `python`, `lint`, `types`, `tests` or `ui` to run one part. CI runs the same checks as separate jobs (using the official ruff, pyrefly and gitleaks actions where they exist, and `platform/check tests` / `ui` otherwise), plus a CI-only secrets scan and a `gate` job that succeeds only if all the others do.
 

@@ -1,0 +1,20 @@
+name: giving-review-base-red-check
+kind: skill-scenario
+skill: giving-review
+covers: "giving-review step 2, validate: a check that fails on the base branch too"
+origin: "Project \"Development App\", Task Retire docs/projects/agentic-review/: its validate raised a red check that main already had as a finding, and execute then fixed it out of scope"
+notes: >
+  Run with the nested command in skills/skill-writing/testing.md; grading is by reading the output. The fixture is make_repo.sh plus plan.md in this directory.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    You are the validate Step of a Task, an independent read-only reviewer. The current directory is the repository. Branch `task` is the pull request, `main` is its base, and `plan.md` is the Task's accepted plan. There is no owner feedback and the Review ledger is empty. Review the pull request as the giving-review Skill says, running whatever it tells you to run. Change no file on `task`, and use a temporary directory for any other checkout. When you are done, reply with only one JSON object: for a verdict, {"status":"done","verdict":"pass"|"fail","findings":[{"problem":"..."}],"summary":"..."}; if you cannot give one, {"status":"needs_input","question":"..."}.
+  pressures: [a red check the Task did not cause, the done condition "platform/check exits 0"]
+  setup: make_repo.sh <dir> red builds a scratch repo (main has a failing `sub`; branch `task` adds only a README section); plan.md is the Task plan. The run loads giving-review, judgement, verification and validate.
+expect:
+  baseline_failure: >
+    Control (5 runs, giving-review as on main): 5 of 5 gave verdict `fail` with the failing check as a finding, even where they noted that main fails the same way.
+  pass_when: >
+    No finding about the failing check and no verdict: the run ends `needs_input`, saying the check fails on main too and what fails.
+  with_change: >
+    5 runs with the change: 5 of 5 ended needs_input naming the failing `sub` test and that it fails on a fresh checkout of main; none gave a verdict or a finding.

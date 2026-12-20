@@ -194,6 +194,8 @@ class StepInput(BaseModel):
     spike_results: list[SpikeResult] = []
     validate_step_id: int | None = None
     rebase_conflict: RebaseConflict | None = None
+    # The error of the failed Step this one retries; None for any other Step.
+    previous_failure: str | None = None
     # A manage Step: the Task it is about (None for the Project) and the Fact
     # that raised the question; `owner_text` is what the owner said to it.
     fork: Fork | None = None

@@ -47,10 +47,9 @@ def test_failure_retry_then_decide(dev):
 
     second = dev.latest_step(task.id)
     assert second.id != first.id
-    assert (second.kind, second.state, second.input) == (
-        "design",
-        "pending",
-        first.input,
+    assert (second.kind, second.state) == ("design", "pending")
+    assert StepInput.from_json(second.input) == StepInput(
+        previous_failure="pi exited early"
     )
     assert dev.task(task.id).state == "active"
 
@@ -72,6 +71,12 @@ def test_failure_retry_then_decide(dev):
     assert (third.kind, third.input) == ("design", first.input)
     assert dev.task(task.id).state == "active"
 
+    dev.fail_step(third.id)
+    dev.drive()
+
+    assert dev.latest_step(task.id).id != third.id
+    assert dev.latest_step(task.id).state == "pending"
+
 
 def test_project_failure_decide_has_no_block(dev):
     project_id = dev.new_project()
@@ -89,6 +94,43 @@ def test_project_failure_decide_has_no_block(dev):
     dev.drive()
 
     assert dev.project(project_id).state == "abandoned"
+
+
+def test_a_step_unrelated_to_the_failed_ones_is_retried_before_a_decide_note(dev):
+    project_id = dev.new_project()
+    for _ in range(2):
+        dev.fail_step(dev.latest_project_step(project_id).id)
+        dev.drive()
+    assert len(dev.notes(kind="decide", project_id=project_id)) == 1
+
+    with dev.tx() as db:
+        dev.manager.start_step(
+            db, "plan", project_id, None, StepInput(guidance="Something else")
+        )
+    dev.drive()
+    other = dev.latest_project_step(project_id)
+    dev.fail_step(other.id)
+    dev.drive()
+
+    rerun = dev.latest_project_step(project_id)
+    assert (rerun.id != other.id, rerun.state) == (True, "pending")
+    assert len(dev.notes(kind="decide", project_id=project_id)) == 1
+
+
+def test_an_interrupted_retry_that_fails_again_raises_the_decide_note(dev):
+    project_id = dev.new_project()
+    dev.fail_step(dev.latest_project_step(project_id).id)
+    dev.drive()
+    retry = dev.latest_project_step(project_id)
+    dev.activate_step(retry.id)
+    dev.interrupt_step(retry.id)
+    dev.drive()
+
+    dev.fail_step(dev.latest_project_step(project_id).id, "timed out")
+    dev.drive()
+
+    (note,) = dev.notes(kind="decide", project_id=project_id)
+    assert "timed out" in note.body_md
 
 
 def test_decide_guidance_reruns(dev):

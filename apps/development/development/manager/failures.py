@@ -92,17 +92,15 @@ def raise_flags(
 def step_failed(
     manager: Manager, db: Session, _fact: FactRow, failed: StepFailed
 ) -> None:
-    """Retry a first failure; after the second, ask the owner to decide."""
+    """Retry a Step that failed first; after a retry fails, ask the owner to decide."""
     step = db.get_one(StepRow, failed.step_id)
     if not schedule.step_is_live(db, step):
         return
     project = db.get_one(ProjectRow, step.project_id)
     task = _task_of(db, step)
-    failures = (
-        project.consecutive_failures if task is None else task.consecutive_failures
-    )
-    if failures == 1:
-        manager.rerun_step(db, step, StepInput.from_json(step.input))
+    inp = StepInput.from_json(step.input)
+    if inp.previous_failure is None:
+        manager.rerun_step(db, step, inp, retrying=failed.error)
         return
     if step.kind == ask.MANAGE and task is None:
         ask.cannot_judge(
@@ -125,7 +123,8 @@ def step_interrupted(
     step = db.get_one(StepRow, interrupted.step_id)
     if not schedule.step_is_live(db, step):
         return
-    manager.rerun_step(db, step, StepInput.from_json(step.input))
+    inp = StepInput.from_json(step.input)
+    manager.rerun_step(db, step, inp, retrying=inp.previous_failure)
 
 
 def _rerun_from_note(

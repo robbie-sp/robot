@@ -88,7 +88,7 @@ async def test_apps_lists_note_fields(api):
             "name": "development",
             "note_fields": [REPO_FIELD],
             "front_door": False,
-            "task_types": ["build", "project_review"],
+            "task_types": ["build"],
             "tasks_need_project": True,
         },
         {

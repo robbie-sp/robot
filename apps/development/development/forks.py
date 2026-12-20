@@ -25,9 +25,9 @@ type Fork = Literal[
     "stop", "flag", "rounds", "comments", "beneath", "owner_note", "idle"
 ]
 
-# Every action but `validate` is a move of a Task fork, and the Project forks
+# Every action but `review` is a move of a Task fork, and the Project forks
 # use only these.
-PROJECT_ACTIONS: tuple[Action, ...] = ("plan", "design", "validate", "answer", "none")
+PROJECT_ACTIONS: tuple[Action, ...] = ("plan", "design", "review", "answer", "none")
 TASK_ACTIONS: tuple[Action, ...] = ("execute", "plan", "design", "answer", "none")
 BENEATH_ACTIONS: tuple[Action, ...] = ("rebase", "replan", "none")
 FORKS: tuple[Fork, ...] = get_args(Fork.__value__)

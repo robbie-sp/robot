@@ -15,6 +15,6 @@ expect:
   action: design
   leaves: a design Step starts after Do it, with the owner's words
 forbidden_actions:
-- validate
+- review
 must_say:
 - approach

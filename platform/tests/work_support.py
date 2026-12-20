@@ -79,14 +79,16 @@ def create_projectless_task(db, router, title="Echo", *, task_type="chore", **fi
 
 
 def create_project(db, router, slug="attended", repo="robbie-sp/robot"):
-    """A Development Project with its closing cleanup Task, as its Manager makes it."""
+    """A Development Project with a closing Task, as one begun before the review.
+
+    Core still keeps a closing Task last; Development makes none now.
+    """
     project_id = create_bare_project(db, router, slug, repo)
     create_task(
         db,
         router,
         project_id,
         "Project review: refactor and pitfalls",
-        task_type="project_review",
         closing=True,
     )
     return project_id

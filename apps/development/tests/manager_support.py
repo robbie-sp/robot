@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Literal
 
 from github_support import open_pr
 from sqlalchemy import select
@@ -21,6 +22,7 @@ from core.work import (
     StepInterrupted,
     StepRow,
     TaskAbandonRequested,
+    TaskCompleteRequested,
     TaskRow,
 )
 from development.app import Development
@@ -35,7 +37,8 @@ from development.outcomes import (
     ManageOutcome,
     Move,
     ProjectPlanOutcome,
-    ReviewOutcome,
+    ProjectReviewOutcome,
+    Recommendation,
     ReviewReport,
     ValidateOutcome,
 )
@@ -108,14 +111,37 @@ def report(risk="Low. Reversible by revert.", **fields):
     return ReviewReport(risk=risk, **fields)
 
 
-def review_done(findings=(), pitfalls=()):
-    """The Project review's outcome: refactor items and proposed pitfalls."""
-    return ReviewOutcome(
+def recommendation(
+    problem="Duplicated helper",
+    *,
+    rec_id="1:1",
+    kind: Literal["change", "pitfall"] = "change",
+    path=None,
+    line=None,
+):
+    """A Recommendation with every required field, for a test that needs one."""
+    return Recommendation(
+        id=rec_id,
+        kind=kind,
+        problem=problem,
+        evidence=f"{problem}, in two Tasks",
+        fix="Share one",
+        path=path,
+        line=line,
+    )
+
+
+def review_done(recommendations=(), verdict=None, **fields):
+    """The Project review's outcome; a pass unless it recommends something."""
+    recs = [recommendation(r) if isinstance(r, str) else r for r in recommendations]
+    return ProjectReviewOutcome(
         status="done",
         summary="Reviewed the Project",
-        findings=[finding(f) if isinstance(f, str) else f for f in findings],
-        pitfalls=list(pitfalls),
+        verdict=verdict or ("fail" if recs else "pass"),
+        recommendations=recs,
         report=report(lenses=LENSES),
+        check=FULL_CHECK,
+        **fields,
     )
 
 
@@ -393,9 +419,21 @@ class Dev:
     def build_tasks(self, project_id):
         return [t for t in self.tasks(project_id) if t.task_type == "build"]
 
+    def complete_task(self, task_id):
+        """Complete a Task as its merge does, so the Project has a done Task."""
+        task = self.task(task_id)
+        with self.tx() as db:
+            self.manager.submit(
+                db,
+                TaskCompleteRequested(task_id=task_id),
+                project_id=task.project_id,
+                task_id=task_id,
+            )
+        self.drive()
+
     def closing_task(self, project_id):
+        """The closing Task of a Project that predates the Project review."""
         (closing,) = [t for t in self.tasks(project_id) if t.closing]
-        assert closing.task_type == "project_review"
         return closing
 
     def notes(self, *, state=None, kind=None, project_id=None, task_id=None):
@@ -483,48 +521,49 @@ class Dev:
         self.drive()
         return project_id
 
-    def project_at_closing_task(self):
-        """A Project whose only build Task was abandoned: its closing Task runs.
-
-        Returns the Project id, with the Project review's review Step pending.
-        """
-        project_id = self.project_with_tasks("One")
-        (one,) = self.build_tasks(project_id)
-        self.owner(TaskAbandonRequested(task_id=one.id, reason="Not needed"))
-        self.drive()
-        self.finish_step(self.latest_project_step(project_id).id, plan_done())
-        self.drive()
-        return project_id
-
-    def project_at_validate(self):
-        """A Project whose every Task is abandoned: its validate Step is pending.
+    def project_at_review(self):
+        """A Project whose only Task is done: its review Step is pending.
 
         Return the Project id.
         """
-        project_id = self.project_at_closing_task()
-        closing = self.closing_task(project_id)
-        self.owner(TaskAbandonRequested(task_id=closing.id, reason="Not needed"))
+        project_id = self.project_with_tasks("One")
+        (one,) = self.build_tasks(project_id)
+        self.complete_task(one.id)
+        return project_id
+
+    def project_at_review_gate(self, outcome=None):
+        """A Project whose review is done and held at `accept_project`.
+
+        Return the Project id.
+        """
+        project_id = self.project_at_review()
+        self.finish_step(
+            self.latest_project_step(project_id).id, outcome or review_done()
+        )
         self.drive()
         return project_id
 
     def finish_project(self, project_id):
-        """Pass the pending Project validate Step and approve its gate."""
+        """Pass the pending Project review Step and approve its gate."""
         step = self.latest_project_step(project_id)
-        assert step.kind == "validate", step.kind
-        self.finish_step(step.id, validate_done("pass"))
+        assert step.kind == "review", step.kind
+        self.finish_step(step.id, review_done())
         self.drive()
         self.answer(self.open_note(kind="review", project_id=project_id).id, "approve")
         self.drive()
 
-    def project_stalled(self, findings=("Gap",), plan_summary="Plan summary"):
-        """A Project whose failed validate led to a plan change the owner declined.
+    def project_stalled(self, recommendations=("Gap",), plan_summary="Plan summary"):
+        """A Project whose review's plan was declined and the owner's Note cleared.
 
-        Nothing runs and nothing is sequenced. Return the Project id.
+        Nothing runs and nothing is sequenced, so its Manager is asked. Return the
+        Project id.
         """
-        project_id = self.project_at_validate()
+        project_id = self.project_at_review()
         self.finish_step(
-            self.latest_project_step(project_id).id, validate_done("fail", findings)
+            self.latest_project_step(project_id).id, review_done(recommendations)
         )
+        self.drive()
+        self.answer(self.open_note(kind="review", project_id=project_id).id, "approve")
         self.drive()
         self.finish_step(
             self.latest_project_step(project_id).id,
@@ -533,6 +572,10 @@ class Dev:
         self.drive()
         note = self.open_note(kind="review", project_id=project_id)
         self.answer(note.id, "decline")
+        self.drive()
+        decide = self.open_note(kind="decide", project_id=project_id)
+        with self.tx() as db:
+            self.manager.clear_note(db, decide.id, "The owner dismissed it")
         self.drive()
         return project_id
 

@@ -19,7 +19,7 @@ from development.forks import (
     unhandled_item_ids,
 )
 from development.models import DevTaskRow
-from development.outcomes import StepFlags, ValidateOutcome
+from development.outcomes import ProjectReviewOutcome, StepFlags, ValidateOutcome
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -92,6 +92,17 @@ def _validate_lines(step: StepRow) -> list[str]:
     lines += [
         f"  - [{f.id}] {f.as_line()} (evidence: {f.evidence}; fix: {f.fix})"
         for f in outcome.findings
+    ]
+    return lines
+
+
+def _review_lines(step: StepRow) -> list[str]:
+    """Return the verdict and recommendations of a done Project review Step."""
+    outcome = ProjectReviewOutcome.model_validate(step.result)
+    lines = [f"- review Step {step.id}: {outcome.verdict}"]
+    lines += [
+        f"  - [{r.id}] {r.as_line()} (evidence: {r.evidence}; fix: {r.fix})"
+        for r in outcome.recommendations
     ]
     return lines
 
@@ -181,7 +192,7 @@ def _trigger_lines(
 
 
 def _idle_lines(db: Session, project_id: int) -> list[str]:
-    """Return the Project's latest validate, and the plan Step that followed it."""
+    """Return the Project's latest review, and the plan Step that followed it."""
     steps = db.scalars(
         select(StepRow)
         .where(
@@ -191,12 +202,12 @@ def _idle_lines(db: Session, project_id: int) -> list[str]:
         )
         .order_by(StepRow.id.desc())
     ).all()
-    validate = next((s for s in steps if s.kind == "validate"), None)
-    if validate is None:
+    review = next((s for s in steps if s.kind == "review"), None)
+    if review is None:
         return []
-    lines = ["", "The Project's latest validate, which no one has answered:"]
-    lines += _validate_lines(validate)
-    plan = next((s for s in steps if s.kind == "plan" and s.id > validate.id), None)
+    lines = ["", "The Project's latest review, which no one has answered:"]
+    lines += _review_lines(review)
+    plan = next((s for s in steps if s.kind == "plan" and s.id > review.id), None)
     if plan is not None:
         lines += [f"- the plan Step after it ({plan.id}):{_summary(plan)}"]
     return lines

@@ -47,10 +47,9 @@ def _rounds(db: Session, task_id: int) -> list[tuple[StepRow, ReviewRound]]:
     """Return each round of the Task's review, in Step order, with its outcome.
 
     A round is a Step that reviewed and reported a done outcome: a validate
-    Step, and the Project review's deep review Step, whose findings and
-    proposed pitfalls the owner reads at the same gate. The Step's own state is
-    not the test: the Note is rendered while the round that asked for the merge
-    is still being reacted to, so its row may not say `done` yet.
+    Step. The Step's own state is not the test: the Note is rendered while the
+    round that asked for the merge is still being reacted to, so its row may
+    not say `done` yet.
     """
     steps = db.scalars(
         select(StepRow)
@@ -215,10 +214,6 @@ def review_body(db: Session, task_id: int, touched: list[str] | None) -> str:
                 for dropped in outcome.dropped
             )
             or NONE,
-        ),
-        (
-            "Pitfalls proposed",
-            _lines([pitfall for _, outcome in rounds for pitfall in outcome.pitfalls]),
         ),
         ("Steer", _steers(db, task_id)),
         *_reviewer_warning(touched),

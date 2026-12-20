@@ -43,7 +43,7 @@ def test_owner_note_creates_project_and_design_step(dev):
     }
 
 
-def test_owner_note_creates_project_closing_task_then_plan(dev):
+def test_owner_note_creates_a_project_with_no_task_and_starts_its_design(dev):
     dev.raise_note(DEFAULT_TEXT, repo=REPO)
     dev.drive()
 
@@ -55,20 +55,12 @@ def test_owner_note_creates_project_closing_task_then_plan(dev):
     ]
     assert [(r.type, r.principal) for r in requests] == [
         ("ProjectCreateRequested", "manager:development"),
-        ("TaskCreateRequested", "manager:development"),
         ("StepStartRequested", "manager:development"),
     ]
     project_id = requests[0].id
-    assert (requests[1].project_id, requests[2].project_id) == (project_id,) * 2
-    assert requests[2].task_id is None
-    cleanup = dev.closing_task(project_id)
-    assert (cleanup.position, cleanup.state) == (1, "ready")
-    assert cleanup.title == "Project review: refactor and pitfalls"
-    assert cleanup.description == (
-        "Review everything this Project changed, with every lens and the deep "
-        "checks; refactor what the review finds; add the pitfall entries it "
-        "proposes."
-    )
+    assert requests[1].project_id == project_id
+    assert requests[1].task_id is None
+    assert dev.tasks(project_id) == []
 
 
 def test_owner_note_title_truncated_and_slug_made_unique(dev):
@@ -181,7 +173,7 @@ def test_empty_plan_change_info_only_if_asked(dev):
     assert dev.payloads("ProjectPlanChangeRequested") == []
 
 
-def test_empty_breakdown_asks_the_owner_and_cleanup_waits(dev):
+def test_empty_breakdown_asks_the_owner_and_no_review_starts(dev):
     project_id = dev.new_project()
     dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
     dev.drive()
@@ -190,7 +182,7 @@ def test_empty_breakdown_asks_the_owner_and_cleanup_waits(dev):
     assert note.task_id is None
     assert note.title.startswith("Empty plan")
     assert [r["id"] for r in note.responses] == ["retry", "abandon_project"]
-    assert dev.steps(task_id=dev.closing_task(project_id).id) == []
+    assert dev.tasks(project_id) == []
 
     dev.answer(note.id, "retry")
     dev.drive()
@@ -198,7 +190,7 @@ def test_empty_breakdown_asks_the_owner_and_cleanup_waits(dev):
     step = dev.latest_project_step(project_id)
     assert (step.kind, step.state) == ("plan", "pending")
     assert StepInput.from_json(step.input).breakdown
-    assert dev.steps(task_id=dev.closing_task(project_id).id) == []
+    assert dev.tasks(project_id) == []
 
 
 def test_empty_breakdown_abandon_project(dev):
@@ -355,8 +347,8 @@ def test_project_abandoned_clears_notes(dev):
 
 
 def done_project(dev):
-    """A Project whose Tasks are closed and whose validate the owner accepted."""
-    project_id = dev.project_at_validate()
+    """A Project whose only Task is done and whose review the owner accepted."""
+    project_id = dev.project_at_review()
     dev.finish_project(project_id)
     assert dev.project(project_id).state == "done"
     return project_id
@@ -383,7 +375,7 @@ def test_only_a_plan_step_starts_on_a_done_project(dev):
     before = len(dev.steps(project_id=project_id))
 
     with dev.tx() as db:
-        dev.manager.start_step(db, "validate", project_id, None, StepInput())
+        dev.manager.start_step(db, "review", project_id, None, StepInput())
     dev.drive()
 
     assert len(dev.steps(project_id=project_id)) == before

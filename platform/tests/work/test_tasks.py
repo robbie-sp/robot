@@ -41,9 +41,7 @@ def test_closing_task_stays_last(engine, router):
     with transaction(engine) as db:
         project_id = create_bare_project(db, router)
         first = create_task(db, router, project_id, "First")
-        closing = create_task(
-            db, router, project_id, "Close", task_type="project_review", closing=True
-        )
+        closing = create_task(db, router, project_id, "Close", closing=True)
         second = create_task(db, router, project_id, "Second")
         apply_plan(
             db,
@@ -80,7 +78,7 @@ def test_closing_task_stays_last(engine, router):
         created = db.scalars(select(FactRow).where(FactRow.id == closing)).one()
         assert created.payload == {
             "project_id": project_id,
-            "task_type": "project_review",
+            "task_type": "build",
             "title": "Close",
             "description": "Close.",
             "position": 2,
@@ -93,14 +91,7 @@ def test_second_closing_task_rejected(engine, router):
     with transaction(engine) as db:
         project_id = create_project(db, router)
         with pytest.raises(ClosingTaskExists, match="already has a closing Task"):
-            create_task(
-                db,
-                router,
-                project_id,
-                "Again",
-                task_type="project_review",
-                closing=True,
-            )
+            create_task(db, router, project_id, "Again", closing=True)
         assert len(db.scalars(select(TaskRow)).all()) == 1
 
 
@@ -375,7 +366,5 @@ def test_closing_task_on_a_done_project_does_not_reopen_it(engine, router):
     with transaction(engine) as db:
         project_id = create_bare_project(db, router)
         router.submit(db, ProjectCompleteRequested(project_id=project_id), MANAGER)
-        create_task(
-            db, router, project_id, "Close", task_type="project_review", closing=True
-        )
+        create_task(db, router, project_id, "Close", closing=True)
         assert fact_types_of(db, "ProjectReopened") == []

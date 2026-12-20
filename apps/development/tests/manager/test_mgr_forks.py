@@ -322,7 +322,7 @@ def test_the_offered_moves_of_each_scope():
     assert set(offered(None, "owner_note")) == {
         "plan",
         "design",
-        "validate",
+        "review",
         "answer",
         "none",
     }

@@ -99,7 +99,7 @@ def build_env(services) -> BrokerEnv:
         router.approve(db, held)
         task_id = db.scalars(
             select(TaskRow.id).where(
-                TaskRow.project_id == project_id, TaskRow.task_type == "build"
+                TaskRow.project_id == project_id, TaskRow.closing.is_(False)
             )
         ).one()
         step_id = start_step(db, router, project_id, task_id=task_id, kind="execute")

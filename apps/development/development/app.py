@@ -16,6 +16,7 @@ from development import documents, imports
 from development.config import DevelopmentConfig
 from development.github_reader import GitHubReader
 from development.manager import Manager
+from development.manager.retire import retire_closing_review
 from development.models import (
     DevDocumentRow,
     DevProjectRow,
@@ -49,12 +50,15 @@ class Development:
 
         Its Sessions get Core's GitHub Tool here, to check the PRs they report, and
         the artifacts directory their documents are read from. The bundled designs
-        of Projects that predate documents are imported.
+        of Projects that predate documents are imported, and what the Project review
+        replaced is retired from Projects begun before it.
         """
         self.sessions.github = services.github
         manager = Manager(services, manifest, self.config)
         self.sessions.artifacts = manager.artifacts
         imports.import_designs(services, manager)
+        with services.transaction() as db:
+            retire_closing_review(manager, db)
         return manager
 
     def owner_note_fields(

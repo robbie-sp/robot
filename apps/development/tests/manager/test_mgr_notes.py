@@ -8,7 +8,6 @@ from core.work import (
     ProjectRow,
     StepAcceptRequested,
     StepRow,
-    TaskAbandonRequested,
     TaskRow,
 )
 from development.manager import notes
@@ -25,14 +24,15 @@ from development.outcomes import (
 from development.steps import StepInput
 
 
-def task(task_id, title, position, state="ready", task_type="build"):
+def task(task_id, title, position, state="ready", *, closing=False):
     return TaskRow(
         id=task_id,
         project_id=1,
         title=title,
         position=position,
         state=state,
-        task_type=task_type,
+        task_type="build",
+        closing=closing,
     )
 
 
@@ -42,7 +42,7 @@ TASKS = [
     task(3, "C", 3),
     task(5, "Old", 4, state="abandoned"),
     task(6, "D", 5),
-    task(4, "Clean up", 6, task_type="project_review"),
+    task(4, "Clean up", 6, closing=True),
 ]
 PROJECT = ProjectRow(id=1, title="Widgets", goal="All the widgets")
 
@@ -455,11 +455,9 @@ def test_a_response_to_a_flag_of_a_finished_project_is_not_lost(dev):
         ),
     )
     dev.drive()
-    cleanup = dev.closing_task(project_id)
-    dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
+    dev.raise_note("Nothing left to do", project_id=project_id)
     dev.drive()
-    # The open flag holds the Project validate Step, so the owner ends the Project.
-    assert dev.steps(project_id=project_id)[-1].kind == "manage"
+    # The open flag holds the Project; the owner ends it.
     dev.manager_completes(project_id)
     assert dev.project(project_id).state == "done"
     (flag,) = [

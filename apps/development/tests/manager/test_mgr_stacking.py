@@ -77,14 +77,6 @@ def test_an_unstacked_task_still_waits_for_the_project_to_be_idle(dev):
     assert dev.task(two.id).state == "ready"
 
 
-def test_the_closing_task_never_stacks(dev):
-    one = dev.task_at_merge_gate()
-    closing = dev.closing_task(one.project_id)
-
-    assert dev.task(closing.id).state == "ready"
-    assert dev.steps(task_id=closing.id) == []
-
-
 def test_the_task_context_names_the_stacked_base(dev):
     one, two_id = dev.stacked_pair()
     step = dev.latest_step(two_id)
@@ -161,11 +153,11 @@ def test_stack_base_is_none_when_two_tasks_are_open(dev):
 
 def test_stack_base_is_none_when_the_open_task_is_itself_stacked(dev):
     one = start(dev)
-    closing = dev.closing_task(one.project_id)
+    (elsewhere,) = dev.build_tasks(dev.project_with_tasks("Elsewhere"))
     with dev.tx() as db:
         append(
             db,
-            TaskStacked(task_id=one.id, base_task_id=closing.id, base_sha="x"),
+            TaskStacked(task_id=one.id, base_task_id=elsewhere.id, base_sha="x"),
             FactContext(principal="manager:development", app="development"),
         )
     assert room(dev, one.project_id) is None

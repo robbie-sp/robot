@@ -32,10 +32,10 @@ def test_development_manifest_valid():
     assert m.name == "development"
     assert m.runtime == "development.app:Development"
     assert m.front_door is False
-    assert m.project_steps == ["design", "plan", "validate", "manage"]
+    assert m.project_steps == ["design", "plan", "review", "manage"]
     assert m.project_gates == {
         "design": "accept_project_design",
-        "validate": "accept_project",
+        "review": "accept_project",
     }
     assert m.tasks_need_project is True
     assert m.policy_defaults["accept_project_design"] == "always_ask"
@@ -61,9 +61,7 @@ def test_development_manifest_valid():
         "plan": "accept_task_plan",
     }
     assert m.policy_defaults["accept_task_design"] == "always_ask"
-    assert m.task_types["project_review"].gates == {}
-    assert m.task_types["project_review"].steps == ["review", "execute", "validate"]
-    assert m.task_types["project_review"].verification_cost == "high"
+    assert "project_review" not in m.task_types
     assert m.task_types["build"].on_failure == "retry_once_then_block"
     assert m.capabilities.consumed.tools == ["github"]
     assert m.capabilities.consumed.channels == ["github"]
@@ -201,7 +199,7 @@ def test_project_gates_and_tasks_need_project_default_off():
 @pytest.mark.parametrize(
     ("project_gates", "message"),
     [
-        ({"review": "accept_project_design"}, "kinds not in project_steps"),
+        ({"validate": "accept_project_design"}, "kinds not in project_steps"),
         ({"design": "nope"}, "gates not in gates"),
     ],
 )
@@ -314,13 +312,11 @@ def test_install_seeds_trust_thresholds_and_keeps_the_owners_changes(engine):
         install(db, m)
         assert threshold(db, "development") == "trusted"
         assert threshold(db, "development", "build") == "unknown"
-        assert threshold(db, "development", "project_review") == "trusted"
         db.get_one(TrustThresholdRow, ("development", "")).level = "internal"
-    data["task_types"]["project_review"]["trust_threshold"] = "unknown"
     with transaction(engine) as db:
         install(db, Manifest.model_validate(data))
         assert threshold(db, "development") == "internal"
-        assert threshold(db, "development", "project_review") == "unknown"
+        assert threshold(db, "development", "build") == "unknown"
 
 
 def test_install_without_a_declaration_seeds_internal(engine):

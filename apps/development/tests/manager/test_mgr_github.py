@@ -351,15 +351,23 @@ def test_the_same_failing_run_read_twice_starts_one_execute(dev):
 
 
 class _DescriptionFails:
-    """A GitHub Tool whose `pr_view` raises, and which passes the rest on."""
+    """A GitHub Tool whose `pr_view` raises after its first read.
+
+    The first read is the merge request's check of the PR's base; the later one is
+    the Review Note's description.
+    """
 
     def __init__(self, tool):
         self._tool = tool
+        self._reads = 0
 
     def __getattr__(self, name):
         return getattr(self._tool, name)
 
     def pr_view(self, repo, number):
+        self._reads += 1
+        if self._reads == 1:
+            return self._tool.pr_view(repo, number)
         msg = f"gh pr view {number} -R {repo}: HTTP 502"
         raise GitHubError(msg)
 

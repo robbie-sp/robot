@@ -138,18 +138,31 @@ def _task_list(tasks: list[TaskRow], task: TaskRow | None, *, describe: bool) ->
     return "\n".join(entry(t) for t in tasks)
 
 
-def _this_task(dev_project: DevProjectRow, task: TaskRow, dev_task: DevTaskRow) -> str:
+def _this_task(
+    dev_project: DevProjectRow,
+    task: TaskRow,
+    dev_task: DevTaskRow,
+    beneath: tuple[TaskRow, DevTaskRow] | None = None,
+) -> str:
+    """Render the Task; a stacked one names the Task beneath."""
     pr = "none yet" if dev_task.pr_number is None else f"#{dev_task.pr_number}"
-    return "\n".join(
-        [
-            f"- title: {task.title}",
-            f"- description: {task.description}",
-            f"- type: {task.task_type}",
-            f"- base branch: {dev_project.base_branch}",
-            f"- branch: {dev_task.branch or 'not started'}",
-            f"- PR: {pr}",
-        ]
-    )
+    base = dev_project.base_branch if beneath is None else beneath[1].branch
+    lines = [
+        f"- title: {task.title}",
+        f"- description: {task.description}",
+        f"- type: {task.task_type}",
+        f"- base branch: {base}",
+    ]
+    if beneath is not None:
+        beneath_pr = (
+            "" if beneath[1].pr_number is None else f", PR #{beneath[1].pr_number}"
+        )
+        lines.append(f"- stacked on: Task {beneath[0].position}{beneath_pr}")
+    lines += [
+        f"- branch: {dev_task.branch or 'not started'}",
+        f"- PR: {pr}",
+    ]
+    return "\n".join(lines)
 
 
 def writes_document(step: StepRow) -> bool:
@@ -228,6 +241,12 @@ def _input(inp: StepInput) -> str:
         "breakdown": "true" if inp.breakdown else None,
     }
     listed = dict(_listed(inp))
+    if conflict := inp.rebase_conflict:
+        listed["rebase_conflict (the rebase of this branch that conflicted)"] = [
+            f"  onto: {conflict.onto}",
+            f"  old_base_sha: {conflict.old_base_sha}",
+            "  files: " + ", ".join(conflict.files),
+        ]
     if inp.flag:
         listed["flag (the flag the owner responded to)"] = [
             f"  title: {inp.flag.title}",
@@ -248,6 +267,7 @@ def _input(inp: StepInput) -> str:
         "qa",
         "merge_error",
         "guidance",
+        "rebase_conflict (the rebase of this branch that conflicted)",
         "owner_asked",
         "breakdown",
     ):
@@ -409,6 +429,7 @@ def render_context(  # noqa: PLR0913, PLR0917
     earlier_steps: list[StepRow] | None = None,
     lens_models: dict[str, str] | None = None,
     changed: ProjectChanges | None = None,
+    beneath: tuple[TaskRow, DevTaskRow] | None = None,
 ) -> str:
     """Render the app's part of a Session's context as headed markdown sections.
 
@@ -417,7 +438,8 @@ def render_context(  # noqa: PLR0913, PLR0917
     are the Task's Steps before this one, in order,
     from which the review ledger is read. `lens_models` names the model each
     review lens runs on. `changed` is what the Project's merged pull requests
-    touched, and what could not be read, which the Project review needs.
+    touched, and what could not be read, which the Project review needs. `beneath`
+    is the Task a stacked `this_task` is built on, with its Development row.
     """
     task = None if this_task is None else this_task[0]
     describe = task is None and step.kind == "plan"
@@ -426,7 +448,7 @@ def render_context(  # noqa: PLR0913, PLR0917
         ("Tasks", _task_list(tasks, task, describe=describe)),
     ]
     if this_task is not None:
-        sections.append(("This Task", _this_task(dev_project, *this_task)))
+        sections.append(("This Task", _this_task(dev_project, *this_task, beneath)))
     sections.append(("Step", f"- kind: {step.kind}\n- id: {step.id}"))
     if step.kind == "spike":
         sections.append(("Spike", _spike(inp)))

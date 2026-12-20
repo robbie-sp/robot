@@ -11,6 +11,7 @@ import development.models
 import development.projectors  # noqa: F401
 from core.inbox import InvalidOwnerNote
 from core.registry import Detail, DocumentOut, NoteField
+from core.work import TaskRow
 from development import documents, imports
 from development.config import DevelopmentConfig
 from development.github_reader import GitHubReader
@@ -88,6 +89,9 @@ class Development:
         """Name the Task's branch once it has one, and its pull request once opened."""
         task = db.get_one(DevTaskRow, task_id)
         details: list[Detail] = []
+        if task.base_task_id is not None:
+            beneath = db.get_one(TaskRow, task.base_task_id)
+            details.append(Detail(label="Stacked on", value=f"Task {beneath.position}"))
         if task.branch is not None:
             details.append(Detail(label="Branch", value=task.branch))
         if task.pr_number is not None:

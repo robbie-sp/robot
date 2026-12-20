@@ -50,6 +50,8 @@ RESTART_WHEN_IDLE = NoteResponse(
 LATER = NoteResponse(id="later", label="Later")
 ACKNOWLEDGE = NoteResponse(id="acknowledge", label="Acknowledge")
 RESPOND = NoteResponse(id="respond", label="Reply", takes_text=True)
+REBASE = NoteResponse(id="rebase", label="Rebase onto the base branch")
+RE_PLAN = NoteResponse(id="re_plan", label="Rebase and re-plan")
 ACCEPT = NoteResponse(id="accept", label="Accept suggestion")
 DISMISS = NoteResponse(id="dismiss", label="Dismiss")
 # The owner text a flag's plan Step reads when the owner accepts the flag.
@@ -428,6 +430,53 @@ def checks_failing_note(
         priority="high",
         provenance=_provenance(
             project_id=task.project_id, task_id=task.id, step_id=step_id
+        ),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
+
+
+def stack_failure_note(task: TaskRow, error: str, stack: str) -> NoteRaiseRequested:
+    """Decide what to do when GitHub or git failed while restacking a Task.
+
+    `stack` is what Retry redoes: `restack`, the rebase, or `retarget`, moving
+    the pull request to the base branch after a rebase that pushed.
+    """
+    return NoteRaiseRequested(
+        kind="decide",
+        title=f"Restacking failed: {task.title}",
+        body_md=f"Rebasing the stacked Task {task.title!r} failed:\n\n{error}",
+        responses=[RETRY, ABANDON_TASK],
+        priority="high",
+        provenance=_provenance(
+            project_id=task.project_id, task_id=task.id, stack=stack
+        ),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
+
+
+def beneath_abandoned_note(task: TaskRow, beneath: TaskRow) -> NoteRaiseRequested:
+    """Decide what to do with a Task built on a Task that was abandoned.
+
+    The Task waits, blocked, until the owner answers.
+    """
+    return NoteRaiseRequested(
+        kind="decide",
+        title=f"Task beneath abandoned: {task.title}",
+        body_md=(
+            f"{task.title!r} is built on the branch of {beneath.title!r}, which was "
+            "abandoned. Rebase drops that Task's commits and keeps this Task's own; "
+            "re-plan does the same, then plans the Task again without that work; "
+            "abandon drops this Task too."
+        ),
+        responses=[REBASE, RE_PLAN, ABANDON_TASK],
+        priority="high",
+        provenance=_provenance(
+            project_id=task.project_id,
+            task_id=task.id,
+            stack="beneath_abandoned",
+            beneath_id=beneath.id,
         ),
         project_id=task.project_id,
         task_id=task.id,

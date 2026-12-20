@@ -76,7 +76,7 @@ def test_set_base_and_rebase():
 
 
 def test_rebase_conflicts_and_refusal():
-    fake, number = make()
+    fake, _number = make()
     fake.set_rebase_conflicts("b", ["a.py"])
     fake.set_branch_tip("main", "m1")
     result = fake.rebase_branch(REPO, "b", "main", "a1")

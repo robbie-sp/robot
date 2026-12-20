@@ -17,7 +17,6 @@ from core.tools.github.tool import (
     RemoteComment,
 )
 
-
 NO_PROMPTS_ENV = {"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
 TERMINATE_GRACE_S = 5
 

@@ -394,7 +394,7 @@ def test_pr_checks_map_conclusions_and_cut_output(tmp_path, fake_github, tool):
     assert len(lint.output) == 4000
 
 
-def _commit_on(tool, wt, branch, base, files, *, push_to=None):
+def _commit_on(tool, wt, branch, base, files, *, push_to=None):  # noqa: PLR0913
     """Commit `files` in a worktree on `branch` (from `base`) and push it."""
     tool.ensure_worktree(REPO, wt, branch, base)
     for name, content in files.items():
@@ -467,7 +467,7 @@ def test_rebase_branch_refuses_a_moved_remote_branch(tmp_path, tool, monkeypatch
         tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
     )
     clone = tool.ensure_clone(REPO)
-    real = tool._git  # noqa: SLF001
+    real = tool._git
 
     def moved_before_push(path, *args):
         if args[0] == "push":

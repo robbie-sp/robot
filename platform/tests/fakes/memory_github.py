@@ -74,9 +74,15 @@ class MemoryGitHub:
         self._repos[repo] = {"next_number": 1, "prs": {}}
 
     def open_pr(
-        self, repo: str, branch: str, files: dict[str, str], *, draft: bool = True
+        self,
+        repo: str,
+        branch: str,
+        files: dict[str, str],
+        *,
+        draft: bool = True,
+        base: str = "main",
     ) -> int:
-        """Open a pull request from `branch`, changing the paths of `files`.
+        """Open a pull request from `branch` onto `base`, changing the paths of `files`.
 
         Draft by default, as execute opens one; `pr_ready` marks it ready.
         """
@@ -89,7 +95,7 @@ class MemoryGitHub:
             "body": "B",
             "state": "open",
             "head": branch,
-            "base": "main",
+            "base": base,
             "merged_by": None,
             "draft": draft,
             "comments": [],
@@ -186,7 +192,7 @@ class MemoryGitHub:
         self._refuse_next_merge = error
 
     def set_branch_tip(self, branch: str, sha: str) -> None:
-        """Set the tip of `branch` as a rebase onto it reports (default `tip-<branch>`)."""
+        """Set the tip a rebase onto `branch` reports (default `tip-<branch>`)."""
         self._tips[branch] = sha
 
     def set_rebase_conflicts(self, branch: str, files: list[str]) -> None:

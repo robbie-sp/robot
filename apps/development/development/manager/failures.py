@@ -14,7 +14,7 @@ from core.work import (
     TaskRow,
 )
 from core.work.sessions.app import BaseOutcome
-from development.manager import projects, schedule, tasks
+from development.manager import projects, schedule, stack, tasks
 from development.manager.notes import (
     ACCEPTED,
     beyond_flag_note,
@@ -176,7 +176,7 @@ def _react_to_answer(
     direction, so it needs no reaction either. Accepting or replying to any
     other flag starts a Project plan Step; dismissing it needs no reaction.
     """
-    if note.request_id is not None:
+    if note.request_id is not None or stack.answered(manager, db, note, answered):
         return
     if note.provenance.get("steer") == "flag":
         # Its Step finished and the Task carried on, so there is nothing to

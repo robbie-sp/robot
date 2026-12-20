@@ -1,0 +1,372 @@
+"""Stacked Tasks: a Task built on the branch of the Task beneath it.
+
+This is the one module that owns the stack. A Task starts stacked while the Task
+beneath waits at its merge (`schedule.stack_base`, `start_stacked`). When the
+Task beneath merges, or pushes new commits, the Task above is rebased
+(`restack`); when it is abandoned the owner decides (`beneath_abandoned`).
+`beneath_abandoned` is the seam the Agent Manager takes over.
+"""
+
+import logging
+from typing import TYPE_CHECKING, Literal, cast
+
+from sqlalchemy import select
+
+from core.history import FactContext, append
+from core.inbox import NoteAnswered, NoteRow
+from core.tools.github import GitHubError
+from core.work import StepRow, TaskRow
+from development.manager import github, schedule
+from development.manager.notes import (
+    beneath_abandoned_note,
+    info_note,
+    stack_failure_note,
+)
+from development.models import DevProjectRow, DevTaskRow, TaskStacked, project_id_of
+from development.steps import RebaseConflict, StepInput
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from core.tools.github import RebaseResult
+    from development.manager.manager import Manager
+
+logger = logging.getLogger(__name__)
+
+RESTACK_FAILED = "restack failed"
+BENEATH_ABANDONED = "beneath Task abandoned"
+RELEASED_REASONS = {RESTACK_FAILED, BENEATH_ABANDONED}
+
+type Restacked = Literal["unstacked", "waiting", "clean", "conflict", "failed"]
+
+
+def _record(
+    manager: Manager,
+    db: Session,
+    task: TaskRow,
+    base_task_id: int | None,
+    base_sha: str | None,
+) -> None:
+    """Append `TaskStacked`: the Task is now based on `base_task_id`, at `base_sha`."""
+    append(
+        db,
+        TaskStacked(task_id=task.id, base_task_id=base_task_id, base_sha=base_sha),
+        FactContext(
+            principal=manager.name,
+            app=manager.manifest.name,
+            project_id=task.project_id,
+            task_id=task.id,
+        ),
+    )
+
+
+def start_stacked(
+    manager: Manager, db: Session, task: TaskRow, beneath: TaskRow
+) -> None:
+    """Record that `task` is to be built on the branch of `beneath`, as it is now."""
+    dev = db.get_one(DevTaskRow, beneath.id)
+    if dev.pr_number is None:
+        msg = f"task {beneath.id} has no PR to stack on"
+        raise ValueError(msg)
+    head = manager.services.github.pr_view(
+        github.repo_of(db, beneath), dev.pr_number
+    ).head_sha
+    _record(manager, db, task, beneath.id, head)
+
+
+def _gone(db: Session, beneath: TaskRow) -> bool:
+    """Whether the Task beneath merged or closed, so its branch is no longer a base."""
+    if beneath.state in schedule.CLOSED_TASK_STATES:
+        return True
+    return db.get_one(DevTaskRow, beneath.id).pr_state in {"merged", "closed"}
+
+
+def _running(db: Session, task: TaskRow) -> bool:
+    """Whether a Step of the Task is active: a Session is working in its worktree."""
+    return (
+        db.scalars(
+            select(StepRow.id).where(
+                StepRow.task_id == task.id, StepRow.state == "active"
+            )
+        ).first()
+        is not None
+    )
+
+
+def _awaiting_decision(db: Session, task: TaskRow) -> bool:
+    """Whether the owner has yet to say what to do about the Task's abandoned base."""
+    notes = db.scalars(
+        select(NoteRow).where(
+            NoteRow.task_id == task.id,
+            NoteRow.kind == "decide",
+            NoteRow.state == "open",
+        )
+    )
+    return any(n.provenance.get("stack") == "beneath_abandoned" for n in notes)
+
+
+def _release(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Unblock the Task if the restack, or the wait for it, was what blocked it."""
+    if task.state == "blocked" and task.blocked_reason in RELEASED_REASONS:
+        manager.unblock_if_blocked(db, task.id)
+
+
+def _failed(
+    manager: Manager, db: Session, task: TaskRow, error: str, retry: str
+) -> Restacked:
+    """Block the Task on a Decide Note whose Retry redoes `retry`; change no state."""
+    logger.warning("restacking task %d failed: %s", task.id, error)
+    if task.state == "active":
+        manager.block(db, task, RESTACK_FAILED)
+    manager.note(db, stack_failure_note(task, error, retry))
+    return "failed"
+
+
+def _skipped(db: Session, above: TaskRow, dev: DevTaskRow) -> Restacked | None:
+    """Return why the Task is not restacked now, or None if it is to be."""
+    if dev.base_task_id is None or above.state in schedule.CLOSED_TASK_STATES:
+        return "unstacked"
+    if _awaiting_decision(db, above) or _running(db, above):
+        return "waiting"
+    return None
+
+
+def restack(manager: Manager, db: Session, above: TaskRow) -> Restacked:
+    """Rebase the Task above onto the tip of the Task beneath, or onto the base branch.
+
+    Onto the beneath Task's branch while that Task is open, and only when its tip
+    moved; onto the base branch once it merged or was abandoned. An abandoned
+    base waits while its Decide Note is open (`beneath_abandoned`). A Task with an
+    active Step waits too: the caller that sees that Step done asks again.
+
+    A clean rebase records the new base, retargets the pull request when the base
+    is now the base branch, tells the owner, and, if the Task was waiting for its
+    base, asks for its merge. A conflict starts an execute Step, told the files.
+    A GitHub or git failure changes nothing and blocks the Task on a Decide Note.
+    """
+    dev = db.get_one(DevTaskRow, above.id)
+    if (skipped := _skipped(db, above, dev)) is not None:
+        return skipped
+    beneath = db.get_one(TaskRow, cast("int", dev.base_task_id))
+    gone = _gone(db, beneath)
+    link = None if gone else beneath.id
+    if dev.branch is None:
+        _record(manager, db, above, link, dev.base_sha)
+        return "clean"
+    try:
+        result, onto = _rebase(
+            manager,
+            db.get_one(DevProjectRow, above.project_id),
+            dev,
+            db.get_one(DevTaskRow, beneath.id),
+            gone=gone,
+        )
+    except GitHubError as error:
+        return _failed(manager, db, above, str(error), "restack")
+    if result is None:
+        return "clean"
+    old_base_sha = dev.base_sha
+    _record(manager, db, above, link, result.base_sha)
+    if result.conflicts:
+        conflict = RebaseConflict(
+            onto=onto, old_base_sha=str(old_base_sha), files=result.conflicts
+        )
+        _conflicted(manager, db, above, conflict)
+        return "conflict"
+    if gone:
+        _retarget(manager, db, above)
+    manager.note(
+        db,
+        info_note(
+            f"Restacked: {above.title}",
+            f"{above.title!r} was rebased onto `{onto}`.",
+            project_id=above.project_id,
+            task_id=above.id,
+        ),
+    )
+    if gone:
+        _after_clean(manager, db, above)
+    return "clean"
+
+
+def _rebase(
+    manager: Manager,
+    project: DevProjectRow,
+    dev: DevTaskRow,
+    beneath: DevTaskRow,
+    *,
+    gone: bool,
+) -> tuple[RebaseResult | None, str]:
+    """Rebase the Task's branch; return the result and the branch it went onto.
+
+    The result is None when the Task beneath is open and its tip has not moved
+    since the branch was built on it. Raise `GitHubError` on any failure.
+    """
+    onto = project.base_branch if gone else beneath.branch
+    if onto is None:
+        msg = f"task {beneath.task_id} has no branch"
+        raise ValueError(msg)
+    if dev.base_sha is None or dev.branch is None:
+        msg = f"the tip task {dev.task_id} was built on is not recorded"
+        raise GitHubError(msg)
+    github_tool = manager.services.github
+    if not gone and beneath.pr_number is not None:
+        head = github_tool.pr_view(project.repo, beneath.pr_number).head_sha
+        if head == dev.base_sha:
+            return None, onto
+    result = github_tool.rebase_branch(project.repo, dev.branch, onto, dev.base_sha)
+    return result, onto
+
+
+def _conflicted(
+    manager: Manager, db: Session, task: TaskRow, conflict: RebaseConflict
+) -> None:
+    """Hand a conflicting rebase to an execute Step, which resolves it and pushes."""
+    if task.state == "blocked" and task.blocked_reason in {
+        github.AWAITING_BASE_MERGE,
+        *RELEASED_REASONS,
+    }:
+        manager.unblock_if_blocked(db, task.id)
+    manager.start_step(
+        db,
+        "execute",
+        project_id_of(task),
+        task.id,
+        StepInput(rebase_conflict=conflict),
+    )
+
+
+def _retarget(manager: Manager, db: Session, task: TaskRow) -> bool:
+    """Point the Task's pull request at the base branch; on failure, say so.
+
+    Return whether it is done. A rebase that pushed is already recorded, so Retry
+    redoes only this.
+    """
+    dev = db.get_one(DevTaskRow, task.id)
+    if dev.pr_number is None:
+        return True
+    project = db.get_one(DevProjectRow, task.project_id)
+    try:
+        manager.services.github.pr_set_base(
+            project.repo, dev.pr_number, project.base_branch
+        )
+    except GitHubError as error:
+        _failed(manager, db, task, str(error), "retarget")
+        return False
+    return True
+
+
+def _after_clean(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Ask for the merge a Task was waiting for its base to allow, or unblock it."""
+    if task.state != "blocked":
+        return
+    if task.blocked_reason == github.AWAITING_BASE_MERGE:
+        github.request_merge(
+            manager, db, task, github.latest_step(db, task, "validate")
+        )
+    else:
+        _release(manager, db, task)
+
+
+def restack_above(manager: Manager, db: Session, beneath: TaskRow) -> Restacked | None:
+    """Restack each open Task built on `beneath`; return the last result, if any.
+
+    Called when `beneath` merged, or pushed new commits. Depth two means one Task
+    above, so the result is that Task's.
+    """
+    result: Restacked | None = None
+    for above in _above(db, beneath):
+        result = restack(manager, db, above)
+    return result
+
+
+def _above(db: Session, beneath: TaskRow) -> list[TaskRow]:
+    """Return the open Tasks built on `beneath`."""
+    return list(
+        db.scalars(
+            select(TaskRow)
+            .join(DevTaskRow, DevTaskRow.task_id == TaskRow.id)
+            .where(
+                DevTaskRow.base_task_id == beneath.id,
+                TaskRow.state.not_in(schedule.CLOSED_TASK_STATES),
+            )
+            .order_by(TaskRow.id)
+        )
+    )
+
+
+def beneath_closed(db: Session, task: TaskRow) -> bool:
+    """Whether the Task is stacked on a Task that merged or closed meanwhile."""
+    dev = db.get_one(DevTaskRow, task.id)
+    if dev.base_task_id is None:
+        return False
+    return _gone(db, db.get_one(TaskRow, dev.base_task_id))
+
+
+def beneath_abandoned(manager: Manager, db: Session, beneath: TaskRow) -> None:
+    """Ask the owner what to do with each Task built on the abandoned `beneath`.
+
+    The Manager has nothing to judge how much the Task above leaned on the
+    abandoned work, so the owner decides: rebase, re-plan or abandon. The Task
+    above is blocked until it answers. This is the seam the Agent Manager takes over.
+    """
+    for above in _above(db, beneath):
+        if above.state == "active":
+            manager.block(db, above, BENEATH_ABANDONED)
+        manager.note(db, beneath_abandoned_note(above, beneath))
+
+
+def answered(
+    manager: Manager, db: Session, note: NoteRow, answer: NoteAnswered
+) -> bool:
+    """Act on the owner's answer to a stacking Note; return whether it was one.
+
+    Retry redoes what failed. Rebase restacks onto the base branch, which drops
+    the abandoned Task's commits. Re-plan does that, then plans the Task again with
+    guidance naming the abandoned Task. Abandon is left to the caller.
+    """
+    if note.provenance.get("stack") is None or note.task_id is None:
+        return False
+    task = db.get_one(TaskRow, note.task_id)
+    if task.state in schedule.CLOSED_TASK_STATES:
+        return True
+    match answer.response:
+        case "retry":
+            if note.provenance["stack"] == "retarget":
+                if _retarget(manager, db, task):
+                    _after_clean(manager, db, task)
+            else:
+                restack(manager, db, task)
+        case "rebase":
+            restack(manager, db, task)
+        case "re_plan":
+            _replan(manager, db, task, note)
+        case _:
+            return False
+    return True
+
+
+def _replan(manager: Manager, db: Session, task: TaskRow, note: NoteRow) -> None:
+    """Restack the Task onto the base branch, then plan it again.
+
+    A conflict or failure is handled first and the plan is not asked for.
+    """
+    if task.state == "blocked" and task.blocked_reason == github.AWAITING_BASE_MERGE:
+        manager.unblock_if_blocked(db, task.id)
+    if restack(manager, db, task) in {"conflict", "failed"}:
+        return
+    beneath = db.get_one(TaskRow, int(note.provenance["beneath_id"]))
+    _release(manager, db, task)
+    manager.start_step(
+        db,
+        "plan",
+        project_id_of(task),
+        task.id,
+        StepInput(
+            guidance=(
+                f"Task {beneath.position}, {beneath.title!r}, was abandoned. This "
+                "Task was built on its branch and is now rebased onto the base "
+                "branch without that work; plan it again without relying on it."
+            )
+        ),
+    )

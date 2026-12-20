@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type DocumentOut, type Repository, getText, useLiveQuery, useRepository } from "../client";
+import { outlineOf } from "../lib/outline";
 import { Markdown } from "./Markdown";
+import { Outline } from "./Outline";
 import { Pill } from "./Pill";
 
 /** The versions of a Project's documents, each a row; the selected one is highlighted. */
@@ -45,11 +47,18 @@ export function DocumentsView({
   repository?: Repository;
   onSelect: (id: number) => void;
 }) {
+  const entries = useMemo(() => outlineOf(text ?? ""), [text]);
+  const prose = useRef<HTMLDivElement>(null);
   return (
     <>
       <DocumentList documents={documents} selected={selected} onSelect={onSelect} />
       {selected !== null && (
-        <div className="prose">{text === undefined ? "Loading…" : <Markdown repository={repository}>{text}</Markdown>}</div>
+        <div className="reader">
+          <Outline entries={entries} container={prose} />
+          <div className="prose" ref={prose}>
+            {text === undefined ? "Loading…" : <Markdown repository={repository}>{text}</Markdown>}
+          </div>
+        </div>
       )}
     </>
   );

@@ -67,14 +67,40 @@ test("projects", async ({ page }) => {
 });
 
 test("documents", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto("/#/projects/1");
   await page.getByText("project_design").click();
-  await expect(page.getByText("Options")).toBeVisible();
-  await page.getByText("Options").scrollIntoViewIfNeeded();
+  const options = page.locator(".prose").getByText("Options");
+  await expect(options).toBeVisible();
+  await options.scrollIntoViewIfNeeded();
   await expectDiagrams(page);
   await expect(page.locator("body > [id^=d]")).toHaveCount(0);
   await expect(page.locator(".prose table")).toBeVisible();
   await page.screenshot({ path: `visual-record/${label()}/documents.png`, fullPage: true });
+  if (label() === "before") {
+    return;
+  }
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.screenshot({ path: `visual-record/${label()}/documents-narrow.png` });
+  await page.getByText("Outline", { exact: true }).click();
+  await page.screenshot({ path: `visual-record/${label()}/documents-narrow-open.png` });
+});
+
+test("outline navigation", async ({ page }) => {
+  test.skip(label() === "before", "The base has no outline.");
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto("/#/projects/1");
+  await page.getByText("project_design").click();
+  const outline = page.locator(".outline");
+  await expect(outline).toBeVisible();
+  await page.locator(".det").evaluate((el) => el.scrollTo(0, 700));
+  await expect(outline).toBeInViewport();
+  await page.screenshot({ path: `visual-record/${label()}/documents-outline.png` });
+  await outline.getByRole("button", { name: "Overview" }).nth(1).click();
+  const heading = page.locator("h2#overview-1");
+  await expect(heading).toBeInViewport();
+  await expect(heading).toBeFocused();
+  expect(page.url()).toMatch(/#\/projects\/1$/);
 });
 
 test("note body", async ({ page }) => {

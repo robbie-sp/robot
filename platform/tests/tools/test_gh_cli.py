@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 
 import pytest
@@ -542,3 +543,43 @@ def test_rebase_branch_refuses_a_base_not_in_its_history(tmp_path, tool):
     _stack(tmp_path, tool)
     with pytest.raises(GitHubError, match="not in the history"):
         tool.rebase_branch(REPO, "dev/p/2-b", "main", "0" * 40)
+
+
+def test_fetch_makes_remote_tracking_refs_match_the_remote(tmp_path, tool):
+    wt = tmp_path / "wt"
+    tip = _commit_on(tool, wt, "dev/p/1-a", "main", {"a.txt": "a\n"})
+    clone = tool.ensure_clone(REPO)
+    git(clone, "update-ref", "-d", "refs/remotes/origin/dev/p/1-a")
+    git(clone, "update-ref", "refs/remotes/origin/main", tip)
+    git(clone, "update-ref", "refs/remotes/origin/gone", tip)
+
+    tool.fetch(REPO)
+
+    main = git(clone, "ls-remote", "origin", "refs/heads/main").split()[0]
+    assert git(clone, "rev-parse", "origin/dev/p/1-a") == tip
+    assert git(clone, "rev-parse", "origin/main") == main
+    assert git(clone, "branch", "-r", "--list", "origin/gone") == ""
+
+
+def test_concurrent_fetches_of_a_moving_remote_all_succeed(tmp_path, tool):
+    tool.ensure_clone(REPO)
+    wt = tmp_path / "wt"
+    errors = []
+
+    def fetch_repeatedly():
+        for _ in range(5):
+            try:
+                tool.fetch(REPO)
+            except GitHubError as error:
+                errors.append(error)
+
+    fetchers = [threading.Thread(target=fetch_repeatedly) for _ in range(8)]
+    for fetcher in fetchers:
+        fetcher.start()
+    for number in range(5):
+        files = {"m.txt": f"{number}\n"}
+        _commit_on(tool, wt, "scratch", "main", files, push_to="main")
+    for fetcher in fetchers:
+        fetcher.join()
+
+    assert errors == []

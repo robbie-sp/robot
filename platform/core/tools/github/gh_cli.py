@@ -19,6 +19,7 @@ from core.tools.github.tool import (
 
 NO_PROMPTS_ENV = {"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
 TERMINATE_GRACE_S = 5
+TRACKING = "refs/remotes/origin/"
 
 
 def _completed(command: list[str], timeout_s: int) -> subprocess.CompletedProcess[str]:
@@ -158,8 +159,57 @@ class GhCli:
         return clone
 
     def fetch(self, repo: str) -> None:
-        """Fetch `repo`'s clone from origin, pruning deleted branches."""
-        self._git(self.ensure_clone(repo), "fetch", "--prune", "origin")
+        """Bring `repo`'s clone level with origin's branches, pruning deleted ones.
+
+        `git fetch` rewrites each remote-tracking ref only if it still holds the
+        value it read, so two fetches of one clone at once fail with "incorrect
+        old value provided". Instead the objects are fetched by commit id, which
+        writes no ref, and each ref that differs is then set outright: whoever
+        writes last wins, and both write what origin said.
+        """
+        clone = self.ensure_clone(repo)
+        remote = self._remote_branches(clone)
+        missing = sorted(
+            sha for sha in set(remote.values()) if not self._has_commit(clone, sha)
+        )
+        if missing:
+            self._git(clone, "fetch", "--no-write-fetch-head", "origin", *missing)
+        local = self._tracking_refs(clone)
+        for branch, sha in remote.items():
+            if local.get(branch) != sha:
+                self._git(clone, "update-ref", f"{TRACKING}{branch}", sha)
+        for branch in local.keys() - remote.keys():
+            self._git(clone, "update-ref", "-d", f"{TRACKING}{branch}")
+
+    def _remote_branches(self, clone: Path) -> dict[str, str]:
+        """Return origin's branches, by name, with their tip commit ids."""
+        lines = self._git(clone, "ls-remote", "--heads", "origin").splitlines()
+        return {
+            ref.removeprefix("refs/heads/"): sha
+            for sha, ref in (line.split("\t") for line in lines)
+        }
+
+    def _tracking_refs(self, clone: Path) -> dict[str, str]:
+        """Return the clone's remote-tracking branches, by name, with their ids."""
+        lines = self._git(
+            clone,
+            "for-each-ref",
+            "--format=%(objectname) %(refname)",
+            "refs/remotes/origin",
+        ).splitlines()
+        refs = (line.split(" ", 1) for line in lines)
+        return {
+            ref.removeprefix(TRACKING): sha
+            for sha, ref in refs
+            if ref != f"{TRACKING}HEAD"
+        }
+
+    def _has_commit(self, clone: Path, sha: str) -> bool:
+        result = _completed(
+            ["git", "-C", str(clone), "cat-file", "-e", f"{sha}^{{commit}}"],
+            self._git_timeout_s,
+        )
+        return result.returncode == 0
 
     def ensure_worktree(
         self, repo: str, path: Path, branch: str | None, base: str

@@ -4,18 +4,18 @@ import os
 import shutil
 import signal
 import subprocess
-from typing import TYPE_CHECKING, Any, Literal, cast
+import tempfile
+from pathlib import Path
+from typing import Any, Literal, cast
 
 from core.tools.github.tool import (
     CHECK_OUTPUT_LIMIT,
     GitHubError,
     PrState,
+    RebaseResult,
     RemoteCheck,
     RemoteComment,
 )
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 NO_PROMPTS_ENV = {"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
@@ -235,6 +235,56 @@ class GhCli:
     def pr_ready(self, repo: str, number: int) -> None:
         """Mark draft pull request `number` of `repo` ready for review."""
         self._gh("pr", "ready", str(number), "-R", repo)
+
+    def pr_set_base(self, repo: str, number: int, base: str) -> None:
+        """Retarget pull request `number` of `repo` onto branch `base`."""
+        self._gh("pr", "edit", str(number), "-R", repo, "--base", base)
+
+    def rebase_branch(
+        self, repo: str, branch: str, onto: str, old_base_sha: str
+    ) -> RebaseResult:
+        """Rebase `branch` from `old_base_sha` onto `origin/<onto>` and push it."""
+        clone = self.ensure_clone(repo)
+        self.fetch(repo)
+        new_base = self._git(clone, "rev-parse", f"origin/{onto}").strip()
+        with tempfile.TemporaryDirectory(prefix="rebase-") as tmp:
+            path = Path(tmp) / "wt"
+            self._git(
+                clone, "worktree", "add", "--detach", str(path), f"origin/{branch}"
+            )
+            try:
+                tip = self._git(path, "rev-parse", "HEAD").strip()
+                rebase = _completed(
+                    [
+                        "git",
+                        "-C",
+                        str(path),
+                        "rebase",
+                        "--onto",
+                        f"origin/{onto}",
+                        old_base_sha,
+                    ],
+                    self._git_timeout_s,
+                )
+                if rebase.returncode != 0:
+                    conflicts = self._git(
+                        path, "diff", "--name-only", "--diff-filter=U"
+                    ).split()
+                    self._git(path, "rebase", "--abort")
+                    if not conflicts:
+                        msg = f"git rebase {branch} failed: {rebase.stderr}"
+                        raise GitHubError(msg)
+                    return RebaseResult(conflicts=conflicts, base_sha=new_base)
+                self._git(
+                    path,
+                    "push",
+                    f"--force-with-lease={branch}:{tip}",
+                    "origin",
+                    f"HEAD:refs/heads/{branch}",
+                )
+            finally:
+                self._git(clone, "worktree", "remove", "--force", str(path))
+        return RebaseResult(conflicts=[], base_sha=new_base)
 
     def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
         """Return the comments, review comments and reviews of a pull request."""

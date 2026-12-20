@@ -50,6 +50,13 @@ class RemoteComment(BaseModel):
     line: int | None
 
 
+class RebaseResult(BaseModel):
+    """What `rebase_branch` did: the conflicting files, or the new base."""
+
+    conflicts: list[str]
+    base_sha: str
+
+
 class GitHubTool(Protocol):
     """The Tool over GitHub: local clones and worktrees, and pull requests."""
 
@@ -101,5 +108,22 @@ class GitHubTool(Protocol):
 
         A run not yet completed is `pending`; the output is cut at
         `CHECK_OUTPUT_LIMIT` characters.
+        """
+        ...
+
+    def pr_set_base(self, repo: str, number: int, base: str) -> None:
+        """Retarget pull request `number` of `repo` onto branch `base`."""
+        ...
+
+    def rebase_branch(
+        self, repo: str, branch: str, onto: str, old_base_sha: str
+    ) -> RebaseResult:
+        """Rebase `branch` from `old_base_sha` onto `origin/<onto>` and push it.
+
+        Runs in a temporary worktree and pushes with `--force-with-lease`, only
+        `branch`. A conflict aborts the rebase and pushes nothing: `conflicts`
+        names the files and `base_sha` is the tip of `onto` tried. A clean
+        rebase has no `conflicts` and `base_sha` is the tip of `onto` now
+        under the branch.
         """
         ...

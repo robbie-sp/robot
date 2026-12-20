@@ -133,6 +133,13 @@ def cmd_pr_ready(args):
         pr["draft"] = False
 
 
+def cmd_pr_edit(args):
+    repo = option(args, "-R") or repo_from_origin()
+    with locked_state() as state:
+        pr = get_pr(state, repo, int(args[0]))
+        pr["base"] = option(args, "--base", pr["base"])
+
+
 def head_sha(repo, pr):
     """The commit the PR's head branch points at; its name once the branch is gone."""
     try:
@@ -292,6 +299,7 @@ def main(argv):
         ("pr", "merge"): cmd_pr_merge,
         ("pr", "close"): cmd_pr_close,
         ("pr", "ready"): cmd_pr_ready,
+        ("pr", "edit"): cmd_pr_edit,
         ("pr", "comment"): cmd_pr_comment,
     }
     if argv[0] == "api":

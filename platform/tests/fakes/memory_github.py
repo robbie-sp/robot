@@ -14,6 +14,7 @@ from core.tools.github import (
     CHECK_OUTPUT_LIMIT,
     GitHubError,
     PrState,
+    RebaseResult,
     RemoteCheck,
     RemoteComment,
 )
@@ -59,6 +60,10 @@ class MemoryGitHub:
         self._next_comment_id = 1
         self._next_check_id = 1
         self._refuse_next_merge: str | None = None
+        self._tips: dict[str, str] = {}
+        self._conflicts: dict[str, list[str]] = {}
+        self._rebase_error: str | None = None
+        self.rebases: list[tuple[str, str, str, str]] = []
 
     # The test's side
 
@@ -180,6 +185,17 @@ class MemoryGitHub:
     def refuse_next_merge(self, error: str) -> None:
         self._refuse_next_merge = error
 
+    def set_branch_tip(self, branch: str, sha: str) -> None:
+        """Set the tip of `branch` as a rebase onto it reports (default `tip-<branch>`)."""
+        self._tips[branch] = sha
+
+    def set_rebase_conflicts(self, branch: str, files: list[str]) -> None:
+        """Make rebases of `branch` conflict in `files` until set to `[]`."""
+        self._conflicts[branch] = files
+
+    def refuse_next_rebase(self, error: str) -> None:
+        self._rebase_error = error
+
     def pr(self, repo: str, number: int) -> dict[str, Any]:
         return self._repos[repo]["prs"][number]
 
@@ -255,6 +271,29 @@ class MemoryGitHub:
             msg = f"Pull request #{number} is {pr['state']}"
             raise GitHubError(msg)
         pr["draft"] = False
+
+    def pr_set_base(self, repo: str, number: int, base: str) -> None:
+        pr = self._get(repo, number)
+        if pr["state"] != "open":
+            msg = f"Pull request #{number} is {pr['state']}"
+            raise GitHubError(msg)
+        pr["base"] = base
+
+    def rebase_branch(
+        self, repo: str, branch: str, onto: str, old_base_sha: str
+    ) -> RebaseResult:
+        refusal, self._rebase_error = self._rebase_error, None
+        if refusal is not None:
+            raise GitHubError(refusal)
+        self.rebases.append((repo, branch, onto, old_base_sha))
+        new_base = self._tips.get(onto, f"tip-{onto}")
+        conflicts = self._conflicts.get(branch, [])
+        if conflicts:
+            return RebaseResult(conflicts=list(conflicts), base_sha=new_base)
+        for pr in self._repos[repo]["prs"].values():
+            if pr["head"] == branch and pr["state"] == "open":
+                pr["head_sha"] = f"{pr['head_sha']}+{len(self.rebases)}"
+        return RebaseResult(conflicts=[], base_sha=new_base)
 
     def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
         return [

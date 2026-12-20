@@ -10,7 +10,13 @@ if TYPE_CHECKING:
 
     from fakes.github_state import FakeGitHub
 
-    from core.tools.github import GitHubTool, PrState, RemoteCheck, RemoteComment
+    from core.tools.github import (
+        GitHubTool,
+        PrState,
+        RebaseResult,
+        RemoteCheck,
+        RemoteComment,
+    )
 
 GIT_IDENTITY = ["-c", "user.name=test", "-c", "user.email=test@localhost"]
 
@@ -110,3 +116,11 @@ class FailingPrTool:
             msg = f"gh api repos/{repo}/commits/HEAD/check-runs: HTTP 502"
             raise GitHubError(msg)
         return self._tool.pr_checks(repo, number)
+
+    def pr_set_base(self, repo: str, number: int, base: str) -> None:
+        self._tool.pr_set_base(repo, number, base)
+
+    def rebase_branch(
+        self, repo: str, branch: str, onto: str, old_base_sha: str
+    ) -> RebaseResult:
+        return self._tool.rebase_branch(repo, branch, onto, old_base_sha)

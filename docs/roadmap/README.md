@@ -24,7 +24,7 @@ This folder is a **proposal**. It holds one brief per project, and this overview
 | 9 | [Migrating existing robot domains](migrating-existing-domains.md) | Scheduler, kid-admin and fitness run as apps; Routines, orchestrator, messenger and Drive state are gone. | 2, 3 (Task 14), 4, 5 (Task 6), 6, 7 | 4, Migration |
 | 10 | [Session isolation: containers and model gateway](session-isolation.md) | Gates bind agents: each Session is isolated with network only to the broker and the gateway, and the shell holds no credentials. | 2 (Tasks 1–3), 3, 4 (Task 12) | 5, Core |
 
-[Agentic review](../projects/agentic-review/design.md) runs before project 3. It changes how Development reviews its work: lens subagents with refutation, a review ledger, Steer Notes, a review in the merge Note, and a deep review and refactor closing each Project. It is built outside Development as a stack of pull requests ([plan](../projects/agentic-review/plan.md)), and parts of project 3's Tasks 1, 3, 8 and 11 come from it.
+[Agentic review](../../context/development/architecture.md#4-sessions-and-skills) runs before project 3. It changes how Development reviews its work: lens subagents with refutation, a review ledger, Steer Notes, a review in the merge Note, and a deep review and refactor closing each Project. Parts of project 3's Tasks 1, 3, 8 and 11 come from it.
 
 The order follows the goal. Session isolation is last: until it lands, Sessions run on the host and the owner accepts that an agent's shell is not confined, and every earlier project holds the rules in [its brief's](session-isolation.md) first risk that keep the later move cheap. Operations sits in phase 1 and not later because backup and the deploy gate guard every project after it, and because migration cannot go live without them.
 
@@ -148,7 +148,7 @@ Each project's **last Task updates its rows**, so the context update is part of 
 |---|---|
 | 1 Standards | `AGENTS.md` and the root `README.md` (check and layout); §13's link to `design/desktop-ui.md`; Development [implementation-decisions](../../context/development/implementation-decisions.md) §1–5 (record what was built). |
 | 2 Core | §24: delete the broker, Sources, trust, table-ownership, manifest-Step, Trigger, standalone-Task and concurrency items. §23: concurrency answered. §8, §9, §14, §20 (what is no longer deferred). |
-| 3 Development | Development [architecture](../../context/development/architecture.md) §2, §3, §6, §7, §10 (the branch-per-Project question answered); §24 "Development short of its architecture", manifest-Step and `apps/` merge items; the specification's wording on Tasks without Projects and standalone Tasks. |
+| 3 Development | Development [architecture](../../context/development/architecture.md#4-sessions-and-skills) §2, §3, §6, §7, §10 (the branch-per-Project question answered); §24 "Development short of its architecture", manifest-Step and `apps/` merge items; the specification's wording on Tasks without Projects and standalone Tasks. |
 | 4 Operations | §14, §15, §17, §18; §24 banner, deploy, backups and "not yet built" Monitoring items; the specification's open questions on cost. |
 | 5 PWA | §13 and the gaps against `design/desktop-ui.html`; §24 "A localhost client" and the client items; §12 (Notes, Views); `design/desktop-ui.md`. |
 | 6 Knowledge | The specification's Knowledge, Evals and Ratchet sections; §16, §20, §21 (fixture format), §24 (`has_verification_set`, Ratchet, Knowledge); Development decisions on evals. |
@@ -156,8 +156,8 @@ Each project's **last Task updates its rows**, so the context update is part of 
 | 8 Android | §13 and §23 (PWA limits); the native-shell decision record; `design/desktop-ui.md` phone section. |
 | 9 Migration | `robot/ARCHITECTURE.md` (replaced by a pointer); `AGENTS.md` layout and README; every mention of the orchestrator, `r-messenger`, Routines and Drive state; the specification if the domain-request vocabulary needs wording. |
 | 10 Session isolation | §10 (what Task 1 decides); §24 "Sessions on the host" and gateway items; §20 seams that name the container. |
-| Skill improvements | Development [specification](../../context/development/specification.md) §8 and [architecture](../../context/development/architecture.md) §4 (`ui-verification`). |
-| Spike | Development [specification](../../context/development/specification.md) §3 and [architecture](../../context/development/architecture.md) §2 and §4 (the spike Step and its Skill). |
+| Skill improvements | Development [specification](../../context/development/specification.md) §8 and [architecture](../../context/development/architecture.md#4-sessions-and-skills) §4 (`ui-verification`). |
+| Spike | Development [specification](../../context/development/specification.md) §3 and [architecture](../../context/development/architecture.md#4-sessions-and-skills) §2 and §4 (the spike Step and its Skill). |
 | Skill testing | Development [implementation decisions](../../context/development/implementation-decisions.md) §2 (the `writing-skills` row). |
 
 ## Reconciliations made in the briefs

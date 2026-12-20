@@ -129,11 +129,23 @@ def _clear_note(
 def project_note(
     manager: Manager, db: Session, fact: FactRow, raised: NoteRaised
 ) -> None:
-    """Ask the Manager what the owner's Note about a Project wants done."""
+    """Ask the Manager what the owner's Note about a Project wants done.
+
+    A done Project has no Manager to ask: its Note starts a plan Step.
+    """
     if raised.target_project_id is None:
         msg = f"Note {raised.note_id} is about no Project"
         raise ValueError(msg)
     project_id = raised.target_project_id
+    if db.get_one(ProjectRow, project_id).state == "done":
+        # The Manager judges only an active Project, so a done one goes straight
+        # to the plan Step, the one Step it takes.
+        inp = StepInput(owner_text=raised.body_md, owner_asked=True)
+        manager.start_step(db, "plan", project_id, None, inp)
+        _clear_note(
+            manager, db, raised.note_id, project_id, "Project plan Step started"
+        )
+        return
     manager.ask(db, project_id, None, "owner_note", fact.id)
     _clear_note(manager, db, raised.note_id, project_id, "The Manager is judging it")
 

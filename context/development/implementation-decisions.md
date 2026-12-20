@@ -38,7 +38,7 @@ Not used:
 |---|---|
 | using-superpowers | Its rule of asking a person before anything conflicts with Sessions where nobody is present |
 | using-git-worktrees, finishing-a-development-branch | Core and Development own workspaces, pull requests and merges |
-| executing-plans, subagent-driven-development, dispatching-parallel-agents | They run a whole plan inside one Session with their own review loops, invisible to Core: no Facts, no gates, no Policy, no per-Step cost. Core runs the Steps (platform architecture §10). Subagents within one Step are a different case and are allowed: a review Step's lens subagents cross no Step or gate, its outcome is still one Fact, and their cost is the Session's ([Agentic review design §6](../../docs/projects/agentic-review/design.md)) |
+| executing-plans, subagent-driven-development, dispatching-parallel-agents | They run a whole plan inside one Session with their own review loops, invisible to Core: no Facts, no gates, no Policy, no per-Step cost. Core runs the Steps (platform architecture §10). Subagents within one Step are a different case and are allowed: a review Step's lens subagents cross no Step or gate, its outcome is still one Fact, and their cost is the Session's (§8) |
 | diagnosing-superpowers | Only about superpowers itself |
 
 The yolo project's git skills (`git-create-pr`, `git-address-pr-issues`, `git-monitor-pr`, `git-babysit`, `git-commit`, `git-push`, `git-ship`) are starting points for pull-request management in the same way.
@@ -75,3 +75,23 @@ A change to a user interface is covered by end-to-end tests whose recorded steps
 - **No fixed-code fallback, no hold.** A failed Manager raises one Note; "run it again" starts a Step that reads the situation then.
 - **The idle ask is bounded by the owner.** The pump runs after every Fact, the Manager's own included, so a Project is asked about when no `manage` Step of it has started since the owner's last act and no Decide Note of the Manager awaits an answer.
 - **A Note raised before the change still works.** Flag, Steer and beneath-abandoned answers keep their branches.
+
+## 8. The review model
+
+How a review runs is in architecture §4. The choices behind it:
+
+| Choice | Chosen | Rejected, and why |
+|---|---|---|
+| How lenses run | Subagents inside the review Session, in parallel | Sequential passes in one context: each pass sees the others' reasoning, which costs focus. Parallel lens Steps: Core work for the same result. |
+| Who refutes | The coordinator before reporting, `execute` again before acting | A refuter subagent per candidate: doubles calls. `execute` only: noise costs a round and reaches the Note. |
+| Depth | Light per Task, deep once per Project | Deep per Task: several times the cost, and still blind across Tasks. Light only: slop and drift build up unseen. |
+| Where the deep review sits | A `project_review` Step in the closing Task | Inside Project validate: it has no `execute` after it to refactor. A Task added by hand: forgotten. |
+| Repeat findings | A per-Task ledger built from Step results | A new table: it duplicates what the Step results hold. |
+| Diff facts (deleted tests, new skips, new dependencies) | Not computed: the reviewer reads the diff, and a tool-catchable pitfall becomes a check rule | A diff-facts component: more code for what a focused lens sees anyway. |
+| Models | Configurable per Step kind and per lens | One model for all: removes the hedge against author and reviewer sharing blind spots. |
+| Dead code and duplication | In the deep check only, until vulture's whitelist keeps it quiet | In every Task's check: its false positives would fail Tasks for nothing. |
+| Severity | Finding, deferred, flag, dropped | A nit tier: nits are noise; style is the linter's. |
+| Extensions in Sessions | Named per Step kind, discovery off | `--no-extensions`: blocks subagents. Discovery on: Sessions would vary with the machine. |
+| Asking the owner mid-Task | Steer Notes that do not block; a blocking question only when the verdict depends on it | Merge Note only: too late to steer. Always block: stops work for a doubt. |
+
+**Mutation testing is removed.** mutmut cannot run here: it names each mutant by its file's path from the repository root (`apps.development.development.slug`) and matches that against the module path the tests import (`development.slug`), which is shorter in every package. The deep check no longer calls it. A return needs packages at a source root matching their module path, or another tool probed against this layout first. `git revert` of the removal restores the stage.

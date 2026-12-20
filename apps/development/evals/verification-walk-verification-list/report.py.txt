@@ -1,0 +1,20 @@
+import csv
+import sys
+
+
+def total(path, column):
+    with open(path) as f:
+        return sum(float(r[column]) for r in csv.DictReader(f))
+
+
+def main(argv):
+    try:
+        print(total(argv[0], "amount"))
+    except FileNotFoundError:
+        print(f"no such file: {argv[0]}")
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

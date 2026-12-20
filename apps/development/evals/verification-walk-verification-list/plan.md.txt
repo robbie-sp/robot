@@ -1,0 +1,9 @@
+## Task: report tool
+
+#### Verification
+
+| Outcome | How it is shown |
+|---|---|
+| `report.py` prints the total of a CSV column | `test_report.py::test_total` |
+| A missing file exits with code 2 and a message | `test_report.py::test_missing_file` |
+| `--json` prints the total as a JSON object | run `python report.py data.csv --json` and read the output |

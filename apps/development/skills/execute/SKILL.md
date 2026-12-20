@@ -11,7 +11,7 @@ This is a Step Skill: it gives the order of work for one kind of Step and is loa
 2. **Collect every item** of input: the owner's `feedback`, the pull request `comments`, validation `findings`, a merge error, `rebase_conflict` (a stacked branch's rebase that conflicted: follow the `pull-request` Skill's rebase step with the `onto` and `old_base_sha` it gives, resolve the named files, push, and retarget the pull request), `guidance`, `qa` answers. Load `receiving-review` and handle them as it says, including that the owner beats findings. Skip none.
 3. **Build** with `test-first`; when anything fails, load `debugging`. Apply `code-standards`.
 4. **Record departures** from the plan, only where the build departs from it (a build that follows it writes none), and changes the owner asked for outside it, with their reason, as `judgement` says, under a "Departures from the design" heading in the pull request description. Apply `document-standards`.
-5. **Run the check** and read the result, as `verification` says, before any push or report.
+5. **Run the check** and read the result, as `verification` says, before any push or report; then walk the plan's Verification list as it says.
 6. **Deliver.** Load `pull-request`: commit, push, open the pull request or update it, and answer feedback there.
 7. **Report** as the outcome contract in your context says: the pull request number.
 

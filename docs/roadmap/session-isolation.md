@@ -40,6 +40,13 @@ This closes the §24 shortcut "Sessions on the host" and the gateway item of [pl
 3. **Isolated Session.** Sessions run isolated as Task 1 decided, with network only to the broker and gateway. The runner drives pi over stdio across the boundary, and the broker's per-Session socket is mounted in. It sits behind a per-task-type setting, so the host path still works. `doctor` and Monitoring report the isolation's status.
 4. **Cut over and remove the host path.** The git and GitHub operations an execute Step needs (push the branch, open or update the pull request) move behind broker Tools, so the agent shell holds no credentials. Development's task types switch to isolated Sessions. The host path and the "gates bind the Manager but not an agent's shell" caveat are removed. It is last because it changes how every Step runs and needs a real Development Project as the trial.
 
+## Later work
+
+- **Outcome:** a Step fetches what it needs when it needs it. A broker read Tool for a Project's Tasks (for example `read_tasks(project_id)`, giving id, position, state, title and description) replaces the Task descriptions that a Project plan Step's context carries today, so Step contexts hold only what a Step cannot fetch itself.
+- **Depends on:** the broker turned on for Development Steps (the runner only sets `ROBOT_BROKER_SOCKET` today), and broker Tools exposed to pi as tools. Both fall within Tasks 3 and 4 above or the Core completion work.
+- **Once it lands:** trim Step contexts to match, drop the descriptions from the Project plan Step's context, and update the context line in `context/development/architecture.md` (§ "A Session's context").
+- **Out of scope:** choosing which other fields move to pull.
+
 ## Done when
 
 - A Development Step runs isolated. Its shell can reach only the workspace, the broker and the gateway, and a test Session cannot change the world except through a staged Deliverable at its gate.

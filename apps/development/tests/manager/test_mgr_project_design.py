@@ -151,6 +151,7 @@ def test_a_design_step_that_needs_input_asks_the_owner(dev):
     project_id = dev.project_designing()
     dev.finish_step(dev.latest_project_step(project_id).id, needs_input("Which repo?"))
     dev.drive()
+    dev.manage(project_id, "none", "Only the owner knows.")
     note = dev.open_note(kind="steer", project_id=project_id)
     assert "Which repo?" in note.body_md
     assert dev.payloads("StepAcceptRequested") == []

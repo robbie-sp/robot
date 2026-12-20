@@ -43,9 +43,11 @@ from core.work import (
 )
 from core.work.sessions.app import BaseOutcome
 from development.manager import (
+    ask,
     failures,
     gates,
     github,
+    moves,
     projects,
     schedule,
     stack,
@@ -64,6 +66,7 @@ if TYPE_CHECKING:
     from core.services import Services
     from core.work import Judgement
     from development.config import DevelopmentConfig
+    from development.forks import Fork
 
 logger = logging.getLogger(__name__)
 
@@ -185,6 +188,18 @@ class Manager:
     ) -> Judgement:
         """Say what a done Task Step's outcome leads to (Core runs the Steps)."""
         return tasks.judge(self, db, step, result)
+
+    def ask(  # noqa: PLR0913, PLR0917
+        self,
+        db: Session,
+        project_id: int,
+        scope_task_id: int | None,
+        fork: Fork,
+        trigger_fact_id: int,
+        owner_text: str | None = None,
+    ) -> None:
+        """Ask a Manager Step to judge a fork, once per scope and Fact."""
+        ask.ask(self, db, project_id, scope_task_id, fork, trigger_fact_id, owner_text)
 
     def input_for(
         self,
@@ -339,7 +354,8 @@ class Manager:
     def pump(self, db: Session, project_id: int) -> None:
         """Start the Project's next Task if the Project is active and not busy.
 
-        With no Task left to start, validate the Project if it is ready.
+        With no Task left to start, validate the Project if it is ready; a
+        Project left with nothing to do is asked about once per owner act.
         """
         if db.get_one(ProjectRow, project_id).state != "active":
             return
@@ -353,8 +369,8 @@ class Manager:
             return
         task = schedule.next_task(db, project_id)
         if task is None:
-            if not busy:
-                projects.validate_if_ready(self, db, project_id)
+            if not busy and projects.validate_if_ready(self, db, project_id):
+                ask.ask_if_idle(self, db, project_id)
             return
         # The closing Task reviews what merged, so it never stacks.
         if beneath is not None and (
@@ -381,7 +397,9 @@ def _step_done(manager: Manager, db: Session, _fact: FactRow, done: StepDone) ->
         return
     outcome = BaseOutcome.model_validate(done.result)
     failures.raise_flags(manager, db, step, done.result)
-    if outcome.status == "needs_input":
+    if step.task_id is None and step.kind == ask.MANAGE:
+        _manage_done(manager, db, step, outcome)
+    elif outcome.status == "needs_input":
         failures.needs_input(manager, db, step, outcome)
     elif step.task_id is None and step.kind == "design":
         projects.project_design_done(manager, db, step, done.result)
@@ -390,6 +408,22 @@ def _step_done(manager: Manager, db: Session, _fact: FactRow, done: StepDone) ->
     elif step.task_id is None:
         projects.project_plan_done(manager, db, step, done.result)
     # A done Task Step is sequenced by Core, which calls `Manager.judge`.
+
+
+def _manage_done(
+    manager: Manager, db: Session, step: StepRow, outcome: BaseOutcome
+) -> None:
+    """Raise the Note a done Manager Step's move leads to; a stop cannot judge."""
+    if outcome.status == "done":
+        moves.raise_note(manager, db, step)
+        return
+    ask.cannot_judge(
+        manager,
+        db,
+        project_id_of(step),
+        StepInput.from_json(step.input),
+        f"The Manager Step stopped: {outcome.question or outcome.summary}",
+    )
 
 
 type Reaction = Callable[[Manager, Session, FactRow, Any], None]

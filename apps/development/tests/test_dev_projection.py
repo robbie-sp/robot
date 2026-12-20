@@ -106,6 +106,12 @@ def test_merge_request_resets_validate_failures(dev):
             dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
             dev.drive()
 
+    assert dev.payloads("PrMergeRequested") == []
+    project_id = dev.task(task_id).project_id
+    dev.manage(project_id, "none", "Minor.")
+    dev.answer(dev.open_note(kind="decide", task_id=task_id).id, "go_to_merge")
+    dev.drive()
+
     assert dev.payloads("PrMergeRequested")
     assert dev.get(DevTaskRow, task_id).validate_failures == 0
 

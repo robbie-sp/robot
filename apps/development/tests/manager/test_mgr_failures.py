@@ -1,5 +1,5 @@
 import pytest
-from manager_support import DEFAULT_TEXT, needs_input, plan_done, task_plan_done
+from manager_support import DEFAULT_TEXT, needs_input, task_plan_done
 
 from core.history import FactRow
 from core.inbox import NoteAnswered
@@ -18,7 +18,10 @@ def test_needs_input_steer_and_answer(dev):
 
     blocked = dev.task(task.id)
     assert (blocked.state, blocked.blocked_on) == ("blocked", "owner")
+    assert dev.notes(kind="steer", task_id=task.id) == []
+    dev.manage(project_id, "none", "Only the owner knows which module.")
     note = dev.open_note(kind="steer", task_id=task.id)
+    assert "Only the owner knows" in note.body_md
     assert note.provenance["step_id"] == str(step.id)
     assert "Which module?" in note.body_md
 
@@ -157,8 +160,7 @@ def test_note_answer_without_reaction_does_nothing_and_unknown_raises(dev):
     project_id = dev.project_with_tasks("One")
     dev.raise_note("Anything else?", project_id=project_id)
     dev.drive()
-    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
-    dev.drive()
+    dev.manage(project_id, "none", "Nothing is asked.")
     info = dev.open_note(kind="info", project_id=project_id)
 
     dev.answer(info.id, "acknowledge")

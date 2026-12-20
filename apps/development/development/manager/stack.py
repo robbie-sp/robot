@@ -3,8 +3,8 @@
 This is the one module that owns the stack. A Task starts stacked while the Task
 beneath waits at its merge (`schedule.stack_base`, `start_stacked`). When the
 Task beneath merges, or pushes new commits, the Task above is rebased
-(`restack`); when it is abandoned the owner decides (`beneath_abandoned`).
-`beneath_abandoned` is the seam the Agent Manager takes over.
+(`restack`); when it is abandoned the Manager is asked what follows
+(`beneath_abandoned`), and the owner approves its recommendation.
 """
 
 import logging
@@ -16,12 +16,8 @@ from core.history import FactContext, append
 from core.inbox import NoteAnswered, NoteRow
 from core.tools.github import GitHubError
 from core.work import StepRow, TaskRow
-from development.manager import github, schedule
-from development.manager.notes import (
-    beneath_abandoned_note,
-    info_note,
-    stack_failure_note,
-)
+from development.manager import ask, github, schedule
+from development.manager.notes import info_note, stack_failure_note
 from development.models import DevProjectRow, DevTaskRow, TaskStacked, project_id_of
 from development.steps import RebaseConflict, StepInput
 
@@ -94,7 +90,14 @@ def _running(db: Session, task: TaskRow) -> bool:
 
 
 def _awaiting_decision(db: Session, task: TaskRow) -> bool:
-    """Whether the owner has yet to say what to do about the Task's abandoned base."""
+    """Whether the Manager or the owner has yet to decide about the abandoned base.
+
+    That is a Manager Step about the Task that has not finished, or an open
+    Note of the fork: the Manager's, or the owner's own from before the Manager
+    judged it.
+    """
+    if ask.pending_for(db, project_id_of(task), task.id):
+        return True
     notes = db.scalars(
         select(NoteRow).where(
             NoteRow.task_id == task.id,
@@ -102,7 +105,11 @@ def _awaiting_decision(db: Session, task: TaskRow) -> bool:
             NoteRow.state == "open",
         )
     )
-    return any(n.provenance.get("stack") == "beneath_abandoned" for n in notes)
+    return any(
+        n.provenance.get("stack") == "beneath_abandoned"
+        or n.provenance.get("fork") == "beneath"
+        for n in notes
+    )
 
 
 def _release(manager: Manager, db: Session, task: TaskRow) -> None:
@@ -303,17 +310,18 @@ def beneath_closed(db: Session, task: TaskRow) -> bool:
     return _gone(db, db.get_one(TaskRow, dev.base_task_id))
 
 
-def beneath_abandoned(manager: Manager, db: Session, beneath: TaskRow) -> None:
-    """Ask the owner what to do with each Task built on the abandoned `beneath`.
+def beneath_abandoned(
+    manager: Manager, db: Session, beneath: TaskRow, fact_id: int
+) -> None:
+    """Ask the Manager what to do with each Task built on the abandoned `beneath`.
 
-    The Manager has nothing to judge how much the Task above leaned on the
-    abandoned work, so the owner decides: rebase, re-plan or abandon. The Task
-    above is blocked until it answers. This is the seam the Agent Manager takes over.
+    The Task above is blocked until its Note is answered. `fact_id` is the
+    abandonment: one question per Task above.
     """
     for above in _above(db, beneath):
         if above.state == "active":
             manager.block(db, above, BENEATH_ABANDONED)
-        manager.note(db, beneath_abandoned_note(above, beneath))
+        manager.ask(db, project_id_of(above), above.id, "beneath", fact_id)
 
 
 def answered(
@@ -321,8 +329,10 @@ def answered(
 ) -> bool:
     """Act on the owner's answer to a stacking Note; return whether it was one.
 
-    Retry redoes what failed. Rebase restacks onto the base branch, which drops
-    the abandoned Task's commits. Re-plan does that, then plans the Task again with
+    A "beneath Task abandoned" Note raised before the Manager judged the fork
+    is answered here as well. Retry redoes what failed. Rebase restacks onto
+    the base branch, which drops the abandoned Task's commits. Re-plan does
+    that, then plans the Task again with
     guidance naming the abandoned Task. Abandon is left to the caller.
     """
     if note.provenance.get("stack") is None or note.task_id is None:
@@ -340,13 +350,18 @@ def answered(
         case "rebase":
             restack(manager, db, task)
         case "re_plan":
-            _replan(manager, db, task, note)
+            replan(
+                manager,
+                db,
+                task,
+                db.get_one(TaskRow, int(note.provenance["beneath_id"])),
+            )
         case _:
             return False
     return True
 
 
-def _replan(manager: Manager, db: Session, task: TaskRow, note: NoteRow) -> None:
+def replan(manager: Manager, db: Session, task: TaskRow, beneath: TaskRow) -> None:
     """Restack the Task onto the base branch, then plan it again.
 
     A conflict or failure is handled first and the plan is not asked for.
@@ -355,7 +370,6 @@ def _replan(manager: Manager, db: Session, task: TaskRow, note: NoteRow) -> None
         manager.unblock_if_blocked(db, task.id)
     if restack(manager, db, task) in {"conflict", "failed"}:
         return
-    beneath = db.get_one(TaskRow, int(note.provenance["beneath_id"]))
     _release(manager, db, task)
     manager.start_step(
         db,

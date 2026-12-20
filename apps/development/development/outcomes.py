@@ -342,16 +342,68 @@ class ReviewOutcome(DevOutcome):
         return self
 
 
+type Action = Literal[
+    "execute",
+    "plan",
+    "design",
+    "validate",
+    "answer",
+    "dismiss_items",
+    "rebase",
+    "replan",
+    "none",
+]
+
+
+class Move(BaseModel):
+    """What the Manager recommends the work does next: one move, for the owner.
+
+    The move names no merge, accept or abandon: code offers those as responses
+    of its own, and the owner decides them. Code checks the move against the
+    ones the fork offers (`forks.offered`) before it raises the Note.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    action: Action
+    reason: Said
+    guidance: str | None = None
+    item_ids: list[int] = Field(default_factory=list)
+    answer: str | None = None
+    source: str | None = None
+    alternatives: list[Said] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _action_fields(self) -> Self:
+        if self.action == "answer" and not (self.answer and self.source):
+            msg = "an answer move requires answer and source"
+            raise ValueError(msg)
+        if self.action == "dismiss_items" and not self.item_ids:
+            msg = "a dismiss_items move requires item_ids"
+            raise ValueError(msg)
+        return self
+
+
+class ManageOutcome(DevOutcome):
+    """A Manager Step's outcome: the one move it recommends."""
+
+    move: Move | None = None
+
+    @model_validator(mode="after")
+    def _done_fields(self) -> Self:
+        _require(self, move=self.move)
+        return self
+
+
 def outcome_model(step: StepRow, task_type: str | None) -> type[DevOutcome]:
     """Return the outcome model for `step`; `task_type` is None for a Project Step."""
     if step.kind == "design" or (step.kind == "plan" and task_type is not None):
         return DocumentOutcome
     if step.kind == "plan":
         return ProjectPlanOutcome
-    if step.kind == "execute":
-        return ExecuteOutcome
-    if step.kind == "review":
-        return ReviewOutcome
-    if step.kind == "spike":
-        return SpikeOutcome
-    return ValidateOutcome
+    return {
+        "execute": ExecuteOutcome,
+        "review": ReviewOutcome,
+        "spike": SpikeOutcome,
+        "manage": ManageOutcome,
+    }.get(step.kind, ValidateOutcome)

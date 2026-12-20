@@ -372,7 +372,7 @@ def _flag_on_validate(dev, task_id):
     return next(n for n in dev.notes(kind="info") if n.title.startswith("Flag:"))
 
 
-def test_a_response_to_a_flag_starts_a_project_plan_step(dev):
+def test_a_response_to_a_flag_asks_the_manager_and_its_plan_move_starts_a_plan(dev):
     task_id, _number = dev.task_validating()
     project_id = dev.task(task_id).project_id
     flag = _flag_on_validate(dev, task_id)
@@ -380,17 +380,21 @@ def test_a_response_to_a_flag_starts_a_project_plan_step(dev):
     dev.answer(flag.id, "respond", "Yes: add a Task to merge them.")
     dev.drive()
 
+    asked = dev.latest_project_step(project_id)
+    assert (asked.kind, asked.state) == ("manage", "pending")
+    assert (
+        StepInput.from_json(asked.input).owner_text == "Yes: add a Task to merge them."
+    )
+    assert dev.note(flag.id).state == "answered"
+    dev.manage_approved(project_id, "plan", "Add the Task.", guidance="Merge them")
+
     step = dev.latest_project_step(project_id)
     assert (step.kind, step.state, step.task_id) == ("plan", "pending", None)
     inp = StepInput.from_json(step.input)
     assert inp.owner_asked
-    # The owner's words stay apart from the flag they answer.
+    # The owner's words stay apart from the Manager's guidance.
     assert inp.owner_text == "Yes: add a Task to merge them."
-    assert inp.flag is not None
-    assert inp.flag.title == flag.title
-    for part in (BEYOND.what, BEYOND.suggestion):
-        assert part in inp.flag.body
-    assert dev.note(flag.id).state == "answered"
+    assert inp.guidance == "Merge them"
 
 
 def test_a_flag_note_says_what_each_response_does():
@@ -409,7 +413,7 @@ def test_a_flag_note_says_what_each_response_does():
     )
 
 
-def test_accepting_a_flag_starts_a_project_plan_step_to_act_on_it(dev):
+def test_accepting_a_flag_asks_the_manager_to_act_on_it(dev):
     task_id, _number = dev.task_validating()
     project_id = dev.task(task_id).project_id
     flag = _flag_on_validate(dev, task_id)
@@ -418,11 +422,12 @@ def test_accepting_a_flag_starts_a_project_plan_step_to_act_on_it(dev):
     dev.drive()
 
     step = dev.latest_project_step(project_id)
-    assert (step.kind, step.state, step.task_id) == ("plan", "pending", None)
+    assert (step.kind, step.state, step.task_id) == ("manage", "pending", None)
     inp = StepInput.from_json(step.input)
-    assert inp.owner_text == "Accepted: act on the flag's suggestion."
-    assert inp.flag is not None
-    assert BEYOND.suggestion in inp.flag.body
+    assert (inp.fork, inp.owner_text) == (
+        "flag",
+        "Accepted: act on the flag's suggestion.",
+    )
 
 
 def test_dismissing_a_flag_starts_no_step(dev):
@@ -454,7 +459,7 @@ def test_a_response_to_a_flag_of_a_finished_project_is_not_lost(dev):
     dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
     dev.drive()
     # The open flag holds the Project validate Step, so the owner ends the Project.
-    assert dev.steps(project_id=project_id)[-1].kind == "plan"
+    assert dev.steps(project_id=project_id)[-1].kind == "manage"
     dev.manager_completes(project_id)
     assert dev.project(project_id).state == "done"
     (flag,) = [

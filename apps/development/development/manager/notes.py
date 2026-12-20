@@ -18,7 +18,7 @@ if TYPE_CHECKING:
         TaskRow,
     )
     from development.models import DevTaskRow
-    from development.outcomes import Flag, ValidateOutcome
+    from development.outcomes import Flag, Move, ValidateOutcome
 
 APPROVE = NoteResponse(id="approve", label="Approve")
 
@@ -50,8 +50,13 @@ RESTART_WHEN_IDLE = NoteResponse(
 LATER = NoteResponse(id="later", label="Later")
 ACKNOWLEDGE = NoteResponse(id="acknowledge", label="Acknowledge")
 RESPOND = NoteResponse(id="respond", label="Reply", takes_text=True)
-REBASE = NoteResponse(id="rebase", label="Rebase onto the base branch")
-RE_PLAN = NoteResponse(id="re_plan", label="Rebase and re-plan")
+DO_IT = NoteResponse(id="do_it", label="Do it")
+SOMETHING_ELSE = NoteResponse(
+    id="something_else", label="Something else", takes_text=True
+)
+RUN_AGAIN = NoteResponse(id="run_again", label="Run it again")
+GO_TO_MERGE = NoteResponse(id="go_to_merge", label="Go to the merge request")
+DISMISS_ALL = NoteResponse(id="dismiss_all", label="Dismiss every comment")
 ACCEPT = NoteResponse(id="accept", label="Accept suggestion")
 DISMISS = NoteResponse(id="dismiss", label="Dismiss")
 # The owner text a flag's plan Step reads when the owner accepts the flag.
@@ -456,30 +461,112 @@ def stack_failure_note(task: TaskRow, error: str, stack: str) -> NoteRaiseReques
     )
 
 
-def beneath_abandoned_note(task: TaskRow, beneath: TaskRow) -> NoteRaiseRequested:
-    """Decide what to do with a Task built on a Task that was abandoned.
+ACTION_TITLES = {
+    "execute": "execute again",
+    "plan": "revisit the plan",
+    "design": "revisit the design",
+    "validate": "validate the Project",
+    "answer": "answer the question",
+    "dismiss_items": "dismiss comments",
+    "rebase": "rebase onto the base branch",
+    "replan": "rebase and re-plan",
+    "none": "nothing to do",
+}
 
-    The Task waits, blocked, until the owner answers.
+
+def alternative_id(index: int) -> str:
+    """Return the response id of the `index`th alternative a Manager offered."""
+    return f"alternative_{index}"
+
+
+def _recommended(move: Move) -> list[str]:
+    lines = []
+    if move.guidance:
+        lines += [f"**Guidance**\n\n{move.guidance}"]
+    if move.answer:
+        lines += [f"**Answer**\n\n{move.answer}\n\nSource: {move.source}"]
+    if move.item_ids:
+        lines += ["**Comments**\n\n" + ", ".join(f"[{i}]" for i in move.item_ids)]
+    return lines
+
+
+def recommendation_note(  # noqa: PLR0913, PLR0917
+    project: ProjectRow,
+    task: TaskRow | None,
+    manage_step_id: int,
+    fork: str,
+    move: Move,
+    fork_responses: list[NoteResponse],
+    extra: dict[str, str | int],
+) -> NoteRaiseRequested:
+    """Ask the owner to approve the Manager's one recommended move.
+
+    "Do it" applies it. Each alternative and "Something else" goes back to the
+    Manager as the owner's words, since code cannot apply free text. A `none`
+    move offers no "Do it": only the fork's own responses and the free text.
+    `extra` is what code needs to apply the move later, kept as provenance.
     """
+    subject = project.title if task is None else task.title
+    parts = [move.reason, *_recommended(move)]
+    if move.alternatives:
+        parts.append(
+            "**Alternatives**\n\n" + "\n".join(f"- {a}" for a in move.alternatives)
+        )
+    alternatives = [
+        NoteResponse(id=alternative_id(i), label=text)
+        for i, text in enumerate(move.alternatives)
+    ]
+    responses = [
+        *([] if move.action == "none" else [DO_IT]),
+        *alternatives,
+        *fork_responses,
+        SOMETHING_ELSE,
+    ]
     return NoteRaiseRequested(
         kind="decide",
-        title=f"Task beneath abandoned: {task.title}",
-        body_md=(
-            f"{task.title!r} is built on the branch of {beneath.title!r}, which was "
-            "abandoned. Rebase drops that Task's commits and keeps this Task's own; "
-            "re-plan does the same, then plans the Task again without that work; "
-            "abandon drops this Task too."
-        ),
-        responses=[REBASE, RE_PLAN, ABANDON_TASK],
+        title=f"Manager recommends: {ACTION_TITLES[move.action]}: {subject}",
+        body_md="\n\n".join(parts),
+        responses=responses,
         priority="high",
         provenance=_provenance(
-            project_id=task.project_id,
-            task_id=task.id,
-            stack="beneath_abandoned",
-            beneath_id=beneath.id,
+            project_id=project.id,
+            task_id=None if task is None else task.id,
+            manage_step_id=manage_step_id,
+            fork=fork,
+            **extra,
         ),
-        project_id=task.project_id,
-        task_id=task.id,
+        project_id=project.id,
+        task_id=None if task is None else task.id,
+    )
+
+
+def unavailable_note(  # noqa: PLR0913, PLR0917
+    project: ProjectRow,
+    task: TaskRow | None,
+    fork: str,
+    trigger_fact_id: int,
+    cause: str,
+    manage_input: str,
+) -> NoteRaiseRequested:
+    """Say the Manager could not judge a fork; the owner runs it again or abandons."""
+    subject = project.title if task is None else task.title
+    return NoteRaiseRequested(
+        kind="decide",
+        title=f"The Manager could not judge: {subject}",
+        body_md=(
+            f"A Manager Step could not judge the {fork} fork (Fact {trigger_fact_id}), "
+            f"so nothing was decided and the work waits. Cause:\n\n{cause}"
+        ),
+        responses=[RUN_AGAIN, ABANDON_PROJECT if task is None else ABANDON_TASK],
+        priority="high",
+        provenance=_provenance(
+            project_id=project.id,
+            task_id=None if task is None else task.id,
+            manage_input=manage_input,
+            fork=fork,
+        ),
+        project_id=project.id,
+        task_id=None if task is None else task.id,
     )
 
 

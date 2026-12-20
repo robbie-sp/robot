@@ -14,14 +14,15 @@ from core.work import (
     TaskRow,
 )
 from core.work.sessions.app import BaseOutcome
-from development.manager import projects, schedule, stack, tasks
+from development.forks import done_fact_id
+from development.manager import ask, moves, projects, schedule, stack, tasks
 from development.manager.notes import (
     ACCEPTED,
     beyond_flag_note,
     failure_note,
     steer_flag_note,
-    steer_note,
 )
+from development.models import project_id_of
 from development.outcomes import StepFlags, StepSpikes
 from development.steps import QA, StepInput
 
@@ -39,7 +40,11 @@ def _task_of(db: Session, step: StepRow) -> TaskRow | None:
 def needs_input(
     manager: Manager, db: Session, step: StepRow, outcome: BaseOutcome
 ) -> None:
-    """Ask the owner the Session's question; a Task waits, blocked on the owner."""
+    """Ask the Manager the Session's question; a Task waits, blocked on the owner.
+
+    The Manager answers it from the documents, with its source, or hands the
+    asker's own question to the owner.
+    """
     if outcome.question is None:
         msg = f"needs_input Step {step.id} has no question"
         raise ValueError(msg)
@@ -50,28 +55,38 @@ def needs_input(
     if asked and not answered.intersection(asked):
         tasks.start_spike(manager, db, step, 0)
         return
-    project = db.get_one(ProjectRow, step.project_id)
     task = _task_of(db, step)
     if task is not None:
         manager.block(db, task, "awaiting an answer")
-    manager.note(
-        db, steer_note(project, task, step.id, outcome.summary, outcome.question)
+    manager.ask(
+        db,
+        project_id_of(step),
+        None if task is None else task.id,
+        "stop",
+        done_fact_id(db, step),
     )
 
 
 def raise_flags(
     manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
 ) -> None:
-    """Raise a Note per flag; the Task carries on either way.
+    """Raise a Note per flag, then ask the Manager what follows; the Task carries on.
+
+    A Step that stopped is asked about once, in `needs_input`, with its flags.
+    A Manager Step's own flags ask nothing: there is no Manager of a Manager.
 
     A `steer` flag raises a Steer Note, any other an Info Note to acknowledge.
     A flag is a doubt the Step could finish without, so it never blocks.
     The owner's guidance reaches the Task's later Steps as owner
     direction (`tasks.owner_steer`).
     """
-    for flag in StepFlags.model_validate(result).flags:
+    flags = StepFlags.model_validate(result).flags
+    for flag in flags:
         make = steer_flag_note if flag.steer else beyond_flag_note
         manager.note(db, make(step, flag))
+    stopped = BaseOutcome.model_validate(result).status == "needs_input"
+    if flags and not stopped and step.kind != ask.MANAGE:
+        manager.ask(db, project_id_of(step), None, "flag", done_fact_id(db, step))
 
 
 def step_failed(
@@ -88,6 +103,15 @@ def step_failed(
     )
     if failures == 1:
         manager.rerun_step(db, step, StepInput.from_json(step.input))
+        return
+    if step.kind == ask.MANAGE and task is None:
+        ask.cannot_judge(
+            manager,
+            db,
+            project_id_of(step),
+            StepInput.from_json(step.input),
+            f"The Manager Step failed twice. Last error: {failed.error}",
+        )
         return
     if task is not None:
         manager.block(db, task, "Step failed twice")
@@ -169,14 +193,20 @@ def _react_to_answer(
 ) -> None:
     """Act on an answer to a Note that holds no Request.
 
-    Acknowledging an Info Note and answering the restart Decide Note need no
-    reaction from the Manager. Answers to Review Notes decide their held
-    Request, and are handled from the Request's own decision Facts. An answer
+    A Note of the Manager's own is answered in `moves`. Acknowledging an Info
+    Note and answering the restart Decide Note need no reaction from the
+    Manager. Answers to Review Notes decide their held Request, and are
+    handled from the Request's own decision Facts. An answer
     to a Steer Note raised from a flag reaches the Task's later Steps as owner
     direction, so it needs no reaction either. Accepting or replying to any
-    other flag starts a Project plan Step; dismissing it needs no reaction.
+    other flag asks the Manager with the owner's words; dismissing it needs no
+    reaction.
     """
-    if note.request_id is not None or stack.answered(manager, db, note, answered):
+    if (
+        note.request_id is not None
+        or moves.answered(manager, db, note, answered)
+        or stack.answered(manager, db, note, answered)
+    ):
         return
     if note.provenance.get("steer") == "flag":
         # Its Step finished and the Task carried on, so there is nothing to

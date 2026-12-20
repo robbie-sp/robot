@@ -21,6 +21,7 @@ from core.work import (
     TaskRow,
 )
 from development import documents
+from development.forks import done_fact_id
 from development.manager import schedule
 from development.manager.notes import empty_breakdown_note, info_note
 from development.manager.schedule import AWAITING_ANSWER_KINDS
@@ -32,7 +33,7 @@ from development.models import (
 )
 from development.outcomes import DocumentOutcome, ProjectPlanOutcome, ValidateOutcome
 from development.slug import slugify
-from development.steps import FlagRef, StepInput
+from development.steps import StepInput
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -126,24 +127,23 @@ def _clear_note(
 
 
 def project_note(
-    manager: Manager, db: Session, _fact: FactRow, raised: NoteRaised
+    manager: Manager, db: Session, fact: FactRow, raised: NoteRaised
 ) -> None:
-    """Start a plan Step to revisit the plan of the Project an owner's Note is about."""
+    """Ask the Manager what the owner's Note about a Project wants done."""
     if raised.target_project_id is None:
         msg = f"Note {raised.note_id} is about no Project"
         raise ValueError(msg)
     project_id = raised.target_project_id
-    inp = StepInput(owner_text=raised.body_md, owner_asked=True)
-    manager.start_step(db, "plan", project_id, None, inp)
-    _clear_note(manager, db, raised.note_id, project_id, "Project plan Step started")
+    manager.ask(db, project_id, None, "owner_note", fact.id)
+    _clear_note(manager, db, raised.note_id, project_id, "The Manager is judging it")
 
 
 def flag_response(manager: Manager, db: Session, note: NoteRow, text: str) -> None:
-    """Start a Project plan Step with the owner's response to a flag Note.
+    """Ask the Manager what follows the owner's response to a flag Note.
 
-    The Step reads the response with the flag it answers, so it can change the
-    plan or say that nothing needs to change. A finished Project starts no
-    Step, so the owner is told the response was not acted on.
+    The Manager reads the response with the flag it answers, so it can propose
+    a plan change or say that nothing needs to change. A finished Project asks
+    nothing, so the owner is told the response was not acted on.
     """
     project = db.get_one(ProjectRow, note.project_id)
     if project.state != "active":
@@ -157,9 +157,8 @@ def flag_response(manager: Manager, db: Session, note: NoteRow, text: str) -> No
             ),
         )
         return
-    flag = FlagRef(title=note.title, body=note.body_md)
-    inp = StepInput(owner_text=text, owner_asked=True, flag=flag)
-    manager.start_step(db, "plan", project.id, None, inp)
+    step = db.get_one(StepRow, int(note.provenance["step_id"]))
+    manager.ask(db, project.id, None, "flag", done_fact_id(db, step), owner_text=text)
 
 
 def forwarded_note(
@@ -263,23 +262,30 @@ VALIDATE_FAILED_TEXT = (
 )
 
 
-def validate_if_ready(manager: Manager, db: Session, project_id: int) -> None:
+def validate_if_ready(manager: Manager, db: Session, project_id: int) -> bool:
     """Start the Project validate Step once nothing is left to do or wait for.
 
     Ready means the Project's Tasks are all done or abandoned and no flag is
     open. A new Step starts when none has run since the last Task Step; a
     passing one that a flag held back is submitted for acceptance.
+
+    Return whether the Project is stalled: ready, with a failed validate that
+    nothing has answered, since the plan change it led to was declined or its
+    Tasks were abandoned. The Manager is asked what follows (`ask.ask_if_idle`).
     """
     if not schedule.no_open_tasks(db, project_id):
-        return
+        return False
     if schedule.open_flags(db, project_id):
-        return
+        return False
     latest = schedule.latest_validate(db, project_id)
     last_task_step = schedule.last_task_step_id(db, project_id)
     if latest is None or (last_task_step is not None and latest.id < last_task_step):
         manager.start_step(db, "validate", project_id, None, StepInput())
     elif latest.state == "done" and _verdict(latest.result) == "pass":
         _submit_acceptance(manager, db, latest)
+    else:
+        return latest.state == "done"
+    return False
 
 
 def _verdict(result: dict[str, JsonValue] | None) -> str | None:
@@ -418,6 +424,7 @@ def project_completed(
     )
     for note in list(open_notes):
         if note.kind == "review" or (
-            note.kind in AWAITING_ANSWER_KINDS and "step_id" in note.provenance
+            note.kind in AWAITING_ANSWER_KINDS
+            and ("step_id" in note.provenance or "manage_step_id" in note.provenance)
         ):
             manager.clear_note(db, note.id, PROJECT_COMPLETED)

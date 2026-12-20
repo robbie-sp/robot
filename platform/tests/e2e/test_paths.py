@@ -98,7 +98,9 @@ async def test_needs_input_steer_answer(start_core):
     )
     async with start_core(scenario) as cut:
         await start_project(cut)
-        steer = await cut.open_note(kind="steer", title_contains="Question: Task one")
+        steer = await cut.open_note(
+            kind="question", title_contains="Question: Task one"
+        )
         assert steer.body_md.endswith("Which database?")
         assert "No document names the database." in steer.body_md
         await cut.wait_for(lambda db: task(db, "Task one").state == "blocked")

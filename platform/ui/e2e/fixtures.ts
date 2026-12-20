@@ -2,6 +2,9 @@ import type { AppOut, DocumentOut, HealthOut, NoteOut, ProjectDetailOut, Project
 
 const note = (fields: Partial<NoteOut> & Pick<NoteOut, "id" | "title">): NoteOut => ({
   answer: null,
+  envelope: null,
+  exact_action: null,
+  why: null,
   app: "development",
   body_md: "",
   kind: "review",

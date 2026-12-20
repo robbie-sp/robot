@@ -11,7 +11,7 @@ from development.models import DevTaskRow
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-AWAITING_ANSWER_KINDS = ("steer", "decide")
+AWAITING_ANSWER_KINDS = ("question", "decide")
 CLOSED_TASK_STATES = ("done", "abandoned")
 # Where a Task waits at its merge: for its checks, or at a merge gate.
 AWAITING_CHECKS = "awaiting checks"

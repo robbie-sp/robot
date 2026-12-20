@@ -30,6 +30,9 @@ class NoteRow(Base):
     answer: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     target_project_id: Mapped[int | None]
     link: Mapped[str | None] = mapped_column(String)
+    why: Mapped[str | None] = mapped_column(String)
+    exact_action: Mapped[str | None] = mapped_column(String)
+    envelope: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
 
 def _project_raised(db: Session, _row: FactRow, payload: NoteRaised) -> None:
@@ -51,6 +54,11 @@ def _project_raised(db: Session, _row: FactRow, payload: NoteRaised) -> None:
             answer=None,
             target_project_id=payload.target_project_id,
             link=None,
+            why=payload.why,
+            exact_action=payload.exact_action,
+            envelope=None
+            if payload.envelope is None
+            else payload.envelope.model_dump(mode="json"),
         )
     )
     if payload.request_id is not None:

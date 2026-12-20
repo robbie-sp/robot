@@ -251,7 +251,7 @@ def leaves(dev, case, seeded):
             assert dev.latest_step(task_id).kind == "plan"
         case "none":
             if case.fork == "stop":
-                assert dev.open_note(kind="steer", task_id=task_id)
+                assert dev.open_note(kind="question", task_id=task_id)
             else:
                 assert [
                     n

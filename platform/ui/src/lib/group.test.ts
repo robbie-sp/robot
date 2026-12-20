@@ -22,6 +22,9 @@ function note(id: number, kind: NoteOut["kind"], overrides: Partial<NoteOut> = {
     link: null,
     project_title: null,
     task_title: null,
+    why: null,
+    exact_action: null,
+    envelope: null,
     ...overrides,
   };
 }
@@ -32,8 +35,8 @@ test("groupNotes splits and orders", () => {
   expect(g.forInformation.map((x) => x.id)).toEqual([1]);
 });
 
-test("groupNotes puts steer in needs you and orders information newest first", () => {
-  const g = groupNotes([note(1, "info"), note(4, "steer"), note(5, "info")]);
+test("groupNotes puts question in needs you and orders information newest first", () => {
+  const g = groupNotes([note(1, "info"), note(4, "question"), note(5, "info")]);
   expect(g.needsYou.map((x) => x.id)).toEqual([4]);
   expect(g.forInformation.map((x) => x.id)).toEqual([5, 1]);
 });

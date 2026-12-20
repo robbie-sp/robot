@@ -1,6 +1,6 @@
 from manager_support import FULL_CHECK, REPO, execute_done, finding, report
 
-from core.inbox import NoteRequest
+from core.inbox import NoteRequest, reject_bare_task_number
 from core.tools.github import PrMergeRequested
 from core.work import (
     PlanChange,
@@ -139,8 +139,13 @@ def test_project_plan_note_breakdown_and_change():
 
 def test_task_plan_and_pr_notes():
     one = TASKS[1]
-    plan = notes.task_plan_note(
-        one, 11, StepAcceptRequested(step_id=8, summary="S"), "## B\n\nThe plan."
+    plan = notes.review_note(
+        "plan",
+        PROJECT,
+        one,
+        11,
+        StepAcceptRequested(step_id=8, summary="S"),
+        "## B\n\nThe plan.",
     )
     pr = notes.pr_note(
         one,
@@ -163,7 +168,8 @@ def test_task_plan_and_pr_notes():
     assert ids(plan) == ["approve", "request_changes", "abandon_task"]
     assert "commit" not in plan.provenance
     assert "The plan." in plan.body_md
-    assert "#/tasks/2" in plan.body_md
+    assert "Links" not in plan.body_md
+    assert plan.step_id == 8
     assert (pr.kind, pr.title) == ("review", "PR #2 ready: B")
     assert ids(pr) == ["approve", "request_changes", "abandon_task"]
     assert pr.responses[0].label == "Approve & merge PR #2"
@@ -187,7 +193,7 @@ def test_steer_failure_restart_info_notes():
     info = notes.info_note("Merged: B", "Done.", project_id=1, task_id=2)
 
     assert (steer.kind, ids(steer), steer.provenance["step_id"]) == (
-        "steer",
+        "question",
         ["answer"],
         "7",
     )
@@ -292,7 +298,9 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     dev.drive()
 
     # A Steer Note for the steer flag, an Info Note for the one beyond scope.
-    steers = [n for n in dev.notes(kind="steer", task_id=task_id) if n.state == "open"]
+    steers = [
+        n for n in dev.notes(kind="question", task_id=task_id) if n.state == "open"
+    ]
     assert len(steers) == 1
     assert steers[0].title == "Steer: The owner asked to cap the ledger at 3 rounds."
     assert STEER.what in steers[0].body_md
@@ -338,7 +346,7 @@ def test_an_answered_steer_reaches_the_tasks_next_step(dev):
         ),
     )
     dev.drive()
-    steer = dev.open_note(kind="steer", task_id=task_id)
+    steer = dev.open_note(kind="question", task_id=task_id)
 
     dev.answer(steer.id, "guidance", "Keep the cap; max rounds may rise.")
     dev.drive()
@@ -496,7 +504,7 @@ def test_acknowledging_a_steer_carries_nothing_forward(dev):
         ),
     )
     dev.drive()
-    steer = dev.open_note(kind="steer", task_id=task_id)
+    steer = dev.open_note(kind="question", task_id=task_id)
 
     dev.answer(steer.id, "acknowledge")
     dev.drive()
@@ -527,7 +535,7 @@ def test_the_steer_window_closes_on_the_step_that_judged_it(dev):
         ),
     )
     dev.drive()
-    steer = dev.open_note(kind="steer", task_id=task_id)
+    steer = dev.open_note(kind="question", task_id=task_id)
     dev.answer(steer.id, "guidance", "Keep it.")
     dev.drive()
     answers = [Answer(to="t:r1:1", disposition="fixed", evidence="4e1c2a0")]
@@ -589,3 +597,36 @@ def test_a_missing_description_is_unknown_and_an_empty_one_is_none():
 
 def test_a_task_with_no_accepted_design_says_so():
     assert "- Design: No accepted design\n" in _pr_note("D", design_version=None)
+
+
+def test_one_builder_makes_the_three_review_notes():
+    request = StepAcceptRequested(step_id=8, summary="S")
+    design = notes.review_note("design", PROJECT, None, 11, request, "Body")
+    plan = notes.review_note("plan", PROJECT, TASKS[1], 12, request, "Body")
+    validate = notes.review_note("validate", PROJECT, None, 13, request, "Body")
+
+    for note in (design, plan, validate):
+        assert note.kind == "review"
+        assert note.why
+        assert note.step_id == 8
+        assert note.body_md == "S\n\nBody"
+        assert all(r.starts for r in note.responses)
+    assert [n.responses[0].starts for n in (design, plan, validate)] == [
+        "the plan Step",
+        "the execute Step",
+        "the Project is marked done",
+    ]
+    assert ids(design)[2] == "abandon_project"
+    assert ids(plan)[2] == "abandon_task"
+    assert (plan.project_id, plan.task_id) == (1, 2)
+
+
+def test_no_review_text_names_a_task_by_number_alone():
+    request = StepAcceptRequested(step_id=8, summary="S")
+    for artifact, task in (("design", None), ("plan", TASKS[1]), ("validate", None)):
+        note = notes.review_note(artifact, PROJECT, task, 1, request, "Body")
+        texts = [note.title, note.why]
+        texts += [r.label for r in note.responses]
+        texts += [r.starts for r in note.responses]
+        for text in texts:
+            reject_bare_task_number(text or "", artifact)

@@ -42,7 +42,7 @@ def test_a_stop_asks_one_manage_step_and_raises_no_question_note(dev):
     (step,) = dev.manage_steps(project_id)
     inp = StepInput.from_json(step.input)
     assert (inp.fork, inp.scope_task_id) == ("stop", task.id)
-    assert dev.notes(kind="steer", task_id=task.id) == []
+    assert dev.notes(kind="question", task_id=task.id) == []
     assert dev.task(task.id).state == "blocked"
 
 
@@ -92,7 +92,7 @@ def test_a_stop_the_manager_cannot_answer_goes_to_the_owner_with_the_reason(dev)
 
     dev.manage(project_id, "none", "It is the owner's preference.")
 
-    note = dev.open_note(kind="steer", task_id=task.id)
+    note = dev.open_note(kind="question", task_id=task.id)
     assert "It is the owner's preference." in note.body_md
     assert "Which module?" in note.body_md
     dev.answer(note.id, "answer", "core.work")

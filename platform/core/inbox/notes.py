@@ -1,11 +1,18 @@
 from typing import Literal
 
-from pydantic import BaseModel, Field, JsonValue
+from pydantic import BaseModel, Field, JsonValue, field_validator
 
 from core.history import FactPayload
 from core.route import Request
 
-type Kind = Literal["decide", "review", "steer", "authorise", "do", "info"]
+type Kind = Literal["info", "question", "decide", "review"]
+
+# Kinds an earlier Core wrote, and the template each now reads as.
+LEGACY_KINDS = {"steer": "question", "authorise": "decide", "do": "info"}
+
+
+def _current_kind(kind: object) -> object:
+    return LEGACY_KINDS.get(kind, kind) if isinstance(kind, str) else kind
 
 
 class NoteRequest(BaseModel):
@@ -33,6 +40,45 @@ class NoteResponse(BaseModel):
     takes_text: bool = False
     approves: bool = False
     request: NoteRequest | None = None
+    starts: str | None = None
+
+
+class Ref(BaseModel):
+    """A named thing a Note is about, with where the client shows it."""
+
+    id: int
+    name: str
+    url: str
+
+
+class StepRef(BaseModel):
+    """The Step a Note is about."""
+
+    id: int
+    kind: str
+
+
+class NoteLink(BaseModel):
+    """A link in a Note's header: a label and where it goes."""
+
+    label: str
+    url: str
+
+
+class Envelope(BaseModel):
+    """The header Core builds when a Note is raised, and never changes after.
+
+    No Session or Manager writes it: it is built from rows, the manifest and the
+    app's links.
+    """
+
+    project: Ref | None
+    task: Ref | None
+    step: StepRef | None
+    stages: list[str]
+    stage: str | None
+    purpose: str | None
+    links: list[NoteLink]
 
 
 class NoteRaiseRequested(Request):
@@ -53,6 +99,11 @@ class NoteRaiseRequested(Request):
     request_id: int | None = None
     subject: dict[str, JsonValue] = Field(default_factory=dict)
     target_project_id: int | None = None
+    why: str | None = None
+    exact_action: str | None = None
+    step_id: int | None = None
+
+    _kind = field_validator("kind", mode="before")(_current_kind)
 
 
 class NoteAnswerRequested(Request):
@@ -95,6 +146,11 @@ class NoteRaised(FactPayload):
     request_id: int | None
     subject: dict[str, JsonValue]
     target_project_id: int | None
+    why: str | None = None
+    exact_action: str | None = None
+    envelope: Envelope | None = None
+
+    _kind = field_validator("kind", mode="before")(_current_kind)
 
 
 class NoteAnswered(FactPayload):

@@ -14,6 +14,7 @@ task_types:
     # that needs one asks, and the Manager starts it; validate only reruns
     # execute or settles.
     steps: [design, plan, execute, validate, spike]
+    stages: [design, plan, execute, validate]  # the strip a Note's header shows
     gates:                                  # each Step of the design and plan is accepted here
       design: accept_task_design
       plan: accept_task_plan

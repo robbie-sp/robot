@@ -58,7 +58,7 @@ def owner_steer(db: Session, task: TaskRow, *, after_step_id: int | None) -> lis
         select(NoteRow)
         .where(
             NoteRow.task_id == task.id,
-            NoteRow.kind == "steer",
+            NoteRow.kind == "question",
             NoteRow.state == "answered",
         )
         .order_by(NoteRow.id)

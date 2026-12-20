@@ -122,7 +122,11 @@ def test_held_gate_raises_review_and_blocks_task(dev):
     ]
     assert "Do it." in note.body_md
     assert "commit" not in note.provenance
-    assert f"#/tasks/{task_id}" in note.body_md
+    assert "Links" not in note.body_md
+    assert note.envelope["task"]["name"] == f"One (#{task_id})"
+    assert note.envelope["stage"] == "plan"
+    assert note.why.startswith("Task plan")
+    assert all(r["starts"] for r in note.responses)
     assert dev.step(dev.latest_step(task_id).id).state == "held"
 
 
@@ -205,6 +209,7 @@ def test_validate_pass_requests_merge(dev):
         "takes_text": False,
         "approves": False,
         "request": None,
+        "starts": f"merging PR #{t.pr_number}",
     }
     assert [r["id"] for r in note.responses] == [
         "approve",
@@ -618,7 +623,7 @@ def test_completed_task_clears_its_notes(dev):
     )
     dev.drive()
     dev.manage(dev.task(task_id).project_id, "none", "Only the owner knows.")
-    steer = dev.open_note(kind="steer", task_id=task_id)
+    steer = dev.open_note(kind="question", task_id=task_id)
     assert dev.task(task_id).state == "blocked"
 
     dev.github.merge_on_github(REPO, number, "robbie-sp")
@@ -655,7 +660,7 @@ def test_project_completed_withdraws_held_and_clears_awaiting_notes(dev):
         dev.latest_project_step(project_id).id, plan_done(create_ops("Late"))
     )
     dev.drive()
-    steer = dev.open_note(kind="steer", project_id=project_id)
+    steer = dev.open_note(kind="question", project_id=project_id)
     plan_review = dev.open_note(kind="review", project_id=project_id)
     assert plan_review.task_id is None
 

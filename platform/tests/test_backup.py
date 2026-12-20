@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from core.backup import backup
 from core.config import Config
 from core.history import FactContext, FactRow
-from core.inbox import NoteRaiseRequested
+from core.inbox import NoteRaiseRequested, NoteResponse
 
 NOW = datetime(2026, 12, 1, 3, 0, 0)  # noqa: DTZ001
 STAMP = "20261201-030000"
@@ -18,7 +18,12 @@ def test_backup_has_latest_facts_while_db_open(core):
     with core.services.transaction() as db:
         core.services.router.submit(
             db,
-            NoteRaiseRequested(kind="info", title="t", body_md="b"),
+            NoteRaiseRequested(
+                kind="info",
+                title="t",
+                body_md="b",
+                responses=[NoteResponse(id="ack", label="Ack")],
+            ),
             FactContext(principal="manager:development", app="development"),
         )
     (artifact_dir := core.services.config.runtime_dir / "artifacts" / "x").mkdir()

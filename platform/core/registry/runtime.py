@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
     from sqlalchemy.orm import Session
 
+    from core.inbox.notes import NoteLink
     from core.registry.apps import InstalledApp
     from core.registry.manifest import Manifest
     from core.services import Services
@@ -56,6 +57,20 @@ class DocumentSource(Protocol):
 
     def read_document(self, db: Session, project_id: int, doc_id: int) -> str | None:
         """Return the markdown of a version of this Project's, or None if absent."""
+        ...
+
+
+@runtime_checkable
+class NoteLinkSource(Protocol):
+    """An app that adds its own links to the header of a Note about its work.
+
+    Optional: an app without it has the Project and Task links Core builds.
+    """
+
+    def note_links(
+        self, db: Session, project_id: int | None, task_id: int | None
+    ) -> list[NoteLink]:
+        """List the links for a Note about this Project or Task; absent ones omitted."""
         ...
 
 

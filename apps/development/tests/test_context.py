@@ -251,6 +251,64 @@ def test_context_task_list_marks_this_task_and_base_branch(engine, router):
     assert "Session console" in this_task
 
 
+def test_context_project_plan_step_lists_task_descriptions(engine, router):
+    with transaction(engine) as db:
+        project_id, second, _ = setup(db, router)
+        db.get_one(TaskRow, second).description = "First.\n\nSecond: 3. not a Task"
+        db.flush()
+        first = db.scalars(
+            select(TaskRow.id).where(
+                TaskRow.project_id == project_id, TaskRow.position == 1
+            )
+        ).one()
+        step_id = start_step(db, router, project_id, breakdown=True)
+        text = render(db, step_id, StepInput(breakdown=True))
+    tasks = section(text, "Tasks")
+    assert f"1. Intake (ready, id {first})\n   Intake." in tasks
+    assert "   First.\n\n   Second: 3. not a Task" in tasks
+
+
+def test_context_project_plan_step_renders_blank_description_cleanly(engine, router):
+    with transaction(engine) as db:
+        project_id, *_ = setup(db, router)
+        rows = list(
+            db.scalars(
+                select(TaskRow)
+                .where(TaskRow.project_id == project_id)
+                .order_by(TaskRow.position)
+            )
+        )
+        rows[0].description = ""
+        rows[1].description = "  \n "
+        for row in rows[2:]:
+            row.description = ""
+        db.flush()
+        step_id = start_step(db, router, project_id, breakdown=True)
+        text = render(db, step_id, StepInput(breakdown=True))
+    lines = section(text, "Tasks").rstrip("\n").split("\n")
+    assert len(lines) == len(rows)
+    assert all(re.match(r"\d+\. ", line) for line in lines)
+
+
+def test_context_other_steps_keep_one_line_per_task(engine, router):
+    with transaction(engine) as db:
+        project_id, second, step_id = setup(db, router)
+        plan_id = start_step(db, router, project_id, second, kind="plan")
+        validate_id = start_step(db, router, project_id, kind="validate")
+        count = len(
+            db.scalars(select(TaskRow).where(TaskRow.project_id == project_id)).all()
+        )
+        texts = [
+            render(db, step_id, StepInput()),
+            render(db, plan_id, StepInput()),
+            render(db, validate_id, StepInput()),
+        ]
+    for text in texts:
+        tasks = section(text, "Tasks").rstrip("\n").split("\n")
+        assert len(tasks) == count
+        assert "Intake." not in "\n".join(tasks)
+
+
 def test_context_project_step_has_no_task(engine, router):
     with transaction(engine) as db:
         project_id, *_ = setup(db, router)

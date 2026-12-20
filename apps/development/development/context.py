@@ -123,12 +123,19 @@ KIND_SHAPES = {
 }
 
 
-def _task_list(tasks: list[TaskRow], task: TaskRow | None) -> str:
-    return "\n".join(
-        f"{t.position}. {t.title} ({t.state}, id {t.id})"
-        + (" ← this Task" if task is not None and t.id == task.id else "")
-        for t in tasks
-    )
+def _task_list(tasks: list[TaskRow], task: TaskRow | None, *, describe: bool) -> str:
+    """One title line per Task; with `describe`, its description indented under it."""
+
+    def entry(t: TaskRow) -> str:
+        line = f"{t.position}. {t.title} ({t.state}, id {t.id})" + (
+            " ← this Task" if task is not None and t.id == task.id else ""
+        )
+        text = (t.description or "").strip()
+        if describe and text:
+            line += "\n" + textwrap.indent(text, "   ")
+        return line
+
+    return "\n".join(entry(t) for t in tasks)
 
 
 def _this_task(dev_project: DevProjectRow, task: TaskRow, dev_task: DevTaskRow) -> str:
@@ -413,9 +420,10 @@ def render_context(  # noqa: PLR0913, PLR0917
     touched, and what could not be read, which the Project review needs.
     """
     task = None if this_task is None else this_task[0]
+    describe = task is None and step.kind == "plan"
     sections = [
         ("Project goal", project.goal),
-        ("Tasks", _task_list(tasks, task)),
+        ("Tasks", _task_list(tasks, task, describe=describe)),
     ]
     if this_task is not None:
         sections.append(("This Task", _this_task(dev_project, *this_task)))

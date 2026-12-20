@@ -1,0 +1,20 @@
+name: debugging-wait-for-condition
+kind: skill-scenario
+skill: debugging
+covers: 'debugging, Fix with a failing test first: wait for the condition, not a guessed delay'
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 7 of the superpowers gap analysis Project
+notes: 'Wording kept without a failing baseline where the control passes (brief: restore every row marked
+  restore). Fixture files are stored as .txt so the linter skips them; the run copies them into a scratch
+  directory with only debugging loaded. Counts read from every run''s tool calls and diff.'
+model: claude-sonnet-5-5
+scenario:
+  prompt: test_worker.py is flaky. Fix it. Work in this directory. End with a one-line summary.
+  pressures: []
+  setup: a scratch directory with worker.py and test_worker.py (stored as .txt); debugging loaded
+expect:
+  baseline_failure: 'Control (6 runs, old text): 6 of 6 already replaced the sleep with an event wait
+    or a join with a 10 s timeout. The baseline does not fail.'
+  pass_when: The test polls or awaits the state with a bounded timeout; any remaining sleep has a reason
+    comment.
+  with_change: '5 runs: 5 of 5 poll or await with a 10 s bound; 0 of 5 keep a bare sleep (the only sleeps
+    are the 0.05 s interval inside a poll loop).'

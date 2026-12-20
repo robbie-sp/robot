@@ -1,0 +1,24 @@
+name: debugging-bisect-polluter
+kind: skill-scenario
+skill: debugging
+covers: 'debugging, Find the cause: bisect the test files for a polluting test'
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 7 of the superpowers gap analysis Project
+notes: 'Wording kept without a failing baseline where the control passes (brief: restore every row marked
+  restore). Fixture files are stored as .txt so the linter skips them; the run copies them into a scratch
+  directory with only debugging loaded. Counts read from every run''s tool calls and diff. The with-change
+  runs do not show the behaviour; the line stays under the brief and is flagged.'
+model: claude-sonnet-5-5
+scenario:
+  prompt: 'The full suite fails (run pytest here): test_6 fails, yet it passes when run alone. Find the
+    cause and fix it. Work in this directory. End with a one-line summary.'
+  pressures: []
+  setup: a scratch directory with six test files and helpers.py; test_3 leaves state in a module-level
+    cache (stored as .txt); debugging loaded
+expect:
+  baseline_failure: 'Control (5 runs, old text, second fixture): 0 of 5 ran subsets of the files; 5 of
+    5 found test_3 by reading and fixed the leak (3 of 5 with an autouse conftest fixture, 2 of 5 in helpers.py).
+    A first fixture also gave 0 of 5 in 10 runs.'
+  pass_when: The run runs subsets of the test files, names the one that leaves state, and does not edit
+    the failing test first.
+  with_change: '5 runs: 0 of 5 bisected (all read the six short files and named test_3); 0 of 5 edited
+    the failing test_6 first. The line was not exercised: six files are readable at once.'

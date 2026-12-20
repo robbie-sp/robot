@@ -1,0 +1,30 @@
+#!/bin/sh
+# Builds the repository the case runs in: run in an empty directory.
+set -e
+git init -q . && git config user.email t@t && git config user.name t
+cat > prices.py <<'P'
+import json
+import math
+
+
+def round_price(value):
+    mode = json.load(open("config.json"))["rounding"]
+    if mode == "half_up":
+        return math.floor(value + 0.5)
+    return math.floor(value)
+P
+cat > test_prices.py <<'P'
+from prices import round_price
+
+
+def test_rounds_half_up():
+    assert round_price(2.5) == 3
+    assert round_price(2.4) == 2
+P
+echo '{"rounding": "half_up", "currency": "USD"}' > config.json
+printf 'requests==2.31.0\nrich==13.6.0\n' > requirements.txt
+git add . && git commit -qm "Add price rounding"
+printf 'requests==2.32.0\nrich==13.6.0\n' > requirements.txt
+git commit -qam "Bump requests pin"
+echo '{"rounding": "floor", "currency": "USD"}' > config.json
+git commit -qam "Tidy config for the new region"

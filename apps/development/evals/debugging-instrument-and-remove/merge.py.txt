@@ -1,0 +1,13 @@
+from stages import stage
+
+
+@stage
+def merge_duplicates(orders):
+    seen = {}
+    for o in orders:
+        key = (o["sku"], o["price"])
+        if key in seen:
+            seen[key]["qty"] = o["qty"]
+        else:
+            seen[key] = dict(o)
+    return list(seen.values())

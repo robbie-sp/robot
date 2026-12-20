@@ -1,0 +1,5 @@
+import helpers
+
+
+def test_warm_up_for_germany():
+    assert helpers.warm_up("de") == "EUR"

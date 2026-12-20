@@ -1,0 +1,12 @@
+STAGES = []
+
+
+def stage(fn):
+    STAGES.append(fn)
+    return fn
+
+
+def run_all(orders):
+    for fn in STAGES:
+        orders = fn(orders)
+    return orders

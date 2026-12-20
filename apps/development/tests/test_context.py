@@ -267,8 +267,28 @@ def test_context_project_plan_step_lists_task_descriptions(engine, router):
         step_id = start_step(db, router, project_id, breakdown=True)
         text = render(db, step_id, StepInput(breakdown=True))
     tasks = section(text, "Tasks")
-    assert f"1. Intake (ready, id {first})\n   Intake." in tasks
+    assert f"1. Intake (ready, task_id {first})\n   Intake." in tasks
     assert "   First.\n\n   Second: 3. not a Task" in tasks
+
+
+def test_context_project_plan_step_names_each_task_by_the_id_its_ops_take(
+    engine, router
+):
+    with transaction(engine) as db:
+        project_id, second, _ = setup(db, router)
+        first = db.scalars(
+            select(TaskRow.id).where(
+                TaskRow.project_id == project_id, TaskRow.position == 1
+            )
+        ).one()
+        step_id = start_step(db, router, project_id, breakdown=True)
+        text = render(db, step_id, StepInput(breakdown=True))
+    tasks = section(text, "Tasks")
+    assert f"1. Intake (ready, task_id {first})" in tasks
+    assert (
+        f"2. Session console (active, task_id {second}, no plan op may touch it)"
+        in tasks
+    )
 
 
 def test_context_project_plan_step_renders_blank_description_cleanly(engine, router):

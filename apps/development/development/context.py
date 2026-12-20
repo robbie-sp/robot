@@ -76,6 +76,9 @@ KIND_SHAPES = {
    "project": {"title": "...", "goal": "..."},   // optional
    "ops": [
      {"op": "create", "title": "...", "description": "...", "after": null},
+                         // task_id and after take a task_id from the Tasks list, never
+                         // its list number; after null puts the Task last, before the
+                         // closing Task
      {"op": "edit", "task_id": 12, "title": "..." | null, "description": "..." | null},
                          // an edit always carries both keys, null if unchanged
      {"op": "move", "task_id": 14, "after": 11},
@@ -142,7 +145,16 @@ def _task_list(tasks: list[TaskRow], task: TaskRow | None, *, describe: bool) ->
     """One title line per Task; with `describe`, its description indented under it."""
 
     def entry(t: TaskRow) -> str:
-        line = f"{t.position}. {t.title} ({t.state}, id {t.id})" + (
+        label = f"{t.state}, "
+        if describe:
+            # A plan names Tasks by the id its ops take, never by list number,
+            # and only a Ready, non-closing Task may be changed by it.
+            label += f"task_id {t.id}"
+            if t.state != "ready" or t.closing:
+                label += ", no plan op may touch it"
+        else:
+            label += f"id {t.id}"
+        line = f"{t.position}. {t.title} ({label})" + (
             " ← this Task" if task is not None and t.id == task.id else ""
         )
         text = (t.description or "").strip()

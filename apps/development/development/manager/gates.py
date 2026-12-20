@@ -22,7 +22,9 @@ from core.work import (
     StepRow,
     TaskRow,
 )
+from development.documents import TASK_PLAN, latest
 from development.manager import github, schedule
+from development.manager.note_images import vet_images
 from development.manager.notes import (
     info_note,
     pr_note,
@@ -97,6 +99,20 @@ def _touched(manager: Manager, request: PrMergeRequested) -> list[str] | None:
         return None
 
 
+def _description(manager: Manager, request: PrMergeRequested) -> str | None:
+    """Return the PR's description, or None where GitHub would not say.
+
+    A failure is reported in the Note rather than failing the gate, as `_touched`.
+    """
+    try:
+        return manager.services.github.pr_view(request.repo, request.pr_number).body
+    except GitHubError:
+        logger.exception(
+            "reading the description of %s#%d failed", request.repo, request.pr_number
+        )
+        return None
+
+
 def _staged_plan(db: Session, step: StepRow) -> str:
     """Return the text of the document the design or plan Step wrote."""
     version = db.scalars(
@@ -127,20 +143,36 @@ def _review_note(
                         ValidateOutcome.model_validate(step.result),
                     )
                 return project_design_note(
-                    project, request_id, request, _staged_plan(db, step)
+                    project,
+                    request_id,
+                    request,
+                    vet_images(
+                        _staged_plan(db, step), github.project_repo(db, project.id)
+                    ),
                 )
             task = db.get_one(TaskRow, step.task_id)
             return task_plan_note(
-                task, request_id, request, _staged_plan(db, step), step.kind
+                task,
+                request_id,
+                request,
+                vet_images(_staged_plan(db, step), github.repo_of(db, task)),
+                step.kind,
             )
         case PrMergeRequested():
             task = db.get_one(TaskRow, _gated_task_id(db.get_one(FactRow, request_id)))
+            design = (
+                None
+                if task.project_id is None
+                else latest(db, task.project_id, task.id, TASK_PLAN, "accepted")
+            )
             return pr_note(
                 task,
                 db.get_one(DevTaskRow, task.id),
                 request_id,
                 request,
                 review_body(db, task.id, _touched(manager, request)),
+                _description(manager, request),
+                None if design is None else design.version,
             )
         case _:
             msg = f"no Review Note for {type(request).__name__}"

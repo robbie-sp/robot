@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from core.client.requests import CoreRestartRequested
 from core.inbox import NoteRaiseRequested, NoteRequest, NoteResponse
+from development.manager.note_images import vet_images
 from development.manager.plan_render import render_plan_change
 
 if TYPE_CHECKING:
@@ -186,16 +187,21 @@ def task_plan_note(
     )
 
 
-def pr_note(
+def pr_note(  # noqa: PLR0913, PLR0917
     task: TaskRow,
     dev_task: DevTaskRow,
     request_id: int,
     request: PrMergeRequested,
     review: str,
+    description: str | None,
+    design_version: int | None,
 ) -> NoteRaiseRequested:
-    """Review a PR awaiting approval, with the whole review and the links.
+    """Review a PR awaiting approval: the description, the review and the links.
 
     `review` is the Task's review as `review_note.review_body` renders it.
+    `description` is the PR's description, `None` where GitHub would not give
+    it. `design_version` is the accepted Task design's version, `None` for a
+    Task with none. Only screenshots published to `visual-record` stay images.
     """
     if dev_task.pr_url is None:
         msg = f"task {task.id} has no PR url"
@@ -205,12 +211,22 @@ def pr_note(
         if request.touches_platform
         else ""
     )
+    if description is None:
+        shown = "Unknown: GitHub would not say."
+    else:
+        shown = vet_images(description, request.repo).strip() or "None."
+    design = (
+        "No accepted design"
+        if design_version is None
+        else f"accepted Task design v{design_version} · #/tasks/{task.id}"
+    )
     return NoteRaiseRequested(
         kind="review",
         title=f"PR #{request.pr_number} ready: {task.title}",
         body_md=(
-            f"**Summary**\n\n{request.summary}\n\n{review}\n\n"
-            f"**Links**\n\n- Plan: the accepted `task_plan` on #/tasks/{task.id}\n"
+            f"**Summary**\n\n{request.summary}\n\n"
+            f"**Description**\n\n{shown}\n\n{review}\n\n"
+            f"**Links**\n\n- Design: {design}\n"
             f"- Diff: {dev_task.pr_url}/files{platform}"
         ),
         responses=[approve_merge(request.pr_number), REQUEST_CHANGES, ABANDON_TASK],

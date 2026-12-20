@@ -57,8 +57,14 @@ AWAITING_CHECKS = "awaiting checks"
 CHECKS_FAILING = "checks failing"
 
 
-def _repo(db: Session, task: TaskRow) -> str:
-    return db.get_one(DevProjectRow, task.project_id).repo
+def project_repo(db: Session, project_id: int | None) -> str:
+    """Return the repository a Project changes."""
+    return db.get_one(DevProjectRow, project_id).repo
+
+
+def repo_of(db: Session, task: TaskRow) -> str:
+    """Return the repository a Task's Project changes."""
+    return project_repo(db, task.project_id)
 
 
 def _pr_number(db: Session, task: TaskRow) -> int:
@@ -114,7 +120,7 @@ def request_merge(
     logged), the Task blocks on a Decide Note whose Retry reruns `validate`.
     """
     outcome = ValidateOutcome.model_validate(validate.result)
-    repo = _repo(db, task)
+    repo = repo_of(db, task)
     number = _pr_number(db, task)
     try:
         checks = manager.services.github.pr_checks(repo, number)
@@ -169,7 +175,7 @@ def ingest_pr_comments(manager: Manager, db: Session, task: TaskRow) -> None:
     Only the kinds execute answers are recorded: a merge or close is left to the poll. A
     GitHub failure is logged and ignored; the poll catches the comments later.
     """
-    repo = _repo(db, task)
+    repo = repo_of(db, task)
     number = _pr_number(db, task)
     try:
         items = read_pr(manager.services.github, repo, number)
@@ -356,7 +362,7 @@ def _pr_merged(manager: Manager, db: Session, task: TaskRow) -> None:
     have touched Core, so the owner is offered a restart.
     """
     _withdraw_held_merge(manager, db, task, "PR merged on GitHub")
-    repo = _repo(db, task)
+    repo = repo_of(db, task)
     number = _pr_number(db, task)
     try:
         _, touched_core = _touches(manager, repo, number)
@@ -391,7 +397,7 @@ def close_open_pr(manager: Manager, db: Session, task: TaskRow) -> None:
         return
     manager.submit(
         db,
-        PrCloseRequested(repo=_repo(db, task), pr_number=_pr_number(db, task)),
+        PrCloseRequested(repo=repo_of(db, task), pr_number=_pr_number(db, task)),
         project_id=task.project_id,
         task_id=task.id,
     )

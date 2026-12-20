@@ -220,6 +220,7 @@ class MemoryGitHub:
             merged_by=pr["merged_by"],
             head_sha=pr["head_sha"],
             mergeable=pr["mergeable"],
+            body=pr["body"],
         )
 
     def pr_files(self, repo: str, number: int) -> list[str]:

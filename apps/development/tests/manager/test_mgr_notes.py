@@ -155,6 +155,8 @@ def test_task_plan_and_pr_notes():
             findings=[finding("Missing test").as_line()],
         ),
         "**Validate (light)**\n\nPASS after 1 round(s)",
+        "The description.",
+        2,
     )
 
     assert (plan.kind, plan.title, plan.task_id) == ("review", "Task plan: B", 2)
@@ -166,7 +168,7 @@ def test_task_plan_and_pr_notes():
     assert ids(pr) == ["approve", "request_changes", "abandon_task"]
     assert pr.responses[0].label == "Approve & merge PR #2"
     assert "PASS after 1 round(s)" in pr.body_md
-    assert "accepted `task_plan` on #/tasks/2" in pr.body_md
+    assert "Design: accepted Task design v2 · #/tasks/2" in pr.body_md
     assert "https://github.com/o/r/pull/2/files" in pr.body_md
     assert "platform/" in pr.body_md
     assert pr.provenance["pr"] == "2"
@@ -538,3 +540,47 @@ def test_the_steer_window_closes_on_the_step_that_judged_it(dev):
     # A Note raised on the Step that closed the window was judged by it.
     assert closed_by_that_step == []
     assert closed_by_an_earlier_step == ["Keep it."]
+
+
+def _pr_note(description, design_version=2, review="REVIEW"):
+    return notes.pr_note(
+        TASKS[1],
+        DevTaskRow(task_id=2, pr_url="https://github.com/o/r/pull/2"),
+        12,
+        PrMergeRequested(
+            repo="o/r",
+            pr_number=2,
+            touches_platform=False,
+            touches_core=False,
+            summary="SUMMARY",
+            findings=[],
+        ),
+        review,
+        description,
+        design_version,
+    ).body_md
+
+
+def test_the_merge_note_sections_come_in_a_fixed_order():
+    body = _pr_note("DESCRIPTION")
+    marks = ["**Summary**", "**Description**", "REVIEW", "Design:", "Diff:"]
+    positions = [body.index(mark) for mark in marks]
+    assert positions == sorted(positions)
+
+
+def test_the_merge_note_description_keeps_only_visual_record_images():
+    good = "https://github.com/o/r/blob/abc/slug/after/a.png?raw=true"
+    body = _pr_note(f"![ok]({good}) ![bad](https://evil.example/x.png)")
+    assert f"![ok]({good})" in body
+    assert "bad (https://evil.example/x.png)" in body
+    assert "![bad]" not in body
+
+
+def test_a_missing_description_is_unknown_and_an_empty_one_is_none():
+    assert "**Description**\n\nUnknown: GitHub would not say." in _pr_note(None)
+    assert "**Description**\n\nNone." in _pr_note("")
+    assert "**Description**\n\nNone." in _pr_note("  \n")
+
+
+def test_a_task_with_no_accepted_design_says_so():
+    assert "- Design: No accepted design\n" in _pr_note("D", design_version=None)

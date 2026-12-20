@@ -24,6 +24,7 @@ class PrState(BaseModel):
     merged_by: str | None
     head_sha: str
     mergeable: Literal["mergeable", "conflicting", "unknown"]
+    body: str
 
 
 class RemoteCheck(BaseModel):

@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { test } from "./console-errors";
 import { fixtures } from "./fixtures";
 import { label } from "./label";
@@ -18,6 +18,18 @@ test.beforeEach(async ({ page }) => {
     return route.fulfill({ json: body });
   });
 });
+
+/** The valid diagram is drawn and the invalid one shows its error. Skipped on the base, which draws none. */
+async function expectDiagrams(page: Page) {
+  if (label() === "before") {
+    return;
+  }
+  const drawn = page.locator("figure.diagram img");
+  await expect(drawn).toBeVisible();
+  await expect(drawn).toHaveJSProperty("complete", true);
+  expect(await drawn.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(page.getByRole("alert")).toBeVisible();
+}
 
 test("inbox", async ({ page }) => {
   await page.goto("/#/inbox");
@@ -59,6 +71,9 @@ test("documents", async ({ page }) => {
   await page.getByText("project_design").click();
   await expect(page.getByText("Options")).toBeVisible();
   await page.getByText("Options").scrollIntoViewIfNeeded();
+  await expectDiagrams(page);
+  await expect(page.locator("body > [id^=d]")).toHaveCount(0);
+  await expect(page.locator(".prose table")).toBeVisible();
   await page.screenshot({ path: `visual-record/${label()}/documents.png`, fullPage: true });
 });
 
@@ -66,5 +81,15 @@ test("note body", async ({ page }) => {
   await page.goto("/#/inbox");
   await page.getByText("Review the reading design").click();
   await expect(page.getByText("Options")).toBeVisible();
+  await expectDiagrams(page);
   await page.screenshot({ path: `visual-record/${label()}/note-body.png`, fullPage: true });
+});
+
+test("no diagram, no Mermaid request", async ({ page }) => {
+  const urls: string[] = [];
+  page.on("request", (request) => urls.push(request.url()));
+  await page.goto("/#/inbox/4");
+  await expect(page.getByRole("heading", { name: /^Flag:/ })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(urls.filter((url) => /node_modules|\.vite\/deps/.test(url) && /mermaid/i.test(url))).toEqual([]);
 });

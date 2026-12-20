@@ -46,6 +46,13 @@ flowchart LR
   Client --> Owner
 \`\`\`
 
+A diagram that does not parse:
+
+\`\`\`mermaid
+flowchart LR
+  A -->
+\`\`\`
+
 ### Code
 
 \`\`\`python

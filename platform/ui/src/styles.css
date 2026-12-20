@@ -139,3 +139,8 @@ pre.json { background: var(--sunk); border-radius: var(--r); padding: 10px 12px;
 .hmenu { position: absolute; top: 100%; left: 0; right: 0; z-index: 20; list-style: none; margin: 2px 0 0; padding: 4px; background: var(--bg, #fff); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 6px 18px rgba(0,0,0,.12); }
 .hmenu .ri { width: 100%; justify-content: flex-start; }
 button:disabled { opacity: 0.4; cursor: default; }
+
+.prose figure.diagram { margin: 0 0 12px; overflow-x: auto; }
+.prose figure.diagram pre { margin: 0; }
+.prose figure.diagram img { max-width: 100%; height: auto; display: block; }
+.prose figure.diagram [role="alert"] { margin: 6px 0 0; padding: 6px 10px; border-radius: 6px; background: var(--redB); color: var(--redF); font-size: 13px; }

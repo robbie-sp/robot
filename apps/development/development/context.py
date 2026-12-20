@@ -455,6 +455,17 @@ def _contract(step: StepRow) -> str:
     )
 
 
+def _merged_changes(
+    step: StepRow, task: TaskRow | None, changed: ProjectChanges | None
+) -> list[tuple[str, str]]:
+    """Return the section on what merged pull requests touched, if the Step needs it."""
+    if step.kind == "review":
+        return [("Project review", _project_review(changed or ([], [])))]
+    if step.kind == "validate" and task is None:
+        return [("Merged changes", _project_review(changed or ([], [])))]
+    return []
+
+
 def render_context(  # noqa: PLR0913, PLR0917
     project: ProjectRow,
     dev_project: DevProjectRow,
@@ -495,10 +506,7 @@ def render_context(  # noqa: PLR0913, PLR0917
         sections.append(("Spike", _spike(inp)))
     if step.kind in REVIEW_KINDS:
         sections.append(("Review", _lenses(step, lens_models or {})))
-    if step.kind == "review":
-        sections.append(("Project review", _project_review(changed or ([], []))))
-    elif step.kind == "validate" and task is None:
-        sections.append(("Merged changes", _project_review(changed or ([], []))))
+    sections.extend(_merged_changes(step, task, changed))
     if situation is not None:
         sections.append(("Situation", situation))
     sections.append(("Working documents", _working_documents(selection, step)))

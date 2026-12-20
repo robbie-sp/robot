@@ -14,6 +14,7 @@ import tsx from "shiki/langs/tsx.mjs";
 import typescript from "shiki/langs/typescript.mjs";
 import yaml from "shiki/langs/yaml.mjs";
 import { visit } from "unist-util-visit";
+import { textOf } from "./hastText";
 import { robotLight } from "./robotLightTheme";
 
 /** The language names and aliases that are highlighted; any other fence stays plain code. */
@@ -37,10 +38,6 @@ function languageOf(code: Element): string | undefined {
     ? classes.find((name) => typeof name === "string" && name.startsWith("language-"))
     : undefined;
   return typeof found === "string" ? found.slice("language-".length).toLowerCase() : undefined;
-}
-
-function textOf(code: Element): string {
-  return code.children.map((child) => (child.type === "text" ? child.value : "")).join("");
 }
 
 /**

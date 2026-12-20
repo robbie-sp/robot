@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, createContext, type ReactNode, useContext } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import type { Repository } from "../client";
 import { textOf } from "../lib/hastText";
@@ -54,43 +54,48 @@ function Table({ node, ...rest }: Props<"table">) {
   );
 }
 
-function link(repository: Repository | undefined) {
-  return function Link({ node: _node, href, children, ...rest }: Props<"a">): ReactNode {
-    const resolved = href === undefined ? null : resolveLink(href, repository);
-    if (resolved === null) {
-      return children;
-    }
-    return (
-      <a {...rest} href={resolved.href} {...(resolved.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
-        {children}
-      </a>
-    );
-  };
+const RepositoryContext = createContext<Repository | undefined>(undefined);
+
+function Link({ node: _node, href, children, ...rest }: Props<"a">): ReactNode {
+  const repository = useContext(RepositoryContext);
+  const resolved = href === undefined ? null : resolveLink(href, repository);
+  if (resolved === null) {
+    return children;
+  }
+  return (
+    <a {...rest} href={resolved.href} {...(resolved.external ? { target: "_blank", rel: "noopener noreferrer" } : {})}>
+      {children}
+    </a>
+  );
 }
+
+/** Built once: a component made inside a render is a new type each time and React remounts it. */
+const COMPONENTS: Components = {
+  p: block("p"),
+  h1: block("h1"),
+  h2: block("h2"),
+  h3: block("h3"),
+  h4: block("h4"),
+  h5: block("h5"),
+  h6: block("h6"),
+  ul: block("ul"),
+  ol: block("ol"),
+  blockquote: block("blockquote"),
+  pre: Pre,
+  table: Table,
+  a: Link,
+};
 
 /**
  * Markdown as formatted, safe React elements: GitHub Flavoured Markdown, raw HTML shown as source text,
  * fenced code syntax highlighted, a single newline a line break when `breaks` is set, relative links resolved to files in `repository`, and every block carrying its source line range.
  */
 export function Markdown({ children, repository, breaks = false }: { children: string; repository?: Repository; breaks?: boolean }) {
-  const components: Components = {
-    p: block("p"),
-    h1: block("h1"),
-    h2: block("h2"),
-    h3: block("h3"),
-    h4: block("h4"),
-    h5: block("h5"),
-    h6: block("h6"),
-    ul: block("ul"),
-    ol: block("ol"),
-    blockquote: block("blockquote"),
-    pre: Pre,
-    table: Table,
-    a: link(repository),
-  };
   return (
-    <ReactMarkdown remarkPlugins={breaks ? REMARK_PLUGINS_BREAKS : REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components}>
-      {children}
-    </ReactMarkdown>
+    <RepositoryContext.Provider value={repository}>
+      <ReactMarkdown remarkPlugins={breaks ? REMARK_PLUGINS_BREAKS : REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={COMPONENTS}>
+        {children}
+      </ReactMarkdown>
+    </RepositoryContext.Provider>
   );
 }

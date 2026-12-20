@@ -36,6 +36,8 @@ Seeded, distilled, from [Fowler's code smells](https://refactoring.guru/refactor
 ### Known pitfalls
 
 - **A special case added in front of a table lookup.** When a change adds a shape or branch ahead of a table lookup (a new branch in `_contract`), delete the table entries it makes unreachable in the same change. Spot a new `if` before `TABLE[key]` whose keys the table still holds. Origin: Project Spike Step and Skill, review.
+- **A component factory called in a render body.** A function that returns a component (`block("p")`, `link(repository)`) makes a new component type on every call, so React remounts the subtree each render. Spot a factory call inside a component function or a `components` map built there; build it once at module level or memoise it. Origin: Project Markdown rendering, review.
+- **A helper copied into a lib module.** Before adding a small helper, search `lib/` for one that does the same job (`rg` the function name and its body). Spot a private function in a diff whose name an existing module exports (`textOf`). Origin: Project Markdown rendering, review.
 
 One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). An entry that holds for one repository only names that repository. The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
 

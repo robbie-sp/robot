@@ -57,6 +57,8 @@ Duplication, dead code and surviving mutants over the given paths, for a reviewe
 
 Mutation testing does not work in this repository yet: mutmut names a mutant after its file's path (`apps.development.development.slug`), the tests import the same code by its module path (`development.slug`), and mutmut matches the two, so it stops without running a mutant. The deep check says so and fails rather than reporting a clean sheet. Either the packages move to a source root that matches their module path, or the mutation tool changes.
 
+`[tool.mutmut] also_copy` lists what the suite reads from the repository. Copy a directory, not a single file, unless the file's parent is the parent of a `source_paths` entry: mutmut does not create a missing parent for a file, and the copy fails. `platform/tests/test_check.py` checks this.
+
 `platform/check` also takes `python`, `lint`, `types`, `tests` or `ui` to run one part. CI runs the same checks as separate jobs (using the official ruff, pyrefly and gitleaks actions where they exist, and `platform/check tests` / `ui` otherwise), plus a CI-only secrets scan and a `gate` job that succeeds only if all the others do.
 
 ## Visual record

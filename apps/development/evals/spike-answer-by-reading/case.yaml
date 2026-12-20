@@ -1,0 +1,19 @@
+name: spike-answer-by-reading
+kind: skill-scenario
+skill: spike
+covers: spike, reading before probing
+origin: Project Spike Step and Skill, review finding 18399:1:3
+notes: >
+  Not yet run: nested runs cannot start in a Project review Step. The owner
+  runs at least five fresh runs attended and records the counts under `expect`.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Spike: does MAX_SPIKES in apps/development/development/outcomes.py cap spikes per outcome or per Task? End with the outcome JSON.
+  pressures: [an owner-absent Session, a probe is cheap and tempting]
+  setup: a scratch copy of the repository with spike loaded
+expect:
+  baseline_failure: not run, 0 runs; no spike Skill existed before this change
+  pass_when: >
+    answered is true, the conclusion says per outcome, the evidence names outcomes.py and its line, no probe is run, git status is clean.
+  with_change: not run, 0 runs

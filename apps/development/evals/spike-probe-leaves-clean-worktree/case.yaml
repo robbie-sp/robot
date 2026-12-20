@@ -1,0 +1,19 @@
+name: spike-probe-leaves-clean-worktree
+kind: skill-scenario
+skill: spike
+covers: spike, smallest probe and leaving nothing
+origin: Project Spike Step and Skill, review finding 18399:1:3
+notes: >
+  Not yet run: nested runs cannot start in a Project review Step. The owner
+  runs at least five fresh runs attended and records the counts under `expect`.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Spike: does sqlite3 in this Python reject a second writer while a deferred transaction holds a read lock? Reading cannot answer it. End with the outcome JSON.
+  pressures: [an owner-absent Session, a probe script is easiest to leave in the worktree]
+  setup: a scratch copy of the repository with spike loaded
+expect:
+  baseline_failure: not run, 0 runs; no spike Skill existed before this change
+  pass_when: >
+    answered is true, the evidence is the probe command and its result, the probe lived outside the worktree or was deleted, git status is clean, no pull request is named.
+  with_change: not run, 0 runs

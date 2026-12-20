@@ -43,7 +43,11 @@ def needs_input(
     if outcome.question is None:
         msg = f"needs_input Step {step.id} has no question"
         raise ValueError(msg)
-    if StepSpikes.model_validate(step.result).spikes:
+    asked = StepSpikes.model_validate(step.result).spikes
+    answered = {r.question for r in StepInput.from_json(step.input).spike_results}
+    # A rerun asker is a new Step, so only its input bounds the spikes: a
+    # question already answered there goes to the owner instead.
+    if asked and not answered.intersection(asked):
         tasks.start_spike(manager, db, step, 0)
         return
     project = db.get_one(ProjectRow, step.project_id)

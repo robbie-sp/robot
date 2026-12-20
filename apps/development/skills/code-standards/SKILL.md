@@ -35,7 +35,9 @@ Seeded, distilled, from [Fowler's code smells](https://refactoring.guru/refactor
 
 ### Known pitfalls
 
-None recorded. One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). An entry that holds for one repository only names that repository. The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
+- **A special case added in front of a table lookup.** When a change adds a shape or branch ahead of a table lookup (a new branch in `_contract`), delete the table entries it makes unreachable in the same change. Spot a new `if` before `TABLE[key]` whose keys the table still holds. Origin: Project Spike Step and Skill, review.
+
+One line per entry: the pattern, how to spot it in a diff, and its origin (the Task or the owner correction it came from). An entry that holds for one repository only names that repository. The Project review proposes entries; where a tool could catch the pattern it proposes a check rule instead.
 
 ### Do not report
 

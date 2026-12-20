@@ -115,6 +115,15 @@ class GitHubTool(Protocol):
         """Retarget pull request `number` of `repo` onto branch `base`."""
         ...
 
+    def pr_update_branch(self, repo: str, number: int) -> bool:
+        """Rebase pull request `number`'s branch onto its base if the base moved on.
+
+        Return whether the branch was behind, and so was rebased and pushed with
+        `--force-with-lease`. A branch that conflicts with its base raises
+        `GitHubError`, pushing nothing.
+        """
+        ...
+
     def rebase_branch(
         self, repo: str, branch: str, onto: str, old_base_sha: str
     ) -> RebaseResult:

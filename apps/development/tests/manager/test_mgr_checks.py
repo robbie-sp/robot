@@ -157,3 +157,39 @@ def test_a_comment_while_awaiting_checks_reruns_execute(dev):
     step = dev.latest_step(task_id)
     assert (step.kind, step.state) == ("execute", "pending")
     assert [c.body for c in StepInput.from_json(step.input).comments] == ["rename foo"]
+
+
+def test_a_branch_behind_its_base_is_updated_and_waits_for_new_checks(dev):
+    task_id, number = dev.task_validating()
+    dev.github.add_check(REPO, number, "tests", "success")
+    dev.github.set_behind(REPO, number)
+
+    _validate_passes(dev, task_id)
+
+    assert dev.github.updated_branches == [(REPO, number)]
+    task = dev.task(task_id)
+    assert (task.state, task.blocked_on, task.blocked_reason) == (
+        "blocked",
+        "world",
+        "awaiting checks",
+    )
+    assert dev.facts("PrMergeRequested") == []
+    assert dev.github.pr(REPO, number)["draft"] is True
+
+    dev.github.add_check(REPO, number, "tests", "success")
+    dev.sweep()
+    dev.drive()
+
+    assert dev.github.updated_branches == [(REPO, number)]
+    assert f"PR #{number} ready" in dev.open_note(kind="review", task_id=task_id).title
+    _, _, request = dev.last_request("PrMergeRequested")
+    assert request.state == "held"
+
+
+def test_a_branch_level_with_its_base_is_not_updated(dev):
+    task_id, number = dev.task_validating()
+    dev.github.add_check(REPO, number, "tests", "success")
+
+    _validate_passes(dev, task_id)
+
+    assert dev.github.updated_branches == []

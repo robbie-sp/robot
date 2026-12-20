@@ -84,3 +84,15 @@ def test_rebase_conflicts_and_refusal():
     fake.refuse_next_rebase("lease")
     with pytest.raises(GitHubError, match="lease"):
         fake.rebase_branch(REPO, "b", "main", "a1")
+
+
+def test_update_branch_rebases_only_a_branch_that_is_behind():
+    fake, number = make()
+    fake.add_check(REPO, number, "tests", "success")
+    assert fake.pr_update_branch(REPO, number) is False
+    fake.set_behind(REPO, number)
+    before = fake.pr_view(REPO, number).head_sha
+    assert fake.pr_update_branch(REPO, number) is True
+    assert fake.pr_view(REPO, number).head_sha != before
+    assert fake.pr_checks(REPO, number) == []
+    assert fake.pr_update_branch(REPO, number) is False

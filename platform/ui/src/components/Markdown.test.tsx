@@ -7,7 +7,7 @@ const render = (text: string, where?: typeof repository) =>
   renderToStaticMarkup(<Markdown repository={where}>{text}</Markdown>);
 
 test("a table is wrapped for scrolling", () => {
-  expect(render("| a |\n|---|\n| b |")).toMatch(/<div class="tablewrap"><table[^>]*>/);
+  expect(render("| a |\n|---|\n| b |")).toMatch(/<div class="tablewrap"><button type="button" class="expand" aria-label="Expand table">Expand<\/button><div class="tablescroll"><table[^>]*>/);
 });
 
 test("a task list shows disabled checkboxes", () => {
@@ -136,4 +136,15 @@ test("headings carry a slug id, with -1 on a duplicate, and keep their line rang
   expect(html).toContain('<h1 id="title" data-line-start="1" data-line-end="1">');
   expect(html).toContain('id="overview"');
   expect(html).toContain('id="overview-1"');
+});
+
+test("every table has an Expand button and none is open", () => {
+  const html = render("| a |\n|---|\n| b |\n\ntext\n\n| c |\n|---|\n| d |\n\n| e |\n|---|\n| f |");
+  expect(html.match(/aria-label="Expand table"/g)).toHaveLength(3);
+  expect(html).not.toContain("<dialog");
+});
+
+test("a table in a list item has one Expand button", () => {
+  const html = render("- item\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |");
+  expect(html.match(/aria-label="Expand table"/g)).toHaveLength(1);
 });

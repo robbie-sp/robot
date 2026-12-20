@@ -20,6 +20,15 @@ const note = (fields: Partial<NoteOut> & Pick<NoteOut, "id" | "title">): NoteOut
   ...fields,
 });
 
+const wideHeader = Array.from({ length: 10 }, (_, i) => `Column ${i + 1}`);
+const wideRows = Array.from({ length: 30 }, (_, r) =>
+  Array.from({ length: 10 }, (_, c) => `row_${r + 1}_column_${c + 1}_an_unbroken_identifier_that_keeps_the_column_wide`),
+);
+/** A table of ten columns with long cells and thirty rows: wider and taller than the viewport. */
+const wideTable = [wideHeader, wideHeader.map(() => "---"), ...wideRows].map((row) => `| ${row.join(" | ")} |`).join("\n");
+/** A flowchart of twenty-five chained nodes: wider than the viewport. */
+const largeDiagram = `flowchart LR\n${Array.from({ length: 24 }, (_, i) => `  N${i}["Step number ${i + 1} of the long chain"] --> N${i + 1}["Step number ${i + 2} of the long chain"]`).join("\n")}`;
+
 const filler = Array.from({ length: 4 }, (_, i) => `Paragraph ${i + 1}. ${"A design is read at a gate, so it should read like a document. ".repeat(8)}`).join("\n\n");
 
 /** A design document: a table, task list, strikethrough, code, a diagram, nested headings, a repo link. */
@@ -61,6 +70,16 @@ A diagram that does not parse:
 \`\`\`mermaid
 flowchart LR
   A -->
+\`\`\`
+
+### Wide table
+
+${wideTable}
+
+### Large diagram
+
+\`\`\`mermaid
+${largeDiagram}
 \`\`\`
 
 ### Code

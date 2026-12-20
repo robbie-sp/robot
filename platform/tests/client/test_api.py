@@ -38,7 +38,12 @@ from core.route import RequestNotHeld
 from core.sources import SweepRequested
 from core.tools.github import GitHubError
 from core.wiring import build_core
-from core.work import PlanChangeInvalid, SessionRow, StepDone
+from core.work import (
+    PlanChangeInvalid,
+    ProjectCompleteRequested,
+    SessionRow,
+    StepDone,
+)
 from development import documents
 
 BASE_URL = "http://127.0.0.1:8765"
@@ -772,6 +777,39 @@ async def test_revise_project_rejections(api, dev_state):
     assert done.status_code == 422
 
 
+async def test_revise_a_done_project_keeps_it_done(api, core):
+    with core.services.transaction() as db:
+        project_id = create_project(db, core.services.router)
+        core.services.router.submit(
+            db, ProjectCompleteRequested(project_id=project_id), MANAGER
+        )
+    r = await api.post(
+        f"/api/projects/{project_id}/revise", json={"title": "Late", "goal": "Fix"}
+    )
+    assert r.status_code == 200
+    assert (r.json()["state"], r.json()["title"]) == ("done", "Late")
+
+
+async def test_create_task_on_a_done_project_reopens_it(api, core):
+    with core.services.transaction() as db:
+        project_id = create_project(db, core.services.router)
+        core.services.router.submit(
+            db, ProjectCompleteRequested(project_id=project_id), MANAGER
+        )
+    r = await api.post(
+        "/api/tasks",
+        json={
+            "app": "development",
+            "task_type": "build",
+            "title": "Late",
+            "description": "Now.",
+            "project_id": project_id,
+        },
+    )
+    assert r.status_code == 200
+    assert (await api.get(f"/api/projects/{project_id}")).json()["state"] == "active"
+
+
 async def test_owner_cannot_create_a_development_task_with_no_project(api, core):
     r = await api.post(
         "/api/tasks",
@@ -823,7 +861,7 @@ async def test_create_task_refuses_a_project_that_is_not_active(api, core):
             "/api/tasks", json={"task_type": "build", "title": "T", **body}
         )
         assert r.status_code == 400
-        assert "active development Project" in r.json()["detail"]
+        assert "active or done development Project" in r.json()["detail"]
     assert fact_types(core) == before
 
 

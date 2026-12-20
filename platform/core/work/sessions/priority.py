@@ -7,7 +7,7 @@ Session.
 
 from typing import TYPE_CHECKING, cast
 
-from sqlalchemy import or_, select
+from sqlalchemy import and_, or_, select
 
 from core.history import FactRow
 from core.work.projects.models import ProjectRow
@@ -59,8 +59,9 @@ def ordered(db: Session, steps: Iterable[StepRow]) -> list[StepRow]:
 def eligible(db: Session) -> list[StepRow]:
     """Return the pending Steps that could start but for the Session limit, in order.
 
-    Only Steps of active Projects and active Tasks, at most one per Project (or per
-    Task with no Project), and none for a Project or Task already running a Step.
+    Only Steps of active Projects (a Project Step also of a done one) and active
+    Tasks, at most one per Project (or per Task with no Project), and none for a
+    Project or Task already running a Step.
     """
     busy = {
         _serial_key(step)
@@ -72,7 +73,11 @@ def eligible(db: Session) -> list[StepRow]:
         .outerjoin(TaskRow, TaskRow.id == StepRow.task_id)
         .where(
             StepRow.state == "pending",
-            or_(StepRow.project_id.is_(None), ProjectRow.state == "active"),
+            or_(
+                StepRow.project_id.is_(None),
+                ProjectRow.state == "active",
+                and_(StepRow.task_id.is_(None), ProjectRow.state == "done"),
+            ),
             or_(StepRow.task_id.is_(None), TaskRow.state == "active"),
         )
     )

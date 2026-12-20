@@ -299,7 +299,10 @@ def test_project_note_goes_to_project_app(engine, router):
 
 
 def test_owner_note_inactive_project_rejected(engine, router):
-    with transaction(engine) as db, pytest.raises(InvalidOwnerNote):
+    with (
+        transaction(engine) as db,
+        pytest.raises(InvalidOwnerNote, match="Project 8 is abandoned or missing"),
+    ):
         router.submit(db, owner_note(target_project_id=8), OWNER)
 
 

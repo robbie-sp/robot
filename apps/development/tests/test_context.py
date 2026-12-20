@@ -697,3 +697,17 @@ def test_only_a_task_planning_step_may_ask_for_spikes(engine, router):
 def test_the_project_plan_prompt_names_findings_and_the_validate_prompt_its_skill():
     assert "findings" in (PROMPTS / "project-plan.md").read_text()
     assert "Project validate" in (PROMPTS / "project-validate.md").read_text()
+
+
+def test_context_tells_a_project_plan_step_that_the_project_is_done(engine, router):
+    with transaction(engine) as db:
+        project_id, *_ = setup(db, router)
+        plan = start_step(db, router, project_id)
+        validate = start_step(db, router, project_id, kind="validate")
+        active_text = render(db, plan, StepInput())
+        db.get_one(ProjectRow, project_id).state = "done"
+        done_plan = render(db, plan, StepInput())
+        done_validate = render(db, validate, StepInput())
+    assert "## Project state" not in active_text
+    assert "reopens it" in section(done_plan, "Project state")
+    assert "## Project state" not in done_validate

@@ -27,6 +27,14 @@ def active_project_app(db: Session, project_id: int) -> str | None:
     return project.app if project is not None and project.state == "active" else None
 
 
+def noteable_project_app(db: Session, project_id: int) -> str | None:
+    """Return the app of the active or done Project with this id; else None."""
+    project = db.get(ProjectRow, project_id)
+    if project is None or project.state not in ("active", "done"):
+        return None
+    return project.app
+
+
 def touch_activity(db: Session, project_id: int | None, at: datetime) -> None:
     """Record activity on a Project, if there is one; callable only from a projector."""
     if project_id is None:

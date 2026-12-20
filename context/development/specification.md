@@ -39,6 +39,8 @@ flowchart TD
     PV -->|gate| D(("Done"))
 ```
 
+A Done Project still takes the owner's edits to its title and goal and Notes raised on it. A Note starts a Project plan Step that proposes Tasks or no change, and a new Task reopens the Project, which then ends through Project validate again.
+
 | Layer | Kind of Step | Answers | Altitude |
 |---|---|---|---|
 | **Project design** | Planning, on the Project | What the Project is for and must do — behaviour, goals, non-goals, anti-goals, constraints — and the architecture, main interfaces and key design changes that meet it, with the approaches considered | High: no Task breakdown, no implementation detail |

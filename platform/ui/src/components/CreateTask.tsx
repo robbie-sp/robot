@@ -18,9 +18,9 @@ export function defaultChoice(apps: AppOut[], seedApp?: string): { app: string; 
   return { app: app?.name ?? "", taskType: app?.task_types[0] ?? "" };
 }
 
-/** The Projects a Task of `app` can join: its active ones. */
+/** The Projects a Task of `app` can join: its active and done ones. */
 export function projectsOf(projects: ProjectOut[], app: string): ProjectOut[] {
-  return projects.filter((p) => p.app === app && p.state === "active");
+  return projects.filter((p) => p.app === app && (p.state === "active" || p.state === "done"));
 }
 
 /** The Project to start from: the seed's if it is a choice, else the first if the app needs one, else none. */

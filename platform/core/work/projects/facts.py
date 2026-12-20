@@ -55,6 +55,12 @@ class ProjectRevised(FactPayload):
     goal: str
 
 
+class ProjectReopened(FactPayload):
+    """A new Task made a done Project active again."""
+
+    project_id: int
+
+
 class ProjectPlanChanged(FactPayload):
     """A Project plan Step's change was applied."""
 

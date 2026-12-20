@@ -30,6 +30,7 @@ const PROJECTS = [
   project(2, "development", "done"),
   project(3, "development"),
   project(4, "fitness"),
+  project(5, "development", "abandoned"),
 ];
 
 test("only apps with task types are offered", () => {
@@ -43,12 +44,12 @@ test("the app defaults from the Note's app, else the first offered app", () => {
   expect(defaultChoice([])).toEqual({ app: "", taskType: "" });
 });
 
-test("a Task can join only the app's active Projects", () => {
-  expect(projectsOf(PROJECTS, "development").map((p) => p.id)).toEqual([1, 3]);
+test("a Task can join only the app's active and done Projects", () => {
+  expect(projectsOf(PROJECTS, "development").map((p) => p.id)).toEqual([1, 2, 3]);
 });
 
 test("the Project defaults to the Note's, else none, else the first when the app needs one", () => {
-  const choices = projectsOf(PROJECTS, "development");
+  const choices = projectsOf(PROJECTS, "development").filter((p) => p.state === "active");
   expect(defaultProject(choices, true, 3)).toBe(3);
   expect(defaultProject(choices, false, 3)).toBe(3);
   expect(defaultProject(choices, true, 4)).toBe(1);

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { ProjectEditForm, revisionOf } from "./Projects";
+import { actionsOf, ProjectEditForm, revisionOf } from "./Projects";
 
 const project = { title: "Small fixes", goal: "Fix small things" };
 
@@ -30,4 +30,10 @@ test("a revision holds only what changed", () => {
 
 test("an unchanged or whitespace-only edit is no revision, so cancel-like saves post nothing", () => {
   expect(revisionOf(project, "  Small fixes ", project.goal)).toEqual({});
+});
+
+test("a done Project can be edited and raised on but not abandoned; an abandoned one takes nothing", () => {
+  expect(actionsOf("active")).toEqual({ edit: true, abandon: true });
+  expect(actionsOf("done")).toEqual({ edit: true, abandon: false });
+  expect(actionsOf("abandoned")).toEqual({ edit: false, abandon: false });
 });

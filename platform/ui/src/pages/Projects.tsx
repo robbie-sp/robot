@@ -12,6 +12,11 @@ function when(iso: string): string {
 }
 
 /** The fields of a revision that differ from the Project; empty when nothing changed. */
+/** What the owner may do on a Project: edit and raise a Note while active or done; abandon only while active. */
+export function actionsOf(state: string): { edit: boolean; abandon: boolean } {
+  return { edit: state === "active" || state === "done", abandon: state === "active" };
+}
+
 export function revisionOf(
   project: { title: string; goal: string },
   title: string,
@@ -175,7 +180,7 @@ function ProjectDetail({ id }: { id: number }) {
         ))}
       </details>
 
-      {project.state === "active" && (
+      {actionsOf(project.state).edit && (
         <div className="acts">
           {draft === null && (
             <button className="btn" onClick={() => setDraft({ title: project.title, goal: project.goal })}>
@@ -185,9 +190,11 @@ function ProjectDetail({ id }: { id: number }) {
           <button className="btn" onClick={() => setRaising(true)}>
             Raise a note about this Project
           </button>
-          <button className="btn danger" onClick={() => void abandon()}>
-            Abandon
-          </button>
+          {actionsOf(project.state).abandon && (
+            <button className="btn danger" onClick={() => void abandon()}>
+              Abandon
+            </button>
+          )}
         </div>
       )}
       {abandonError !== null && <div className="err">{abandonError}</div>}

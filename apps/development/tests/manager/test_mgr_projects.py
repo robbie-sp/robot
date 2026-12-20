@@ -8,6 +8,7 @@ from manager_support import (
 )
 
 from core.work import ProjectAbandonRequested, ProjectPlanChangeRequested
+from development.manager.projects import flag_response
 from development.outcomes import ProjectPlanOutcome
 from development.steps import QA, StepInput
 
@@ -327,3 +328,103 @@ def test_project_abandoned_clears_notes(dev):
     assert dev.notes(state="open", project_id=project_id) == []
     assert dev.note(review.id).state == "cleared"
     assert dev.request(review.request_id).state == "withdrawn"
+
+
+def done_project(dev):
+    """A Project whose Tasks are closed and whose validate the owner accepted."""
+    project_id = dev.project_at_validate()
+    dev.finish_project(project_id)
+    assert dev.project(project_id).state == "done"
+    return project_id
+
+
+def test_a_note_on_a_done_project_starts_a_plan_step_and_is_cleared(dev):
+    project_id = done_project(dev)
+
+    note_id = dev.raise_note("One more thing", project_id=project_id)
+    dev.drive()
+
+    step = dev.latest_project_step(project_id)
+    assert (step.kind, step.state) == ("plan", "pending")
+    assert StepInput.from_json(step.input) == StepInput(
+        owner_text="One more thing", owner_asked=True
+    )
+    note = dev.note(note_id)
+    assert (note.state, note.link) == ("cleared", f"#/projects/{project_id}")
+    assert dev.project(project_id).state == "done"
+
+
+def test_only_a_plan_step_starts_on_a_done_project(dev):
+    project_id = done_project(dev)
+    before = len(dev.steps(project_id=project_id))
+
+    with dev.tx() as db:
+        dev.manager.start_step(db, "validate", project_id, None, StepInput())
+    dev.drive()
+
+    assert len(dev.steps(project_id=project_id)) == before
+
+
+def test_no_change_on_a_done_project_tells_the_owner_and_stays_done(dev):
+    project_id = done_project(dev)
+    dev.raise_note("Anything to change?", project_id=project_id)
+    dev.drive()
+
+    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
+    dev.drive()
+
+    assert dev.project(project_id).state == "done"
+    assert any(n.title.startswith("No plan change") for n in dev.notes(kind="info"))
+    assert dev.payloads("ProjectReopened") == []
+
+
+def test_tasks_from_a_note_on_a_done_project_reopen_it_and_end_it_again(dev):
+    project_id = done_project(dev)
+    dev.raise_note("Add a fix", project_id=project_id)
+    dev.drive()
+
+    dev.finish_step(
+        dev.latest_project_step(project_id).id, plan_done(create_ops("Fix"))
+    )
+    dev.drive()
+    assert dev.project(project_id).state == "done"
+    assert dev.payloads("ProjectReopened") == []
+
+    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
+    dev.drive()
+    assert dev.project(project_id).state == "active"
+    (fix,) = [t for t in dev.build_tasks(project_id) if t.title == "Fix"]
+    assert dev.steps(task_id=fix.id)[0].kind == "design"
+
+    dev.owner_abandons_task(fix.id)
+    dev.finish_project(project_id)
+
+    assert dev.project(project_id).state == "done"
+    assert len(dev.payloads("ProjectReopened")) == 1
+    titles = [n.title for n in dev.notes(kind="info", project_id=project_id)]
+    assert titles.count("Project complete: Add widgets") == 2
+
+
+def test_a_failed_plan_step_on_a_done_project_leaves_it_done(dev):
+    project_id = done_project(dev)
+    dev.raise_note("Add a fix", project_id=project_id)
+    dev.drive()
+
+    for _ in range(2):
+        dev.fail_step(dev.latest_project_step(project_id).id)
+        dev.drive()
+
+    assert dev.project(project_id).state == "done"
+    assert dev.open_note(kind="decide", project_id=project_id) is not None
+
+
+def test_a_flag_response_on_a_done_project_is_not_acted_on(dev):
+    project_id = done_project(dev)
+    steps = len(dev.steps(project_id=project_id))
+    note = dev.note(dev.notes(project_id=project_id)[0].id)
+
+    with dev.tx() as db:
+        flag_response(dev.manager, db, note, "Please")
+
+    assert len(dev.steps(project_id=project_id)) == steps
+    assert any(n.title.startswith("Response not acted on") for n in dev.notes())

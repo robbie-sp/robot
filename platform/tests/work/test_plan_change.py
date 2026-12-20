@@ -24,6 +24,7 @@ from core.work import (
     MoveOp,
     PlanChange,
     PlanChangeInvalid,
+    ProjectCompleteRequested,
     ProjectPlanChangeRequested,
     ProjectRevision,
     ProjectRow,
@@ -355,3 +356,33 @@ def test_owner_cannot_make_plan_change_request(engine, router):
                 ),
                 OWNER,
             )
+
+
+def reopened(db):
+    return db.scalars(select(FactRow).where(FactRow.type == "ProjectReopened")).all()
+
+
+def test_plan_change_with_a_create_reopens_a_done_project_once_first(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        router.submit(db, ProjectCompleteRequested(project_id=project_id), MANAGER)
+        change = PlanChange(
+            project=ProjectRevision(title="T", goal="G"),
+            ops=[create("One"), create("Two")],
+        )
+        apply_plan(db, router, project_id, change)
+        (fact,) = reopened(db)
+        first_created = db.scalars(
+            select(FactRow.id).where(FactRow.type == "TaskCreated").order_by(FactRow.id)
+        ).all()[1]
+        assert fact.id < first_created
+        assert db.get_one(ProjectRow, project_id).state == "active"
+
+
+def test_plan_change_with_no_ops_leaves_a_done_project_done(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        router.submit(db, ProjectCompleteRequested(project_id=project_id), MANAGER)
+        apply_plan(db, router, project_id, PlanChange(project=None, ops=[]))
+        assert reopened(db) == []
+        assert db.get_one(ProjectRow, project_id).state == "done"

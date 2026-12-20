@@ -51,10 +51,15 @@ from core.work.projects.facts import (
     ProjectCreated,
     ProjectCreateRequested,
     ProjectPlanChanged,
+    ProjectReopened,
     ProjectRevised,
     ProjectReviseRequested,
 )
-from core.work.projects.models import ProjectRow, active_project_app
+from core.work.projects.models import (
+    ProjectRow,
+    active_project_app,
+    noteable_project_app,
+)
 from core.work.register import register
 from core.work.sequencer import (
     SEQUENCER_PRINCIPAL,
@@ -125,6 +130,7 @@ __all__ = [
     "ProjectCreated",
     "ProjectPlanChangeRequested",
     "ProjectPlanChanged",
+    "ProjectReopened",
     "ProjectReviseInvalid",
     "ProjectReviseRequested",
     "ProjectRevised",
@@ -170,6 +176,7 @@ __all__ = [
     "TaskWithoutProject",
     "active_project_app",
     "first_step",
+    "noteable_project_app",
     "owner_initiated",
     "plan_change_errors",
     "register",

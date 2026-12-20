@@ -20,6 +20,7 @@ from core.work.projects.facts import (
     ProjectCreated,
     ProjectCreateRequested,
     ProjectPlanChanged,
+    ProjectReopened,
     ProjectRevised,
     ProjectReviseRequested,
 )
@@ -200,6 +201,14 @@ def make_task_create_check(apps: Mapping[str, InstalledApp]) -> Validator:
     return check
 
 
+def _reopen_if_done(db: Session, row: FactRow, project_id: int) -> None:
+    """Make a done Project active again; the only place that transition happens."""
+    if db.get_one(ProjectRow, project_id).state == "done":
+        append(
+            db, ProjectReopened(project_id=project_id), _ctx(row, project_id=project_id)
+        )
+
+
 def make_create_task(apps: Mapping[str, InstalledApp]) -> Handler:
     """Create a Task: a closing Task last, any other just before the closing one.
 
@@ -220,6 +229,7 @@ def make_create_task(apps: Mapping[str, InstalledApp]) -> Handler:
         elif create.closing:
             position = _last_position(db, create.project_id)
         else:
+            _reopen_if_done(db, row, create.project_id)
             position = _position_before_closing(db, create.project_id)
         append(
             db,
@@ -388,6 +398,7 @@ def change_project_plan(db: Session, row: FactRow, request: Request) -> None:
     for index, op in enumerate(change.ops):
         match op:
             case CreateOp():
+                _reopen_if_done(db, row, project_id)
                 after = (
                     created[int(op.after.removeprefix("new:"))]
                     if isinstance(op.after, str)
@@ -529,7 +540,7 @@ def abandon_project(db: Session, row: FactRow, request: Request) -> None:
 
 
 def revise_project(db: Session, row: FactRow, request: Request) -> None:
-    """Change an active Project's title and goal; emit nothing if unchanged."""
+    """Change an active or done Project's title and goal; emit nothing if unchanged."""
     revise = _expect(request, ProjectReviseRequested)
     title, goal = revise.title.strip(), revise.goal.strip()
     if not title or not goal:
@@ -539,8 +550,8 @@ def revise_project(db: Session, row: FactRow, request: Request) -> None:
     if project is None:
         msg = f"project {revise.project_id} does not exist"
         raise ProjectReviseInvalid(msg)
-    if project.state != "active":
-        msg = f"project {project.id} is {project.state}, not active"
+    if project.state not in ("active", "done"):
+        msg = f"project {project.id} is {project.state}, not active or done"
         raise ProjectReviseInvalid(msg)
     if (title, goal) == (project.title, project.goal):
         return

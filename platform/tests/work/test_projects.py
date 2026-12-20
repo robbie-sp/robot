@@ -3,17 +3,19 @@ from sqlalchemy import select
 from work_support import MANAGER, OWNER, add_tasks, create_project, start_step
 
 from core.db import transaction
-from core.history import FactContext, FactRow
+from core.history import FactContext, FactRow, append
 from core.policy import ScopeDenied
 from core.work import (
     ProjectAbandonRequested,
     ProjectCompleteRequested,
     ProjectCreateRequested,
+    ProjectReopened,
     ProjectReviseInvalid,
     ProjectReviseRequested,
     ProjectRow,
     TaskRow,
     active_project_app,
+    noteable_project_app,
 )
 
 ECHO = FactContext(principal="manager:echo", app="echo")
@@ -180,3 +182,63 @@ def test_revise_is_out_of_scope_for_managers(engine, router):
         project_id = create_project(db, router)
         with pytest.raises(ScopeDenied):
             revise(db, router, project_id, "t", "g", who=MANAGER)
+
+
+def complete(db, router, project_id):
+    router.submit(db, ProjectCompleteRequested(project_id=project_id), MANAGER)
+
+
+def test_noteable_project_app(engine, router):
+    with transaction(engine) as db:
+        active = create_project(db, router)
+        done = create_project(db, router, slug="done")
+        gone = create_project(db, router, slug="gone")
+        complete(db, router, done)
+        router.submit(db, ProjectAbandonRequested(project_id=gone, reason="x"), OWNER)
+        assert noteable_project_app(db, active) == "development"
+        assert noteable_project_app(db, done) == "development"
+        assert noteable_project_app(db, gone) is None
+        assert noteable_project_app(db, 9999) is None
+
+
+def test_revise_done_project_keeps_it_done(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        complete(db, router, project_id)
+        revise(db, router, project_id, "Late title", "Late goal")
+        (fact,) = revised_facts(db)
+        assert fact.payload["title"] == "Late title"
+        project = db.get_one(ProjectRow, project_id)
+        assert (project.id, project.state, project.title) == (
+            project_id,
+            "done",
+            "Late title",
+        )
+
+
+def test_revise_abandoned_project_names_the_allowed_states(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        router.submit(
+            db, ProjectAbandonRequested(project_id=project_id, reason="no"), OWNER
+        )
+        with pytest.raises(ProjectReviseInvalid, match="active or done"):
+            revise(db, router, project_id, "t", "g")
+        assert revised_facts(db) == []
+
+
+def test_reopened_projects_active(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        complete(db, router, project_id)
+        at = db.get_one(ProjectRow, project_id).last_activity_at
+        append(
+            db,
+            ProjectReopened(project_id=project_id),
+            FactContext(
+                principal="core:work", app="development", project_id=project_id
+            ),
+        )
+        project = db.get_one(ProjectRow, project_id)
+        assert project.state == "active"
+        assert project.last_activity_at > at

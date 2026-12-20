@@ -43,7 +43,7 @@ from development.manager.notes import (
 from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import Finding, ValidateOutcome
 from development.pr_items import APP, read_pr
-from development.steps import CheckRef, CommentRef, StepInput
+from development.steps import CheckRef, CommentRef, RebaseConflict, StepInput
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -133,6 +133,9 @@ def request_merge(
     the world, `AWAITING_BASE_MERGE`, and no Request is made; the rebase after
     the Task beneath merges asks again (`stack.restack`). GitHub says what the
     PR targets, not our record, so a stale record cannot merge into a Task branch.
+
+    A branch that is behind its base is rebased onto it first (`_updated_to_base`):
+    checks that passed on the old base say nothing of the two together.
     """
     outcome = ValidateOutcome.model_validate(validate.result)
     repo = repo_of(db, task)
@@ -142,6 +145,8 @@ def request_merge(
         if base != db.get_one(DevProjectRow, task.project_id).base_branch:
             if task.blocked_reason != AWAITING_BASE_MERGE:
                 manager.block(db, task, AWAITING_BASE_MERGE, on="world")
+            return
+        if _brought_to_base(manager, db, task, repo, number):
             return
         checks = manager.services.github.pr_checks(repo, number)
         failing = [check for check in checks if check.state == "fail"]
@@ -169,6 +174,39 @@ def request_merge(
     except GitHubError as error:
         manager.block(db, task, "GitHub failed")
         manager.note(db, github_failure_note(task, validate.id, str(error)))
+
+
+def _brought_to_base(
+    manager: Manager, db: Session, task: TaskRow, repo: str, number: int
+) -> bool:
+    """Rebase the PR's branch onto its base if the base moved; return whether to stop.
+
+    The push starts new checks, so the Task waits for them as for any pending
+    check: their results ask for the merge again. A repository that runs no
+    checks sends none, so such a Task waits until Retry or a comment wakes it.
+    A conflict with the base goes to execute, told the files, as a stacked
+    Task's does; execute resolves it, pushes, and the Task is validated again.
+    """
+    base = db.get_one(DevProjectRow, task.project_id).base_branch
+    update = manager.services.github.pr_update_branch(repo, number)
+    if update.conflicts:
+        _stop_awaiting_checks(manager, db, task)
+        conflict = RebaseConflict(
+            onto=base, old_base_sha=update.old_base_sha, files=update.conflicts
+        )
+        manager.start_step(
+            db,
+            "execute",
+            project_id_of(task),
+            task.id,
+            StepInput(rebase_conflict=conflict),
+        )
+        return True
+    if not update.updated:
+        return False
+    if task.blocked_reason != AWAITING_CHECKS:
+        manager.block(db, task, AWAITING_CHECKS, on="world")
+    return True
 
 
 def _checks_failed(

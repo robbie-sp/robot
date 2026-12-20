@@ -12,6 +12,7 @@ from core.tools.github.gh_cli import GhCli
 from core.tools.github.register import register, touches
 from core.tools.github.tool import (
     CHECK_OUTPUT_LIMIT,
+    BranchUpdate,
     GitHubError,
     GitHubTool,
     PrState,
@@ -22,6 +23,7 @@ from core.tools.github.tool import (
 
 __all__ = [
     "CHECK_OUTPUT_LIMIT",
+    "BranchUpdate",
     "GhCli",
     "GitHubError",
     "GitHubTool",

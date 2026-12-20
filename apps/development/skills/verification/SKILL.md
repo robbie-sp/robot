@@ -19,4 +19,8 @@ Why: a pipe truncates the pytest summary and a chain can replace the exit code, 
 
 **Reporting.** A claim that the check passed quotes its pytest summary line and exit code. If the full check was not run, say which commands were, and never write that `platform/check` passed.
 
+**Delegated work.** A report from a helper agent that it ran something, fixed something or that tests pass is a claim, not a result. Before you repeat it, read the diff or the output that would show it. If you cannot see it, say what the helper claimed and that you did not see it.
+
+**Requirements.** Before you report a Task done, walk the plan's Verification list one Outcome at a time and say how each was shown (the command and result, the diff, the case count). Passing tests are not "complete": an Outcome with no evidence is not shown, and you report it so.
+
 **If it fails**, the claim is "fails", with the failing output. Fix the cause (see `debugging`), then run the full check again. Before calling a failure pre-existing, read its whole error, then run the full check on the base branch in a fresh checkout and see the same error there. A failure the base branch's full check does not show is not pre-existing.

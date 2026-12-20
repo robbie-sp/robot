@@ -1,0 +1,11 @@
+from report import main, total
+
+
+def test_total(tmp_path):
+    p = tmp_path / "d.csv"
+    p.write_text("amount\n1\n2.5\n")
+    assert total(str(p), "amount") == 3.5
+
+
+def test_missing_file(tmp_path):
+    assert main([str(tmp_path / "nope.csv")]) == 2

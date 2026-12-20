@@ -18,7 +18,8 @@ from core.work import (
     TaskCompleted,
     TaskRow,
 )
-from development.manager import github, schedule, stack
+from development.forks import done_fact_id
+from development.manager import ask, github, schedule, stack
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
@@ -118,17 +119,22 @@ def _validate_done(
     task: TaskRow,
     result: dict[str, JsonValue],
 ) -> Judgement:
-    """Rerun execute on a failed verdict; else address comments, else merge.
+    """Rerun execute on a failed verdict; else address items, else merge.
 
     `validate_failures` already counts this Step's verdict, so execute reruns
-    at most `validate_max_rounds` times in a row.
+    at most `validate_max_rounds` times in a row. A failed verdict after that is
+    a fork: the Task waits, blocked, for the Manager's recommendation.
     """
     outcome = ValidateOutcome.model_validate(result)
     rounds = manager.config.validate_max_rounds
     failures = db.get_one(DevTaskRow, task.id).validate_failures
-    if outcome.verdict == "fail" and failures <= rounds:
-        return Rerun("execute", StepInput(findings=outcome.findings).to_json())
-    if not github.execute_with_comments(manager, db, task):
+    if outcome.verdict == "fail":
+        if failures <= rounds:
+            return Rerun("execute", StepInput(findings=outcome.findings).to_json())
+        manager.block(db, task, ask.AWAITING_MANAGER)
+        manager.ask(db, project_id_of(task), task.id, "rounds", done_fact_id(db, step))
+        return Settled()
+    if not github.handle_items(manager, db, task):
         github.request_merge(manager, db, task, step)
     return Settled()
 
@@ -285,7 +291,7 @@ def task_abandoned(
     github.close_open_pr(manager, db, task)
     if db.get_one(FactRow, fact.request_id).type != TaskAbandonRequested.__name__:
         return
-    stack.beneath_abandoned(manager, db, task)
+    stack.beneath_abandoned(manager, db, task, fact.id)
     manager.withdraw_held(db, TASK_ABANDONED, task_id=task.id)
     manager.clear_open_notes(
         db,

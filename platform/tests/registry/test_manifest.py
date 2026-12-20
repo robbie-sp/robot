@@ -32,7 +32,7 @@ def test_development_manifest_valid():
     assert m.name == "development"
     assert m.runtime == "development.app:Development"
     assert m.front_door is False
-    assert m.project_steps == ["design", "plan", "validate"]
+    assert m.project_steps == ["design", "plan", "validate", "manage"]
     assert m.project_gates == {
         "design": "accept_project_design",
         "validate": "accept_project",

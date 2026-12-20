@@ -467,6 +467,7 @@ STEP_SKILL_OF = {
     "refactor.md": "cleanup",
     "validate.md": "validate",
     "project-validate.md": "validate",
+    "manage.md": "manage",
     "review.md": "giving-review",
     "spike.md": "spike",
 }

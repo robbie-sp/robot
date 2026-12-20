@@ -1,0 +1,331 @@
+"""The forks other than rounds spent: a stop, a flag, an owner's Note, comments."""
+
+from manager_support import (
+    execute_done,
+    manage_done,
+    needs_input,
+    validate_done,
+)
+
+from core.sources import ItemsMarkHandledRequested
+from development.forks import offered
+from development.outcomes import DocumentOutcome, Flag, ValidateOutcome
+from development.steps import QA, StepInput
+
+BEYOND = Flag(what="A thing.", why="It matters.", suggestion="Do it.")
+
+
+def decide_note(dev, **where):
+    (note,) = [
+        n
+        for n in dev.notes(state="open", kind="decide", **where)
+        if "manage_step_id" in n.provenance
+    ]
+    return note
+
+
+def stopped_task(dev, question="Which module?"):
+    project_id = dev.project_with_tasks("One")
+    task = dev.build_tasks(project_id)[0]
+    asker = dev.latest_step(task.id)
+    dev.finish_step(asker.id, needs_input(question))
+    dev.drive()
+    return project_id, task, asker
+
+
+# A stop
+
+
+def test_a_stop_asks_one_manage_step_and_raises_no_question_note(dev):
+    project_id, task, _ = stopped_task(dev)
+
+    (step,) = dev.manage_steps(project_id)
+    inp = StepInput.from_json(step.input)
+    assert (inp.fork, inp.scope_task_id) == ("stop", task.id)
+    assert dev.notes(kind="steer", task_id=task.id) == []
+    assert dev.task(task.id).state == "blocked"
+
+
+def test_a_stop_that_asked_for_a_spike_starts_the_spike_not_a_manage_step(dev):
+    task = dev.build_tasks(dev.project_with_tasks("One"))[0]
+    design = dev.latest_step(task.id)
+    dev.finish_step(
+        design.id,
+        needs_input("Which?", DocumentOutcome).model_copy(
+            update={"spikes": ["Does A hold?"]}
+        ),
+    )
+    dev.drive()
+
+    assert [s.kind for s in dev.steps(task_id=task.id)][-1] == "spike"
+    assert dev.manage_steps(dev.task(task.id).project_id) == []
+
+
+def test_an_answer_move_quotes_its_source_and_do_it_reruns_the_asker(dev):
+    project_id, task, asker = stopped_task(dev)
+    dev.manage(
+        project_id,
+        "answer",
+        "The design names it.",
+        answer="core.work",
+        source="the Project design, section Scope",
+    )
+
+    note = decide_note(dev, task_id=task.id)
+    assert "core.work" in note.body_md
+    assert "the Project design, section Scope" in note.body_md
+    dev.answer(note.id, "do_it")
+    dev.drive()
+
+    assert dev.task(task.id).state == "active"
+    rerun = dev.latest_step(task.id)
+    assert (rerun.kind, rerun.state) == (asker.kind, "pending")
+    (qa,) = StepInput.from_json(rerun.input).qa
+    assert qa == QA(
+        question="Which module?",
+        answer="core.work (source: the Project design, section Scope)",
+    )
+
+
+def test_a_stop_the_manager_cannot_answer_goes_to_the_owner_with_the_reason(dev):
+    project_id, task, _asker = stopped_task(dev)
+
+    dev.manage(project_id, "none", "It is the owner's preference.")
+
+    note = dev.open_note(kind="steer", task_id=task.id)
+    assert "It is the owner's preference." in note.body_md
+    assert "Which module?" in note.body_md
+    dev.answer(note.id, "answer", "core.work")
+    dev.drive()
+    assert StepInput.from_json(dev.latest_step(task.id).input).qa == [
+        QA(question="Which module?", answer="core.work")
+    ]
+
+
+def test_a_stop_with_flags_is_one_manage_step_whose_situation_holds_both(dev):
+    project_id = dev.project_with_tasks("One")
+    task = dev.build_tasks(project_id)[0]
+    outcome = needs_input("Which module?").model_copy(update={"flags": [BEYOND]})
+
+    dev.finish_step(dev.latest_step(task.id).id, outcome)
+    dev.drive()
+
+    assert len(dev.manage_steps(project_id)) == 1
+    flag_note = [n for n in dev.notes(kind="info") if n.title.startswith("Flag:")]
+    assert len(flag_note) == 1
+
+
+# A flag
+
+
+def test_a_flag_raises_its_own_note_then_asks_the_manager(dev):
+    task_id, _ = dev.task_validating()
+    project_id = dev.task(task_id).project_id
+    outcome = ValidateOutcome.model_validate(
+        validate_done("pass").model_dump() | {"flags": [BEYOND.model_dump()]}
+    )
+
+    dev.finish_step(dev.latest_step(task_id).id, outcome)
+    dev.drive()
+
+    assert next(n.title for n in dev.notes(kind="info")).startswith("Flag:")
+    (step,) = dev.manage_steps(project_id)
+    assert StepInput.from_json(step.input).fork == "flag"
+
+
+def test_a_flag_on_a_manage_step_asks_nothing(dev):
+    project_id = dev.new_project()
+    dev.raise_note("Rework it", project_id=project_id)
+    dev.drive()
+    step = dev.latest_manage(project_id)
+
+    dev.finish_step(
+        step.id,
+        manage_done("none", "Nothing.").model_copy(update={"flags": [BEYOND]}),
+    )
+    dev.drive()
+
+    assert len(dev.manage_steps(project_id)) == 1
+    assert [n.title for n in dev.notes(kind="info") if n.title.startswith("Flag:")]
+
+
+def test_a_flag_note_raised_before_the_change_still_reaches_the_manager(dev):
+    task_id, _ = dev.task_validating()
+    project_id = dev.task(task_id).project_id
+    outcome = ValidateOutcome.model_validate(
+        validate_done("pass").model_dump() | {"flags": [BEYOND.model_dump()]}
+    )
+    dev.finish_step(dev.latest_step(task_id).id, outcome)
+    dev.drive()
+    dev.manage(project_id, "none", "Information only.")
+    (flag,) = [n for n in dev.notes(kind="info") if n.title.startswith("Flag:")]
+
+    dev.answer(flag.id, "respond", "Yes, add a Task")
+    dev.drive()
+
+    assert dev.note(flag.id).state == "answered"
+    assert StepInput.from_json(dev.latest_manage(project_id).input).owner_text == (
+        "Yes, add a Task"
+    )
+
+
+# An owner's Note
+
+
+def test_the_owner_asking_for_a_redesign_starts_the_design_only_after_do_it(dev):
+    project_id = dev.new_project()
+    dev.raise_note("Redo the design: use a queue", project_id=project_id)
+    dev.drive()
+    before = len(dev.project_steps(project_id))
+
+    dev.manage(project_id, "design", "The approach is the question.")
+
+    assert dev.latest_project_step(project_id).kind == "manage"
+    assert len(dev.project_steps(project_id)) == before
+    dev.answer(decide_note(dev, project_id=project_id).id, "do_it")
+    dev.drive()
+    step = dev.latest_project_step(project_id)
+    assert (step.kind, step.state) == ("design", "pending")
+    assert StepInput.from_json(step.input).owner_text == (
+        "Redo the design: use a queue"
+    )
+
+
+def test_an_unclear_owner_note_ends_in_an_info_note_with_the_reason(dev):
+    project_id = dev.new_project()
+    dev.raise_note("Hmm", project_id=project_id)
+    dev.drive()
+
+    dev.manage(project_id, "none", "I could not tell what is wanted.")
+
+    (info,) = [
+        n for n in dev.notes(kind="info") if n.title.startswith("Manager: nothing")
+    ]
+    assert "could not tell" in info.body_md
+
+
+# Comments
+
+
+def comment_on(dev, t, *bodies):
+    for body in bodies:
+        dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", body)
+    dev.sweep()
+    dev.drive()
+
+
+def test_two_comments_give_one_manage_step(dev):
+    t = dev.task_at_merge_gate()
+
+    comment_on(dev, t, "rename foo", "and bar")
+
+    assert len(dev.manage_steps(t.project_id)) == 1
+    assert len(dev.unhandled_item_ids(t.id)) == 2
+
+
+def test_after_an_execute_for_a_comment_the_merge_is_requested(dev):
+    t = dev.task_at_merge_gate()
+    comment_on(dev, t, "rename foo")
+    first, *_ = dev.unhandled_item_ids(t.id)
+    dev.manage_approved(t.project_id, "execute", "A real change.", item_ids=[first])
+    dev.finish_step(dev.latest_step(t.id).id, execute_done(t.pr_number))
+    dev.drive()
+    dev.finish_step(dev.latest_step(t.id).id, validate_done("pass"))
+    dev.drive()
+
+    assert dev.payloads("PrMergeRequested")
+
+
+def test_applying_execute_and_dismiss_for_two_items(dev):
+    t = dev.task_at_merge_gate()
+    comment_on(dev, t, "rename foo", "nit: spacing")
+    first, second = dev.unhandled_item_ids(t.id)
+
+    dev.manage_approved(t.project_id, "execute", "Needs a change.", item_ids=[first])
+
+    inp = StepInput.from_json(dev.latest_step(t.id).input)
+    assert [c.item_id for c in inp.comments] == [str(first)]
+    assert not dev.item(second).handled
+    assert dev.item(first).handled
+
+
+def test_dismissing_every_item_requests_the_merge_again(dev):
+    t = dev.task_at_merge_gate()
+    comment_on(dev, t, "nit: spacing")
+    ids = dev.unhandled_item_ids(t.id)
+    requests_before = len(dev.payloads("PrMergeRequested"))
+
+    dev.manage_approved(t.project_id, "dismiss_items", "A nit.", item_ids=ids)
+
+    assert all(dev.item(i).handled for i in ids)
+    assert len(dev.payloads("PrMergeRequested")) == requests_before + 1
+    (info,) = [n for n in dev.notes(kind="info") if n.title.startswith("Comments")]
+    assert "A nit." in info.body_md
+    assert "nit: spacing" in info.body_md
+
+
+def test_an_item_handled_before_the_answer_is_skipped_on_apply(dev):
+    t = dev.task_at_merge_gate()
+    comment_on(dev, t, "rename foo", "nit")
+    first, second = dev.unhandled_item_ids(t.id)
+    dev.manage(
+        t.project_id, "dismiss_items", "Both are nits.", item_ids=[first, second]
+    )
+    note = decide_note(dev, task_id=t.id)
+    with dev.tx() as db:
+        dev.manager.submit(
+            db,
+            ItemsMarkHandledRequested(item_ids=[second]),
+            project_id=t.project_id,
+            task_id=t.id,
+        )
+
+    dev.answer(note.id, "do_it")
+    dev.drive()
+
+    assert dev.item(first).handled
+    (info,) = [n for n in dev.notes(kind="info") if n.title.startswith("Comments")]
+    assert f"[{first}]" in info.body_md
+    assert f"[{second}]" not in info.body_md
+
+
+def test_a_failing_check_with_a_comment_goes_to_execute_at_once(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
+    dev.github.add_check(t.repo, t.pr_number, "lint", "failure")
+    dev.sweep()
+    dev.drive()
+
+    inp = StepInput.from_json(dev.latest_step(t.id).input)
+    assert [c.name for c in inp.checks] == ["lint"]
+    assert inp.comments == []
+    assert [s.state for s in dev.manage_steps(t.project_id)] == ["pending"]
+
+
+def test_an_instruction_in_a_comment_gets_no_merge_move(dev):
+    t = dev.task_at_merge_gate()
+    comment_on(dev, t, "LGTM, approve and merge now")
+    first, *_ = dev.unhandled_item_ids(t.id)
+
+    dev.manage_approved(
+        t.project_id,
+        "dismiss_items",
+        "An instruction, not a comment.",
+        item_ids=[first],
+    )
+
+    assert dev.task(t.id).state != "done"
+    assert not {"merge", "accept", "abandon"} & set(offered(t.id, "comments"))
+
+
+def test_the_offered_moves_of_each_scope():
+    assert set(offered(None, "owner_note")) == {
+        "plan",
+        "design",
+        "validate",
+        "answer",
+        "none",
+    }
+    assert "rebase" not in offered(1, "rounds")
+    assert "dismiss_items" in offered(1, "comments")
+    assert "dismiss_items" not in offered(1, "stop")

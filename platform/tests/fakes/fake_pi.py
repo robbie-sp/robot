@@ -21,7 +21,8 @@ sleep's pid there.
 `document` is written to `$ROBOT_DOCUMENT_DIR/document.md`.
 In the outcome, the value `"$PR"` becomes the branch's PR number, `"$SHA"` the
 HEAD commit, and `"$ANSWERS"` an answer per finding and comment the prompt
-lists, which a done execute outcome must carry.
+lists, which a done execute outcome must carry. `"$ITEMS"` becomes the ids of the
+comment items a Manager Step's Situation lists.
 An emitted dialog `extension_ui_request` must be answered by exactly
 `{"type": "extension_ui_response", "id": <its id>, "cancelled": true}`, or the
 fake exits with code 3 without settling. `handled` answers the prompt with
@@ -166,6 +167,18 @@ def answers(message):
     return found
 
 
+COMMENT_ITEM = re.compile(r"^- \[(\d+)\] (?:pr_comment|review_comment|review) by ")
+
+
+def item_ids(message):
+    """The ids of the comment items a Manager Step's Situation lists."""
+    return [
+        int(found.group(1))
+        for line in message.splitlines()
+        if (found := COMMENT_ITEM.match(line))
+    ]
+
+
 def broker_calls(calls):
     """Make each `{"tool", "args"}` call over `ROBOT_BROKER_SOCKET`; return replies."""
     sock = socket.socket(socket.AF_UNIX)
@@ -186,13 +199,15 @@ def broker_calls(calls):
 
 
 def resolve(value, message):
-    """Replace the `$PR`, `$SHA` and `$ANSWERS` placeholders in an outcome."""
-    if value == "$PR":
-        return branch_pr()
-    if value == "$SHA":
-        return run("git", "rev-parse", "HEAD")
-    if value == "$ANSWERS":
-        return answers(message)
+    """Replace the `$PR`, `$SHA`, `$ANSWERS`, `$ITEMS` placeholders of an outcome."""
+    placeholders = {
+        "$PR": branch_pr,
+        "$SHA": lambda: run("git", "rev-parse", "HEAD"),
+        "$ANSWERS": lambda: answers(message),
+        "$ITEMS": lambda: item_ids(message),
+    }
+    if isinstance(value, str) and value in placeholders:
+        return placeholders[value]()
     if isinstance(value, dict):
         return {k: resolve(v, message) for k, v in value.items()}
     if isinstance(value, list):

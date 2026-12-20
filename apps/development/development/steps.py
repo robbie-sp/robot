@@ -23,16 +23,19 @@ from core.work.sessions.app import (
 from development import documents
 from development.config import DevelopmentConfig
 from development.context import ProjectChanges, render_context, writes_document
+from development.forks import ANSWERABLE_KINDS, Fork, offered, unhandled_item_ids
 from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import (
     DocumentOutcome,
     ExecuteOutcome,
     Finding,
+    ManageOutcome,
     ProjectPlanOutcome,
     check_ref,
     comment_ref,
     outcome_model,
 )
+from development.situation import situation
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -191,6 +194,11 @@ class StepInput(BaseModel):
     spike_results: list[SpikeResult] = []
     validate_step_id: int | None = None
     rebase_conflict: RebaseConflict | None = None
+    # A manage Step: the Task it is about (None for the Project) and the Fact
+    # that raised the question; `owner_text` is what the owner said to it.
+    fork: Fork | None = None
+    scope_task_id: int | None = None
+    trigger_fact_id: int | None = None
 
     def to_json(self) -> dict[str, JsonValue]:
         """Return the input as a JSON object, for `StepStartRequested.input`."""
@@ -246,12 +254,34 @@ def _check_answers(outcome: ExecuteOutcome, inp: StepInput) -> None:
         raise OutcomeInvalid(msg)
 
 
+def _check_move(db: Session, outcome: ManageOutcome, inp: StepInput) -> None:
+    """Raise `OutcomeInvalid` unless the move is offered, on items the Task holds."""
+    move = outcome.move
+    if move is None or inp.fork is None:
+        return
+    if move.action not in offered(inp.scope_task_id, inp.fork):
+        msg = f"the move {move.action!r} is not offered here"
+        raise OutcomeInvalid(msg)
+    if move.item_ids:
+        held = (
+            set()
+            if inp.scope_task_id is None
+            else set(unhandled_item_ids(db, inp.scope_task_id, ANSWERABLE_KINDS))
+        )
+        unknown = sorted(set(move.item_ids) - held)
+        if unknown:
+            msg = f"items {unknown} are not unhandled items of this Task"
+            raise OutcomeInvalid(msg)
+
+
 def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
     """Return the prompt file's stem for `step`."""
     if task is None:
-        return {"design": "project-design", "validate": "project-validate"}.get(
-            step.kind, "project-plan"
-        )
+        return {
+            "design": "project-design",
+            "validate": "project-validate",
+            "manage": "manage",
+        }.get(step.kind, "project-plan")
     if step.kind in {"design", "plan"}:
         return step.kind
     if step.kind == "execute" and task.task_type == "project_review":
@@ -367,6 +397,9 @@ class DevelopmentSessions:
             self.config.lens_models,
             self.project_changes(db, step),
             beneath,
+            situation(db, step, StepInput.from_json(step.input))
+            if step.kind == "manage"
+            else None,
         )
         return SessionSpec(
             prompt=prompt,
@@ -452,6 +485,8 @@ class DevelopmentSessions:
                 raise OutcomeInvalid("; ".join(errors))
         if isinstance(outcome, DocumentOutcome) and outcome.status == "done":
             outcome.document = self._read_document(db, step)
+        if isinstance(outcome, ManageOutcome) and outcome.move is not None:
+            _check_move(db, outcome, StepInput.from_json(step.input))
         if isinstance(outcome, ExecuteOutcome):
             if outcome.status == "done":
                 _check_answers(outcome, StepInput.from_json(step.input))

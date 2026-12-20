@@ -91,19 +91,38 @@ def test_owner_note_without_latin_title_gets_a_fallback_slug(dev):
     assert dev.dev_project(project.project_id).slug == f"project-{note_id}"
 
 
-def test_owner_note_about_project_starts_plan_step(dev):
+def test_owner_note_about_project_asks_the_manager(dev):
     project_id = dev.project_with_tasks("One")
 
     note_id = dev.raise_note("Also add gadgets", project_id=project_id)
     dev.drive()
 
     step = dev.latest_project_step(project_id)
-    assert (step.kind, step.state) == ("plan", "pending")
-    assert StepInput.from_json(step.input) == StepInput(
-        owner_text="Also add gadgets", owner_asked=True
-    )
+    assert (step.kind, step.state) == ("manage", "pending")
+    inp = StepInput.from_json(step.input)
+    assert (inp.fork, inp.scope_task_id) == ("owner_note", None)
     note = dev.note(note_id)
     assert (note.state, note.link) == ("cleared", f"#/projects/{project_id}")
+
+
+def test_the_managers_plan_move_starts_a_plan_step_only_after_do_it(dev):
+    project_id = dev.project_with_tasks("One")
+    dev.raise_note("Also add gadgets", project_id=project_id)
+    dev.drive()
+
+    dev.manage(project_id, "plan", "A Task for gadgets.", guidance="Add Task Two")
+
+    assert dev.latest_project_step(project_id).kind == "manage"
+    note = dev.open_note(kind="decide", project_id=project_id)
+    assert note.body_md.startswith("A Task for gadgets.")
+    dev.answer(note.id, "do_it")
+    dev.drive()
+
+    step = dev.latest_project_step(project_id)
+    assert (step.kind, step.state) == ("plan", "pending")
+    assert StepInput.from_json(step.input) == StepInput(
+        owner_text="Also add gadgets", guidance="Add Task Two", owner_asked=True
+    )
 
 
 def test_project_plan_needs_input_steer(dev):
@@ -112,6 +131,8 @@ def test_project_plan_needs_input_steer(dev):
 
     dev.finish_step(step.id, needs_input("Which repo dir?", ProjectPlanOutcome))
     dev.drive()
+    assert dev.latest_project_step(project_id).kind == "manage"
+    dev.manage(project_id, "none", "Only the owner knows.")
 
     note = dev.open_note(kind="steer", project_id=project_id)
     assert note.provenance["step_id"] == str(step.id)
@@ -126,6 +147,7 @@ def test_project_plan_needs_input_answer(dev):
     step = dev.latest_project_step(project_id)
     dev.finish_step(step.id, needs_input("Which repo dir?", ProjectPlanOutcome))
     dev.drive()
+    dev.manage(project_id, "none", "Only the owner knows.")
 
     dev.answer(dev.open_note(kind="steer").id, "answer", "platform/")
     dev.drive()
@@ -148,10 +170,11 @@ def test_empty_plan_change_info_only_if_asked(dev):
 
     dev.raise_note("Anything to change?", project_id=project_id)
     dev.drive()
+    dev.manage_approved(project_id, "plan", "Check the plan.")
     dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
     dev.drive()
 
-    (info,) = dev.notes(kind="info")
+    (info,) = [n for n in dev.notes(kind="info") if n.title.startswith("No plan")]
     assert info.title.startswith("No plan change")
     assert [r["id"] for r in info.responses] == ["acknowledge"]
     assert dev.payloads("ProjectPlanChangeRequested") == []
@@ -240,6 +263,7 @@ def test_decline_plan_keeps_plan(dev):
     project_id = dev.project_with_tasks("One")
     dev.raise_note("Add Two", project_id=project_id)
     dev.drive()
+    dev.manage_approved(project_id, "plan", "Add a Task.")
     dev.finish_step(
         dev.latest_project_step(project_id).id, plan_done(create_ops("Two"))
     )

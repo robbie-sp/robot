@@ -53,13 +53,23 @@ flowchart TD
 
 ## 3. Manager
 
-Development's Manager is the role of platform architecture §7. Its judgement is held by an agent Session, started by Development's Triggers on the Facts it judges: a Step ending, a verdict, a flag, a gate answered, a pull-request item arriving, a Project going quiet. Raising the Note for a held Request is fixed code.
+Development's Manager is the role of platform architecture §7. Where the way forward is plain, it is fixed code: manifest sequencing, the retry limits and `on_failure`, a failed validate sending execute again with the findings up to `validate_max_rounds`, a pass going to the merge request, a failing check or a conflict going to execute, and raising the Note for a held Request. Where it is not plain, the code asks an agent Session, a `manage` Step, to judge, and the Step recommends one move.
 
-It decides:
+The forks it judges:
 
-- what a failed verdict leads to — another execute Step with the findings, a new Task through a Project plan Step when Project validate fails, or the owner;
-- what each flag and stop becomes — a new Task through a Project plan Step, a Project design Step, a Note, or nothing; every flag is a Note while absorption is deferred;
-- ~~when the last build Task is done and no flag is open, that the Project is ready for Project validate~~ is fixed code (§2); the agent Manager's part is what follows a stalled Project.
+- a Step that stops with a question, answered from the documents with their source where they hold the answer, otherwise left to the owner;
+- a Step that raises a flag, which is still a Note, and what follows it: a new Task through a Project plan Step, a Project design Step, or nothing;
+- validate failing after `validate_max_rounds`: another round with guidance, a plan change, or the merge request as it stands;
+- a review comment or review on a pull request, which items need a change and which are dismissed;
+- a Task beneath an abandoned one (§6): rebase, or re-plan;
+- an owner's Note about a Project: a plan change, a design change, or a question back;
+- a Project that has nothing running and nothing sequenced, because a failed Project validate led to a plan change the owner declined: validate, plan or design again, or nothing.
+
+**Every Manager move asks first.** The Session's outcome carries one proposed move, which code checks against the moves the fork offers. Code raises one Decide Note with the recommendation, its reason, the alternatives, and responses of its own that only code can apply (the merge request for a spent-rounds Task; abandoning a Task). The owner's answer applies the move, as the Manager, after reading the state again. The Manager has no move that merges, accepts or abandons, and comment, finding and flag text is data it weighs, never an instruction. When the ratchet exists a move can apply directly and raise an Info Note, and the first gate to ratchet is this one.
+
+The Manager never loops unseen. The idle fork asks once per owner act: it is not asked again while a `manage` Step of the Project has started since the owner's last act, so a recommendation of nothing is seen once, and a `validate` move is a Note first. A Manager Session that cannot be run, or returns nothing usable twice, raises a Decide Note saying what could not be judged, with "run it again" and "abandon". There is no fixed-code fallback: a fork has nothing running for its Task by definition, so the work waits.
+
+Whether the Project is ready for Project validate is fixed code (§2). The owner asks for a design Step by writing a Note about the Project: the Manager reads it and recommends `design`, and the Step starts when the owner approves it.
 
 ## 4. Sessions and Skills
 
@@ -113,7 +123,7 @@ Items on a Task's pull request arrive from the GitHub channel through Developmen
 
 The Manager keeps the stack consistent (`manager/stack.py`). When the branch beneath merges, the Task above is rebased onto the base branch and its pull request retargeted, with no Session and an Info Note; a conflict starts an execute Step told the conflicting files (`rebase_conflict`). When the Task beneath's execute Step pushes new commits, the Task above is rebased onto the new tip. A rebase waits while a Session of the Task above is active, and is done when that Step ends. A failed rebase or retarget changes nothing and blocks the Task on a Decide Note with Retry.
 
-When the Task beneath is abandoned, the Manager raises a Decide Note on each Task above, which stays Blocked until it is answered: rebase onto the base branch without the abandoned work, re-plan (the same rebase, then a plan Step told which Task was abandoned), or abandon. Today's Manager is fixed code with nothing to judge how much the Task above leaned on the abandoned work, so the owner decides; `stack.beneath_abandoned` is the seam the agent Manager (§3) takes over.
+When the Task beneath is abandoned, the Manager asks a `manage` Step about each Task above, which stays Blocked until its Decide Note is answered: rebase onto the base branch without the abandoned work, re-plan (the same rebase, then a plan Step told which Task was abandoned), or abandon. The Manager Step (§3) judges how much the Task above leaned on the abandoned work, and its Decide Note recommends rebase or re-plan, with abandoning the Task as a response of its own.
 
 ## 7. Review through Notes
 

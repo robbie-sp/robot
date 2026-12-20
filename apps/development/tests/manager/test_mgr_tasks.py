@@ -230,6 +230,13 @@ def test_rounds_exhausted_requests_merge_with_findings(dev):
     dev.drive()
 
     assert dev.latest_step(task_id).kind == "validate"
+    assert dev.payloads("PrMergeRequested") == []
+    assert dev.task(task_id).state == "blocked"
+    project_id = dev.task(task_id).project_id
+    dev.manage(project_id, "none", "The findings are minor.")
+    dev.answer(dev.open_note(kind="decide", task_id=task_id).id, "go_to_merge")
+    dev.drive()
+
     _, request, request_row = dev.last_request("PrMergeRequested")
     assert isinstance(request, PrMergeRequested)
     assert request.findings == [finding("Still F").as_line()]
@@ -256,6 +263,11 @@ def test_unhandled_comments_before_merge(dev):
     dev.drive()
 
     assert dev.payloads("PrMergeRequested") == []
+    project_id = dev.task(task_id).project_id
+    assert dev.latest_manage(project_id).state == "pending"
+    dev.manage_approved(
+        project_id, "execute", "It is a change.", item_ids=[item_row.id]
+    )
     step = dev.latest_step(task_id)
     assert (step.kind, step.state) == ("execute", "pending")
     (comment,) = StepInput.from_json(step.input).comments
@@ -346,6 +358,8 @@ def test_comment_during_execute_is_picked_up_later(dev):
     dev.drive()
     dev.finish_step(dev.latest_step(t.id).id, validate_done("pass"))
     dev.drive()
+    (item_id,) = dev.unhandled_item_ids(t.id)
+    dev.manage_approved(t.project_id, "execute", "A change.", item_ids=[item_id])
 
     executes = _execute_steps(dev, t.id)
     assert len(executes) == 3
@@ -554,6 +568,7 @@ def test_plan_change_abandon_op_does_not_replan(dev):
     one, two = dev.build_tasks(project_id)
     dev.raise_note("Drop Two", project_id=project_id)
     dev.drive()
+    dev.manage_approved(project_id, "plan", "Drop the Task.")
     change = {"ops": [{"op": "abandon", "task_id": two.id, "reason": "Not needed"}]}
     dev.finish_step(
         dev.latest_project_step(project_id).id,
@@ -602,6 +617,7 @@ def test_completed_task_clears_its_notes(dev):
         dev.latest_step(task_id).id, needs_input("Which suite?", ValidateOutcome)
     )
     dev.drive()
+    dev.manage(dev.task(task_id).project_id, "none", "Only the owner knows.")
     steer = dev.open_note(kind="steer", task_id=task_id)
     assert dev.task(task_id).state == "blocked"
 
@@ -626,11 +642,18 @@ def test_project_completed_withdraws_held_and_clears_awaiting_notes(dev):
     dev.finish_step(dev.latest_step(cleanup.id).id, validate_done("pass"))
     dev.drive()
     dev.raise_note("Which docs?", project_id=project_id)
+    dev.drive()
+    dev.manage_approved(project_id, "plan", "A plan question.")
+    asking = dev.latest_project_step(project_id)
+    dev.finish_step(asking.id, needs_input("Which docs?", ProjectPlanOutcome))
+    dev.drive()
+    dev.manage(project_id, "none", "Only the owner knows.")
     dev.raise_note("One more Task", project_id=project_id)
     dev.drive()
-    asking, changing = dev.project_steps(project_id)[-2:]
-    dev.finish_step(asking.id, needs_input("Which docs?", ProjectPlanOutcome))
-    dev.finish_step(changing.id, plan_done(create_ops("Late")))
+    dev.manage_approved(project_id, "plan", "A Task.")
+    dev.finish_step(
+        dev.latest_project_step(project_id).id, plan_done(create_ops("Late"))
+    )
     dev.drive()
     steer = dev.open_note(kind="steer", project_id=project_id)
     plan_review = dev.open_note(kind="review", project_id=project_id)
@@ -702,6 +725,7 @@ def test_abandoned_cleanup_then_last_task_merges_completes_project(dev):
     dev.drive()
     dev.raise_note("Hold on", project_id=project_id)
     dev.drive()
+    dev.manage_approved(project_id, "plan", "A plan check.")
     dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
     dev.drive()
     (one,) = dev.build_tasks(project_id)

@@ -1,3 +1,5 @@
+from typing import get_args
+
 import pytest
 from github_support import open_pr
 from manager_support import REPO, finding, report
@@ -19,6 +21,7 @@ from core.work import (
 from core.work.sessions.app import OutcomeInvalid
 from development.models import DevTaskRow
 from development.outcomes import (
+    Action,
     Answer,
     DevCreateOp,
     DevOutcome,
@@ -28,6 +31,8 @@ from development.outcomes import (
     ExecuteOutcome,
     Finding,
     Flag,
+    ManageOutcome,
+    Move,
     ProjectPlanOutcome,
     ReviewOutcome,
     ReviewReport,
@@ -451,3 +456,56 @@ def test_outcome_model_for_a_spike_step(engine, router):
             StepRow, start_step(db, router, project_id, task_id, kind="spike")
         )
         assert outcome_model(step, "build") is SpikeOutcome
+
+
+# The Manager's move
+
+
+def _move(action, **fields):
+    return {"action": action, "reason": "Because."} | fields
+
+
+def _manage(**fields):
+    return {"status": "done", "summary": "Judged"} | fields
+
+
+def test_a_done_manage_outcome_requires_a_move():
+    with pytest.raises(ValidationError, match="move"):
+        ManageOutcome.model_validate(_manage())
+
+    outcome = ManageOutcome.model_validate(_manage(move=_move("none")))
+    assert outcome.move is not None
+    assert outcome.move.action == "none"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        _move("answer", answer="Use X."),
+        _move("answer", source="design.md"),
+        _move("dismiss_items"),
+        _move("merge"),
+        _move("accept"),
+        _move("abandon"),
+    ],
+)
+def test_a_move_the_fields_do_not_support_is_invalid(bad):
+    with pytest.raises(ValidationError):
+        Move.model_validate(bad)
+
+
+def test_the_moves_name_no_merge_accept_or_abandon():
+    actions = set(get_args(Action.__value__))
+
+    assert not {"merge", "accept", "abandon"} & actions
+    assert not [a for a in actions if "merge" in a or "abandon" in a]
+
+
+def test_outcome_model_for_a_manage_step_is_manage_outcome(dev):
+    project_id = dev.new_project()
+    dev.raise_note("Rework it", project_id=project_id)
+    dev.drive()
+
+    with dev.tx() as db:
+        step = db.get_one(StepRow, dev.latest_manage(project_id).id)
+        assert outcome_model(step, None) is ManageOutcome

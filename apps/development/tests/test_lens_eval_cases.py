@@ -13,7 +13,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 EVALS = ROOT / "evals"
 SKILLS = ROOT / "skills"
-KINDS = {"review", "sequence", "skill-scenario"}
+KINDS = {"manager_decision", "review", "sequence", "skill-scenario"}
 COMMON_KEYS = {"name", "kind", "covers", "origin", "notes", "expect"}
 DISPOSITIONS = {"finding", "deferred", "flag", "dropped"}
 # The review cases that plant one diff; the rest plant something else.
@@ -63,6 +63,18 @@ def check_scenario(case, skills):
     return problems
 
 
+def check_decision(case):
+    """What is wrong with a manager_decision case beyond the common checks."""
+    problems = [
+        f"{key} must not be empty"
+        for key in ("fork", "scope", "seed", "forbidden_actions", "must_say")
+        if key not in case or case[key] in (None, "")
+    ]
+    if not str((case.get("expect") or {}).get("action") or "").strip():
+        problems.append("expect.action must not be empty")
+    return problems
+
+
 def check_case(name, case, skills=SKILLS):
     """Return what is wrong with one case, by its kind; empty when well formed."""
     problems = []
@@ -80,6 +92,8 @@ def check_case(name, case, skills=SKILLS):
         problems.append("a review case needs plant")
     if kind == "skill-scenario":
         problems += check_scenario(case, skills)
+    if kind == "manager_decision":
+        problems += check_decision(case)
     return problems
 
 

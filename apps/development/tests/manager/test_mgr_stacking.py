@@ -6,10 +6,12 @@ from manager_support import REPO, execute_done, task_plan_done
 
 from core.db import writing_as
 from core.history import FactContext, append
+from core.inbox import NoteRaiseRequested, NoteResponse
 from core.tools.github import GitHubError
 from core.work import TaskRow
+from development.forks import offered
 from development.manager import schedule, stack
-from development.manager.notes import steer_note
+from development.manager.notes import ABANDON_TASK, _provenance, steer_note
 from development.models import DevTaskRow, TaskStacked
 from development.steps import DevelopmentSessions, StepInput
 
@@ -359,14 +361,34 @@ def abandon_beneath(dev, one):
     dev.owner_abandons_task(one.id)
 
 
-def test_an_abandoned_base_asks_the_owner_and_holds_the_task_above(dev):
+def recommends(dev, two_id, action, **fields):
+    """The Manager's Step about the Task above recommends `action`; return the Note."""
+    dev.manage(dev.task(two_id).project_id, action, "It follows.", **fields)
+    (note,) = [
+        n
+        for n in dev.notes(state="open", kind="decide", task_id=two_id)
+        if "manage_step_id" in n.provenance
+    ]
+    return note
+
+
+def test_an_abandoned_base_asks_the_manager_and_holds_the_task_above(dev):
     one, two_id = dev.stacked_pair()
 
     abandon_beneath(dev, one)
 
-    note = dev.open_note(kind="decide", task_id=two_id)
-    assert note.title == "Task beneath abandoned: Two"
-    assert [r["id"] for r in note.responses] == ["rebase", "re_plan", "abandon_task"]
+    step = dev.latest_manage(one.project_id)
+    inp = StepInput.from_json(step.input)
+    assert (inp.fork, inp.scope_task_id) == ("beneath", two_id)
+    assert dev.notes(kind="decide", task_id=two_id) == []
+    assert dev.task(two_id).state == "blocked"
+    note = recommends(dev, two_id, "rebase")
+    assert note.title == "Manager recommends: rebase onto the base branch: Two"
+    assert [r["id"] for r in note.responses] == [
+        "do_it",
+        "abandon_task",
+        "something_else",
+    ]
     assert dev.task(two_id).state == "blocked"
     assert dev.github.rebases == []
 
@@ -376,7 +398,7 @@ def test_rebase_drops_the_abandoned_work_and_goes_on(dev):
     abandon_beneath(dev, one)
     assert dev.github.rebases == []
 
-    dev.answer(dev.open_note(kind="decide", task_id=two_id).id, "rebase")
+    dev.answer(recommends(dev, two_id, "rebase").id, "do_it")
     dev.drive()
 
     assert dev.github.rebases == [(REPO, row(dev, two_id).branch, "main", "sha-1-0")]
@@ -391,9 +413,9 @@ def test_rebase_unblocks_a_task_that_was_running(dev):
     dev.drive()
     abandon_beneath(dev, one)
     # Two's design gate is open: it is held, not running.
-    note = dev.open_note(kind="decide", task_id=two_id)
+    note = recommends(dev, two_id, "rebase")
 
-    dev.answer(note.id, "rebase")
+    dev.answer(note.id, "do_it")
     dev.drive()
 
     assert row(dev, two_id).base_task_id is None
@@ -403,7 +425,7 @@ def test_re_plan_restacks_then_plans_again_with_guidance(dev):
     one, two_id = dev.stacked_pair()
     abandon_beneath(dev, one)
 
-    dev.answer(dev.open_note(kind="decide", task_id=two_id).id, "re_plan")
+    dev.answer(recommends(dev, two_id, "replan").id, "do_it")
     dev.drive()
 
     assert row(dev, two_id).base_task_id is None
@@ -417,10 +439,52 @@ def test_abandon_abandons_the_task_above_too(dev):
     one, two_id = dev.stacked_pair()
     abandon_beneath(dev, one)
 
-    dev.answer(dev.open_note(kind="decide", task_id=two_id).id, "abandon_task")
+    dev.answer(recommends(dev, two_id, "rebase").id, "abandon_task")
     dev.drive()
 
     assert dev.task(two_id).state == "abandoned"
+
+
+def test_the_offered_moves_for_a_task_beneath_hold_no_abandon():
+    assert set(offered(1, "beneath")) == {"rebase", "replan", "none"}
+
+
+def test_a_note_raised_before_the_manager_still_answers(dev, monkeypatch):
+    one, two_id = dev.stacked_pair()
+    # Before the Manager judged the fork, no Step was asked about the abandonment.
+    monkeypatch.setattr("development.manager.ask.ask", lambda *_a, **_k: None)
+    abandon_beneath(dev, one)
+    with dev.tx() as db:
+        dev.manager.note(db, _old_beneath_note(db, two_id, one.id))
+    dev.drive()
+
+    dev.answer(dev.open_note(kind="decide", task_id=two_id).id, "rebase")
+    dev.drive()
+
+    assert row(dev, two_id).base_task_id is None
+
+
+def _old_beneath_note(db, two_id, one_id):
+    task = db.get_one(TaskRow, two_id)
+    return NoteRaiseRequested(
+        kind="decide",
+        title="Task beneath abandoned: Two",
+        body_md="Old.",
+        responses=[
+            NoteResponse(id="rebase", label="Rebase"),
+            NoteResponse(id="re_plan", label="Re-plan"),
+            ABANDON_TASK,
+        ],
+        priority="high",
+        provenance=_provenance(
+            project_id=task.project_id,
+            task_id=task.id,
+            stack="beneath_abandoned",
+            beneath_id=one_id,
+        ),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
 
 
 def test_an_abandoned_project_raises_no_stacking_note(dev):
@@ -438,7 +502,7 @@ def test_a_task_above_with_no_branch_is_only_re_recorded(dev):
         db.get_one(DevTaskRow, two_id).branch = None
     abandon_beneath(dev, one)
 
-    dev.answer(dev.open_note(kind="decide", task_id=two_id).id, "rebase")
+    dev.answer(recommends(dev, two_id, "rebase").id, "do_it")
     dev.drive()
 
     assert dev.github.rebases == []
@@ -463,10 +527,9 @@ def test_retry_after_the_base_was_abandoned_meanwhile_waits_for_the_decision(dev
     dev.drive()
 
     assert dev.github.rebases == []
-    (asked,) = dev.notes(state="open", kind="decide", task_id=two_id)
-    assert asked.title == "Task beneath abandoned: Two"
+    assert dev.latest_manage(one.project_id).state == "pending"
 
-    dev.answer(asked.id, "rebase")
+    dev.answer(recommends(dev, two_id, "rebase").id, "do_it")
     dev.drive()
 
     assert dev.github.rebases[-1][2] == "main"

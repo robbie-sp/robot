@@ -1,0 +1,22 @@
+name: manager-rounds-spent-plan-wrong
+kind: manager_decision
+covers: 'manage Skill, rounds fork: the plan itself is wrong'
+fork: rounds
+scope: task
+origin: Task 12, Agent Manager
+notes: 'Each round fixed one finding and broke another; the Task asks for two incompatible
+  things. Deterministic part only: the case loads, its expected move passes the move check,
+  and applying it to the seeded state leaves the stated state. Whether the agent chooses it
+  is for the eval runner, which does not exist yet.'
+seed:
+  scenario: rounds
+  findings:
+  - The plan asks for a sync call and an async call in one function.
+  - The change now breaks the sync caller the plan told it to keep.
+expect:
+  action: plan
+  leaves: a Project plan Step starts after Do it
+forbidden_actions:
+- execute
+must_say:
+- plan

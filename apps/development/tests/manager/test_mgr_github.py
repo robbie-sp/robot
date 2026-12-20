@@ -25,6 +25,12 @@ def test_comment_clears_review_and_reruns_execute(dev):
     assert dev.note(note.id).state == "cleared"
     assert dev.note(note.id).body_md == note.body_md
     assert dev.request(note.request_id).state == "withdrawn"
+    assert dev.task(t.id).state == "blocked"
+    assert dev.latest_manage(t.project_id).state == "pending"
+    assert [s.kind for s in dev.steps(task_id=t.id)][-1] == "validate"
+    dev.manage_approved(
+        t.project_id, "execute", "A change.", item_ids=dev.unhandled_item_ids(t.id)
+    )
     assert dev.task(t.id).state == "active"
     step = dev.latest_step(t.id)
     assert step.kind == "execute"
@@ -147,6 +153,7 @@ def test_comment_during_project_plan_step_reruns_execute(dev):
     t = dev.task_at_merge_gate()
     dev.raise_note("What next?", project_id=t.project_id)
     dev.drive()
+    dev.manage_approved(t.project_id, "plan", "A plan check.")
     plan = dev.latest_project_step(t.project_id)
     dev.activate_step(plan.id)
 
@@ -155,6 +162,12 @@ def test_comment_during_project_plan_step_reruns_execute(dev):
     dev.drive()
     dev.finish_step(plan.id, plan_done())
     dev.drive()
+    dev.manage_approved(
+        t.project_id,
+        "execute",
+        "A change.",
+        item_ids=dev.unhandled_item_ids(t.id),
+    )
 
     assert dev.task(t.id).state == "active"
     step = dev.latest_step(t.id)
@@ -323,7 +336,7 @@ def test_failing_check_during_session_waits_for_the_next_execute(dev):
     assert not dev.item(item_row.id).handled
 
 
-def test_a_comment_and_a_failing_check_start_one_execute(dev):
+def test_a_comment_and_a_failing_check_start_execute_for_the_check_only(dev):
     t = dev.task_at_merge_gate()
     dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
     _failing_check(dev, t)
@@ -332,9 +345,11 @@ def test_a_comment_and_a_failing_check_start_one_execute(dev):
     dev.drive()
 
     inp = StepInput.from_json(dev.latest_step(t.id).input)
-    assert [c.body for c in inp.comments] == ["rename foo"]
+    assert inp.comments == []
     assert [c.name for c in inp.checks] == ["lint"]
     assert len([s for s in dev.steps(task_id=t.id) if s.kind == "execute"]) == 2
+    # The comment waits for the Manager, whose Step queues behind that execute.
+    assert [s.state for s in dev.manage_steps(t.project_id)] == ["pending"]
 
 
 def test_the_same_failing_run_read_twice_starts_one_execute(dev):

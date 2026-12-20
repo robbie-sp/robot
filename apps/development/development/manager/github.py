@@ -27,7 +27,13 @@ from core.work import (
     TaskCompleteRequested,
     TaskRow,
 )
-from development.manager import schedule, stack
+from development.forks import (
+    ANSWERABLE_KINDS,
+    CHECK_KINDS,
+    COMMENT_KINDS,
+    unhandled_item_ids,
+)
+from development.manager import ask, schedule, stack
 from development.manager.notes import (
     checks_failing_note,
     github_failure_note,
@@ -35,7 +41,7 @@ from development.manager.notes import (
     restart_note,
 )
 from development.models import DevProjectRow, DevTaskRow, project_id_of
-from development.outcomes import ValidateOutcome
+from development.outcomes import Finding, ValidateOutcome
 from development.pr_items import APP, read_pr
 from development.steps import CheckRef, CommentRef, StepInput
 
@@ -47,9 +53,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-COMMENT_KINDS = ("pr_comment", "review_comment", "review")
-CHECK_KINDS = ("check_failed", "pr_conflict")
-ANSWERABLE_KINDS = (*COMMENT_KINDS, *CHECK_KINDS)
 STARTED_TASK_STATES = ("active", "blocked")
 COMMENTS_ARRIVED = "PR comments arrived"
 PR_CLOSED = "PR closed on GitHub"
@@ -179,7 +182,7 @@ def _checks_failed(
     """
     _stop_awaiting_checks(manager, db, task)
     ingest_pr_comments(manager, db, task)
-    if execute_with_comments(manager, db, task):
+    if handle_items(manager, db, task):
         return
     manager.block(db, task, CHECKS_FAILING)
     execute = latest_step(db, task, "execute")
@@ -207,17 +210,10 @@ def ingest_pr_comments(manager: Manager, db: Session, task: TaskRow) -> None:
 
 
 def _unhandled_items(db: Session, task: TaskRow) -> list[ItemRow]:
-    return list(
-        db.scalars(
-            select(ItemRow)
-            .where(
-                ItemRow.task_id == task.id,
-                ItemRow.kind.in_(ANSWERABLE_KINDS),
-                ItemRow.handled.is_(False),
-            )
-            .order_by(ItemRow.id)
-        )
-    )
+    return [
+        db.get_one(ItemRow, item_id)
+        for item_id in unhandled_item_ids(db, task.id, ANSWERABLE_KINDS)
+    ]
 
 
 def _check_ref(item: ItemRow) -> CheckRef:
@@ -240,14 +236,26 @@ def _check_ref(item: ItemRow) -> CheckRef:
     )
 
 
-def start_execute(
-    manager: Manager, db: Session, task: TaskRow, feedback: str | None = None
+def start_execute(  # noqa: PLR0913
+    manager: Manager,
+    db: Session,
+    task: TaskRow,
+    feedback: str | None = None,
+    *,
+    item_ids: list[int] | None = None,
+    guidance: str | None = None,
+    findings: list[Finding] | None = None,
 ) -> None:
     """Start execute with the owner's feedback and the Task's unhandled items.
 
-    The comments and the failing checks are marked handled.
+    The comments and the failing checks are marked handled. With `item_ids`
+    only those items go to execute, and only they are marked handled.
     """
-    items = _unhandled_items(db, task)
+    items = [
+        item
+        for item in _unhandled_items(db, task)
+        if item_ids is None or item.id in item_ids
+    ]
     comments = [
         CommentRef(
             item_id=str(item.id),
@@ -266,26 +274,75 @@ def start_execute(
         "execute",
         project_id_of(task),
         task.id,
-        StepInput(feedback=feedback, comments=comments, checks=checks),
+        StepInput(
+            feedback=feedback,
+            comments=comments,
+            checks=checks,
+            guidance=guidance,
+            findings=findings or [],
+        ),
     )
     if items:
-        manager.submit(
-            db,
-            ItemsMarkHandledRequested(item_ids=[item.id for item in items]),
-            project_id=task.project_id,
-            task_id=task.id,
-        )
+        mark_handled(manager, db, task, [item.id for item in items])
 
 
-def execute_with_comments(manager: Manager, db: Session, task: TaskRow) -> bool:
-    """Start execute with the Task's unhandled comment and check items, if any.
+def mark_handled(
+    manager: Manager, db: Session, task: TaskRow, item_ids: list[int]
+) -> None:
+    """Mark the Task's items handled."""
+    manager.submit(
+        db,
+        ItemsMarkHandledRequested(item_ids=item_ids),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
 
-    Return whether it did; the items are marked handled.
+
+def _running(db: Session, task: TaskRow) -> bool:
+    return (
+        db.scalars(
+            select(StepRow.id).where(
+                StepRow.task_id == task.id,
+                StepRow.state.in_(("pending", "active")),
+            )
+        ).first()
+        is not None
+    )
+
+
+def handle_items(manager: Manager, db: Session, task: TaskRow) -> bool:
+    """Act on the Task's unhandled items; return whether there were any.
+
+    A failing check or a conflict goes to execute at once. Comments and
+    reviews are for the Manager to judge: one question asked about them all,
+    and the Task, if it has nothing else running, waits blocked for the answer.
     """
-    if not _unhandled_items(db, task):
+    items = _unhandled_items(db, task)
+    if not items:
         return False
-    start_execute(manager, db, task)
+    checks = [item.id for item in items if item.kind in CHECK_KINDS]
+    comments = [item.id for item in items if item.kind in COMMENT_KINDS]
+    if checks:
+        start_execute(manager, db, task, item_ids=checks)
+    if comments:
+        if task.state == "active" and not _running(db, task):
+            manager.block(db, task, ask.AWAITING_MANAGER)
+        manager.ask(db, project_id_of(task), task.id, "comments", comments[-1])
     return True
+
+
+def request_merge_if_clear(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Request the merge again after items were dismissed, if nothing else waits.
+
+    That is: the Task is active, nothing of it runs, no item is unhandled, and
+    its latest validate passed.
+    """
+    task = db.get_one(TaskRow, task.id)
+    if task.state != "active" or _running(db, task) or _unhandled_items(db, task):
+        return
+    validate = latest_step(db, task, "validate")
+    if ValidateOutcome.model_validate(validate.result).verdict == "pass":
+        request_merge(manager, db, task, validate)
 
 
 def _withdraw_held_merge(
@@ -314,14 +371,8 @@ def _comment_arrived(manager: Manager, db: Session, task: TaskRow) -> None:
     if _withdraw_held_merge(manager, db, task, COMMENTS_ARRIVED):
         manager.unblock_if_blocked(db, task.id)
     _stop_awaiting_checks(manager, db, task)
-    running = db.scalars(
-        select(StepRow.id).where(
-            StepRow.task_id == task.id,
-            StepRow.state.in_(("pending", "active")),
-        )
-    ).first()
-    if running is None and task.state == "active":
-        execute_with_comments(manager, db, task)
+    if not _running(db, task) and task.state == "active":
+        handle_items(manager, db, task)
 
 
 def complete_merged(

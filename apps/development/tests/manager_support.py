@@ -24,6 +24,7 @@ from core.work import (
     TaskRow,
 )
 from development.app import Development
+from development.forks import ANSWERABLE_KINDS, unhandled_item_ids
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
     DevPlanChange,
@@ -31,6 +32,8 @@ from development.outcomes import (
     ExecuteOutcome,
     Finding,
     FullCheck,
+    ManageOutcome,
+    Move,
     ProjectPlanOutcome,
     ReviewOutcome,
     ReviewReport,
@@ -124,6 +127,15 @@ def validate_done(verdict, findings=()):
         findings=[finding(f) if isinstance(f, str) else f for f in findings],
         report=report(),
         check=FULL_CHECK,
+    )
+
+
+def manage_done(action, reason="Because.", **fields):
+    """A Manager Step's outcome recommending `action`."""
+    return ManageOutcome(
+        status="done",
+        summary=f"Recommend {action}",
+        move=Move(action=action, reason=reason, **fields),
     )
 
 
@@ -322,6 +334,10 @@ class Dev:
     def item(self, item_id):
         return self.get(ItemRow, item_id)
 
+    def unhandled_item_ids(self, task_id):
+        with self.tx() as db:
+            return unhandled_item_ids(db, task_id, ANSWERABLE_KINDS)
+
     def steps(self, *, project_id=None, task_id=None):
         query = select(StepRow).order_by(StepRow.id)
         if project_id is not None:
@@ -336,6 +352,30 @@ class Dev:
 
     def latest_step(self, task_id):
         return self.steps(task_id=task_id)[-1]
+
+    def manage_steps(self, project_id):
+        return [s for s in self.project_steps(project_id) if s.kind == "manage"]
+
+    def latest_manage(self, project_id):
+        return self.manage_steps(project_id)[-1]
+
+    def manage(self, project_id, action, reason="Because.", **fields):
+        """Finish the latest `manage` Step recommending `action`."""
+        self.finish_step(
+            self.latest_manage(project_id).id, manage_done(action, reason, **fields)
+        )
+        self.drive()
+
+    def manage_approved(self, project_id, action, reason="Because.", **fields):
+        """The Manager recommends `action` and the owner says "Do it"."""
+        self.manage(project_id, action, reason, **fields)
+        (note,) = [
+            n
+            for n in self.notes(state="open", kind="decide", project_id=project_id)
+            if "manage_step_id" in n.provenance
+        ]
+        self.answer(note.id, "do_it")
+        self.drive()
 
     def latest_project_step(self, project_id):
         return self.project_steps(project_id)[-1]
@@ -475,6 +515,26 @@ class Dev:
         self.drive()
         self.answer(self.open_note(kind="review", project_id=project_id).id, "approve")
         self.drive()
+
+    def project_stalled(self, findings=("Gap",), plan_summary="Plan summary"):
+        """A Project whose failed validate led to a plan change the owner declined.
+
+        Nothing runs and nothing is sequenced. Return the Project id.
+        """
+        project_id = self.project_at_validate()
+        self.finish_step(
+            self.latest_project_step(project_id).id, validate_done("fail", findings)
+        )
+        self.drive()
+        self.finish_step(
+            self.latest_project_step(project_id).id,
+            plan_done(create_ops("Fix"), plan_summary),
+        )
+        self.drive()
+        note = self.open_note(kind="review", project_id=project_id)
+        self.answer(note.id, "decline")
+        self.drive()
+        return project_id
 
     def owner_abandons_task(self, task_id):
         self.owner(TaskAbandonRequested(task_id=task_id, reason="Not needed"))

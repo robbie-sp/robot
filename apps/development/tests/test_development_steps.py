@@ -139,6 +139,7 @@ def task_row(task_type):
         ("validate", "build", "validate"),
         ("validate", "project_review", "validate"),
         ("validate", None, "project-validate"),
+        ("manage", None, "manage"),
     ],
 )
 def test_prompt_kind(kind, task_type, expected):
@@ -763,3 +764,10 @@ def test_an_execute_context_names_no_lenses(engine, router):
         prompt = DevelopmentSessions().spec(db, step, WORKTREE, OUTCOME).prompt
 
     assert "## Review\n" not in prompt
+
+
+def test_step_input_round_trips_a_managers_question():
+    inp = StepInput(fork="rounds", scope_task_id=4, trigger_fact_id=77)
+
+    assert StepInput.from_json(inp.to_json()) == inp
+    assert StepInput.from_json({"owner_asked": True}).fork is None

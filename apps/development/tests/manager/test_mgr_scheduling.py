@@ -84,6 +84,7 @@ def test_next_task_waits_for_project_plan_answer(dev):
         needs_input("Which dir?", ProjectPlanOutcome),
     )
     dev.drive()
+    dev.manage(project_id, "none", "Only the owner knows.")
 
     cleanup = dev.closing_task(project_id)
     assert dev.steps(task_id=cleanup.id) == []
@@ -136,6 +137,7 @@ def test_pump_after_owner_asked_empty_plan_change(dev):
     replan = dev.latest_project_step(t.project_id)
     dev.raise_note("Anything else?", project_id=t.project_id)
     dev.drive()
+    dev.manage_approved(t.project_id, "plan", "A plan check.")
     asked = dev.latest_project_step(t.project_id)
     assert asked.id != replan.id
 
@@ -191,6 +193,7 @@ def test_pending_step_of_abandoned_task_does_not_hold_project(dev):
     t = dev.task_at_merge_gate()
     dev.raise_note("What next?", project_id=t.project_id)
     dev.drive()
+    dev.manage_approved(t.project_id, "plan", "A plan check.")
     asked = dev.latest_project_step(t.project_id)
     dev.activate_step(asked.id)
     dev.answer(dev.open_note(kind="review", task_id=t.id).id, "request_changes", "Fix")
@@ -213,6 +216,12 @@ def test_pending_step_of_merged_task_does_not_hold_project(dev):
     dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
     dev.sweep()
     dev.drive()
+    dev.manage_approved(
+        t.project_id,
+        "execute",
+        "A change.",
+        item_ids=dev.unhandled_item_ids(t.id),
+    )
     assert (dev.latest_step(t.id).kind, dev.latest_step(t.id).state) == (
         "execute",
         "pending",

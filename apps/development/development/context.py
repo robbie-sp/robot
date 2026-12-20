@@ -80,6 +80,18 @@ KIND_SHAPES = {
 """,
     "task-document": TASK_DOCUMENT_SHAPE,
     "project-design": DOCUMENT_SHAPE,
+    "manage": """\
+ "move": {             // required when done: the one move you recommend
+   "action": "execute" | "plan" | "design" | "validate" | "answer"
+             | "dismiss_items" | "rebase" | "replan" | "none",
+                       // only the moves your situation section lists
+   "reason": "why, in one or two sentences the owner reads",
+   "guidance": "...",         // optional; execute, plan, design, replan
+   "item_ids": [123],         // execute and dismiss_items: items from the situation
+   "answer": "...",           // answer only: the answer to the Step's question
+   "source": "path or section the answer comes from",   // answer only
+   "alternatives": ["another response worth offering, in the owner's words"]}
+""",
     "spike": """\
  "answered": true | false,   // required when done
  "conclusion": "...",        // required when done
@@ -398,7 +410,9 @@ def _lenses(step: StepRow, lens_models: dict[str, str]) -> str:
 
 def _contract(step: StepRow) -> str:
     kind = step.kind
-    if step.task_id is None and step.kind != "validate":
+    if step.task_id is None and step.kind == "manage":
+        kind = "manage"
+    elif step.task_id is None and step.kind != "validate":
         kind = "project-design" if step.kind == "design" else "project-plan"
     if step.task_id is not None and kind in {"design", "plan"}:
         kind = "task-document"
@@ -430,6 +444,7 @@ def render_context(  # noqa: PLR0913, PLR0917
     lens_models: dict[str, str] | None = None,
     changed: ProjectChanges | None = None,
     beneath: tuple[TaskRow, DevTaskRow] | None = None,
+    situation: str | None = None,
 ) -> str:
     """Render the app's part of a Session's context as headed markdown sections.
 
@@ -440,6 +455,7 @@ def render_context(  # noqa: PLR0913, PLR0917
     review lens runs on. `changed` is what the Project's merged pull requests
     touched, and what could not be read, which the Project review needs. `beneath`
     is the Task a stacked `this_task` is built on, with its Development row.
+    `situation` is what a manage Step is asked, as `development.situation` renders it.
     """
     task = None if this_task is None else this_task[0]
     describe = task is None and step.kind == "plan"
@@ -458,6 +474,8 @@ def render_context(  # noqa: PLR0913, PLR0917
         sections.append(("Project review", _project_review(changed or ([], []))))
     elif step.kind == "validate" and task is None:
         sections.append(("Merged changes", _project_review(changed or ([], []))))
+    if situation is not None:
+        sections.append(("Situation", situation))
     sections.append(("Working documents", _working_documents(selection, step)))
     if rendered := _input(inp):
         sections.append(("Input", rendered))

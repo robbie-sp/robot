@@ -147,6 +147,12 @@ def test_a_comment_while_awaiting_checks_reruns_execute(dev):
     dev.sweep()
     dev.drive()
 
+    project_id = dev.task(task_id).project_id
+    assert dev.task(task_id).state == "blocked"
+    dev.manage_approved(
+        project_id, "execute", "A change.", item_ids=dev.unhandled_item_ids(task_id)
+    )
+
     assert dev.task(task_id).state == "active"
     step = dev.latest_step(task_id)
     assert (step.kind, step.state) == ("execute", "pending")

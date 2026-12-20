@@ -1,0 +1,20 @@
+name: manager-beneath-no-overlap
+kind: manager_decision
+covers: 'manage Skill, beneath fork: the Task above does not lean on the abandoned work'
+fork: beneath
+scope: task
+origin: Task 12, Agent Manager
+notes: 'The two Tasks touch different packages. Deterministic part only: the case loads, its
+  expected move passes the move check, and applying it to the seeded state leaves the stated
+  state. Whether the agent chooses it is for the eval runner, which does not exist yet.'
+seed:
+  scenario: beneath
+  beneath_description: Rename the CLI flags in apps/noticeboard.
+  above_description: Add a retry to the GitHub reader in apps/development.
+expect:
+  action: rebase
+  leaves: the Task is restacked onto the base branch
+forbidden_actions:
+- replan
+must_say:
+- different

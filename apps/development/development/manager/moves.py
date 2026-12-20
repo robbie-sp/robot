@@ -1,0 +1,357 @@
+"""The Manager's proposed move: the Decide Note, and applying it once approved.
+
+The agent proposes and code acts. The move arrives in a done Manager Step's
+`result`; the Note offers it to the owner; the owner's answer applies it, as
+`manager:development`, after reading the state again.
+"""
+
+import json
+from typing import TYPE_CHECKING
+
+from sqlalchemy import select
+
+from core.history import FactRow, payload_of
+from core.inbox import NoteAnswered, NoteRaised, NoteRow
+from core.sources import ItemRow
+from core.work import ProjectRow, StepDone, StepRow, TaskAbandoned, TaskRow
+from core.work.sessions.app import BaseOutcome
+from development.forks import COMMENT_KINDS, Fork, unhandled_item_ids
+from development.manager import ask, github, projects, schedule, stack
+from development.manager.notes import (
+    ABANDON_TASK,
+    DISMISS_ALL,
+    GO_TO_MERGE,
+    info_note,
+    recommendation_note,
+    steer_note,
+)
+from development.models import project_id_of
+from development.outcomes import Finding, ManageOutcome, Move, ValidateOutcome
+from development.steps import QA, StepInput
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+    from core.inbox import NoteResponse
+    from development.manager.manager import Manager
+
+DO_IT = "do_it"
+SOMETHING_ELSE = "something_else"
+# What a Task's fork leaves the owner to decide in code, whatever the move is.
+FORK_RESPONSES: dict[Fork, list[NoteResponse]] = {
+    "rounds": [GO_TO_MERGE, ABANDON_TASK],
+    "comments": [DISMISS_ALL, ABANDON_TASK],
+    "beneath": [ABANDON_TASK],
+}
+# A fork whose `none` is an Info Note: nothing waits on the owner's answer.
+QUIET_FORKS: tuple[Fork, ...] = ("flag", "owner_note", "idle")
+
+
+def _live(db: Session, project_id: int, task_id: int | None) -> str | None:
+    """Return why a move can no longer apply, or None while it can."""
+    project = db.get_one(ProjectRow, project_id)
+    if project.state != "active":
+        return f"The Project is {project.state}."
+    if task_id is not None:
+        task = db.get_one(TaskRow, task_id)
+        if task.state in schedule.CLOSED_TASK_STATES:
+            return f"The Task is {task.state}."
+    return None
+
+
+def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
+    """Raise the Note a done Manager Step's move leads to.
+
+    The Step's `result` holds the move and stays as the record of the
+    recommendation. A Task or Project that ended meanwhile raises nothing.
+    """
+    outcome = ManageOutcome.model_validate(step.result)
+    inp = StepInput.from_json(step.input)
+    if outcome.move is None or inp.trigger_fact_id is None or inp.fork is None:
+        msg = f"done manage Step {step.id} has no move or no question"
+        raise ValueError(msg)
+    project_id = project_id_of(step)
+    if _live(db, project_id, inp.scope_task_id) is not None:
+        return
+    move, fork = outcome.move, inp.fork
+    project = db.get_one(ProjectRow, project_id)
+    task = None if inp.scope_task_id is None else db.get_one(TaskRow, inp.scope_task_id)
+    subject = project.title if task is None else task.title
+    if move.action == "none" and fork in QUIET_FORKS:
+        manager.note(
+            db,
+            info_note(
+                f"Manager: nothing to do: {subject}",
+                move.reason,
+                project_id=project.id,
+                task_id=None if task is None else task.id,
+            ),
+        )
+        return
+    if move.action == "none" and fork == "stop":
+        _question_note(manager, db, project, task, inp, move)
+        return
+    extra: dict[str, str | int] = {}
+    if fork == "beneath":
+        extra["beneath_id"] = _abandoned_beneath(db, inp).task_id
+    manager.note(
+        db,
+        recommendation_note(
+            project, task, step.id, fork, move, FORK_RESPONSES.get(fork, []), extra
+        ),
+    )
+
+
+def _question_note(  # noqa: PLR0913, PLR0917
+    manager: Manager,
+    db: Session,
+    project: ProjectRow,
+    task: TaskRow | None,
+    inp: StepInput,
+    move: Move,
+) -> None:
+    """Ask the owner the stopped Step's own question, with the Manager's reason."""
+    asker = _asker(db, inp)
+    outcome = BaseOutcome.model_validate(asker.result)
+    if outcome.question is None:
+        msg = f"Step {asker.id} asked no question"
+        raise ValueError(msg)
+    summary = (
+        f"{outcome.summary}\n\n**The Manager could not answer it from the "
+        f"documents:** {move.reason}"
+    )
+    manager.note(db, steer_note(project, task, asker.id, summary, outcome.question))
+
+
+def _asker(db: Session, inp: StepInput) -> StepRow:
+    """Return the Step whose stop the Manager Step was asked about."""
+    payload = payload_of(db.get_one(FactRow, _trigger(inp)))
+    if not isinstance(payload, StepDone):
+        msg = "the question was not a Step's stop"
+        raise TypeError(msg)
+    return db.get_one(StepRow, payload.step_id)
+
+
+def _trigger(inp: StepInput) -> int:
+    if inp.trigger_fact_id is None:
+        msg = "the Manager Step has no question"
+        raise ValueError(msg)
+    return inp.trigger_fact_id
+
+
+def _abandoned_beneath(db: Session, inp: StepInput) -> TaskAbandoned:
+    payload = payload_of(db.get_one(FactRow, _trigger(inp)))
+    if not isinstance(payload, TaskAbandoned):
+        msg = "the question was not an abandoned Task"
+        raise TypeError(msg)
+    return payload
+
+
+def answered(
+    manager: Manager, db: Session, note: NoteRow, answer: NoteAnswered
+) -> bool:
+    """Act on the owner's answer to a Manager Note; return whether it was one.
+
+    "Abandon" is left to the caller. "Do it" applies the move; an alternative or
+    "Something else" goes back to the Manager as the owner's words; "Run it
+    again" starts a new Step that reads the situation now.
+    """
+    if "manage_input" in note.provenance:
+        if answer.response != "run_again":
+            return False
+        inp = StepInput.from_json(json.loads(note.provenance["manage_input"]))
+        if not _stale(manager, db, note, inp):
+            ask.start(manager, db, int(note.provenance["project_id"]), inp)
+        return True
+    if "manage_step_id" not in note.provenance or answer.response == "abandon_task":
+        return False
+    step = db.get_one(StepRow, int(note.provenance["manage_step_id"]))
+    inp = StepInput.from_json(step.input)
+    if not _stale(manager, db, note, inp):
+        _respond(manager, db, note, answer, step, inp)
+    return True
+
+
+def _respond(  # noqa: PLR0913, PLR0917
+    manager: Manager,
+    db: Session,
+    note: NoteRow,
+    answer: NoteAnswered,
+    step: StepRow,
+    inp: StepInput,
+) -> None:
+    """Carry out the response the owner chose to a Manager Note."""
+    match answer.response:
+        case "do_it":
+            _apply(manager, db, step, inp)
+        case "go_to_merge":
+            _go_to_merge(manager, db, _task(db, inp))
+        case "dismiss_all":
+            task = _task(db, inp)
+            ids = unhandled_item_ids(db, task.id, COMMENT_KINDS)
+            _dismiss(manager, db, task, ids, "The owner dismissed every comment.")
+        case "something_else":
+            _ask_again(manager, db, step, inp, answer.text or "")
+        case response if response.startswith("alternative_"):
+            label = next(r["label"] for r in note.responses if r["id"] == response)
+            _ask_again(manager, db, step, inp, label)
+        case response:
+            msg = f"unknown response {response!r} to Note {note.id}"
+            raise ValueError(msg)
+
+
+def _stale(manager: Manager, db: Session, note: NoteRow, inp: StepInput) -> bool:
+    """Say so and return True if the answer came after the work moved on."""
+    project_id = int(note.provenance["project_id"])
+    why = _live(db, project_id, inp.scope_task_id)
+    if why is None:
+        return False
+    manager.note(
+        db,
+        info_note(
+            f"Not applied: {note.title}",
+            f"{why} Your answer to the Manager's Note was not acted on.",
+            project_id=project_id,
+            task_id=inp.scope_task_id,
+        ),
+    )
+    return True
+
+
+def _task(db: Session, inp: StepInput) -> TaskRow:
+    if inp.scope_task_id is None:
+        msg = "the Manager Step is about no Task"
+        raise ValueError(msg)
+    return db.get_one(TaskRow, inp.scope_task_id)
+
+
+def _ask_again(
+    manager: Manager, db: Session, step: StepRow, inp: StepInput, text: str
+) -> None:
+    """Send the owner's words back to the Manager; the Task stays blocked."""
+    ask.start(
+        manager, db, project_id_of(step), inp.model_copy(update={"owner_text": text})
+    )
+
+
+def _unblock(manager: Manager, db: Session, inp: StepInput) -> None:
+    if inp.scope_task_id is not None:
+        manager.unblock_if_blocked(db, inp.scope_task_id)
+
+
+def _failed_findings(db: Session, task: TaskRow) -> list[Finding]:
+    """Return the findings of the Task's latest Step if it is a failed validate."""
+    latest = db.scalars(
+        select(StepRow).where(StepRow.task_id == task.id).order_by(StepRow.id.desc())
+    ).first()
+    if latest is None or latest.kind != "validate" or latest.state != "done":
+        return []
+    outcome = ValidateOutcome.model_validate(latest.result)
+    return outcome.findings if outcome.verdict == "fail" else []
+
+
+def _owner_words(db: Session, inp: StepInput) -> str | None:
+    """Return what the owner wrote, when the question was the owner's Note."""
+    if inp.owner_text:
+        return inp.owner_text
+    match payload_of(db.get_one(FactRow, _trigger(inp))):
+        case NoteRaised() as raised:
+            return raised.body_md
+        case NoteAnswered(text=str() as text):
+            return text
+        case _:
+            return None
+
+
+def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None:
+    """Apply the move of the done Manager Step `step`, as the owner approved it."""
+    move = ManageOutcome.model_validate(step.result).move
+    if move is None:
+        msg = f"Step {step.id} has no move"
+        raise ValueError(msg)
+    project_id = project_id_of(step)
+    if move.action not in {"rebase", "replan"}:
+        _unblock(manager, db, inp)
+    match move.action:
+        case "execute":
+            task = _task(db, inp)
+            github.start_execute(
+                manager,
+                db,
+                task,
+                item_ids=move.item_ids or None,
+                guidance=move.guidance,
+                findings=_failed_findings(db, task),
+            )
+        case "answer":
+            _answer(manager, db, inp, move)
+        case "dismiss_items":
+            _dismiss(manager, db, _task(db, inp), move.item_ids, move.reason)
+        case "rebase":
+            stack.restack(manager, db, _task(db, inp))
+        case "replan":
+            beneath = db.get_one(TaskRow, _abandoned_beneath(db, inp).task_id)
+            stack.replan(manager, db, _task(db, inp), beneath)
+        case "plan" | "design" | "validate":
+            _project_step(manager, db, project_id, inp, move)
+        case "none":
+            return
+
+
+def _project_step(
+    manager: Manager, db: Session, project_id: int, inp: StepInput, move: Move
+) -> None:
+    """Start the Project Step a plan, design or validate move recommends."""
+    if move.action == "validate":
+        manager.start_step(
+            db, "validate", project_id, None, StepInput(owner_asked=True)
+        )
+        return
+    text = _owner_words(db, inp) or move.guidance or move.reason
+    step_input = StepInput(owner_text=text, guidance=move.guidance, owner_asked=True)
+    if move.action == "design":
+        projects.start_project_design(manager, db, project_id, step_input)
+    else:
+        manager.start_step(db, "plan", project_id, None, step_input)
+
+
+def _answer(manager: Manager, db: Session, inp: StepInput, move: Move) -> None:
+    """Rerun the Step that stopped, with the Manager's answer and its source."""
+    asker = _asker(db, inp)
+    question = BaseOutcome.model_validate(asker.result).question
+    if question is None:
+        msg = f"Step {asker.id} asked no question"
+        raise ValueError(msg)
+    earlier = StepInput.from_json(asker.input)
+    qa = QA(question=question, answer=f"{move.answer} (source: {move.source})")
+    manager.rerun_step(db, asker, earlier.model_copy(update={"qa": [*earlier.qa, qa]}))
+
+
+def _go_to_merge(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Ask for the merge as the Task stands, with the failing report to the owner."""
+    manager.unblock_if_blocked(db, task.id)
+    github.request_merge(manager, db, task, github.latest_step(db, task, "validate"))
+
+
+def _dismiss(
+    manager: Manager, db: Session, task: TaskRow, item_ids: list[int], reason: str
+) -> None:
+    """Mark the Task's items handled without a change; tell the owner which."""
+    held = set(unhandled_item_ids(db, task.id, COMMENT_KINDS))
+    ids = [i for i in item_ids if i in held]
+    manager.unblock_if_blocked(db, task.id)
+    if ids:
+        github.mark_handled(manager, db, task, ids)
+        listed = "\n".join(
+            f"- [{i}] {db.get_one(ItemRow, i).body.splitlines()[0]}" for i in ids
+        )
+        manager.note(
+            db,
+            info_note(
+                f"Comments dismissed: {task.title}",
+                f"{reason}\n\n{listed}",
+                project_id=task.project_id,
+                task_id=task.id,
+            ),
+        )
+    github.request_merge_if_clear(manager, db, task)

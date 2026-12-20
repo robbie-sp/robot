@@ -199,6 +199,7 @@ def test_needs_input_raises_the_question_note(dev):
 
     dev.finish_step(step.id, needs_input("Which branch?", ValidateOutcome))
     dev.drive()
+    dev.manage(project_id, "none", "Only the owner knows.")
 
     note = dev.open_note(kind="steer", project_id=project_id)
     assert "Which branch?" in note.body_md
@@ -291,15 +292,18 @@ def test_a_declined_plan_change_starts_no_second_validate_step(dev):
     dev.answer(dev.open_note(kind="review", project_id=project_id).id, "decline")
     dev.drive()
 
+    # The stalled Project is asked about, once: it does not validate by itself.
     assert len(validate_steps(dev, project_id)) == 1
     assert dev.project(project_id).state == "active"
-    assert [s for s in dev.project_steps(project_id) if s.state == "pending"] == []
+    (pending,) = [s for s in dev.project_steps(project_id) if s.state == "pending"]
+    assert (pending.kind, StepInput.from_json(pending.input).fork) == ("manage", "idle")
 
 
 def test_a_plan_step_without_findings_keeps_the_no_change_note(dev):
     project_id = dev.project_with_tasks("One")
     dev.raise_note("Anything to change?", project_id=project_id)
     dev.drive()
+    dev.manage_approved(project_id, "plan", "Check the plan.")
 
     dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
     dev.drive()
@@ -370,9 +374,14 @@ def test_a_pass_with_its_own_flag_waits_until_the_flag_is_answered(dev):
 
     dev.finish_step(step.id, flagged_pass())
     dev.drive()
+    dev.manage(project_id, "none", "Nothing follows from it.")
 
     assert accepts(dev) == []
-    flag = dev.open_note(kind="info", project_id=project_id)
+    (flag,) = [
+        n
+        for n in dev.notes(state="open", kind="info", project_id=project_id)
+        if n.title.startswith("Flag:")
+    ]
     dev.answer(flag.id, "dismiss")
     dev.drive()
 
@@ -385,9 +394,16 @@ def test_accepting_a_flag_plans_first_and_validate_follows_the_plan(dev):
     project_id, step = validating(dev)
     dev.finish_step(step.id, flagged_pass())
     dev.drive()
+    dev.manage(project_id, "none", "Nothing follows from it.")
 
-    dev.answer(dev.open_note(kind="info", project_id=project_id).id, "accept")
+    (flag,) = [
+        n
+        for n in dev.notes(state="open", kind="info", project_id=project_id)
+        if n.title.startswith("Flag:")
+    ]
+    dev.answer(flag.id, "accept")
     dev.drive()
+    dev.manage_approved(project_id, "plan", "Act on the flag.")
     plan = dev.latest_project_step(project_id)
     assert plan.kind == "plan"
     assert accepts(dev) == []

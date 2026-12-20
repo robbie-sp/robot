@@ -105,7 +105,7 @@ def _manager_note_app(db: Session, row: FactRow, request: NoteRaiseRequested) ->
 def make_raise_handler(
     apps: Mapping[str, InstalledApp],
     front_door: str,
-    active_project_app: Callable[[Session, int], str | None],
+    noteable_project_app: Callable[[Session, int], str | None],
 ) -> Callable[[Session, FactRow, Request], None]:
     """Build the NoteRaiseRequested handler.
 
@@ -123,9 +123,9 @@ def make_raise_handler(
         if request.subject:
             msg = "an owner Note about a Project takes no subject"
             raise InvalidOwnerNote(msg)
-        app = active_project_app(db, request.target_project_id)
+        app = noteable_project_app(db, request.target_project_id)
         if app is None:
-            msg = f"Project {request.target_project_id} is not active"
+            msg = f"Project {request.target_project_id} is abandoned or missing"
             raise InvalidOwnerNote(msg)
         return app
 

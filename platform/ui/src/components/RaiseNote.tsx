@@ -9,6 +9,11 @@ export function subjectOf(fields: NoteField[], chosen: Record<string, string>): 
 }
 
 /** The front-door app's note fields: a field with choices as a select, any other as a text input. */
+/** The Projects a Note can be about: active and done ones. */
+export function noteableProjects(projects: ProjectOut[]): ProjectOut[] {
+  return projects.filter((p) => p.state === "active" || p.state === "done");
+}
+
 export function NoteFields({
   fields,
   values,
@@ -47,7 +52,7 @@ export function NoteFields({
   );
 }
 
-/** Raise a Note about an active Project, or to the front-door app with its note fields. */
+/** Raise a Note about an active or done Project, or to the front-door app with its note fields. */
 export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose: () => void }) {
   const apps = useLiveQuery<AppOut[]>("/api/apps");
   const projects = useLiveQuery<ProjectOut[]>("/api/projects");
@@ -59,7 +64,7 @@ export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose:
 
   const fields = apps.data?.find((app) => app.front_door)?.note_fields ?? [];
   const subject = subjectOf(fields, chosen);
-  const activeProjects = (projects.data ?? []).filter((p) => p.state === "active");
+  const noteable = noteableProjects(projects.data ?? []);
 
   async function submit() {
     setBusy(true);
@@ -96,7 +101,7 @@ export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose:
               onChange={(event) => setTarget(event.target.value)}
             >
               <option value={NEW_PROJECT}>New Project</option>
-              {activeProjects.map((p) => (
+              {noteable.map((p) => (
                 <option key={p.id} value={p.id}>
                   About: {p.title}
                 </option>

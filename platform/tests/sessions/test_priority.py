@@ -1,13 +1,17 @@
 from sqlalchemy import select
 from work_support import (
     ECHO,
+    MANAGER,
     OWNER,
     create_project,
     create_projectless_task,
+    create_task,
     start_step,
 )
 
 from core.work import (
+    ProjectAbandonRequested,
+    ProjectCompleteRequested,
     StepRow,
     StepStartRequested,
     TaskCreateRequested,
@@ -104,3 +108,42 @@ def test_project_step_is_not_owner_initiated(runner_env):
     with runner_env.services.transaction() as db:
         step_id = start_step(db, router, create_project(db, router))
         assert not owner_initiated(db, db.get_one(StepRow, step_id))
+
+
+def finish_project(db, router, project_id, *, abandon=False):
+    request = (
+        ProjectAbandonRequested(project_id=project_id, reason="x")
+        if abandon
+        else ProjectCompleteRequested(project_id=project_id)
+    )
+    router.submit(db, request, OWNER if abandon else MANAGER)
+
+
+def test_project_step_may_start_in_a_done_project_but_not_an_abandoned_one(
+    runner_env,
+):
+    router = runner_env.services.router
+    runner = runner_env.runner
+    with runner_env.services.transaction() as db:
+        done = create_project(db, router, slug="done")
+        gone = create_project(db, router, slug="gone")
+        done_step = start_step(db, router, done)
+        gone_step = start_step(db, router, gone)
+        finish_project(db, router, done)
+        finish_project(db, router, gone, abandon=True)
+        assert [s.id for s in runner.startable(db)] == [done_step]
+        assert runner._still_startable(db, db.get_one(StepRow, done_step))
+        assert not runner._still_startable(db, db.get_one(StepRow, gone_step))
+
+
+def test_task_step_never_starts_in_a_done_project(runner_env):
+    router = runner_env.services.router
+    runner = runner_env.runner
+    with runner_env.services.transaction() as db:
+        project_id = create_project(db, router)
+        task_id = create_task(db, router, project_id, "Build")
+        step_id = start_step(db, router, project_id, task_id, kind="execute")
+        assert runner._still_startable(db, db.get_one(StepRow, step_id))
+        finish_project(db, router, project_id)
+        assert runner.startable(db) == []
+        assert not runner._still_startable(db, db.get_one(StepRow, step_id))

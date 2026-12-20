@@ -141,6 +141,12 @@ KIND_SHAPES = {
 }
 
 
+DONE_PROJECT = (
+    "The Project is Done. A Task you create reopens it, so propose Tasks only "
+    "if the owner's input calls for new work; otherwise answer with no change."
+)
+
+
 def _task_list(tasks: list[TaskRow], task: TaskRow | None, *, describe: bool) -> str:
     """One title line per Task; with `describe`, its description indented under it."""
 
@@ -480,6 +486,8 @@ def render_context(  # noqa: PLR0913, PLR0917
         ("Project goal", project.goal),
         ("Tasks", _task_list(tasks, task, describe=describe)),
     ]
+    if project.state == "done" and task is None and step.kind == "plan":
+        sections.append(("Project state", DONE_PROJECT))
     if this_task is not None:
         sections.append(("This Task", _this_task(dev_project, *this_task, beneath)))
     sections.append(("Step", f"- kind: {step.kind}\n- id: {step.id}"))

@@ -22,6 +22,8 @@ from core.work import (
     CreateOp,
     PlanChange,
     ProjectAbandonRequested,
+    ProjectCompleteRequested,
+    ProjectRow,
     TaskAbandonRequested,
     TaskBlockRequested,
     TaskCompleteRequested,
@@ -344,3 +346,36 @@ def test_project_abandon_abandons_open_tasks(engine, router):
             if f.type in {"TaskAbandoned", "ProjectAbandoned"}
         ]
         assert types == ["TaskAbandoned"] * 3 + ["ProjectAbandoned"]
+
+
+def fact_types_of(db, name):
+    return db.scalars(select(FactRow.type).where(FactRow.type == name)).all()
+
+
+def test_task_on_a_done_project_reopens_it_first(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        router.submit(db, ProjectCompleteRequested(project_id=project_id), MANAGER)
+        mark = db.scalars(select(FactRow.id).order_by(FactRow.id.desc())).first()
+        create_task(db, router, project_id, "Late")
+        types = [
+            t
+            for t in db.scalars(
+                select(FactRow.type).where(FactRow.id > mark).order_by(FactRow.id)
+            )
+            if t in ("ProjectReopened", "TaskCreated")
+        ]
+        assert types == ["ProjectReopened", "TaskCreated"]
+        assert db.get_one(ProjectRow, project_id).state == "active"
+        create_task(db, router, project_id, "Another")
+        assert len(fact_types_of(db, "ProjectReopened")) == 1
+
+
+def test_closing_task_on_a_done_project_does_not_reopen_it(engine, router):
+    with transaction(engine) as db:
+        project_id = create_bare_project(db, router)
+        router.submit(db, ProjectCompleteRequested(project_id=project_id), MANAGER)
+        create_task(
+            db, router, project_id, "Close", task_type="project_review", closing=True
+        )
+        assert fact_types_of(db, "ProjectReopened") == []

@@ -132,7 +132,7 @@ def build_services(config: Config, github: GitHubTool | None = None) -> Services
             git_timeout_s=config.git_timeout_s,
         )
     router = Router(Policy())
-    inbox.register(router, apps, front_door, work.active_project_app)
+    inbox.register(router, apps, front_door, work.noteable_project_app)
     work.register(router, apps)
     github_tool.register(router, github, config.merge_method, config.core_repo)
     broker_package.register(router, config.runtime_dir)

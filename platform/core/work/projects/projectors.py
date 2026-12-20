@@ -6,6 +6,7 @@ from core.work.projects.facts import (
     ProjectCompleted,
     ProjectCreated,
     ProjectPlanChanged,
+    ProjectReopened,
     ProjectRevised,
 )
 from core.work.projects.models import ProjectRow, touch_activity
@@ -55,6 +56,14 @@ def _project_completed(db: Session, row: FactRow, payload: ProjectCompleted) -> 
 
 
 register_projector(ProjectCreated, _project_created)
+
+
+def _project_reopened(db: Session, row: FactRow, payload: ProjectReopened) -> None:
+    db.get_one(ProjectRow, payload.project_id).state = "active"
+    touch_activity(db, payload.project_id, row.at)
+
+
+register_projector(ProjectReopened, _project_reopened)
 register_projector(ProjectRevised, _project_revised)
 register_projector(ProjectPlanChanged, _project_plan_changed)
 register_projector(ProjectAbandoned, _project_abandoned)

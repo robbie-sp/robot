@@ -64,7 +64,7 @@ from core.work import (
     TaskNotOpen,
     TaskRow,
     TaskWithoutProject,
-    active_project_app,
+    noteable_project_app,
 )
 
 if TYPE_CHECKING:
@@ -332,14 +332,16 @@ def _checked_new_task(apps: Mapping[str, InstalledApp], body: CreateTaskIn) -> s
 
 
 def _check_task_project(db: Session, body: CreateTaskIn) -> None:
-    """Raise a 400 if the Task names a Project not active or not of its app.
+    """Raise a 400 if the Task names a Project abandoned, missing or not of its app.
 
     A Task with no Project passes; the app decides whether it may have none.
     """
     if body.project_id is None:
         return
-    if active_project_app(db, body.project_id) != body.app:
-        detail = f"Project {body.project_id} is not an active {body.app} Project"
+    if noteable_project_app(db, body.project_id) != body.app:
+        detail = (
+            f"Project {body.project_id} is not an active or done {body.app} Project"
+        )
         raise HTTPException(400, detail)
 
 

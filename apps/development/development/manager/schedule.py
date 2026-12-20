@@ -139,9 +139,10 @@ def step_is_live(db: Session, step: StepRow) -> bool:
     """Whether a Step's result still matters: its Project active, its Task open.
 
     A Step can end after its Task or Project was abandoned; its result is then
-    ignored.
+    ignored. A Project Step also matters in a done Project.
     """
-    if db.get_one(ProjectRow, step.project_id).state != "active":
+    state = db.get_one(ProjectRow, step.project_id).state
+    if state != "active" and not (state == "done" and step.task_id is None):
         return False
     return (
         step.task_id is None

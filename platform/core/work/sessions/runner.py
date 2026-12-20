@@ -236,14 +236,18 @@ class SessionRunner:
         append(db, StepFailed(step_id=step.id, error=error), ctx)
 
     def _still_startable(self, db: Session, step: StepRow) -> bool:
-        """Whether `step` is pending in an active Project, and its Task is active."""
+        """Whether `step` is pending and may start.
+
+        Its Project is active (a Project Step's may be done), and its Task active.
+        """
         if step.state != "pending":
             return False
-        if (
-            step.project_id is not None
-            and db.get_one(ProjectRow, step.project_id).state != "active"
-        ):
-            return False
+        if step.project_id is not None:
+            project_state = db.get_one(ProjectRow, step.project_id).state
+            if project_state != "active" and not (
+                project_state == "done" and step.task_id is None
+            ):
+                return False
         if step.task_id is None:
             return True
         return db.get_one(TaskRow, step.task_id).state == "active"

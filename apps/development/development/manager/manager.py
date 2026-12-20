@@ -162,8 +162,12 @@ class Manager:
         task_id: int | None,
         inp: StepInput,
     ) -> None:
-        """Start a Step, unless its Project is not active or its Task is closed."""
-        if db.get_one(ProjectRow, project_id).state != "active":
+        """Start a Step, unless its Project is not active or its Task is closed.
+
+        A done Project takes a plan Step, to answer a Note raised on it.
+        """
+        state = db.get_one(ProjectRow, project_id).state
+        if state != "active" and not (state == "done" and kind == "plan"):
             return
         if (
             task_id is not None

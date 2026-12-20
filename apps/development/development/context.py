@@ -22,6 +22,9 @@ REVIEW_KINDS = ("validate", "review")
 # the change touches where outside input enters; `giving-review` says so.
 LIGHT_LENSES = ("intent", "correctness", "tests")
 
+# The input line of a retry: what went wrong the last time, so it is not repeated.
+PREVIOUS_FAILURE = "previous_failure (why the last attempt of this Step failed)"
+
 # Named once and explained under the shape, so a kind's own lines stay readable.
 # LENS comes from the schema's own list: a name with anything after it, such as
 # "security (input parsing)", fails the outcome, so the contract says so.
@@ -251,6 +254,7 @@ def _input(inp: StepInput) -> str:
         "guidance": inp.guidance,
         "owner_asked": "true" if inp.owner_asked else None,
         "breakdown": "true" if inp.breakdown else None,
+        PREVIOUS_FAILURE: inp.previous_failure,
     }
     listed = dict(_listed(inp))
     if conflict := inp.rebase_conflict:
@@ -282,6 +286,7 @@ def _input(inp: StepInput) -> str:
         "rebase_conflict (the rebase of this branch that conflicted)",
         "owner_asked",
         "breakdown",
+        PREVIOUS_FAILURE,
     ):
         if value := single.get(name):
             lines.append(f"- {name}: {value}")

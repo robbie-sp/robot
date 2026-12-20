@@ -136,6 +136,7 @@ def test_context_renders_every_input_field(engine, router):
         guidance="try again",
         owner_asked=True,
         breakdown=True,
+        previous_failure="invalid outcome: op 0: task 9 is blocked, not ready",
     )
     with transaction(engine) as db:
         _, _, step_id = setup(db, router)
@@ -158,6 +159,8 @@ def test_context_renders_every_input_field(engine, router):
         "try again",
         "owner_asked",
         "breakdown",
+        "previous_failure",
+        "invalid outcome: op 0: task 9 is blocked, not ready",
     ):
         assert expected in rendered
 

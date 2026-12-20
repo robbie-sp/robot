@@ -91,8 +91,8 @@ test("a ts alias is highlighted", () => {
   expect(render("```ts\nconst a: number = 1\n```")).toContain('<span style="color:');
 });
 
-test("mermaid, unknown and no-language fences stay plain", () => {
-  for (const fence of ["```mermaid\nA-->B\n```", "```rust\nfn main() {}\n```", "```\nx\n```"]) {
+test("unknown and no-language fences stay plain", () => {
+  for (const fence of ["```rust\nfn main() {}\n```", "```\nx\n```"]) {
     const html = render(fence);
     expect(html).toContain("<pre");
     expect(html).not.toContain("<span");
@@ -111,4 +111,21 @@ test("a script in a highlighted fence is escaped", () => {
 
 test("inline code is not highlighted", () => {
   expect(render("a `x` b")).toContain("<code>x</code>");
+});
+
+test("a mermaid fence is a diagram that shows its source until drawn", () => {
+  const html = render("intro\n\n```mermaid\nflowchart LR\n  A --> B\n```");
+  expect(html).toMatch(/<figure class="diagram" data-line-start="3" data-line-end="6">/);
+  expect(html).toContain("<pre><code>flowchart LR\n  A --&gt; B</code></pre>");
+});
+
+test("the mermaid language is matched in any case", () => {
+  expect(render("```Mermaid\nA-->B\n```")).toContain('class="diagram"');
+});
+
+test("a diagram, another fence and a table render together", () => {
+  const html = render("```mermaid\nA-->B\n```\n\n```rust\nfn main() {}\n```\n\n| a |\n|---|\n| 1 |");
+  expect(html).toContain('class="diagram"');
+  expect(html).toContain("<pre data-line-start");
+  expect(html).toContain("<table");
 });

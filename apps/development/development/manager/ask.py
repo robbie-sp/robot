@@ -141,7 +141,7 @@ def cannot_judge(
 
 # A response that settles nothing: the owner read a Note, or put a decision off.
 NOT_A_DIRECTION = ("acknowledge", "dismiss", "later")
-QUESTION_KINDS = ("review", "decide", "steer")
+QUESTION_KINDS = ("review", "decide", "question")
 
 
 def _owner_act_id(db: Session, project_id: int) -> int:

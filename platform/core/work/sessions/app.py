@@ -3,6 +3,8 @@ from typing import TYPE_CHECKING, Literal, Protocol, Self
 
 from pydantic import BaseModel, model_validator
 
+from core.inbox.names import reject_bare_task_number
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -62,6 +64,14 @@ class BaseOutcome(BaseModel):
         if self.status == "failed" and self.error is None:
             msg = "a failed outcome requires an error"
             raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _no_bare_task_number(self) -> Self:
+        for name in ("summary", "question", "error"):
+            text = getattr(self, name)
+            if text is not None:
+                reject_bare_task_number(text, name)
         return self
 
 

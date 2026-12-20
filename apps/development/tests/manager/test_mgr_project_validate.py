@@ -110,7 +110,10 @@ def test_a_pass_is_held_at_accept_project_with_a_review_note(dev):
     assert "`platform/check` exited 0: 9 passed" in note.body_md
     assert "**Deferred**" in note.body_md
     assert "Later" in note.body_md
-    assert f"#/projects/{project_id}" in note.body_md
+    assert "Links" not in note.body_md
+    assert note.envelope["task"] is None
+    assert note.envelope["stage"] == "validate"
+    assert note.responses[0]["starts"] == "the Project is marked done"
     assert [r["id"] for r in note.responses] == [
         "approve",
         "request_changes",
@@ -201,7 +204,7 @@ def test_needs_input_raises_the_question_note(dev):
     dev.drive()
     dev.manage(project_id, "none", "Only the owner knows.")
 
-    note = dev.open_note(kind="steer", project_id=project_id)
+    note = dev.open_note(kind="question", project_id=project_id)
     assert "Which branch?" in note.body_md
     assert accepts(dev) == []
 
@@ -352,7 +355,7 @@ def test_a_steer_flag_holds_it_too(dev):
     dev.owner_abandons_task(closing.id)
     assert validate_steps(dev, project_id) == []
 
-    dev.answer(dev.open_note(kind="steer", project_id=project_id).id, "acknowledge")
+    dev.answer(dev.open_note(kind="question", project_id=project_id).id, "acknowledge")
     dev.drive()
 
     assert len(validate_steps(dev, project_id)) == 1

@@ -13,7 +13,7 @@ from sqlalchemy import select
 import core.__main__ as entry
 from core.config import Config
 from core.history import FactContext, SubscriberRunner
-from core.inbox import NoteRaiseRequested
+from core.inbox import NoteRaiseRequested, NoteResponse
 from core.wiring import build_core, run_core
 from core.work import SessionRow
 
@@ -71,7 +71,14 @@ class FailsOnNote:
 def raise_note(core):
     with core.services.transaction() as db:
         core.services.router.submit(
-            db, NoteRaiseRequested(kind="info", title="t", body_md="b"), MANAGER
+            db,
+            NoteRaiseRequested(
+                kind="info",
+                title="t",
+                body_md="b",
+                responses=[NoteResponse(id="ack", label="Ack")],
+            ),
+            MANAGER,
         )
 
 

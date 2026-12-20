@@ -135,7 +135,7 @@ def test_project_plan_needs_input_steer(dev):
     assert dev.latest_project_step(project_id).kind == "manage"
     dev.manage(project_id, "none", "Only the owner knows.")
 
-    note = dev.open_note(kind="steer", project_id=project_id)
+    note = dev.open_note(kind="question", project_id=project_id)
     assert note.provenance["step_id"] == str(step.id)
     assert "Which repo dir?" in note.body_md
     assert [r["id"] for r in note.responses] == ["answer"]
@@ -150,7 +150,7 @@ def test_project_plan_needs_input_answer(dev):
     dev.drive()
     dev.manage(project_id, "none", "Only the owner knows.")
 
-    dev.answer(dev.open_note(kind="steer").id, "answer", "platform/")
+    dev.answer(dev.open_note(kind="question").id, "answer", "platform/")
     dev.drive()
 
     rerun = dev.latest_project_step(project_id)

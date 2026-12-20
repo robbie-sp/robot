@@ -1,7 +1,7 @@
 import asyncio
 
 from core.history import FactContext
-from core.inbox import NoteRaiseRequested
+from core.inbox import NoteRaiseRequested, NoteResponse
 from core.notifier import Notifier
 
 MANAGER = FactContext(principal="manager:development", app="development")
@@ -23,7 +23,12 @@ def raise_note(core):
     with core.services.transaction() as db:
         core.services.router.submit(
             db,
-            NoteRaiseRequested(kind="info", title="t", body_md="b"),
+            NoteRaiseRequested(
+                kind="info",
+                title="t",
+                body_md="b",
+                responses=[NoteResponse(id="ack", label="Ack")],
+            ),
             MANAGER,
         )
 

@@ -3,7 +3,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, JsonValue
 
-from core.inbox import Kind, NoteResponse  # noqa: TC001
+from core.inbox import Envelope, Kind, NoteResponse  # noqa: TC001
 from core.policy import TrustLevel  # noqa: TC001
 from core.registry import Detail, NoteField  # noqa: TC001
 
@@ -122,6 +122,9 @@ class NoteOut(Out):
     answer: NoteAnswerOut | None
     target_project_id: int | None
     link: str | None
+    why: str | None
+    exact_action: str | None
+    envelope: Envelope | None
     project_title: str | None
     task_title: str | None
 

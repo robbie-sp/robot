@@ -8,6 +8,7 @@ from core.registry.runtime import (
     DocumentOut,
     DocumentSource,
     NoteField,
+    NoteLinkSource,
 )
 
 __all__ = [
@@ -21,6 +22,7 @@ __all__ = [
     "InstalledApp",
     "Manifest",
     "NoteField",
+    "NoteLinkSource",
     "TaskTypeSpec",
     "front_door_of",
     "import_object",

@@ -11,18 +11,27 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from core.history import FactRow, payload_of
+from core.inbox.names import task_name
 from core.inbox.notes import NoteRaiseRequested, NoteRequest, NoteResponse
 from core.policy import meets, threshold, trust_level
 from core.route import Request, RequestHeld
 from core.sources.facts import ItemArrived
 from core.sources.originators import OriginatorTrustRequested
 from core.work.sessions.models import SessionRow
+from core.work.tasks.models import TaskRow
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-APPROVE_ONCE = NoteResponse(id="approve_once", label="Approve once", approves=True)
-DECLINE = NoteResponse(id="decline", label="Decline")
+APPROVE_ONCE = NoteResponse(
+    id="approve_once",
+    label="Approve once",
+    approves=True,
+    starts="runs the held request once",
+)
+DECLINE = NoteResponse(
+    id="decline", label="Decline", starts="refuses it; the Session is told"
+)
 QUOTE_LIMIT = 300
 
 
@@ -40,6 +49,17 @@ def _asked(request: Request) -> str:
     if content is not None:
         lines.append(_quoted(json.dumps(content)))
     return "\n\n".join(lines)
+
+
+def _asked_by(db: Session, row: FactRow) -> str:
+    """Say who asked and for which Task, as far as the Request's row says."""
+    lines = []
+    if row.task_id is not None:
+        task = db.get(TaskRow, row.task_id)
+        if task is not None:
+            lines.append(f"Task: {task_name(task.title, task.id)}")
+    lines.append(f"Asked by: {row.principal}")
+    return "\n".join(lines)
 
 
 def _lowering_item(db: Session, row: FactRow) -> FactRow | None:
@@ -81,12 +101,11 @@ def trust_note(db: Session, held: RequestHeld) -> NoteRaiseRequested:
         msg = f"Request {row.id} names no app"
         raise ValueError(msg)
     required = threshold(db, row.app, request.reaction_task_type())
-    lines = [_asked(request)]
     responses = [APPROVE_ONCE]
     item_row = _lowering_item(db, row)
     item = None if item_row is None else payload_of(item_row)
     if isinstance(item, ItemArrived):
-        lines.append(
+        why = (
             f"It rests on material from {item.originator} on {item.channel} "
             f"({'verified' if item.verified else 'unverified'}, "
             f"{item.trust_level}); this app needs {required} or better."
@@ -102,6 +121,7 @@ def trust_note(db: Session, held: RequestHeld) -> NoteRaiseRequested:
                     id="approve_and_trust",
                     label="Approve and trust this sender",
                     approves=True,
+                    starts="runs it and trusts this sender",
                     request=NoteRequest.of(
                         OriginatorTrustRequested(
                             channel=item.channel,
@@ -112,17 +132,20 @@ def trust_note(db: Session, held: RequestHeld) -> NoteRaiseRequested:
                 )
             )
     else:
-        lines.append(f"This app needs {required} or better.")
+        why = f"This app needs {required} or better."
     provenance = {"request_id": str(row.id)}
     if row.step_id is not None:
         provenance["step_id"] = str(row.step_id)
     return NoteRaiseRequested(
-        kind="authorise",
+        kind="decide",
         title=f"Held for trust: {type(request).__name__}",
-        body_md="\n\n".join(lines),
+        why=why,
+        exact_action=f"{_asked(request)}\n\n{_asked_by(db, row)}",
+        body_md="Approving runs the held request exactly as shown above.",
         responses=[*responses, DECLINE],
         provenance=provenance,
         project_id=row.project_id,
         task_id=row.task_id,
         request_id=row.id,
+        step_id=row.step_id,
     )

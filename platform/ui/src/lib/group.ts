@@ -1,6 +1,6 @@
 import type { NoteOut } from "../client";
 
-const NEEDS_YOU_KINDS: ReadonlyArray<NoteOut["kind"]> = ["review", "steer", "decide"];
+const NEEDS_YOU_KINDS: ReadonlyArray<NoteOut["kind"]> = ["review", "question", "decide"];
 
 /** Split open Notes for the Inbox, newest first. Owner-raised Notes (kind null) are left out. */
 export function groupNotes(notes: NoteOut[]): { needsYou: NoteOut[]; forInformation: NoteOut[] } {

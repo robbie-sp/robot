@@ -54,6 +54,7 @@ RESTART_NOW = NoteResponse(
     id="restart_now",
     label="Restart now",
     request=NoteRequest(type="CoreRestartRequested", payload={}),
+    starts="Core restarts",
 )
 
 
@@ -62,7 +63,7 @@ def manager_note(core, *response_ids, responses=()):
         core.services.router.submit(
             db,
             NoteRaiseRequested(
-                kind="decide",
+                kind=None,
                 title="Restart?",
                 body_md="Core changed.",
                 responses=[
@@ -169,7 +170,11 @@ async def test_notes_carry_their_project_title(api, core, dev_state):
         core.services.router.submit(
             db,
             NoteRaiseRequested(
-                kind="info", title="For task", body_md="x", task_id=task_id
+                kind="info",
+                title="For task",
+                body_md="x",
+                task_id=task_id,
+                responses=[NoteResponse(id="ack", label="Ack")],
             ),
             MANAGER,
         )
@@ -198,7 +203,11 @@ async def test_notes_carry_their_task_title(api, core, dev_state):
         core.services.router.submit(
             db,
             NoteRaiseRequested(
-                kind="info", title="For task", body_md="x", task_id=task_id
+                kind="info",
+                title="For task",
+                body_md="x",
+                task_id=task_id,
+                responses=[NoteResponse(id="ack", label="Ack")],
             ),
             MANAGER,
         )
@@ -1045,3 +1054,27 @@ async def test_the_sweep_route_holds_no_write_lock_while_readers_read(api, core)
 
     assert r.status_code == 200
     assert probes == [True]
+
+
+async def test_a_note_about_a_task_returns_its_envelope(api, core, dev_state):
+    with core.services.transaction() as db:
+        core.services.router.submit(
+            db,
+            NoteRaiseRequested(
+                kind="info",
+                title="For task",
+                body_md="x",
+                why="because",
+                task_id=dev_state["task_id"],
+                project_id=dev_state["project_id"],
+                responses=[NoteResponse(id="ack", label="Ack")],
+            ),
+            MANAGER,
+        )
+        note_id = db.scalars(select(NoteRow.id).order_by(NoteRow.id.desc())).first()
+
+    body = (await api.get(f"/api/notes/{note_id}")).json()
+
+    assert body["why"] == "because"
+    assert body["envelope"]["task"]["name"] == f"One (#{dev_state['task_id']})"
+    assert body["envelope"]["stage"] == "plan"

@@ -216,7 +216,7 @@ def test_a_full_review_renders_every_section(dev):
         ),
     )
     dev.drive()
-    steer = dev.open_note(kind="steer", task_id=task_id)
+    steer = dev.open_note(kind="question", task_id=task_id)
     dev.answer(steer.id, "guidance", "Keep the cap; max rounds may rise.")
     dev.drive()
 

@@ -420,6 +420,26 @@ export interface components {
             version: number;
         };
         /**
+         * Envelope
+         * @description The header Core builds when a Note is raised, and never changes after.
+         *
+         *     No Session or Manager writes it: it is built from rows, the manifest and the
+         *     app's links.
+         */
+        Envelope: {
+            /** Links */
+            links: components["schemas"]["NoteLink"][];
+            project: components["schemas"]["Ref"] | null;
+            /** Purpose */
+            purpose: string | null;
+            /** Stage */
+            stage: string | null;
+            /** Stages */
+            stages: string[];
+            step: components["schemas"]["StepRef"] | null;
+            task: components["schemas"]["Ref"] | null;
+        };
+        /**
          * FactOut
          * @description A Fact of the Task's history.
          */
@@ -503,7 +523,7 @@ export interface components {
         };
         JsonValue: unknown;
         /** @enum {string} */
-        Kind: "decide" | "review" | "steer" | "authorise" | "do" | "info";
+        Kind: "info" | "question" | "decide" | "review";
         /**
          * NoteAnswerOut
          * @description How the owner answered a Note.
@@ -527,6 +547,16 @@ export interface components {
             name: string;
         };
         /**
+         * NoteLink
+         * @description A link in a Note's header: a label and where it goes.
+         */
+        NoteLink: {
+            /** Label */
+            label: string;
+            /** Url */
+            url: string;
+        };
+        /**
          * NoteOut
          * @description A Note.
          */
@@ -536,6 +566,9 @@ export interface components {
             app: string;
             /** Body Md */
             body_md: string;
+            envelope: components["schemas"]["Envelope"] | null;
+            /** Exact Action */
+            exact_action: string | null;
             /** Id */
             id: number;
             kind: components["schemas"]["Kind"] | null;
@@ -573,6 +606,8 @@ export interface components {
             task_title: string | null;
             /** Title */
             title: string;
+            /** Why */
+            why: string | null;
         };
         /**
          * NoteRequest
@@ -605,6 +640,8 @@ export interface components {
             /** Label */
             label: string;
             request?: components["schemas"]["NoteRequest"] | null;
+            /** Starts */
+            starts?: string | null;
             /**
              * Takes Text
              * @default false
@@ -711,6 +748,18 @@ export interface components {
             };
             /** Text */
             text: string;
+        };
+        /**
+         * Ref
+         * @description A named thing a Note is about, with where the client shows it.
+         */
+        Ref: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Url */
+            url: string;
         };
         /**
          * RepositoryOut
@@ -846,6 +895,16 @@ export interface components {
             state: string;
             /** Task Id */
             task_id: number | null;
+        };
+        /**
+         * StepRef
+         * @description The Step a Note is about.
+         */
+        StepRef: {
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
         };
         /**
          * StoppedOut

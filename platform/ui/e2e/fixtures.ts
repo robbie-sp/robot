@@ -20,10 +20,20 @@ const note = (fields: Partial<NoteOut> & Pick<NoteOut, "id" | "title">): NoteOut
   ...fields,
 });
 
+const filler = Array.from({ length: 4 }, (_, i) => `Paragraph ${i + 1}. ${"A design is read at a gate, so it should read like a document. ".repeat(8)}`).join("\n\n");
+
 /** A design document: a table, task list, strikethrough, code, a diagram, nested headings, a repo link. */
 export const design = `# Reading designs in the client
 
 A design is read at a gate, so it should read like a document: see context/specification.md for the domain language, or https://example.com for a bare link.
+
+## Overview
+
+${filler}
+
+## Background
+
+${filler}
 
 ## Options
 
@@ -65,6 +75,22 @@ export function render(text: string): string {
   return text.trim();
 }
 \`\`\`
+
+## The \`run\` step
+
+${filler}
+
+## Overview
+
+${filler}
+
+## Consequences
+
+${filler}
+
+## Rollout
+
+${filler}
 
 <script>alert(1)</script>
 `;

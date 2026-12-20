@@ -129,3 +129,11 @@ test("a diagram, another fence and a table render together", () => {
   expect(html).toContain("<pre data-line-start");
   expect(html).toContain("<table");
 });
+
+test("headings carry a slug id, with -1 on a duplicate, and keep their line range", () => {
+  const html = renderToStaticMarkup(<Markdown>{"# Title\n\n## Overview\n\n## Overview"}</Markdown>);
+
+  expect(html).toContain('<h1 id="title" data-line-start="1" data-line-end="1">');
+  expect(html).toContain('id="overview"');
+  expect(html).toContain('id="overview-1"');
+});

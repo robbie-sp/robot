@@ -1,10 +1,9 @@
 import type { ComponentProps, ReactNode } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
-import remarkGfm from "remark-gfm";
 import type { Repository } from "../client";
-import { rehypeHighlight } from "../lib/highlight";
+import { textOf } from "../lib/hastText";
 import { resolveLink } from "../lib/links";
-import { remarkShowHtml } from "../lib/showHtml";
+import { REHYPE_PLUGINS, REMARK_PLUGINS } from "../lib/markdownPlugins";
 import { MermaidDiagram } from "./MermaidDiagram";
 
 type Props<Tag extends keyof React.JSX.IntrinsicElements> = ComponentProps<Tag> & ExtraProps;
@@ -22,14 +21,6 @@ function block<Tag extends "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" 
     const Element = Tag as React.ElementType;
     return <Element {...rest} {...lineProps(node)} />;
   };
-}
-
-/** The text of a hast node, with the one final newline of a fence removed. */
-function textOf(node: { type: string; value?: string; children?: unknown[] }): string {
-  if (node.type === "text") {
-    return node.value ?? "";
-  }
-  return (node.children ?? []).map((child) => textOf(child as Parameters<typeof textOf>[0])).join("");
 }
 
 function Pre({ node, ...rest }: Props<"pre">) {
@@ -64,9 +55,6 @@ function link(repository: Repository | undefined) {
     );
   };
 }
-
-const REMARK_PLUGINS = [remarkGfm, remarkShowHtml];
-const REHYPE_PLUGINS = [rehypeHighlight];
 
 /**
  * Markdown as formatted, safe React elements: GitHub Flavoured Markdown, raw HTML shown as source text,

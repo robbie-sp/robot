@@ -2,7 +2,7 @@
 
 ## Outcome
 
-The owner states a goal and Development carries it through every layer of the target process ([Development architecture §2](../../context/development/architecture.md#4-sessions-and-skills)): Project design, Project plan, then per Task design, plan, execute, validate and merge, then Project validate. Each layer stops at its own gate, and the owner reviews documents as rendered Notes. Those documents are kept by Development, versioned and read in the client, and never added to the repository being changed. A Manager agent judges what each outcome, flag, check result and pull-request item leads to. Tasks stack, so work does not wait on review. Once the branch-per-Project question is decided, the owner can review at the Project level.
+The owner states a goal and Development carries it through every layer of the target process ([Development architecture §2](../../context/development/architecture.md#2-steps-and-gates)): Project design, Project plan, then per Task design, plan, execute, validate and merge, then Project validate. Each layer stops at its own gate, and the owner reviews documents as rendered Notes. Those documents are kept by Development, versioned and read in the client, and never added to the repository being changed. A Manager agent judges what each outcome, flag, check result and pull-request item leads to. Tasks stack, so work does not wait on review. Once the branch-per-Project question is decided, the owner can review at the Project level.
 
 Today (platform architecture §24, checked against `apps/development/`):
 

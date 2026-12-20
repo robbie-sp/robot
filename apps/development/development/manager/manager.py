@@ -179,8 +179,19 @@ class Manager:
             task_id=task_id,
         )
 
-    def rerun_step(self, db: Session, step: StepRow, inp: StepInput) -> None:
-        """Start another Step of `step`'s kind, for the same Task or Project."""
+    def rerun_step(
+        self,
+        db: Session,
+        step: StepRow,
+        inp: StepInput,
+        *,
+        retrying: str | None = None,
+    ) -> None:
+        """Start another Step of `step`'s kind, for the same Task or Project.
+
+        `retrying` is the error of the failed Step this one retries, if it does.
+        """
+        inp = inp.model_copy(update={"previous_failure": retrying})
         self.start_step(db, step.kind, project_id_of(step), step.task_id, inp)
 
     def judge(

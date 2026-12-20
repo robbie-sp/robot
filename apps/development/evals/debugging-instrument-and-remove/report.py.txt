@@ -1,0 +1,9 @@
+import load
+import merge  # noqa: F401  (registers its stage)
+import pricing  # noqa: F401
+from stages import run_all
+
+
+def total(lines):
+    orders = run_all(load.parse(lines))
+    return round(sum(o["qty"] * o["price"] for o in orders), 2)

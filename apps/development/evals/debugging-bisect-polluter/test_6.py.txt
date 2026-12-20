@@ -1,0 +1,5 @@
+import settings
+
+
+def test_default_currency():
+    assert settings.currency() == "USD"

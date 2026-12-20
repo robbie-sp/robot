@@ -1,0 +1,5 @@
+CACHE = {}
+
+
+def currency():
+    return CACHE.get("currency", "USD")

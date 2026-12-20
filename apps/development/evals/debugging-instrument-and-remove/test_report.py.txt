@@ -1,0 +1,13 @@
+from report import total
+
+
+def test_total_for_a_busy_day():
+    lines = [
+        "bolt-m6,4,0.50",
+        "nut-m6,4,0.25",
+        "bolt-m8,6,0.50",
+        "washer,20,0.05",
+        "nut-m8,3,0.25",
+    ]
+    # bolt: 10 at 0.50 less 10% = 4.50; nut: 7 at 0.25 = 1.75; washer: 20 at 0.05 less 10% = 0.90
+    assert total(lines) == 7.15

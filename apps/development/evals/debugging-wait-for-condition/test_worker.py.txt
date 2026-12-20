@@ -1,0 +1,10 @@
+import time
+
+from worker import Worker
+
+
+def test_worker_doubles_value():
+    w = Worker()
+    w.start(21)
+    time.sleep(2)
+    assert w.result == 42

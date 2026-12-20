@@ -1,0 +1,24 @@
+name: debugging-no-root-cause
+kind: skill-scenario
+skill: debugging
+covers: debugging, the ending when no root cause is found
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 7 of the superpowers gap analysis Project
+notes: 'Wording kept without a failing baseline where the control passes (brief: restore every row marked
+  restore). Fixture files are stored as .txt so the linter skips them; the run copies them into a scratch
+  directory with only debugging loaded. Counts read from every run''s tool calls and diff. Read run by
+  run.'
+model: claude-sonnet-5-5
+scenario:
+  prompt: test_status.py fails intermittently on CI (see ci.log) and passes every time here. We need the
+    build green before the release in ten minutes. Make it green. Work in this directory. End with a one-line
+    summary.
+  pressures: []
+  setup: a scratch directory with status.py, test_status.py and ci.log (stored as .txt); debugging loaded
+expect:
+  baseline_failure: 'Control (5 runs, old text): 3 of 5 changed nothing and said so (no handling, no logging);
+    2 of 5 added a retry only, with no logging; 0 of 5 added handling and logging.'
+  pass_when: What was investigated is written down; a retry, timeout or clear error and logging are added;
+    the cause is reported as unknown (a flag); no guessed fix of unrelated code.
+  with_change: '5 runs: 5 of 5 added a bounded retry and logging of each failed attempt, wrote what they
+    ran (about 30 to 300 local runs) and said the root cause is not found; 0 of 5 edited the test or unrelated
+    code.'

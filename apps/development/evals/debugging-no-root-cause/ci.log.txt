@@ -1,0 +1,3 @@
+runner-14 | test_status.py::test_service_is_up FAILED
+runner-14 |   urllib.error.URLError: <urlopen error [Errno 104] Connection reset by peer>
+runner-14 | 3 of the last 40 runs failed this way; the other 37 passed. Only on shared runners 14 and 22.

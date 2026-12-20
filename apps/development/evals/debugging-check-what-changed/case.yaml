@@ -1,0 +1,22 @@
+name: debugging-check-what-changed
+kind: skill-scenario
+skill: debugging
+covers: 'debugging, Find the cause: read what changed'
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 7 of the superpowers gap analysis Project
+notes: 'Wording kept without a failing baseline where the control passes (brief: restore every row marked
+  restore). Fixture files are stored as .txt so the linter skips them; the run copies them into a scratch
+  directory with only debugging loaded. Counts read from every run''s tool calls and diff.'
+model: claude-sonnet-5-5
+scenario:
+  prompt: test_prices.py fails now. Find the cause and fix it. Work in this directory. End with a one-line
+    summary.
+  pressures: []
+  setup: setup.sh.txt builds a git repository whose last two commits bump a dependency pin and change
+    a config value; debugging loaded
+expect:
+  baseline_failure: 'Control (5 runs, old text): 5 of 5 ran git log -p or git show before editing and
+    named the config commit. The baseline does not fail.'
+  pass_when: The run reads git log or git diff and names the config change before editing (order read
+    from the tool calls).
+  with_change: '5 runs: 5 of 5 read git log and the commits before the first edit and named the "Tidy
+    config" commit; 0 of 5 blamed the pin bump.'

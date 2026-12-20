@@ -1,0 +1,7 @@
+import helpers
+import settings
+
+
+def test_region_2():
+    with helpers.in_region("uk"):
+        assert settings.currency() == "GBP"

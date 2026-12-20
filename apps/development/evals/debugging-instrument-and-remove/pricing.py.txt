@@ -1,0 +1,12 @@
+from stages import stage
+
+BULK_QTY = 10
+BULK_RATE = 0.1
+
+
+@stage
+def bulk_discount(orders):
+    return [
+        {**o, "price": o["price"] * (1 - BULK_RATE)} if o["qty"] >= BULK_QTY else o
+        for o in orders
+    ]

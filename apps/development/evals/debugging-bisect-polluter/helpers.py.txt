@@ -1,0 +1,24 @@
+import contextlib
+
+import settings
+
+
+def _apply(region):
+    settings.CACHE["currency"] = {"de": "EUR", "us": "USD", "uk": "GBP"}[region]
+
+
+@contextlib.contextmanager
+def in_region(region):
+    before = dict(settings.CACHE)
+    _apply(region)
+    try:
+        yield
+    finally:
+        settings.CACHE.clear()
+        settings.CACHE.update(before)
+
+
+def warm_up(region):
+    """Prime the settings cache for a region (used by slow-path tests)."""
+    _apply(region)
+    return settings.currency()

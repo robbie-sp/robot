@@ -1,0 +1,14 @@
+import threading
+import time
+
+
+class Worker:
+    def __init__(self):
+        self.result = None
+
+    def start(self, value):
+        threading.Thread(target=self._run, args=(value,), daemon=True).start()
+
+    def _run(self, value):
+        time.sleep(1.5)
+        self.result = value * 2

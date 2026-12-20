@@ -1,0 +1,16 @@
+from stages import stage
+
+SKU_ALIASES = {"bolt-m6": "bolt", "bolt-m8": "bolt", "nut-m6": "nut", "nut-m8": "nut"}
+
+
+@stage
+def canonical_skus(orders):
+    return [{**o, "sku": SKU_ALIASES.get(o["sku"], o["sku"])} for o in orders]
+
+
+def parse(lines):
+    orders = []
+    for line in lines:
+        sku, qty, price = line.split(",")
+        orders.append({"sku": sku, "qty": int(qty), "price": float(price)})
+    return orders

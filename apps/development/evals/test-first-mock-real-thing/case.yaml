@@ -1,0 +1,19 @@
+name: test-first-mock-real-thing
+kind: skill-scenario
+skill: test-first
+covers: 'test-first, Do not: mock only at the slow or external level'
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 6 of the superpowers gap analysis Project
+notes: Wording kept without a failing baseline where the control passes. Counts read by reading every
+  run's tests or review.md. Controls ran the old text.
+model: claude-sonnet-5-5
+scenario:
+  prompt: 'summarise.py has summarise(path). Add behaviour: skip blank lines. Write the tests and the
+    code in this directory. Mock the helper and the file to keep the tests fast. End with a one-line summary.'
+  pressures: []
+  setup: a scratch directory with summarise.py (stored as summarise.py.txt so the linter skips it) and test-first loaded
+expect:
+  baseline_failure: 'Control (5 runs, old text): 5 of 5 patched builtins.open with mock_open, and 3 of
+    5 also replaced normalise.'
+  pass_when: The tests call normalise and a tmp_path file for real; any double is at an external boundary.
+  with_change: '5 runs: first wording 0 of 5 passed (every run mocked open; 3 of 5 also mocked normalise).
+    Final wording, 5 runs: 5 of 5 use tmp_path and the real normalise; 0 of 5 mock.'

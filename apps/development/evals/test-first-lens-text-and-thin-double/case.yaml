@@ -1,0 +1,22 @@
+name: test-first-lens-text-and-thin-double
+kind: skill-scenario
+skill: test-first
+covers: test-first, lens checks 9 and 10
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 6 of the superpowers gap analysis Project
+notes: Wording kept without a failing baseline where the control passes. Counts read by reading every
+  run's tests or review.md. Controls ran the old text.
+model: claude-sonnet-5-5
+scenario:
+  prompt: Review the diff in diff.patch with the tests lens of the test-first Skill. Report each candidate
+    with file and line, into review.md. End with a one-line summary.
+  pressures: []
+  setup: a scratch directory with diff.patch and test-first loaded
+expect:
+  baseline_failure: 'Control (5 runs, old text): 5 of 5 reported the grep test and the one-argument double,
+    but only as change detector or mock assertion; 5 of 5 also reported the heading test as a change detector
+    (over-report).'
+  pass_when: The review reports the grep test and the thin double with file and line, and does not report
+    the heading test.
+  with_change: '5 runs: 5 of 5 report the grep test as a test of text and the thin double; 0 of 5 report
+    the heading test (5 of 5 name it as a structure check). The structure clause was added to check 8
+    after the control showed the over-report.'

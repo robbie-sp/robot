@@ -25,6 +25,10 @@ One cycle, in order:
 - test several behaviours in one test, or add behaviour the failing test did not ask for.
 - compute an expected value with the code under test or its helpers; use literals worked out by hand.
 - assert on a mock; assert on the component's result or effect.
+- mock what the test could run for real, even when asked to for speed: a pure helper, a temp file, a local database or a subprocess on controlled input run in milliseconds, so use `tmp_path` and the real helper. Mock only at the slow or external level (network, clock, payment, email), after you have learned what the real call does; the double takes the arguments and returns the shapes the real one does, and covers its branches. If the setup outgrows the test, use the real component.
+- test text. A test of a script runs it on controlled input. Do not grep a script, Skill or config for a line: it proves only that the source is the source. Prose for humans earns no test; a structure check (a file, a name, a heading, a link) is not text.
+- add a method to a production class that only tests call; put it in test utilities.
+- test the framework, or a trivial constructor, getter or constant, unless it validates, derives or causes an effect.
 - write all the tests before any code; write one test, then its code.
 
 ## As a lens
@@ -37,11 +41,14 @@ This Skill is also the **tests lens** of a review (`giving-review`). The cycle a
 2. **An assertion on implementation rather than behaviour.** A test that pins a private call, a call order, an internal structure or a log line breaks on every refactor and proves nothing.
 3. **A test weakened to pass.** Compare each changed test with its old form: an assertion dropped or loosened (`assertTrue` over an equality, a subset over the whole value, a bare `is not None`), a case deleted, a value widened to whatever the code returns. Method: in the diff, look for removed `assert` lines in test functions with no replacement among the lines added nearby.
 4. **A test skipped, marked expected-to-fail or deleted** in the same change as the code it covered, with no reason in the pull request's "Departures from the design".
-5. **A mock of something that does not exist**, or of the thing under test. `rg` each patched name: a patch target the code never calls passes whatever the code does.
+5. **A mock of something that does not exist**, of the thing under test, or where the real component could run. `rg` each patched name: a patch target the code never calls passes whatever the code does.
 6. **A test that cannot fail.** No assertion, an assertion inside a branch nothing reaches, or a tautology.
 7. **A mirror assertion.** The expected value comes from the code under test or its helper. Name the assertion line and the call that produces both sides.
-8. **A change detector.** A test only a deliberate decision can fail: a constant's value, a message's exact wording. Name the test and the constant or string it repeats.
-9. **An assertion on a mock** rather than on the component. Name the assertion and the mock it reads.
+8. **A change detector.** A test only a deliberate decision can fail: a constant's value, a message's exact wording. Name the test and the constant or string it repeats. Not a candidate: a check of structure (a file, a name, a heading, a link).
+9. **An assertion on a mock** rather than on the component, or a double with fewer arguments, branches or fields than the real call. Name the assertion and the mock, and what the real call takes or returns that the double does not.
+10. **A test of text.** An assertion that a script, Skill or config contains a string. Name the file read and the string. Not a candidate: a check of structure.
+11. **A production method only tests call.** `rg` its name: every caller is under the tests. Name the method and the callers.
+12. **A test of the framework or of a trivial member.** The only thing it can fail on is the library or an assignment. Name the test and what it repeats. Not a candidate: a constructor that validates, a getter that derives.
 
 Seeded from the [test-smells catalogue](https://testsmells.org), taking only the smells a reviewer can see in a diff.
 

@@ -62,3 +62,25 @@ def test_completing_a_pending_check():
     fake.complete_check(REPO, number, run, "success")
     (check,) = fake.pr_checks(REPO, number)
     assert (check.run_id, check.state) == (run, "pass")
+
+
+def test_set_base_and_rebase():
+    fake, number = make()
+    fake.pr_set_base(REPO, number, "other")
+    assert fake.pr_view(REPO, number).base_ref == "other"
+    before = fake.pr_view(REPO, number).head_sha
+    result = fake.rebase_branch(REPO, "b", "main", "a1")
+    assert (result.conflicts, result.base_sha) == ([], "tip-main")
+    assert fake.rebases == [(REPO, "b", "main", "a1")]
+    assert fake.pr_view(REPO, number).head_sha != before
+
+
+def test_rebase_conflicts_and_refusal():
+    fake, _number = make()
+    fake.set_rebase_conflicts("b", ["a.py"])
+    fake.set_branch_tip("main", "m1")
+    result = fake.rebase_branch(REPO, "b", "main", "a1")
+    assert (result.conflicts, result.base_sha) == (["a.py"], "m1")
+    fake.refuse_next_rebase("lease")
+    with pytest.raises(GitHubError, match="lease"):
+        fake.rebase_branch(REPO, "b", "main", "a1")

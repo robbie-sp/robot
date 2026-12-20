@@ -155,6 +155,20 @@ class SpikeResult(BaseModel):
     evidence: list[str]
 
 
+class RebaseConflict(BaseModel):
+    """The rebase of a stacked Task that conflicted, handed to its execute Step.
+
+    The branch is to be rebased from `old_base_sha` onto `origin/<onto>`; `files`
+    are the ones that conflicted.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    onto: str
+    old_base_sha: str
+    files: list[str]
+
+
 class StepInput(BaseModel):
     """What sent a Step off: stored as the Step's `input`."""
 
@@ -176,6 +190,7 @@ class StepInput(BaseModel):
     spike: SpikeAsk | None = None
     spike_results: list[SpikeResult] = []
     validate_step_id: int | None = None
+    rebase_conflict: RebaseConflict | None = None
 
     def to_json(self) -> dict[str, JsonValue]:
         """Return the input as a JSON object, for `StepStartRequested.input`."""
@@ -244,6 +259,11 @@ def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
     return step.kind
 
 
+def _branch_of(db: Session, task_id: int) -> str | None:
+    """Return the branch of the Task beneath a stacked Task, if it has one."""
+    return db.get_one(DevTaskRow, task_id).branch
+
+
 class DevelopmentSessions:
     """The Development app's Sessions: prompts, context and outcome models.
 
@@ -276,7 +296,10 @@ class DevelopmentSessions:
             if step.task_id is None:
                 name, branch = f"project-{step.project_id}", None
             else:
-                branch = db.get_one(DevTaskRow, step.task_id).branch
+                dev_task = db.get_one(DevTaskRow, step.task_id)
+                branch = dev_task.branch
+                if dev_task.base_task_id is not None:
+                    base_branch = _branch_of(db, dev_task.base_task_id) or base_branch
                 if branch is None:
                     msg = f"task {step.task_id} has a Step but no branch"
                     raise ValueError(msg)
@@ -312,6 +335,12 @@ class DevelopmentSessions:
             )
         )
         task = None if this_task is None else this_task[0]
+        beneath = None
+        if this_task is not None and this_task[1].base_task_id is not None:
+            beneath = (
+                db.get_one(TaskRow, this_task[1].base_task_id),
+                db.get_one(DevTaskRow, this_task[1].base_task_id),
+            )
         tasks = list(
             db.scalars(
                 select(TaskRow)
@@ -337,6 +366,7 @@ class DevelopmentSessions:
             earlier_steps(db, step),
             self.config.lens_models,
             self.project_changes(db, step),
+            beneath,
         )
         return SessionSpec(
             prompt=prompt,

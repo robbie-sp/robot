@@ -277,14 +277,22 @@ class Dev:
             append(db, StepInterrupted(step_id=step_id), self._worker(db, step_id))
 
     def open_pr(self, task_id, files):
-        """Open a PR on the Task's branch, as an execute Session would."""
-        return open_pr(
-            self.github,
-            self.services.github,
-            REPO,
-            self.tmp_path / f"wt-{task_id}",
-            self.get(DevTaskRow, task_id).branch,
-            files,
+        """Open a PR on the Task's branch, as an execute Session would.
+
+        A stacked Task's PR targets the branch of the Task beneath it.
+        """
+        row = self.get(DevTaskRow, task_id)
+        if row.base_task_id is None:
+            return open_pr(
+                self.github,
+                self.services.github,
+                REPO,
+                self.tmp_path / f"wt-{task_id}",
+                row.branch,
+                files,
+            )
+        return self.github.open_pr(
+            REPO, row.branch, files, base=self.get(DevTaskRow, row.base_task_id).branch
         )
 
     # Reads
@@ -497,25 +505,52 @@ class Dev:
         self.drive()
         return task.id
 
-    def task_executing(self):
+    def task_executing(self, titles=None):
         """The first Task of a new Project, with its execute Step pending."""
-        task_id = self.task_at_task_plan_gate()
+        task_id = self.task_at_task_plan_gate(*(titles or ()))
         self.answer(self.open_note(kind="review", task_id=task_id).id, "approve")
         self.drive()
         return task_id
 
-    def task_validating(self, files=None):
+    def task_validating(self, files=None, titles=None):
         """The first Task, its PR open and its validate Step pending."""
-        task_id = self.task_executing()
+        task_id = self.task_executing(titles)
         number = self.open_pr(task_id, files or {"docs/one.md": "one\n"})
         self.finish_step(self.latest_step(task_id).id, execute_done(number))
         self.drive()
         return task_id, number
 
-    def task_at_merge_gate(self, files=None):
+    def task_at_merge_gate(self, files=None, titles=None):
         """The first Task, held at its merge gate after a passing validate."""
-        task_id, number = self.task_validating(files)
+        task_id, number = self.task_validating(files, titles)
         self.finish_step(self.latest_step(task_id).id, validate_done("pass"))
         self.drive()
         task = self.task(task_id)
         return TaskRef(task.id, task.project_id, REPO, number)
+
+    def stacked_pair(self):
+        """Task One at its merge gate, and Task Two started on its branch.
+
+        Return both Tasks' refs. Two's design Step is pending.
+        """
+        one = self.task_at_merge_gate(titles=("One", "Two"))
+        two = self.build_tasks(one.project_id)[1]
+        return one, two.id
+
+    def task_to_merge(self, task_id, files=None):
+        """Take a started Task from its design to a passing validate; return its PR.
+
+        Its design and plan Steps are approved at their gates, its PR is opened
+        by its execute Step, and its validate Step passes.
+        """
+        for _ in range(2):
+            self.finish_step(self.latest_step(task_id).id, task_plan_done())
+            self.drive()
+            self.answer(self.open_note(kind="review", task_id=task_id).id, "approve")
+            self.drive()
+        number = self.open_pr(task_id, files or {"docs/two.md": "two\n"})
+        self.finish_step(self.latest_step(task_id).id, execute_done(number))
+        self.drive()
+        self.finish_step(self.latest_step(task_id).id, validate_done("pass"))
+        self.drive()
+        return number

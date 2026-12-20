@@ -65,6 +65,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # repos = ["robbie-sp/robot"]
 # validate_max_rounds = 2
 # base_branch = "main"
+# stack_depth = 2  # Tasks in flight at once, each on the one before; 1 is off
 # models = {}      # per Step kind: the coordinator of a review wants the
 #                  # strongest model, e.g. { validate = "<provider>/<model>" }
 # lens_models = {} # per review lens: a mid-tier model, ideally from another

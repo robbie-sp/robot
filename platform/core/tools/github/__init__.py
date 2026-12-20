@@ -15,6 +15,7 @@ from core.tools.github.tool import (
     GitHubError,
     GitHubTool,
     PrState,
+    RebaseResult,
     RemoteCheck,
     RemoteComment,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "PrMergeRequested",
     "PrMerged",
     "PrState",
+    "RebaseResult",
     "RemoteCheck",
     "RemoteComment",
     "register",

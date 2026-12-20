@@ -109,7 +109,11 @@ Items on a Task's pull request arrive from the GitHub channel through Developmen
 
 **Green before the merge gate.** After a passing validate Step the Manager requests the merge only once every check on the pull request has passed, so the owner's merge Note is never about a red pull request. While a check is still running the Task waits, Blocked on the world; a failing check goes back to an execute Step, and to the owner in a Decide Note if it still fails after execute answered it.
 
-**Stacked Tasks.** The next build Task may start while the previous one's pull request awaits review, on a branch built on it. When the branch beneath merges, the Task above is rebased onto the base branch; a conflict sends it back to an execute Step. When a Task beneath others is abandoned, the Manager decides for each Task above whether to rebase it without the abandoned work, re-plan it, or abandon it.
+**Stacked Tasks.** The next build Task may start while the previous one's pull request waits at its merge (checks running, or the merge Note open), on a branch built on it. Depth is two (`stack_depth`): one Task beneath, one above, so a third waits. Its context names the stacked base, and its pull request targets the branch beneath. A stacked Task's merge is not requested until its pull request targets the base branch, read from GitHub; until then the Task is Blocked on the world, "awaiting base merge".
+
+The Manager keeps the stack consistent (`manager/stack.py`). When the branch beneath merges, the Task above is rebased onto the base branch and its pull request retargeted, with no Session and an Info Note; a conflict starts an execute Step told the conflicting files (`rebase_conflict`). When the Task beneath's execute Step pushes new commits, the Task above is rebased onto the new tip. A rebase waits while a Session of the Task above is active, and is done when that Step ends. A failed rebase or retarget changes nothing and blocks the Task on a Decide Note with Retry.
+
+When the Task beneath is abandoned, the Manager raises a Decide Note on each Task above, which stays Blocked until it is answered: rebase onto the base branch without the abandoned work, re-plan (the same rebase, then a plan Step told which Task was abandoned), or abandon. Today's Manager is fixed code with nothing to judge how much the Task above leaned on the abandoned work, so the owner decides; `stack.beneath_abandoned` is the seam the agent Manager (§3) takes over.
 
 ## 7. Review through Notes
 

@@ -4,19 +4,18 @@ import os
 import shutil
 import signal
 import subprocess
-from typing import TYPE_CHECKING, Any, Literal, cast
+import tempfile
+from pathlib import Path
+from typing import Any, Literal, cast
 
 from core.tools.github.tool import (
     CHECK_OUTPUT_LIMIT,
     GitHubError,
     PrState,
+    RebaseResult,
     RemoteCheck,
     RemoteComment,
 )
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
 
 NO_PROMPTS_ENV = {"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
 TERMINATE_GRACE_S = 5
@@ -235,6 +234,115 @@ class GhCli:
     def pr_ready(self, repo: str, number: int) -> None:
         """Mark draft pull request `number` of `repo` ready for review."""
         self._gh("pr", "ready", str(number), "-R", repo)
+
+    def pr_set_base(self, repo: str, number: int, base: str) -> None:
+        """Retarget pull request `number` of `repo` onto branch `base`."""
+        self._gh("pr", "edit", str(number), "-R", repo, "--base", base)
+
+    def rebase_branch(
+        self, repo: str, branch: str, onto: str, old_base_sha: str
+    ) -> RebaseResult:
+        """Rebase `branch` from `old_base_sha` onto `origin/<onto>`; push it if pushed.
+
+        A branch that exists nowhere yet is left alone. One only a worktree
+        holds (no push yet) is rebased in place of its local ref. Only `branch`
+        is pushed, with a lease on the tip that was rebased.
+        """
+        clone = self.ensure_clone(repo)
+        self.fetch(repo)
+        new_base = self._git(clone, "rev-parse", f"origin/{onto}").strip()
+        remote = self._ref_exists(clone, f"refs/remotes/origin/{branch}")
+        if not remote and not self._ref_exists(clone, f"refs/heads/{branch}"):
+            return RebaseResult(conflicts=[], base_sha=new_base)
+        source = f"origin/{branch}" if remote else branch
+        with tempfile.TemporaryDirectory(prefix="rebase-") as tmp:
+            path = Path(tmp) / "wt"
+            self._git(clone, "worktree", "add", "--detach", str(path), source)
+            try:
+                tip = self._git(path, "rev-parse", "HEAD").strip()
+                conflicts = self._rebase(path, branch, onto, old_base_sha)
+                if conflicts:
+                    return RebaseResult(conflicts=conflicts, base_sha=new_base)
+                head = self._git(path, "rev-parse", "HEAD").strip()
+                if remote:
+                    self._git(
+                        path,
+                        "push",
+                        f"--force-with-lease=refs/heads/{branch}:{tip}",
+                        "origin",
+                        f"HEAD:refs/heads/{branch}",
+                    )
+            finally:
+                self._git(clone, "worktree", "remove", "--force", str(path))
+        self._move_local_branch(clone, branch, tip, head)
+        return RebaseResult(conflicts=[], base_sha=new_base)
+
+    def _rebase(
+        self, path: Path, branch: str, onto: str, old_base_sha: str
+    ) -> list[str]:
+        """Rebase the worktree's HEAD; return the conflicting files, or `[]`.
+
+        A conflict is aborted. A base that is not in the branch's history, or a
+        rebase that fails for another reason, is a `GitHubError`.
+        """
+        if _completed(
+            [
+                "git",
+                "-C",
+                str(path),
+                "merge-base",
+                "--is-ancestor",
+                old_base_sha,
+                "HEAD",
+            ],
+            self._git_timeout_s,
+        ).returncode:
+            msg = f"{old_base_sha} is not in the history of {branch}"
+            raise GitHubError(msg)
+        rebase = _completed(
+            [
+                "git",
+                "-C",
+                str(path),
+                "rebase",
+                "--onto",
+                f"origin/{onto}",
+                old_base_sha,
+            ],
+            self._git_timeout_s,
+        )
+        if rebase.returncode == 0:
+            return []
+        conflicts = self._git(path, "diff", "--name-only", "--diff-filter=U").split()
+        self._git(path, "rebase", "--abort")
+        if not conflicts:
+            msg = f"git rebase of {branch} onto {onto} failed: {rebase.stderr}"
+            raise GitHubError(msg)
+        return conflicts
+
+    def _move_local_branch(self, clone: Path, branch: str, old: str, new: str) -> None:
+        """Move the local `branch` from `old` to `new`, if it sits at `old`.
+
+        A worktree that has it checked out is reset only when it is clean; a
+        branch with commits of its own, or a dirty worktree, is left as it is.
+        """
+        ref = f"refs/heads/{branch}"
+        if (
+            not self._ref_exists(clone, ref)
+            or self._git(clone, "rev-parse", ref).strip() != old
+        ):
+            return
+        for worktree in self._git(clone, "worktree", "list", "--porcelain").split(
+            "\n\n"
+        ):
+            if f"branch {ref}" not in worktree.splitlines():
+                continue
+            path = Path(worktree.splitlines()[0].removeprefix("worktree "))
+            if self._git(path, "status", "--porcelain").strip():
+                return
+            self._git(path, "reset", "--hard", new)
+            return
+        self._git(clone, "update-ref", ref, new, old)
 
     def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
         """Return the comments, review comments and reviews of a pull request."""

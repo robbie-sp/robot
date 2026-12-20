@@ -6,12 +6,20 @@ from sqlalchemy import and_, func, or_, select
 
 from core.inbox import NoteRow
 from core.work import ProjectRow, StepRow, TaskRow
+from development.models import DevTaskRow
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 AWAITING_ANSWER_KINDS = ("steer", "decide")
 CLOSED_TASK_STATES = ("done", "abandoned")
+# Where a Task waits at its merge: for its checks, or at a merge gate.
+AWAITING_CHECKS = "awaiting checks"
+MERGE_REASONS = (
+    AWAITING_CHECKS,
+    "awaiting approval: merge_pr",
+    "awaiting approval: merge_platform_pr",
+)
 
 
 def project_busy(db: Session, project_id: int) -> bool:
@@ -22,7 +30,19 @@ def project_busy(db: Session, project_id: int) -> bool:
     answer (an open steer or decide Note with no Task). Steps of done or
     abandoned Tasks don't count: the runner never starts them.
     """
-    step = db.scalars(
+    step = _live_step(db, project_id)
+    task = db.scalars(
+        select(TaskRow.id).where(
+            TaskRow.project_id == project_id,
+            TaskRow.state.in_(("active", "blocked")),
+        )
+    ).first()
+    return step is not None or task is not None or _awaiting_owner(db, project_id)
+
+
+def _live_step(db: Session, project_id: int) -> int | None:
+    """Return a pending or active Step of the Project, or a held Project Step."""
+    return db.scalars(
         select(StepRow.id)
         .outerjoin(TaskRow, TaskRow.id == StepRow.task_id)
         .where(
@@ -34,21 +54,60 @@ def project_busy(db: Session, project_id: int) -> bool:
             ),
         )
     ).first()
-    task = db.scalars(
-        select(TaskRow.id).where(
-            TaskRow.project_id == project_id,
-            TaskRow.state.in_(("active", "blocked")),
+
+
+def _awaiting_owner(db: Session, project_id: int, *, any_task: bool = False) -> bool:
+    """Whether a steer or decide Note of the Project awaits an answer.
+
+    By default only a Project Step's Note counts (one with no Task).
+    """
+    query = select(NoteRow.id).where(
+        NoteRow.project_id == project_id,
+        NoteRow.state == "open",
+        NoteRow.kind.in_(AWAITING_ANSWER_KINDS),
+    )
+    if not any_task:
+        query = query.where(NoteRow.task_id.is_(None))
+    return db.scalars(query).first() is not None
+
+
+def stack_base(db: Session, project_id: int, depth: int) -> TaskRow | None:
+    """Return the Task a new Task may stack on, or None.
+
+    That is the Project's one open Task while it waits at its merge: blocked
+    for its checks or at a merge gate, with an open pull request, itself
+    unstacked. Nothing else may run or await the owner, so no Session or
+    answer can change the branch the new Task is built on. Depth two means
+    one Task beneath and one above, so `depth` must be above 1.
+    """
+    if depth <= 1:
+        return None
+    if db.get_one(ProjectRow, project_id).state != "active":
+        return None
+    if _live_step(db, project_id) is not None or _awaiting_owner(
+        db, project_id, any_task=True
+    ):
+        return None
+    open_tasks = list(
+        db.scalars(
+            select(TaskRow).where(
+                TaskRow.project_id == project_id,
+                TaskRow.state.in_(("active", "blocked")),
+            )
         )
-    ).first()
-    awaiting = db.scalars(
-        select(NoteRow.id).where(
-            NoteRow.project_id == project_id,
-            NoteRow.task_id.is_(None),
-            NoteRow.state == "open",
-            NoteRow.kind.in_(AWAITING_ANSWER_KINDS),
-        )
-    ).first()
-    return step is not None or task is not None or awaiting is not None
+    )
+    if len(open_tasks) != 1:
+        return None
+    (beneath,) = open_tasks
+    dev_task = db.get_one(DevTaskRow, beneath.id)
+    if (
+        beneath.state != "blocked"
+        or beneath.blocked_reason not in MERGE_REASONS
+        or dev_task.pr_state != "open"
+        or dev_task.base_task_id is not None
+    ):
+        return None
+    return beneath
 
 
 def next_task(db: Session, project_id: int) -> TaskRow | None:

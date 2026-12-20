@@ -1,3 +1,4 @@
+import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -20,7 +21,7 @@ from core.route import (
     RequestWithdrawRequested,
 )
 from core.sources import ItemArrived
-from core.tools.github import PrCloseFailed, PrMerged, PrMergeFailed
+from core.tools.github import GitHubError, PrCloseFailed, PrMerged, PrMergeFailed
 from core.work import (
     ProjectAbandoned,
     ProjectAbandonRequested,
@@ -41,7 +42,15 @@ from core.work import (
     first_step,
 )
 from core.work.sessions.app import BaseOutcome
-from development.manager import failures, gates, github, projects, schedule, tasks
+from development.manager import (
+    failures,
+    gates,
+    github,
+    projects,
+    schedule,
+    stack,
+    tasks,
+)
 from development.models import project_id_of
 from development.steps import StepInput
 
@@ -55,6 +64,8 @@ if TYPE_CHECKING:
     from core.services import Services
     from core.work import Judgement
     from development.config import DevelopmentConfig
+
+logger = logging.getLogger(__name__)
 
 OWNER = "owner"
 
@@ -316,6 +327,15 @@ class Manager:
         for note_id in db.scalars(query.order_by(NoteRow.id)).all():
             self.clear_note(db, note_id, reason)
 
+    def _stack_on(self, db: Session, task: TaskRow, beneath: TaskRow) -> bool:
+        """Record that `task` is built on `beneath`; False if GitHub would not say."""
+        try:
+            stack.start_stacked(self, db, task, beneath)
+        except GitHubError:
+            logger.exception("stacking task %d on task %d failed", task.id, beneath.id)
+            return False
+        return True
+
     def pump(self, db: Session, project_id: int) -> None:
         """Start the Project's next Task if the Project is active and not busy.
 
@@ -323,11 +343,23 @@ class Manager:
         """
         if db.get_one(ProjectRow, project_id).state != "active":
             return
-        if schedule.project_busy(db, project_id):
+        busy = schedule.project_busy(db, project_id)
+        beneath = (
+            schedule.stack_base(db, project_id, self.config.stack_depth)
+            if busy
+            else None
+        )
+        if busy and beneath is None:
             return
         task = schedule.next_task(db, project_id)
         if task is None:
-            projects.validate_if_ready(self, db, project_id)
+            if not busy:
+                projects.validate_if_ready(self, db, project_id)
+            return
+        # The closing Task reviews what merged, so it never stacks.
+        if beneath is not None and (
+            task.closing or not self._stack_on(db, task, beneath)
+        ):
             return
         kind = first_step(self.manifest, task)
         self.start_step(db, kind, project_id, task.id, StepInput())

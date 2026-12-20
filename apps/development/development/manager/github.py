@@ -27,7 +27,7 @@ from core.work import (
     TaskCompleteRequested,
     TaskRow,
 )
-from development.manager import schedule
+from development.manager import schedule, stack
 from development.manager.notes import (
     checks_failing_note,
     github_failure_note,
@@ -54,6 +54,7 @@ STARTED_TASK_STATES = ("active", "blocked")
 COMMENTS_ARRIVED = "PR comments arrived"
 PR_CLOSED = "PR closed on GitHub"
 AWAITING_CHECKS = "awaiting checks"
+AWAITING_BASE_MERGE = "awaiting base merge"
 CHECKS_FAILING = "checks failing"
 
 
@@ -67,7 +68,8 @@ def repo_of(db: Session, task: TaskRow) -> str:
     return project_repo(db, task.project_id)
 
 
-def _pr_number(db: Session, task: TaskRow) -> int:
+def pr_number(db: Session, task: TaskRow) -> int:
+    """Return the number of the Task's PR."""
     number = db.get_one(DevTaskRow, task.id).pr_number
     if number is None:
         msg = f"task {task.id} has no PR"
@@ -81,7 +83,8 @@ def _touches(manager: Manager, repo: str, number: int) -> tuple[bool, bool]:
     return touches(repo, manager.services.config.core_repo, files)
 
 
-def _latest_step(db: Session, task: TaskRow, kind: str) -> StepRow:
+def latest_step(db: Session, task: TaskRow, kind: str) -> StepRow:
+    """Return the Task's latest Step of `kind`."""
     step = db.scalars(
         select(StepRow)
         .where(StepRow.task_id == task.id, StepRow.kind == kind)
@@ -94,8 +97,11 @@ def _latest_step(db: Session, task: TaskRow, kind: str) -> StepRow:
 
 
 def _stop_awaiting_checks(manager: Manager, db: Session, task: TaskRow) -> None:
-    """Unblock the Task if it is blocked waiting for its PR's checks."""
-    if task.state == "blocked" and task.blocked_reason == AWAITING_CHECKS:
+    """Unblock the Task if it is blocked waiting for its PR's checks or its base."""
+    if task.state == "blocked" and task.blocked_reason in {
+        AWAITING_CHECKS,
+        AWAITING_BASE_MERGE,
+    }:
         manager.unblock_if_blocked(db, task.id)
 
 
@@ -118,11 +124,22 @@ def request_merge(
     If GitHub fails, reading the checks, marking the PR ready or reading its
     files (in Core's check of the Request, which runs before anything is
     logged), the Task blocks on a Decide Note whose Retry reruns `validate`.
+
+    A PR must target the Project's base branch to merge: one still built on
+    another Task's branch is never merged into it. The Task is then blocked on
+    the world, `AWAITING_BASE_MERGE`, and no Request is made; the rebase after
+    the Task beneath merges asks again (`stack.restack`). GitHub says what the
+    PR targets, not our record, so a stale record cannot merge into a Task branch.
     """
     outcome = ValidateOutcome.model_validate(validate.result)
     repo = repo_of(db, task)
-    number = _pr_number(db, task)
+    number = pr_number(db, task)
     try:
+        base = manager.services.github.pr_view(repo, number).base_ref
+        if base != db.get_one(DevProjectRow, task.project_id).base_branch:
+            if task.blocked_reason != AWAITING_BASE_MERGE:
+                manager.block(db, task, AWAITING_BASE_MERGE, on="world")
+            return
         checks = manager.services.github.pr_checks(repo, number)
         failing = [check for check in checks if check.state == "fail"]
         if failing:
@@ -165,7 +182,7 @@ def _checks_failed(
     if execute_with_comments(manager, db, task):
         return
     manager.block(db, task, CHECKS_FAILING)
-    execute = _latest_step(db, task, "execute")
+    execute = latest_step(db, task, "execute")
     manager.note(db, checks_failing_note(task, execute.id, failing))
 
 
@@ -176,7 +193,7 @@ def ingest_pr_comments(manager: Manager, db: Session, task: TaskRow) -> None:
     GitHub failure is logged and ignored; the poll catches the comments later.
     """
     repo = repo_of(db, task)
-    number = _pr_number(db, task)
+    number = pr_number(db, task)
     try:
         items = read_pr(manager.services.github, repo, number)
     except GitHubError:
@@ -331,6 +348,7 @@ def complete_merged(
             task_id=task.id,
         ),
     )
+    stack.restack_above(manager, db, task)
     if touched_core:
         manager.note(db, restart_note(task, _running_sessions(db)))
 
@@ -363,7 +381,7 @@ def _pr_merged(manager: Manager, db: Session, task: TaskRow) -> None:
     """
     _withdraw_held_merge(manager, db, task, "PR merged on GitHub")
     repo = repo_of(db, task)
-    number = _pr_number(db, task)
+    number = pr_number(db, task)
     try:
         _, touched_core = _touches(manager, repo, number)
     except GitHubError:
@@ -397,7 +415,7 @@ def close_open_pr(manager: Manager, db: Session, task: TaskRow) -> None:
         return
     manager.submit(
         db,
-        PrCloseRequested(repo=repo_of(db, task), pr_number=_pr_number(db, task)),
+        PrCloseRequested(repo=repo_of(db, task), pr_number=pr_number(db, task)),
         project_id=task.project_id,
         task_id=task.id,
     )
@@ -436,6 +454,6 @@ def item_arrived(
             _pr_closed(manager, db, task)
         case "check_passed":
             if task.state == "blocked" and task.blocked_reason == AWAITING_CHECKS:
-                request_merge(manager, db, task, _latest_step(db, task, "validate"))
+                request_merge(manager, db, task, latest_step(db, task, "validate"))
         case _:
             _comment_arrived(manager, db, task)

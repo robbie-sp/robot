@@ -18,7 +18,7 @@ from core.work import (
     TaskCompleted,
     TaskRow,
 )
-from development.manager import github, schedule
+from development.manager import github, schedule, stack
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
@@ -203,6 +203,13 @@ def judge(
 ) -> Judgement:
     """Judge what a done Task Step's outcome leads to; Core sequences the Steps."""
     task = db.get_one(TaskRow, step.task_id)
+    if stack.beneath_closed(db, task) and stack.restack(manager, db, task) in {
+        "conflict",
+        "failed",
+    }:
+        return Settled()
+    if step.kind == "execute":
+        stack.restack_above(manager, db, task)
     if step.kind == "validate":
         return _validate_done(manager, db, step, task, result)
     if step.kind in {"design", "plan"}:
@@ -278,6 +285,7 @@ def task_abandoned(
     github.close_open_pr(manager, db, task)
     if db.get_one(FactRow, fact.request_id).type != TaskAbandonRequested.__name__:
         return
+    stack.beneath_abandoned(manager, db, task)
     manager.withdraw_held(db, TASK_ABANDONED, task_id=task.id)
     manager.clear_open_notes(
         db,

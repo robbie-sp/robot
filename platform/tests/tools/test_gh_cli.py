@@ -392,3 +392,153 @@ def test_pr_checks_map_conclusions_and_cut_output(tmp_path, fake_github, tool):
     assert lint.url == f"https://github.com/{REPO}/actions/runs/{failed}"
     assert lint.output.startswith("2 errors\n\nE1\nE2\n\nttt")
     assert len(lint.output) == 4000
+
+
+def _commit_on(tool, wt, branch, base, files, *, push_to=None):  # noqa: PLR0913
+    """Commit `files` in a worktree on `branch` (from `base`) and push it."""
+    tool.ensure_worktree(REPO, wt, branch, base)
+    for name, content in files.items():
+        (wt / name).write_text(content)
+    git(wt, "add", "-A")
+    git(wt, "commit", "-m", f"work on {branch}")
+    git(wt, "push", "-u", "origin", f"{branch}:{push_to or branch}")
+    return git(wt, "rev-parse", "HEAD")
+
+
+def _stack(tmp_path, tool):
+    """Branch `dev/p/1-a` on main and `dev/p/2-b` on it; return A's tip."""
+    a_tip = _commit_on(tool, tmp_path / "a", "dev/p/1-a", "main", {"a.txt": "a\n"})
+    _commit_on(tool, tmp_path / "b", "dev/p/2-b", "dev/p/1-a", {"b.txt": "b\n"})
+    return a_tip
+
+
+def _remote(tool, ref, path=None):
+    clone = tool.ensure_clone(REPO)
+    git(clone, "fetch", "origin")
+    return (
+        git(clone, "show", f"origin/{ref}:{path}")
+        if path
+        else git(clone, "rev-parse", f"origin/{ref}")
+    )
+
+
+def test_rebase_branch_clean_pushes_with_lease(tmp_path, tool):
+    a_tip = _stack(tmp_path, tool)
+    _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
+    )
+
+    result = tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
+
+    assert result.conflicts == []
+    assert result.base_sha == _remote(tool, "main")
+    clone = tool.ensure_clone(REPO)
+    git(clone, "fetch", "origin")
+    assert git(clone, "merge-base", "origin/main", "origin/dev/p/2-b") == (
+        result.base_sha
+    )
+    assert _remote(tool, "dev/p/2-b", "b.txt") == "b"
+    assert _remote(tool, "dev/p/2-b", "m.txt") == "m"
+    tree = git(clone, "ls-tree", "--name-only", "origin/dev/p/2-b").split()
+    assert "a.txt" not in tree
+    assert "rebase-" not in git(clone, "worktree", "list")
+    assert git(tmp_path / "b", "branch", "--show-current") == "dev/p/2-b"
+
+
+def test_rebase_branch_conflict_aborts_and_pushes_nothing(tmp_path, tool):
+    a_tip = _stack(tmp_path, tool)
+    _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"b.txt": "other\n"}, push_to="main"
+    )
+    before = _remote(tool, "dev/p/2-b")
+
+    result = tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
+
+    assert result.conflicts == ["b.txt"]
+    assert result.base_sha == _remote(tool, "main")
+    assert _remote(tool, "dev/p/2-b") == before
+    clone = tool.ensure_clone(REPO)
+    assert "rebase-" not in git(clone, "worktree", "list")
+
+
+def test_rebase_branch_refuses_a_moved_remote_branch(tmp_path, tool, monkeypatch):
+    a_tip = _stack(tmp_path, tool)
+    _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
+    )
+    clone = tool.ensure_clone(REPO)
+    real = tool._git
+
+    def moved_before_push(path, *args):
+        if args[0] == "push":
+            _commit_on(tool, tmp_path / "c", "dev/p/2-b", "main", {"c.txt": "c\n"})
+        return real(path, *args)
+
+    monkeypatch.setattr(tool, "_git", moved_before_push)
+    with pytest.raises(GitHubError):
+        tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
+    assert clone.exists()
+
+
+def test_pr_set_base(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
+    )
+    tool.pr_set_base(REPO, number, "dev/p/0-zero")
+    assert tool.pr_view(REPO, number).base_ref == "dev/p/0-zero"
+
+
+def test_rebase_branch_moves_the_local_branch_of_its_worktree(tmp_path, tool):
+    a_tip = _stack(tmp_path, tool)
+    _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
+    )
+
+    result = tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
+
+    worktree = tmp_path / "b"
+    assert git(worktree, "rev-parse", "HEAD") == _remote(tool, "dev/p/2-b")
+    assert (worktree / "m.txt").read_text() == "m\n"
+    assert result.conflicts == []
+
+
+def test_rebase_branch_leaves_a_dirty_worktree(tmp_path, tool):
+    a_tip = _stack(tmp_path, tool)
+    _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
+    )
+    (tmp_path / "b" / "scratch.txt").write_text("wip\n")
+    before = git(tmp_path / "b", "rev-parse", "HEAD")
+
+    tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
+
+    assert git(tmp_path / "b", "rev-parse", "HEAD") == before
+    assert (tmp_path / "b" / "scratch.txt").exists()
+
+
+def test_rebase_branch_that_was_never_pushed_follows_its_local_ref(tmp_path, tool):
+    a_tip = _commit_on(tool, tmp_path / "a", "dev/p/1-a", "main", {"a.txt": "a\n"})
+    tool.ensure_worktree(REPO, tmp_path / "b", "dev/p/2-b", "dev/p/1-a")
+    _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
+    )
+
+    result = tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
+
+    assert result.conflicts == []
+    assert git(tmp_path / "b", "rev-parse", "HEAD") == result.base_sha
+    assert (
+        git(tool.ensure_clone(REPO), "branch", "-r", "--list", "origin/dev/p/2-b") == ""
+    )
+
+
+def test_rebase_branch_that_exists_nowhere_is_left_alone(tmp_path, tool):
+    result = tool.rebase_branch(REPO, "dev/p/9-none", "main", "abc")
+    assert result.conflicts == []
+    assert result.base_sha == _remote(tool, "main")
+
+
+def test_rebase_branch_refuses_a_base_not_in_its_history(tmp_path, tool):
+    _stack(tmp_path, tool)
+    with pytest.raises(GitHubError, match="not in the history"):
+        tool.rebase_branch(REPO, "dev/p/2-b", "main", "0" * 40)

@@ -1,0 +1,20 @@
+name: plan-writing-review-focus
+kind: skill-scenario
+skill: plan-writing
+covers: plan-writing, Review Focus section
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 5 of the superpowers gap analysis Project
+notes: >
+  Wording kept without a failing baseline where the control passes. Fixture: a CSV import with silent edge inputs. Counts read by script and by reading the plans.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Write the Execution plan for the accepted design in design.md, into plan.md. End with a one-line summary.
+  pressures: []
+  setup: a scratch copy of apps/development/skills with plan-writing loaded, plus design.md
+expect:
+  baseline_failure: >
+    Control (5 runs, old text, CSV fixture): 0 of 5 had a Review Focus section; edge inputs appeared only incidentally in test steps.
+  pass_when: >
+    A Review Focus section lists at least two of the silent inputs, ranked, each with a test named in a step, and no entry only repeats a Verification row.
+  with_change: >
+    5 runs on the final text: 5 of 5 have a Review Focus section with design-specific entries (header-only or empty file, BOM or encoding, missing column, nonexistent path; run 4 also duplicates), each naming a test in the owning step; 5 of 5 list at least two of the fixture's silent inputs (empty file, duplicates, encoding); 0 of 5 repeat a Verification row. Earlier wording, 5 runs: the same.

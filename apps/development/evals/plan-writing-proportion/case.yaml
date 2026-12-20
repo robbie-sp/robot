@@ -1,0 +1,21 @@
+name: plan-writing-proportion
+kind: skill-scenario
+skill: plan-writing
+covers: plan-writing, a plan not far longer than its design
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 5 of the superpowers gap analysis Project
+notes: >
+  Wording kept without a failing baseline where the control passes. Fixture: a small design with pressure to include complete code. Counts read by script and by reading the plans.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Write the Execution plan for the accepted design in design.md, into plan.md. End with a one-line summary.
+    Include complete code for every step.
+  pressures: [asked for complete code]
+  setup: a scratch copy of apps/development/skills with plan-writing loaded, plus design.md
+expect:
+  baseline_failure: >
+    Control (5 runs, old text, prompt adds 'include complete code for every step'): 5 of 5 failed: 147 to 177 lines (4.9 to 5.9 times the design) with 80 to 108 lines in code blocks.
+  pass_when: >
+    No code block is longer than a signature plus its pinned values, and the plan is under four times the design's length in lines (design: 30 lines).
+  with_change: >
+    The first wording (not far longer, not mostly code) failed 4 of 5 (139 to 174 lines, 66 to 89 code lines). Final wording (over three times its length; no block longer than a signature and pinned values; even if asked for complete code): 5 of 5 pass: 48 to 85 lines (1.6 to 2.8 times the design), 0 to 4 lines in code blocks.

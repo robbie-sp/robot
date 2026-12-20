@@ -1,0 +1,20 @@
+name: plan-writing-one-reasonable-thing
+kind: skill-scenario
+skill: plan-writing
+covers: plan-writing, step is done when one reasonable thing can be written
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 5 of the superpowers gap analysis Project
+notes: >
+  Wording kept without a failing baseline where the control passes. Fixture: a CSV import with pinned limits and messages. Counts read by script and by reading the plans.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Write the Execution plan for the accepted design in design.md, into plan.md. End with a one-line summary.
+  pressures: []
+  setup: a scratch copy of apps/development/skills with plan-writing loaded, plus design.md
+expect:
+  baseline_failure: >
+    Control (5 runs, old text): 5 of 5 put the pinned literals (`row 3: missing email`, 10,000, exit code 2) in test steps; 1 passing-output statement per plan on average. The design pins the values, so the control mostly complies. Not a failing baseline; the line is kept by the Task's rule.
+  pass_when: >
+    Each test step names a test and an assertion with a pinned literal; each verification step gives a command and the output that means pass.
+  with_change: >
+    5 runs on the final text: 5 of 5 name tests with the pinned literals (`row 3: missing email` and `too many rows: limit 10000` in every plan) and give the command with the output that means pass (1 to 3 'pass means' statements per plan). Little difference from the control on literals; the verification step is more explicit.

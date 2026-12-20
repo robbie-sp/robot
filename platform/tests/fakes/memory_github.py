@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from core.tools.github import (
     CHECK_OUTPUT_LIMIT,
+    BranchUpdate,
     GitHubError,
     PrState,
     RebaseResult,
@@ -291,15 +292,20 @@ class MemoryGitHub:
             raise GitHubError(msg)
         pr["base"] = base
 
-    def pr_update_branch(self, repo: str, number: int) -> bool:
+    def pr_update_branch(self, repo: str, number: int) -> BranchUpdate:
         pr = self._get(repo, number)
         if not pr["behind"]:
-            return False
+            return BranchUpdate(updated=False, conflicts=[], old_base_sha="")
+        conflicts = self._conflicts.get(pr["head"], [])
+        if conflicts:
+            return BranchUpdate(
+                updated=False, conflicts=list(conflicts), old_base_sha="fork"
+            )
         self.updated_branches.append((repo, number))
         pr["behind"] = False
         pr["head_sha"] = f"{pr['head_sha']}+up"
         pr["checks"] = []
-        return True
+        return BranchUpdate(updated=True, conflicts=[], old_base_sha="fork")
 
     def rebase_branch(
         self, repo: str, branch: str, onto: str, old_base_sha: str

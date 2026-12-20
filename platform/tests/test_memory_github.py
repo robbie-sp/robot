@@ -89,10 +89,10 @@ def test_rebase_conflicts_and_refusal():
 def test_update_branch_rebases_only_a_branch_that_is_behind():
     fake, number = make()
     fake.add_check(REPO, number, "tests", "success")
-    assert fake.pr_update_branch(REPO, number) is False
+    assert not fake.pr_update_branch(REPO, number).updated
     fake.set_behind(REPO, number)
     before = fake.pr_view(REPO, number).head_sha
-    assert fake.pr_update_branch(REPO, number) is True
+    assert fake.pr_update_branch(REPO, number).updated
     assert fake.pr_view(REPO, number).head_sha != before
     assert fake.pr_checks(REPO, number) == []
-    assert fake.pr_update_branch(REPO, number) is False
+    assert not fake.pr_update_branch(REPO, number).updated

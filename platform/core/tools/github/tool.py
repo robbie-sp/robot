@@ -57,6 +57,18 @@ class RebaseResult(BaseModel):
     base_sha: str
 
 
+class BranchUpdate(BaseModel):
+    """What `pr_update_branch` did: rebased, or the files that conflicted.
+
+    `old_base_sha` is where the branch forked from its base, which is where a
+    conflict is resolved from; it is empty when the branch was level.
+    """
+
+    updated: bool
+    conflicts: list[str]
+    old_base_sha: str
+
+
 class GitHubTool(Protocol):
     """The Tool over GitHub: local clones and worktrees, and pull requests."""
 
@@ -115,12 +127,12 @@ class GitHubTool(Protocol):
         """Retarget pull request `number` of `repo` onto branch `base`."""
         ...
 
-    def pr_update_branch(self, repo: str, number: int) -> bool:
+    def pr_update_branch(self, repo: str, number: int) -> BranchUpdate:
         """Rebase pull request `number`'s branch onto its base if the base moved on.
 
-        Return whether the branch was behind, and so was rebased and pushed with
-        `--force-with-lease`. A branch that conflicts with its base raises
-        `GitHubError`, pushing nothing.
+        A branch that was behind is rebased and pushed with `--force-with-lease`
+        (`updated`). One that conflicts with its base is left as it is and
+        `conflicts` names the files.
         """
         ...
 

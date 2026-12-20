@@ -43,7 +43,7 @@ from development.manager.notes import (
 from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import Finding, ValidateOutcome
 from development.pr_items import APP, read_pr
-from development.steps import CheckRef, CommentRef, StepInput
+from development.steps import CheckRef, CommentRef, RebaseConflict, StepInput
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -146,7 +146,7 @@ def request_merge(
             if task.blocked_reason != AWAITING_BASE_MERGE:
                 manager.block(db, task, AWAITING_BASE_MERGE, on="world")
             return
-        if _updated_to_base(manager, db, task, repo, number):
+        if _brought_to_base(manager, db, task, repo, number):
             return
         checks = manager.services.github.pr_checks(repo, number)
         failing = [check for check in checks if check.state == "fail"]
@@ -176,16 +176,33 @@ def request_merge(
         manager.note(db, github_failure_note(task, validate.id, str(error)))
 
 
-def _updated_to_base(
+def _brought_to_base(
     manager: Manager, db: Session, task: TaskRow, repo: str, number: int
 ) -> bool:
-    """Rebase the PR's branch onto its base if the base moved; return whether it did.
+    """Rebase the PR's branch onto its base if the base moved; return whether to stop.
 
     The push starts new checks, so the Task waits for them as for any pending
     check: their results ask for the merge again. A repository that runs no
     checks sends none, so such a Task waits until Retry or a comment wakes it.
+    A conflict with the base goes to execute, told the files, as a stacked
+    Task's does; execute resolves it, pushes, and the Task is validated again.
     """
-    if not manager.services.github.pr_update_branch(repo, number):
+    base = db.get_one(DevProjectRow, task.project_id).base_branch
+    update = manager.services.github.pr_update_branch(repo, number)
+    if update.conflicts:
+        _stop_awaiting_checks(manager, db, task)
+        conflict = RebaseConflict(
+            onto=base, old_base_sha=update.old_base_sha, files=update.conflicts
+        )
+        manager.start_step(
+            db,
+            "execute",
+            project_id_of(task),
+            task.id,
+            StepInput(rebase_conflict=conflict),
+        )
+        return True
+    if not update.updated:
         return False
     if task.blocked_reason != AWAITING_CHECKS:
         manager.block(db, task, AWAITING_CHECKS, on="world")

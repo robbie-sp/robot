@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from fakes.github_state import FakeGitHub
 
     from core.tools.github import (
+        BranchUpdate,
         GitHubTool,
         PrState,
         RebaseResult,
@@ -120,7 +121,7 @@ class FailingPrTool:
     def pr_set_base(self, repo: str, number: int, base: str) -> None:
         self._tool.pr_set_base(repo, number, base)
 
-    def pr_update_branch(self, repo: str, number: int) -> bool:
+    def pr_update_branch(self, repo: str, number: int) -> BranchUpdate:
         return self._tool.pr_update_branch(repo, number)
 
     def rebase_branch(

@@ -2,6 +2,7 @@
 
 from manager_support import REPO, execute_done, validate_done
 
+from development.models import DevTaskRow
 from development.steps import StepInput
 
 
@@ -192,4 +193,21 @@ def test_a_branch_level_with_its_base_is_not_updated(dev):
 
     _validate_passes(dev, task_id)
 
+    assert dev.github.updated_branches == []
+
+
+def test_a_branch_conflicting_with_its_base_goes_back_to_execute(dev):
+    task_id, number = dev.task_validating()
+    dev.github.add_check(REPO, number, "tests", "success")
+    dev.github.set_behind(REPO, number)
+    dev.github.set_rebase_conflicts(dev.get(DevTaskRow, task_id).branch, ["a.py"])
+
+    _validate_passes(dev, task_id)
+
+    step = dev.latest_step(task_id)
+    assert (step.kind, dev.task(task_id).state) == ("execute", "active")
+    conflict = StepInput.from_json(step.input).rebase_conflict
+    assert conflict is not None
+    assert (conflict.onto, conflict.files) == ("main", ["a.py"])
+    assert dev.facts("PrMergeRequested") == []
     assert dev.github.updated_branches == []

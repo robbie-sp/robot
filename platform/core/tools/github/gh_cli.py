@@ -10,6 +10,7 @@ from typing import Any, Literal, cast
 
 from core.tools.github.tool import (
     CHECK_OUTPUT_LIMIT,
+    BranchUpdate,
     GitHubError,
     PrState,
     RebaseResult,
@@ -289,11 +290,11 @@ class GhCli:
         """Retarget pull request `number` of `repo` onto branch `base`."""
         self._gh("pr", "edit", str(number), "-R", repo, "--base", base)
 
-    def pr_update_branch(self, repo: str, number: int) -> bool:
+    def pr_update_branch(self, repo: str, number: int) -> BranchUpdate:
         """Rebase the PR's branch onto its base if the base has commits it lacks.
 
         Behind means the base tip is not an ancestor of the branch. The fork
-        point is the old base for `rebase_branch`. Return whether it rebased.
+        point is the old base for `rebase_branch`.
         """
         view = self.pr_view(repo, number)
         clone = self.ensure_clone(repo)
@@ -317,18 +318,16 @@ class GhCli:
             ).returncode
             == 0
         ):
-            return False
+            return BranchUpdate(updated=False, conflicts=[], old_base_sha="")
         fork_point = self._git(
             clone, "merge-base", base, f"origin/{view.head_ref}"
         ).strip()
         result = self.rebase_branch(repo, view.head_ref, view.base_ref, fork_point)
-        if result.conflicts:
-            msg = (
-                f"{view.head_ref} conflicts with {view.base_ref} in "
-                f"{', '.join(result.conflicts)}"
-            )
-            raise GitHubError(msg)
-        return True
+        return BranchUpdate(
+            updated=not result.conflicts,
+            conflicts=result.conflicts,
+            old_base_sha=fork_point,
+        )
 
     def rebase_branch(
         self, repo: str, branch: str, onto: str, old_base_sha: str

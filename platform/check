@@ -59,6 +59,31 @@ run_deep() {
     fi
 }
 
+py_paths=()
+ts_paths=()
+
+# Route each path by language into `py_paths` and `ts_paths`: a directory goes
+# to both (each tool reads only its own language's files in it); a path that
+# is missing or neither Python nor TypeScript is ignored with a note, so a
+# deleted file in a diff does not fail the run.
+split_deep_paths() {
+    local path
+    for path in "$@"; do
+        if [ -d "$path" ]; then
+            py_paths+=("$path")
+            ts_paths+=("$path")
+        elif [ ! -e "$path" ]; then
+            echo "deep: ignoring $path (not found)" >&2
+        else
+            case "$path" in
+            *.py) py_paths+=("$path") ;;
+            *.ts | *.tsx | *.mts | *.cts) ts_paths+=("$path") ;;
+            *) echo "deep: ignoring $path (not Python or TypeScript)" >&2 ;;
+            esac
+        fi
+    done
+}
+
 # Duplication and dead code over the given paths, for a reviewer to read.
 # Findings are review input, not a gate, so only a tool that could not run at
 # all fails.
@@ -69,12 +94,29 @@ check_deep() {
     fi
     deep_log="$(mktemp)"
     trap 'rm -f "$deep_log"' EXIT
-    # vulture: 3 means dead code found.
-    run_deep "vulture (dead code)" "3" \
-        uv run vulture "$@" platform/vulture_whitelist.py
-    # pylint's exit code is a bitmask; 4, 8 and 16 are findings.
-    run_deep "pylint (duplicate-code)" "4 8 12 16 20 24 28" \
-        uv run pylint --disable=all --enable=duplicate-code "$@"
+    split_deep_paths "$@"
+    if [ "${#py_paths[@]}" -gt 0 ]; then
+        # vulture: 3 means dead code found.
+        run_deep "vulture (dead code)" "3" \
+            uv run vulture "${py_paths[@]}" platform/vulture_whitelist.py
+        # pylint's exit code is a bitmask; 4, 8 and 16 are findings.
+        run_deep "pylint (duplicate-code)" "4 8 12 16 20 24 28" \
+            uv run pylint --disable=all --enable=duplicate-code "${py_paths[@]}"
+    else
+        echo "--- vulture/pylint: skipped (no Python path) ---"
+    fi
+    if [ "${#ts_paths[@]}" -gt 0 ]; then
+        # npm runs in platform/ui, so the paths are made absolute. Neither
+        # tool's script exits non-zero for findings (see platform/ui/package.json).
+        local abs=() path
+        for path in "${ts_paths[@]}"; do abs+=("$PWD/$path"); done
+        run_deep "jscpd (duplicate code)" "" \
+            npm --prefix platform/ui run --silent deep:dup -- "${abs[@]}"
+        run_deep "knip (dead code)" "" \
+            npm --prefix platform/ui run --silent deep:dead -- "${abs[@]}"
+    else
+        echo "--- jscpd/knip: skipped (no TypeScript path) ---"
+    fi
     return "$deep_failed"
 }
 

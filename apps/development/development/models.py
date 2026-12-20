@@ -7,6 +7,7 @@ from sqlalchemy import ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from core.db import Base
+from core.history import FactPayload
 
 if TYPE_CHECKING:
     from core.work import StepRow, TaskRow
@@ -45,6 +46,19 @@ class DevProjectRow(Base):
     slug: Mapped[str] = mapped_column(String, unique=True)
 
 
+class TaskStacked(FactPayload):
+    """A Task's base changed: built on another Task's branch, or on the base branch.
+
+    `base_task_id` is the Task beneath, None once the Task is based on the Project's
+    base branch. `base_sha` is the tip of that base the branch was built on, which a
+    rebase starts from; None only when no tip is known.
+    """
+
+    task_id: int
+    base_task_id: int | None
+    base_sha: str | None
+
+
 class DevTaskRow(Base):
     """A Development Task: its branch, its pull request and its validate rounds."""
 
@@ -56,6 +70,8 @@ class DevTaskRow(Base):
     pr_url: Mapped[str | None] = mapped_column(String)
     pr_state: Mapped[PrState | None] = mapped_column(String)
     validate_failures: Mapped[int]
+    base_task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"))
+    base_sha: Mapped[str | None] = mapped_column(String)
 
 
 type DocumentState = Literal["staged", "accepted", "superseded"]

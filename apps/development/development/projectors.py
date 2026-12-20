@@ -27,6 +27,7 @@ from development.models import (
     DevProjectRow,
     DevProjectSubject,
     DevTaskRow,
+    TaskStacked,
 )
 from development.slug import slugify
 
@@ -88,6 +89,15 @@ def _task_activated(db: Session, _row: FactRow, payload: TaskActivated) -> None:
     dev_task.branch = (
         f"dev/{slug}/{task.position}-{slugify(task.title, f'task-{task.id}')}"
     )
+
+
+def _task_stacked(db: Session, row: FactRow, payload: TaskStacked) -> None:
+    """Record the Task's base: the Task beneath it, and the tip it was built on."""
+    if row.app != APP:
+        return
+    dev_task = db.get_one(DevTaskRow, payload.task_id)
+    dev_task.base_task_id = payload.base_task_id
+    dev_task.base_sha = payload.base_sha
 
 
 def _step_accepted(db: Session, _row: FactRow, payload: StepAccepted) -> None:
@@ -221,6 +231,7 @@ def _pr_closed(db: Session, row: FactRow, _payload: PrClosed) -> None:
 register_projector(ProjectCreated, _project_created)
 register_projector(TaskCreated, _task_created)
 register_projector(TaskActivated, _task_activated)
+register_projector(TaskStacked, _task_stacked)
 register_projector(StepAccepted, _step_accepted)
 register_projector(StepDone, _step_done)
 register_projector(DocumentStored, _document_stored)

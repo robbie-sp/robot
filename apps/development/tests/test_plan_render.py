@@ -4,9 +4,14 @@ from core.work import PlanChange, TaskRow
 from development.manager.plan_render import MARK_ORDER, render_plan_change
 
 
-def task(task_id, title, position, *, task_type="build", state="ready"):
+def task(task_id, title, position, *, closing=False, state="ready"):
     return TaskRow(
-        id=task_id, title=title, position=position, task_type=task_type, state=state
+        id=task_id,
+        title=title,
+        position=position,
+        task_type="build",
+        closing=closing,
+        state=state,
     )
 
 
@@ -42,7 +47,7 @@ def tasks():
         task(1, "One", 1),
         task(2, "Two", 2),
         task(3, "Three", 3),
-        task(4, "Cleanup", 4, task_type="project_review"),
+        task(4, "Cleanup", 4, closing=True),
     ]
 
 
@@ -70,7 +75,7 @@ def test_tasks_are_sorted_by_position(tasks):
     )
 
 
-def test_create_is_marked_and_goes_before_cleanup(tasks):
+def test_create_is_marked_and_goes_before_an_old_closing_task(tasks):
     text = render_plan_change(tasks, change(create("New")))
     assert lines(text) == ["- One", "- Two", "- Three", "- + New", "- Cleanup"]
 
@@ -174,9 +179,9 @@ def test_unknown_refs_raise_stop_iteration(tasks, op):
         render_plan_change(tasks, change(op))
 
 
-def test_create_without_cleanup_task_raises_stop_iteration(tasks):
-    with pytest.raises(StopIteration):
-        render_plan_change(tasks[:3], change(create("New")))
+def test_create_with_no_closing_task_goes_last(tasks):
+    text = render_plan_change(tasks[:3], change(create("New")))
+    assert lines(text) == ["- One", "- Two", "- Three", "- + New"]
 
 
 def test_create_after_given_works_without_cleanup_task(tasks):

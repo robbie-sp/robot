@@ -5,7 +5,7 @@ from typing import get_args
 import pytest
 from manager_support import FULL_CHECK, REPO, finding, report, validate_done
 from sqlalchemy import select
-from work_support import add_tasks, closing_id, create_project, start_step
+from work_support import add_tasks, create_project, start_step
 
 from core.db import transaction
 from core.history import FactContext
@@ -26,6 +26,7 @@ from development.outcomes import (
     Dropped,
     ExecuteOutcome,
     Lens,
+    Recommendation,
     ValidateOutcome,
 )
 from development.steps import (
@@ -317,7 +318,7 @@ def test_context_other_steps_keep_one_line_per_task(engine, router):
     with transaction(engine) as db:
         project_id, second, step_id = setup(db, router)
         plan_id = start_step(db, router, project_id, second, kind="plan")
-        validate_id = start_step(db, router, project_id, kind="validate")
+        validate_id = start_step(db, router, project_id, kind="review")
         count = len(
             db.scalars(select(TaskRow).where(TaskRow.project_id == project_id)).all()
         )
@@ -384,7 +385,7 @@ def test_a_review_contract_asks_for_bare_lens_names(engine, router, kind):
     """A note after a lens's name fails the outcome, so the contract forbids it."""
     with transaction(engine) as db:
         project_id, second, _ = setup(db, router)
-        task_id = second if kind == "validate" else closing_id(db, project_id)
+        task_id = second if kind == "validate" else None
         step_id = start_step(db, router, project_id, task_id, kind=kind)
         text = render(db, step_id, StepInput())
     contract = section(text, "Outcome contract")
@@ -412,6 +413,40 @@ def test_an_input_finding_renders_with_its_evidence_and_fix(engine, router):
     assert "fix: Assert the behaviour" in rendered
 
 
+def test_a_plan_step_input_shows_each_recommendation_with_its_id_and_fix(
+    engine, router
+):
+    recommendations = [
+        Recommendation(
+            id="1:1",
+            kind="change",
+            problem="A duplicated helper",
+            evidence="a.py and b.py",
+            fix="Share one",
+            path="a.py",
+            line=3,
+        ),
+        Recommendation(
+            id="flag:1",
+            kind="pitfall",
+            problem="A flag of the review",
+            evidence="why it matters",
+            fix="Add this entry",
+        ),
+    ]
+    with transaction(engine) as db:
+        project_id, *_ = setup(db, router)
+        step_id = start_step(db, router, project_id)
+        text = render(db, step_id, StepInput(recommendations=recommendations))
+    rendered = section(text, "Input")
+    assert "- recommendations (from the Project review):" in rendered
+    assert "[1:1] change · a.py:3 — A duplicated helper" in rendered
+    assert "fix: Share one" in rendered
+    assert "[flag:1] pitfall — A flag of the review" in rendered
+    assert "evidence: why it matters" in rendered
+    assert "pitfalls (entries" not in rendered
+
+
 def prompt_names(db, step_id):
     step = db.get_one(StepRow, step_id)
     spec = DevelopmentSessions().spec(db, step, WORKDIR, OUTCOME_PATH)
@@ -421,13 +456,11 @@ def prompt_names(db, step_id):
 def test_prompt_file_choice(engine, router):
     with transaction(engine) as db:
         project_id, second, _ = setup(db, router)
-        closing = closing_id(db, project_id)
         project_plan = start_step(db, router, project_id)
         project_design = start_step(db, router, project_id, kind="design")
         task_plan = start_step(db, router, project_id, second, kind="plan")
         execute = start_step(db, router, project_id, second, kind="execute")
         validate = start_step(db, router, project_id, second, kind="validate")
-        refactor = start_step(db, router, project_id, closing, kind="execute")
         names = {
             label: prompt_names(db, step_id)[0]
             for label, step_id in {
@@ -436,7 +469,6 @@ def test_prompt_file_choice(engine, router):
                 "task_plan": task_plan,
                 "execute": execute,
                 "validate": validate,
-                "refactor": refactor,
             }.items()
         }
     assert names == {
@@ -445,7 +477,6 @@ def test_prompt_file_choice(engine, router):
         "task_plan": ["common.md", "plan.md"],
         "execute": ["common.md", "execute.md"],
         "validate": ["common.md", "validate.md"],
-        "refactor": ["common.md", "refactor.md"],
     }
 
 
@@ -487,11 +518,9 @@ STEP_SKILL_OF = {
     "design.md": "task-design",
     "plan.md": "task-design-plan",
     "execute.md": "execute",
-    "refactor.md": "cleanup",
     "validate.md": "validate",
-    "project-validate.md": "validate",
+    "project-review.md": "validate",
     "manage.md": "manage",
-    "review.md": "giving-review",
     "spike.md": "spike",
 }
 
@@ -718,16 +747,16 @@ def test_only_a_task_planning_step_may_ask_for_spikes(engine, router):
     assert '"spikes"' not in section(project_text, "Outcome contract")
 
 
-def test_the_project_plan_prompt_names_findings_and_the_validate_prompt_its_skill():
-    assert "findings" in (PROMPTS / "project-plan.md").read_text()
-    assert "Project validate" in (PROMPTS / "project-validate.md").read_text()
+def test_the_plan_prompt_names_recommendations_and_the_review_prompt_the_review():
+    assert "recommendations" in (PROMPTS / "project-plan.md").read_text()
+    assert "Project review" in (PROMPTS / "project-review.md").read_text()
 
 
 def test_context_tells_a_project_plan_step_that_the_project_is_done(engine, router):
     with transaction(engine) as db:
         project_id, *_ = setup(db, router)
         plan = start_step(db, router, project_id)
-        validate = start_step(db, router, project_id, kind="validate")
+        validate = start_step(db, router, project_id, kind="review")
         active_text = render(db, plan, StepInput())
         db.get_one(ProjectRow, project_id).state = "done"
         done_plan = render(db, plan, StepInput())

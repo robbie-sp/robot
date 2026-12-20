@@ -292,7 +292,7 @@ def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None
         case "replan":
             beneath = db.get_one(TaskRow, _abandoned_beneath(db, inp).task_id)
             stack.replan(manager, db, _task(db, inp), beneath)
-        case "plan" | "design" | "validate":
+        case "plan" | "design" | "review":
             _project_step(manager, db, project_id, inp, move)
         case "none":
             return
@@ -301,11 +301,9 @@ def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None
 def _project_step(
     manager: Manager, db: Session, project_id: int, inp: StepInput, move: Move
 ) -> None:
-    """Start the Project Step a plan, design or validate move recommends."""
-    if move.action == "validate":
-        manager.start_step(
-            db, "validate", project_id, None, StepInput(owner_asked=True)
-        )
+    """Start the Project Step a plan, design or review move recommends."""
+    if move.action == "review":
+        manager.start_step(db, "review", project_id, None, StepInput(owner_asked=True))
         return
     text = _owner_words(db, inp) or move.guidance or move.reason
     step_input = StepInput(owner_text=text, guidance=move.guidance, owner_asked=True)

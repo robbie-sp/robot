@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from development.steps import CheckRef, CommentRef, StepInput
 
 # The Steps whose context carries the ledger: every Step that reviews or
-# answers a review.
+# answers a review. `review` is the Project's.
 LEDGER_KINDS = ("validate", "execute", "review")
 # What a Project's merged pull requests touched, and the Tasks whose files
 # GitHub could not say, which the review reports as unread.
@@ -44,7 +44,19 @@ FINDING is:
  "evidence": "what in the code shows it",
  "fix": "what would make it right"}"""
 
-BASE_SHAPE = """\
+RECOMMENDATION_SHAPE = """\
+RECOMMENDATION is:
+
+{"id": "<round>:<n>",          // yours to choose; a later round can cite it
+ "kind": "change" | "pitfall",
+ "problem": "what is wrong, in one sentence",
+ "evidence": "what in the code or documents shows it",
+ "fix": "what would make it right; for a pitfall, the entry's own words",
+ "lens": LENS,                 // optional
+ "path": "...", "line": 12}    // optional: omit both for a Project-wide one;
+                               // line only with a path"""
+
+BASE_SHAPE = """\\
 {"status": "done" | "needs_input" | "failed",
  "summary": "one paragraph for the owner: what is done so far, if you stop",
  "question": "...",   // needs_input only: the one answer needed to go on
@@ -77,8 +89,7 @@ KIND_SHAPES = {
    "ops": [
      {"op": "create", "title": "...", "description": "...", "after": null},
                          // task_id and after take a task_id from the Tasks list, never
-                         // its list number; after null puts the Task last, before the
-                         // closing Task
+                         // its list number; after null puts the Task last
      {"op": "edit", "task_id": 12, "title": "..." | null, "description": "..." | null},
                          // an edit always carries both keys, null if unchanged
      {"op": "move", "task_id": 14, "after": 11},
@@ -88,7 +99,7 @@ KIND_SHAPES = {
     "project-design": DOCUMENT_SHAPE,
     "manage": """\
  "move": {             // required when done: the one move you recommend
-   "action": "execute" | "plan" | "design" | "validate" | "answer"
+   "action": "execute" | "plan" | "design" | "review" | "answer"
              | "dismiss_items" | "rebase" | "replan" | "none",
                        // only the moves your situation section lists
    "reason": "why, in one or two sentences the owner reads",
@@ -113,14 +124,20 @@ KIND_SHAPES = {
                     // put them here; answer them in the summary
 """,
     "review": """\
- "findings": [FINDING],        // each one a refactor item for the next Step
- "pitfalls": ["the entry a lens Skill's Known pitfalls should take, "
-              "or the check rule to add instead"],
+ "verdict": "pass" | "fail",   // required when done: on the Project design
+ "observations": ["what you saw that needs no change, or that the owner should know"],
+ "recommendations": [RECOMMENDATION],   // a fail needs at least one
+ "dropped": [{"lens": LENS, "path": "...", "claim": "...",
+              "reason": "why you refuted it"}],
  "report": {"ran": ["command: result"], "read": ["what you read"],
             "lenses": [LENS],     // the lenses you ran
             "not_checked": ["a lens you skipped or a file unread, and why"],
             "risk": "blast radius, reversibility, migrations, hot paths"}
-                               // report required when done; no verdict
+                               // report required when done
+ "check": {"command": "platform/check", "exit_code": 0,
+           "summary": "the line that reports the result, e.g. 1099 passed"}
+                               // required when done: the last full run of the
+                               // repository's whole check; a pass needs exit 0
 """,
     "validate": """\
  "verdict": "pass" | "fail",   // required when done
@@ -256,8 +273,13 @@ def _listed(inp: StepInput) -> list[tuple[str, list[str]]]:
             [f"  - {steer}" for steer in inp.owner_steer],
         ),
         (
-            "pitfalls (entries the review proposes, or the check rule instead)",
-            [f"  - {pitfall}" for pitfall in inp.pitfalls],
+            "recommendations (from the Project review)",
+            [
+                f"  - [{r.id}] {r.as_line()}\n"
+                f"    evidence: {r.evidence}\n"
+                f"    fix: {r.fix}"
+                for r in inp.recommendations
+            ],
         ),
         ("qa", [f"  - Q: {qa.question}\n    A: {qa.answer}" for qa in inp.qa]),
     ]
@@ -294,7 +316,7 @@ def _input(inp: StepInput) -> str:
         "comments",
         "checks",
         "findings",
-        "pitfalls (entries the review proposes, or the check rule instead)",
+        "recommendations (from the Project review)",
         "owner_text",
         "flag (the flag the owner responded to)",
         "owner steer (the owner's reply to a Steer Note)",
@@ -332,8 +354,8 @@ def _spike_results(inp: StepInput) -> str:
     )
 
 
-def _project_review(changed: ProjectChanges) -> str:
-    """Render what the Project review reads, and what it cannot."""
+def _project_changes(changed: ProjectChanges) -> str:
+    """Render what the Project's merged pull requests changed, and what is unread."""
     files, unread = changed
     lines = [
         f"- files the Project's merged pull requests touched ({len(files)}):"
@@ -374,12 +396,18 @@ def _ledger_finding(finding: Finding, answer: Answer | None) -> str:
 
 
 def _round(step: StepRow, outcome: ReviewRound, answers: dict[str, Answer]) -> str:
-    """Render one review round: its verdict, findings, deferred and dropped."""
+    """Render one review round: what it found, recommended, deferred and dropped."""
     verdict = "no verdict" if outcome.verdict is None else outcome.verdict
     parts = [f"Round {step.kind} Step {step.id}: {verdict}"]
     parts.extend(
         _ledger_finding(finding, answers.get(finding.id))
         for finding in outcome.findings
+    )
+    parts.extend(f"- observed: {text}" for text in outcome.observations)
+    parts.extend(
+        f"- recommended: [{r.id}] {r.as_line()}\n"
+        f"  evidence: {r.evidence}\n  fix: {r.fix}"
+        for r in outcome.recommendations
     )
     parts.extend(
         f"- deferred: [{finding.id}] {finding.as_line()}"
@@ -394,11 +422,12 @@ def _round(step: StepRow, outcome: ReviewRound, answers: dict[str, Answer]) -> s
 
 
 def _ledger(steps: list[StepRow]) -> str:
-    """Render the Task's earlier review rounds, in Step order, with their answers.
+    """Render the earlier review rounds, in Step order, with their answers.
 
-    It is not a store: it is what the Task's own validate and execute results
-    already hold. A round whose findings a later round reads here must not
-    raise them again without new evidence.
+    It is not a store: it is what the Task's own validate and execute results,
+    or the Project's earlier review results, already hold. A round whose
+    findings a later round reads here must not raise them again without new
+    evidence.
     """
     answers = _answers(steps)
     rounds = [
@@ -435,14 +464,16 @@ def _contract(step: StepRow) -> str:
     kind = step.kind
     if step.task_id is None and step.kind == "manage":
         kind = "manage"
-    elif step.task_id is None and step.kind != "validate":
+    elif step.task_id is None and step.kind != "review":
         kind = "project-design" if step.kind == "design" else "project-plan"
     if step.task_id is not None and kind in {"design", "plan"}:
         kind = "task-document"
     shape = KIND_SHAPES[kind]
-    legend = (
-        f"\n\n```\n{FINDING_SHAPE}\n```\n\n{LENS_SHAPE}" if "FINDING" in shape else ""
-    )
+    legend = ""
+    if "FINDING" in shape:
+        legend = f"\n\n```\n{FINDING_SHAPE}\n```\n\n{LENS_SHAPE}"
+    elif "RECOMMENDATION" in shape:
+        legend = f"\n\n```\n{RECOMMENDATION_SHAPE}\n```\n\n{LENS_SHAPE}"
     return (
         "When you finish, write one JSON object to the file named by "
         "`$ROBOT_OUTCOME_PATH` as your last act, shaped:\n\n```\n"
@@ -456,13 +487,11 @@ def _contract(step: StepRow) -> str:
 
 
 def _merged_changes(
-    step: StepRow, task: TaskRow | None, changed: ProjectChanges | None
+    step: StepRow, changed: ProjectChanges | None
 ) -> list[tuple[str, str]]:
     """Return the section on what merged pull requests touched, if the Step needs it."""
     if step.kind == "review":
-        return [("Project review", _project_review(changed or ([], [])))]
-    if step.kind == "validate" and task is None:
-        return [("Merged changes", _project_review(changed or ([], [])))]
+        return [("Merged changes", _project_changes(changed or ([], [])))]
     return []
 
 
@@ -506,7 +535,7 @@ def render_context(  # noqa: PLR0913, PLR0917
         sections.append(("Spike", _spike(inp)))
     if step.kind in REVIEW_KINDS:
         sections.append(("Review", _lenses(step, lens_models or {})))
-    sections.extend(_merged_changes(step, task, changed))
+    sections.extend(_merged_changes(step, changed))
     if situation is not None:
         sections.append(("Situation", situation))
     sections.append(("Working documents", _working_documents(selection, step)))

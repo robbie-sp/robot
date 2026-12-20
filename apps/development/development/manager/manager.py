@@ -369,7 +369,7 @@ class Manager:
     def pump(self, db: Session, project_id: int) -> None:
         """Start the Project's next Task if the Project is active and not busy.
 
-        With no Task left to start, validate the Project if it is ready; a
+        With no Task left to start, review the Project if it is ready; a
         Project left with nothing to do is asked about once per owner act.
         """
         if db.get_one(ProjectRow, project_id).state != "active":
@@ -384,13 +384,10 @@ class Manager:
             return
         task = schedule.next_task(db, project_id)
         if task is None:
-            if not busy and projects.validate_if_ready(self, db, project_id):
+            if not busy and projects.review_if_ready(self, db, project_id):
                 ask.ask_if_idle(self, db, project_id)
             return
-        # The closing Task reviews what merged, so it never stacks.
-        if beneath is not None and (
-            task.closing or not self._stack_on(db, task, beneath)
-        ):
+        if beneath is not None and not self._stack_on(db, task, beneath):
             return
         kind = first_step(self.manifest, task)
         self.start_step(db, kind, project_id, task.id, StepInput())
@@ -406,20 +403,27 @@ def _later_project_facts(db: Session, fact: FactRow) -> bool:
     return later is not None
 
 
+def _is_project_review(step: StepRow) -> bool:
+    return step.task_id is None and step.kind == "review"
+
+
 def _step_done(manager: Manager, db: Session, _fact: FactRow, done: StepDone) -> None:
     step = db.get_one(StepRow, done.step_id)
     if not schedule.step_is_live(db, step):
         return
     outcome = BaseOutcome.model_validate(done.result)
-    failures.raise_flags(manager, db, step, done.result)
+    if not _is_project_review(step):
+        failures.raise_flags(manager, db, step, done.result)
     if step.task_id is None and step.kind == ask.MANAGE:
         _manage_done(manager, db, step, outcome)
     elif outcome.status == "needs_input":
         failures.needs_input(manager, db, step, outcome)
     elif step.task_id is None and step.kind == "design":
         projects.project_design_done(manager, db, step, done.result)
+    elif _is_project_review(step):
+        projects.project_review_done(manager, db, step, done.result)
     elif step.task_id is None and step.kind == "validate":
-        projects.project_validate_done(manager, db, step, done.result)
+        return  # an old Project validate, begun before the Project review
     elif step.task_id is None:
         projects.project_plan_done(manager, db, step, done.result)
     # A done Task Step is sequenced by Core, which calls `Manager.judge`.

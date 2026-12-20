@@ -118,11 +118,43 @@ def check_ref(item_id: str) -> str:
     return f"check:{item_id}"
 
 
-class ReviewRound(BaseModel):
-    """What a ledger and a Note need of any review round, light or deep.
+class Recommendation(BaseModel):
+    """One change the Project review recommends, for the plan Step to make a Task.
 
-    A validate round carries a verdict and a deep one does not, so this reads
-    whichever reported it without caring which.
+    `id` is `<round>:<n>`. A `pitfall` is an entry proposed for a lens Skill's
+    "Known pitfalls", or the check rule to add instead; its `fix` is the
+    entry's words. `lens`, `path` and `line` are absent for a flag or for a
+    recommendation about the Project as a whole.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    id: Said
+    kind: Literal["change", "pitfall"]
+    problem: Said
+    evidence: Said
+    fix: Said
+    lens: Lens | None = None
+    path: str | None = None
+    line: int | None = None
+
+    def as_line(self) -> str:
+        """Render the recommendation as one line, for a Note or a ledger entry."""
+        if self.path is None:
+            where = self.kind
+        elif self.line is None:
+            where = f"{self.kind} · {self.path}"
+        else:
+            where = f"{self.kind} · {self.path}:{self.line}"
+        lens = "" if self.lens is None else f"{self.lens} · "
+        return f"{lens}{where} — {self.problem}"
+
+
+class ReviewRound(BaseModel):
+    """What a ledger and a Note need of any review round: a Task's or the Project's.
+
+    A Task's validate round carries findings and a Project review round carries
+    recommendations, so this reads whichever reported it without caring which.
     """
 
     model_config = ConfigDict(extra="ignore")
@@ -132,7 +164,8 @@ class ReviewRound(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
     deferred: list[Finding] = Field(default_factory=list)
     dropped: list[Dropped] = Field(default_factory=list)
-    pitfalls: list[str] = Field(default_factory=list)
+    observations: list[str] = Field(default_factory=list)
+    recommendations: list[Recommendation] = Field(default_factory=list)
     report: ReviewReport | None = None
 
 
@@ -324,29 +357,69 @@ class ValidateOutcome(DevOutcome):
         return self
 
 
-class ReviewOutcome(DevOutcome):
-    """The Project review's deep Step: refactor items and proposed pitfalls.
+class ProjectReviewOutcome(DevOutcome):
+    """The Project review Step's outcome: a verdict, observations, recommendations.
 
-    It gives no verdict: every finding is a refactor item for the execute Step
-    that follows. `pitfalls` are entries proposed for a lens Skill's "Known
-    pitfalls", or the check rule to add instead.
+    The verdict is on the Project design.
+    The review changes no file, so nothing here is a pull request. A `fail`
+    needs a recommendation to act on; a `pass` needs the full check to exit 0,
+    as a Task's validate does. `dropped` records what was refuted, so a later
+    round does not raise it again.
     """
 
-    findings: list[Finding] = Field(default_factory=list)
-    pitfalls: list[str] = Field(default_factory=list)
+    verdict: Literal["pass", "fail"] | None = None
+    observations: list[Said] = Field(default_factory=list)
+    recommendations: list[Recommendation] = Field(default_factory=list)
+    dropped: list[Dropped] = Field(default_factory=list)
     report: ReviewReport | None = None
+    check: FullCheck | None = None
 
     @model_validator(mode="after")
     def _done_fields(self) -> Self:
-        _require(self, report=self.report)
+        _require(self, verdict=self.verdict, report=self.report, check=self.check)
+        if (
+            self.status == "done"
+            and self.verdict == "fail"
+            and not self.recommendations
+        ):
+            msg = "a fail verdict requires a recommendation"
+            raise ValueError(msg)
+        if (
+            self.verdict == "pass"
+            and self.check is not None
+            and self.check.exit_code != 0
+        ):
+            msg = (
+                f"a pass requires the full check to exit 0; {self.check.command} "
+                f"exited with exit code {self.check.exit_code}"
+            )
+            raise ValueError(msg)
         return self
+
+    def all_recommendations(self) -> list[Recommendation]:
+        """Return the recommendations, then each flag as one.
+
+        A flag raised in a review is a recommendation of its round: it raises
+        no Note and creates no Task.
+        """
+        flagged = [
+            Recommendation(
+                id=f"flag:{index}",
+                kind="change",
+                problem=flag.what,
+                evidence=flag.why,
+                fix=flag.suggestion,
+            )
+            for index, flag in enumerate(self.flags, start=1)
+        ]
+        return [*self.recommendations, *flagged]
 
 
 type Action = Literal[
     "execute",
     "plan",
     "design",
-    "validate",
+    "review",
     "answer",
     "dismiss_items",
     "rebase",
@@ -403,7 +476,7 @@ def outcome_model(step: StepRow, task_type: str | None) -> type[DevOutcome]:
         return ProjectPlanOutcome
     return {
         "execute": ExecuteOutcome,
-        "review": ReviewOutcome,
+        "review": ProjectReviewOutcome,
         "spike": SpikeOutcome,
         "manage": ManageOutcome,
     }.get(step.kind, ValidateOutcome)

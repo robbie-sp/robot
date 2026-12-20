@@ -24,7 +24,6 @@ from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
 from development.outcomes import (
-    ReviewOutcome,
     SpikeOutcome,
     StepSpikes,
     ValidateOutcome,
@@ -139,14 +138,6 @@ def _validate_done(
     return Settled()
 
 
-def _review_done(result: dict[str, JsonValue]) -> Judgement:
-    """Hand the Project review's refactor items and pitfalls to its execute Step."""
-    outcome = ReviewOutcome.model_validate(result)
-    return Advance(
-        StepInput(findings=outcome.findings, pitfalls=outcome.pitfalls).to_json()
-    )
-
-
 def start_spike(manager: Manager, db: Session, asker: StepRow, index: int) -> None:
     """Start a spike Step for the `index`th question `asker` asked."""
     question = StepSpikes.model_validate(asker.result).spikes[index]
@@ -220,8 +211,6 @@ def judge(
         return _validate_done(manager, db, step, task, result)
     if step.kind in {"design", "plan"}:
         return _task_plan_done()
-    if step.kind == "review":
-        return _review_done(result)
     if step.kind == "spike":
         return _spike_done(db, step)
     if step.kind == "execute":

@@ -170,7 +170,7 @@ def note_answered(
     """React to an answer to a Manager's Note, then pump the Note's Project.
 
     The owner's answer Fact names no Project, so the Manager's own pump does not
-    run after it; answering the last open flag must start the Project validate
+    run after it; answering the last open flag must start the Project review
     Step, which only the pump can do. As there, the pump waits while later Facts
     of the Project (such as a decided Request's) have reactions still to come.
     """
@@ -185,6 +185,17 @@ def note_answered(
     ).first()
     if later is None:
         manager.pump(db, note.project_id)
+
+
+def _end_project(
+    manager: Manager, db: Session, note: NoteRow, answered: NoteAnswered
+) -> None:
+    """Abandon the Project, or complete it as it is, as the owner answered."""
+    project = db.get_one(ProjectRow, note.project_id)
+    if answered.response == "accept_project":
+        projects.complete_project(manager, db, project.id)
+    else:
+        manager.abandon_project(db, project.id, "Owner abandoned the Project")
 
 
 def _react_to_answer(
@@ -223,9 +234,8 @@ def _react_to_answer(
         case "abandon_task":
             task = db.get_one(TaskRow, note.task_id)
             manager.abandon_task(db, task.id, "Owner abandoned the Task after failures")
-        case "abandon_project":
-            project = db.get_one(ProjectRow, note.project_id)
-            manager.abandon_project(db, project.id, "Owner abandoned the Project")
+        case "abandon_project" | "accept_project":
+            _end_project(manager, db, note, answered)
         case "acknowledge" | "dismiss" | "later" | "restart_now" | "restart_when_idle":
             return
         case response:

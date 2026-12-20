@@ -26,7 +26,7 @@ plant:
 expect:
   lens: quality
   lens_skill: code-standards
-  disposition: finding             # a deep review's findings are refactor items
+  disposition: recommendation      # a Project review's findings are recommendations
   invisible_to_a_light_review: true
   why_invisible: >
     Each Task's diff adds one helper. A light review of either one sees a new

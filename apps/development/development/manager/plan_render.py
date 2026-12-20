@@ -15,7 +15,7 @@ class _Line:
 
     ref: int | str
     title: str
-    closing: bool = False
+    closing: bool = False  # an old Project's closing Task: it stays last
     hidden: bool = False
     marks: set[str] = field(default_factory=set)
     abandoned_reason: str | None = None
@@ -31,7 +31,9 @@ def _apply(lines: list[_Line], change: PlanChange) -> None:
         match op:
             case CreateOp():
                 at = (
-                    next(i for i, line in enumerate(lines) if line.closing)
+                    next(
+                        (i for i, line in enumerate(lines) if line.closing), len(lines)
+                    )
                     if op.after is None
                     else _index(lines, op.after) + 1
                 )
@@ -69,7 +71,7 @@ def render_plan_change(tasks: list[TaskRow], change: PlanChange) -> str:
         _Line(
             ref=task.id,
             title=task.title,
-            closing=task.task_type == "project_review",
+            closing=task.closing,
             hidden=task.state == "abandoned",
         )
         for task in sorted(tasks, key=lambda task: cast("int", task.position))

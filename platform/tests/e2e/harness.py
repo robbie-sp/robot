@@ -361,17 +361,24 @@ def finding(problem: str, *, number: int = 1) -> dict[str, Any]:
     }
 
 
-def review(findings: list[str] | None = None) -> dict[str, Any]:
-    """A Project review Step: refactor items and a proposed pitfall entry."""
+def review(recommendations: list[str] | None = None) -> dict[str, Any]:
+    """A Project review Step: a verdict, and a recommendation per entry."""
     return {
         "outcome": {
             "status": "done",
             "summary": "Reviewed the whole Project.",
-            "findings": [
-                finding(problem, number=i)
-                for i, problem in enumerate(findings or [], start=1)
+            "verdict": "fail" if recommendations else "pass",
+            "observations": ["The Project follows its design."],
+            "recommendations": [
+                {
+                    "id": f"1:{number}",
+                    "kind": "change",
+                    "problem": problem,
+                    "evidence": "src/two.py and src/one.py",
+                    "fix": "Share one helper",
+                }
+                for number, problem in enumerate(recommendations or [], start=1)
             ],
-            "pitfalls": ["A duplicated helper, in two Tasks of one Project"],
             "report": {
                 "ran": ["check: exit 0", "check deep: 1 finding"],
                 "read": ["every file the Project changed"],
@@ -386,6 +393,11 @@ def review(findings: list[str] | None = None) -> dict[str, Any]:
                 ],
                 "not_checked": [],
                 "risk": "Low.",
+            },
+            "check": {
+                "command": "platform/check",
+                "exit_code": 0,
+                "summary": "9 passed",
             },
         }
     }

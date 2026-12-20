@@ -94,7 +94,7 @@ def add_task(db, router, project_id):
     router.approve(db, held)
     return db.scalars(
         select(TaskRow.id).where(
-            TaskRow.project_id == project_id, TaskRow.task_type == "build"
+            TaskRow.project_id == project_id, TaskRow.closing.is_(False)
         )
     ).one()
 

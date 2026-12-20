@@ -12,7 +12,7 @@ Three modes review a diff: **Light**, **Deep** and **Self-review**. **Design** r
 | Mode | When | Lenses | Verdict |
 |---|---|---|---|
 | **Light** | Each Task's validate | Intent, correctness, tests; security when the change touches where outside input enters | `pass` or `fail` |
-| **Deep** | A Project review, or a range on request | All seven | No verdict: every finding is a refactor item |
+| **Deep** | A Project review, or a range on request | All seven | A Project review gives a verdict on the Project design and recommendations; a range gives recommendations only |
 | **Self-review** | An author reading its own diff before pushing | The light set | No verdict: fix what you find |
 | **Design** | A design's author before reporting; a reviewer of a Task or Project design | Intent, architecture, security, tests, Steer, Planner | None: findings for the author |
 
@@ -35,18 +35,20 @@ Intent (here, step 4), correctness (`correctness`), tests (`test-first`), securi
 5. **Run each chosen lens.** Where a subagent tool is available, run them as subagents, in parallel, one lens each, giving each the diff, the plan and the ledger. Where it is not, make one pass per lens yourself, in order, and do not carry one lens's reasoning into the next. A lens that fails or times out is rerun once; if it fails again it goes in `not_checked` and the review carries on.
 6. **Refute every candidate** before you report it. Go back to the code and try to show it is wrong: a guard elsewhere, an unreachable path, a test that already covers it, a caller that cannot pass that value. Merge duplicates across lenses. A candidate you cannot show from the code does not survive.
 7. **Sort each survivor**:
-   - **finding**: must be fixed before merge. In a light review, must-fix only.
+   - **finding**: must be fixed before merge. In a light review, must-fix only. A deep review has no merge, so it reports recommendations instead (see Deep mode).
    - **deferred**: real, but cheaper to fix with the whole Project in view. A light review records a quality, architecture or documents problem here, not as a finding.
    - **flag**: beyond this Project. Write it as `judgement` says; mark it `steer` when the owner should answer now rather than at the merge gate.
    - **dropped**: refuted, with the reason. Record it; the next round reads it.
 8. **Raise nothing the ledger settled.** A finding the ledger records as rebutted or dropped is not raised again, unless you bring evidence the ledger does not hold. Then the finding cites the entry it overturns.
-9. **Give the verdict and the report.** `fail` with at least one finding; `pass` with none. The report says what you ran, what you read, which lenses ran, what was not checked and why, and the risk: blast radius, reversibility, migrations, hot paths.
+9. **Give the verdict and the report.** `fail` with at least one finding (a Project review: at least one recommendation); `pass` with none. The report says what you ran, what you read, which lenses ran, what was not checked and why, and the risk: blast radius, reversibility, migrations, hot paths.
 
 ## Deep mode
 
-Run `platform/check deep <paths...>` over the files the Project changed, for duplication and dead code, and say in the report if the repository has no deep check. Read the Review ledger's findings, deferrals, drops and owner corrections; every finding is a refactor item for the next Step.
+Run `platform/check deep <paths...>` over the files the Project changed, for duplication and dead code, and say in the report if the repository has no deep check. Read the Review ledger's recommendations, drops and owner corrections. The review is read-only: it changes no file and opens no pull request. A Project review has no plan document: check against the Project design instead, and that anything lasting moved into code or a long-lived document.
 
-Propose a **pitfall entry** for anything that recurred across Tasks or escaped a light review, in the words it would take in the lens Skill's "Known pitfalls". Where a tool could catch it instead, propose the check rule, the ruff rule or the import-linter contract, and say so. Also propose removing a "Known pitfalls" entry that raised nothing true across the Project.
+Give a verdict on the Project design, as step 9 says, and report what you would change as **recommendations**. Each is something a Task could make, with its evidence and fix; the owner approves them and a Project plan Step makes them Tasks. Report what you saw that needs no change as observations. Where the Project's checks against the design or the long-lived documents turn up a gap, that is a recommendation too.
+
+Propose a **pitfall entry** for anything that recurred across Tasks or escaped a light review, as a recommendation of kind `pitfall`, in the words it would take in the lens Skill's "Known pitfalls". Where a tool could catch it instead, propose the check rule, the ruff rule or the import-linter contract, and say so. Also propose removing a "Known pitfalls" entry that raised nothing true across the Project. A Task adds or removes the entry; the review does not.
 
 ## Design mode
 
@@ -73,7 +75,5 @@ The owner's `feedback` and comments are part of the spec, together with the plan
 ## Findings carry their evidence
 
 A finding names its lens, its file and line, the problem in one sentence, **the evidence in the code that shows it**, and the fix. A finding without evidence is not reported. Fewer, surer findings win: a reviewer that raises much raises noise, and noise costs a whole round.
-
-A Project's closing Task has no plan document. Check instead that anything lasting moved into code or a long-lived document, and that the check passes.
 
 Findings go to the author, who answers them as `receiving-review` says.

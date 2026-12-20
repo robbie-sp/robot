@@ -18,9 +18,9 @@ def test_needs_input_steer_and_answer(dev):
 
     blocked = dev.task(task.id)
     assert (blocked.state, blocked.blocked_on) == ("blocked", "owner")
-    assert dev.notes(kind="steer", task_id=task.id) == []
+    assert dev.notes(kind="question", task_id=task.id) == []
     dev.manage(project_id, "none", "Only the owner knows which module.")
-    note = dev.open_note(kind="steer", task_id=task.id)
+    note = dev.open_note(kind="question", task_id=task.id)
     assert "Only the owner knows" in note.body_md
     assert note.provenance["step_id"] == str(step.id)
     assert "Which module?" in note.body_md

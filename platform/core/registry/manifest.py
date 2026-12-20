@@ -10,12 +10,14 @@ class TaskTypeSpec(BaseModel):
     """One kind of Task an app works: its Steps and what it delivers.
 
     `gates` maps a Step kind to the gate that accepts such a Step's result.
+    `stages` are the Steps a Note's header shows, in order; absent, all `steps`.
     """
 
     model_config = ConfigDict(extra="forbid")
 
     steps: list[str]
     gates: dict[str, str] = {}
+    stages: list[str] | None = None
     deliverable: str
     verification_cost: Literal["low", "medium", "high"]
     on_failure: Literal["retry_once_then_block"]
@@ -93,6 +95,10 @@ class Manifest(BaseModel):
             )
             if repeated:
                 msg = f"task type {name} repeats steps: {repeated}"
+                raise ValueError(msg)
+            unknown_stages = sorted(set(task_type.stages or []) - set(task_type.steps))
+            if unknown_stages:
+                msg = f"task type {name} stages not in its steps: {unknown_stages}"
                 raise ValueError(msg)
             ungated = sorted(set(task_type.gates) - set(task_type.steps))
             if ungated:

@@ -48,7 +48,9 @@ def test_a_planning_step_asking_for_a_spike_starts_one(dev):
     task_now = dev.task(task.id)
     assert (task_now.state, task_now.blocked_on) == ("active", None)
     with dev.tx() as db:
-        assert db.query(NoteRow).filter_by(task_id=task.id, kind="steer").count() == 0
+        assert (
+            db.query(NoteRow).filter_by(task_id=task.id, kind="question").count() == 0
+        )
 
 
 def test_a_finished_spike_reruns_the_asker_with_its_result(dev):

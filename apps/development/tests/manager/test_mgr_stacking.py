@@ -471,8 +471,8 @@ def _old_beneath_note(db, two_id, one_id):
         title="Task beneath abandoned: Two",
         body_md="Old.",
         responses=[
-            NoteResponse(id="rebase", label="Rebase"),
-            NoteResponse(id="re_plan", label="Re-plan"),
+            NoteResponse(id="rebase", label="Rebase", starts="the rebase"),
+            NoteResponse(id="re_plan", label="Re-plan", starts="a re-plan"),
             ABANDON_TASK,
         ],
         priority="high",

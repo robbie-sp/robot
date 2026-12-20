@@ -91,7 +91,7 @@ def test_next_task_waits_for_project_plan_answer(dev):
     with dev.tx() as db:
         assert schedule.project_busy(db, project_id)
 
-    dev.answer(dev.open_note(kind="steer").id, "answer", "here")
+    dev.answer(dev.open_note(kind="question").id, "answer", "here")
     dev.drive()
     dev.finish_step(
         dev.latest_project_step(project_id).id, plan_done(create_ops("One"))

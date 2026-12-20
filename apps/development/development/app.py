@@ -9,13 +9,14 @@ from pydantic import BaseModel, JsonValue, ValidationError
 
 import development.models
 import development.projectors  # noqa: F401
-from core.inbox import InvalidOwnerNote
+from core.inbox import InvalidOwnerNote, NoteLink
 from core.registry import Detail, DocumentOut, NoteField
 from core.work import TaskRow
 from development import documents, imports
 from development.config import DevelopmentConfig
 from development.github_reader import GitHubReader
 from development.manager import Manager
+from development.manager.links import note_links
 from development.models import (
     DevDocumentRow,
     DevProjectRow,
@@ -99,6 +100,12 @@ class Development:
                 Detail(label="PR", value=f"#{task.pr_number}", url=task.pr_url)
             )
         return details
+
+    def note_links(
+        self, db: Session, project_id: int | None, task_id: int | None
+    ) -> list[NoteLink]:
+        """List the design, plan and diff links of a Note about this work."""
+        return note_links(db, project_id, task_id)
 
     def list_documents(self, db: Session, project_id: int) -> list[DocumentOut]:
         """List every version of the Project's documents."""

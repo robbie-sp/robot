@@ -32,7 +32,8 @@ def test_a_done_design_step_is_held_at_its_gate_with_a_review_note(dev):
     assert note.title == "Project design: Add widgets"
     assert "Task plan summary" in note.body_md
     assert "## One" in note.body_md
-    assert f"#/projects/{project_id}" in note.body_md
+    assert "Links" not in note.body_md
+    assert note.why.startswith("Project design")
     assert [r["id"] for r in note.responses] == [
         "approve",
         "request_changes",
@@ -152,6 +153,6 @@ def test_a_design_step_that_needs_input_asks_the_owner(dev):
     dev.finish_step(dev.latest_project_step(project_id).id, needs_input("Which repo?"))
     dev.drive()
     dev.manage(project_id, "none", "Only the owner knows.")
-    note = dev.open_note(kind="steer", project_id=project_id)
+    note = dev.open_note(kind="question", project_id=project_id)
     assert "Which repo?" in note.body_md
     assert dev.payloads("StepAcceptRequested") == []

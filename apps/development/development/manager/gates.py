@@ -28,10 +28,9 @@ from development.manager.note_images import vet_images
 from development.manager.notes import (
     info_note,
     pr_note,
-    project_design_note,
     project_plan_note,
-    project_validate_note,
-    task_plan_note,
+    review_note,
+    validate_body,
 )
 from development.manager.review_note import review_body
 from development.models import DevDocumentRow, DevTaskRow
@@ -136,14 +135,18 @@ def _review_note(
             if step.task_id is None:
                 project = db.get_one(ProjectRow, step.project_id)
                 if step.kind == "validate":
-                    return project_validate_note(
+                    return review_note(
+                        "validate",
                         project,
+                        None,
                         request_id,
                         request,
-                        ValidateOutcome.model_validate(step.result),
+                        validate_body(ValidateOutcome.model_validate(step.result)),
                     )
-                return project_design_note(
+                return review_note(
+                    "design",
                     project,
+                    None,
                     request_id,
                     request,
                     vet_images(
@@ -151,12 +154,13 @@ def _review_note(
                     ),
                 )
             task = db.get_one(TaskRow, step.task_id)
-            return task_plan_note(
+            return review_note(
+                "plan" if step.kind == "plan" else "design",
+                db.get_one(ProjectRow, task.project_id),
                 task,
                 request_id,
                 request,
                 vet_images(_staged_plan(db, step), github.repo_of(db, task)),
-                step.kind,
             )
         case PrMergeRequested():
             task = db.get_one(TaskRow, _gated_task_id(db.get_one(FactRow, request_id)))

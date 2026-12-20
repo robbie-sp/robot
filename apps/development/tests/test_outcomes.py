@@ -509,3 +509,9 @@ def test_outcome_model_for_a_manage_step_is_manage_outcome(dev):
     with dev.tx() as db:
         step = db.get_one(StepRow, dev.latest_manage(project_id).id)
         assert outcome_model(step, None) is ManageOutcome
+
+
+def test_an_outcome_naming_a_task_by_number_alone_is_invalid():
+    with pytest.raises(ValidationError, match="summary"):
+        DevOutcome.model_validate({"status": "done", "summary": "Finished Task 4"})
+    DevOutcome.model_validate({"status": "done", "summary": "Finished Plan it (#4)"})

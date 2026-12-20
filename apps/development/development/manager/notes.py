@@ -1,7 +1,8 @@
 """The Notes the Manager raises, one builder per row of design § Notes."""
 
 import re
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
 
 from core.client.requests import CoreRestartRequested
 from core.inbox import NoteRaiseRequested, NoteRequest, NoteResponse
@@ -20,43 +21,69 @@ if TYPE_CHECKING:
     from development.models import DevTaskRow
     from development.outcomes import Flag, Move, ValidateOutcome
 
+type Artifact = Literal["design", "plan", "validate"]
+
 APPROVE = NoteResponse(id="approve", label="Approve")
 
 
 def approve_merge(pr_number: int) -> NoteResponse:
     """Return the approve response, labelled with the PR it merges."""
-    return NoteResponse(id="approve", label=f"Approve & merge PR #{pr_number}")
+    return NoteResponse(
+        id="approve",
+        label=f"Approve & merge PR #{pr_number}",
+        starts=f"merging PR #{pr_number}",
+    )
 
 
 REQUEST_CHANGES = NoteResponse(
     id="request_changes", label="Request changes", takes_text=True
 )
-DECLINE = NoteResponse(id="decline", label="Decline")
-ABANDON_PROJECT = NoteResponse(id="abandon_project", label="Abandon project")
-ABANDON_TASK = NoteResponse(id="abandon_task", label="Abandon task")
+DECLINE = NoteResponse(id="decline", label="Decline", starts="the change is declined")
+ABANDON_PROJECT = NoteResponse(
+    id="abandon_project", label="Abandon project", starts="the Project is dropped"
+)
+ABANDON_TASK = NoteResponse(
+    id="abandon_task", label="Abandon task", starts="the Task is dropped"
+)
 ANSWER = NoteResponse(id="answer", label="Answer", takes_text=True)
-RETRY = NoteResponse(id="retry", label="Retry")
-GUIDANCE = NoteResponse(id="guidance", label="Reply with guidance", takes_text=True)
+RETRY = NoteResponse(id="retry", label="Retry", starts="the failed work runs again")
+GUIDANCE = NoteResponse(
+    id="guidance",
+    label="Reply with guidance",
+    takes_text=True,
+    starts="the work carries on with your guidance",
+)
 RESTART_NOW = NoteResponse(
     id="restart_now",
     label="Restart now",
+    starts="Core restarts and interrupts running Sessions",
     request=NoteRequest.of(CoreRestartRequested(mode="now")),
 )
 RESTART_WHEN_IDLE = NoteResponse(
     id="restart_when_idle",
     label="Restart when idle",
+    starts="Core restarts once no Session is running",
     request=NoteRequest.of(CoreRestartRequested(mode="when_idle")),
 )
-LATER = NoteResponse(id="later", label="Later")
+LATER = NoteResponse(id="later", label="Later", starts="nothing; Core keeps running")
 ACKNOWLEDGE = NoteResponse(id="acknowledge", label="Acknowledge")
 RESPOND = NoteResponse(id="respond", label="Reply", takes_text=True)
-DO_IT = NoteResponse(id="do_it", label="Do it")
+DO_IT = NoteResponse(id="do_it", label="Do it", starts="the recommended move")
 SOMETHING_ELSE = NoteResponse(
-    id="something_else", label="Something else", takes_text=True
+    id="something_else",
+    label="Something else",
+    takes_text=True,
+    starts="the Manager acts on your words",
 )
-RUN_AGAIN = NoteResponse(id="run_again", label="Run it again")
-GO_TO_MERGE = NoteResponse(id="go_to_merge", label="Go to the merge request")
-DISMISS_ALL = NoteResponse(id="dismiss_all", label="Dismiss every comment")
+RUN_AGAIN = NoteResponse(
+    id="run_again", label="Run it again", starts="the Manager judges the fork again"
+)
+GO_TO_MERGE = NoteResponse(
+    id="go_to_merge", label="Go to the merge request", starts="the merge request"
+)
+DISMISS_ALL = NoteResponse(
+    id="dismiss_all", label="Dismiss every comment", starts="the comments are dismissed"
+)
 ACCEPT = NoteResponse(id="accept", label="Accept suggestion")
 DISMISS = NoteResponse(id="dismiss", label="Dismiss")
 # The owner text a flag's plan Step reads when the owner accepts the flag.
@@ -95,45 +122,85 @@ def project_plan_note(
     )
 
 
-def project_design_note(
+@dataclass(frozen=True)
+class _Wording:
+    """Development's words for one Review: what it is, why it is raised, what starts."""
+
+    what: str
+    why: str
+    approve_starts: str
+    changes_starts: str
+
+
+# One row per artifact the owner reviews; `review_note` is the only reader.
+WORDING: dict[Artifact, _Wording] = {
+    "design": _Wording(
+        what="design",
+        why="the design Step finished and waits for your approval.",
+        approve_starts="the plan Step",
+        changes_starts="the design Step runs again with your text",
+    ),
+    "plan": _Wording(
+        what="plan",
+        why="the plan Step finished and waits for your approval.",
+        approve_starts="the execute Step",
+        changes_starts="the plan Step runs again with your text",
+    ),
+    "validate": _Wording(
+        what="validate",
+        why="the validate Step finished and waits for your acceptance.",
+        approve_starts="the Project is marked done",
+        changes_starts="the validate Step's work is redone with your text",
+    ),
+}
+
+
+def review_note(  # noqa: PLR0913, PLR0917
+    artifact: Artifact,
     project: ProjectRow,
+    task: TaskRow | None,
     request_id: int,
     request: StepAcceptRequested,
-    design_md: str,
+    body_md: str,
 ) -> NoteRaiseRequested:
-    """Review a Project design awaiting approval: the staged document's text.
+    """Review a design, a plan or a Project validate result awaiting the owner.
 
-    The Project page lists the document's versions.
+    One builder for all three: the headline, the why line and what each button
+    starts come from `WORDING`. `body_md` is the document or verdict text; the
+    header Core builds carries the links. A Task's Note is abandoned by
+    dropping the Task, a Project's by dropping the Project.
     """
+    wording = WORDING[artifact]
+    owner = "Project" if task is None else "Task"
+    subject = project.title if task is None else task.title
+    abandon = ABANDON_PROJECT if task is None else ABANDON_TASK
     return NoteRaiseRequested(
         kind="review",
-        title=f"Project design: {project.title}",
-        body_md=(
-            f"{request.summary}\n\n{design_md}\n\n"
-            f"**Links**\n\n- Project page: #/projects/{project.id}"
-        ),
-        responses=[APPROVE, REQUEST_CHANGES, ABANDON_PROJECT],
+        title=f"{owner} {wording.what}: {subject}",
+        why=f"{owner} {wording.what}: {wording.why}",
+        body_md=f"{request.summary}\n\n{body_md}",
+        responses=[
+            APPROVE.model_copy(update={"starts": wording.approve_starts}),
+            REQUEST_CHANGES.model_copy(update={"starts": wording.changes_starts}),
+            abandon.model_copy(update={"starts": f"the {owner} is dropped"}),
+        ],
         provenance=_provenance(
-            project_id=project.id, step_id=request.step_id, request_id=request_id
+            project_id=project.id,
+            task_id=None if task is None else task.id,
+            step_id=request.step_id,
+            request_id=request_id,
         ),
         project_id=project.id,
+        task_id=None if task is None else task.id,
         request_id=request_id,
+        step_id=request.step_id,
     )
 
 
-def project_validate_note(
-    project: ProjectRow,
-    request_id: int,
-    request: StepAcceptRequested,
-    outcome: ValidateOutcome,
-) -> NoteRaiseRequested:
-    """Review a Project validate Step's verdict awaiting the owner's acceptance.
-
-    The body is the verdict, summary, the full check it rests on, what was
-    deferred, and the findings when the verdict is a fail.
-    """
+def validate_body(outcome: ValidateOutcome) -> str:
+    """Render a Project validate verdict: the check it rests on, deferred, findings."""
     check = outcome.check
-    lines = [f"**Verdict:** {outcome.verdict}", "", request.summary, ""]
+    lines = [f"**Verdict:** {outcome.verdict}", ""]
     if check is not None:
         lines += [
             f"**Check:** `{check.command}` exited {check.exit_code}: {check.summary}",
@@ -147,51 +214,7 @@ def project_validate_note(
             lines += [f"**{heading}**", ""]
             lines += [f"- [{item.id}] {item.as_line()}" for item in items]
             lines.append("")
-    lines += ["**Links**", "", f"- Project page: #/projects/{project.id}"]
-    return NoteRaiseRequested(
-        kind="review",
-        title=f"Project validate: {project.title}",
-        body_md="\n".join(lines),
-        responses=[APPROVE, REQUEST_CHANGES, ABANDON_PROJECT],
-        provenance=_provenance(
-            project_id=project.id, step_id=request.step_id, request_id=request_id
-        ),
-        project_id=project.id,
-        request_id=request_id,
-    )
-
-
-def task_plan_note(
-    task: TaskRow,
-    request_id: int,
-    request: StepAcceptRequested,
-    plan_md: str,
-    step_kind: str = "plan",
-) -> NoteRaiseRequested:
-    """Review a Task design or plan awaiting approval: the staged document's text.
-
-    `step_kind` is `design` or `plan`; it names the Note.
-
-    The Task page lists the document's versions.
-    """
-    return NoteRaiseRequested(
-        kind="review",
-        title=f"Task {step_kind}: {task.title}",
-        body_md=(
-            f"{request.summary}\n\n{plan_md}\n\n"
-            f"**Links**\n\n- Task page: #/tasks/{task.id}"
-        ),
-        responses=[APPROVE, REQUEST_CHANGES, ABANDON_TASK],
-        provenance=_provenance(
-            project_id=task.project_id,
-            task_id=task.id,
-            step_id=request.step_id,
-            request_id=request_id,
-        ),
-        project_id=task.project_id,
-        task_id=task.id,
-        request_id=request_id,
-    )
+    return "\n".join(lines)
 
 
 def pr_note(  # noqa: PLR0913, PLR0917
@@ -259,7 +282,7 @@ def steer_note(
     """Ask the owner a Session's question, with what it had done when it stopped."""
     subject = project.title if task is None else task.title
     return NoteRaiseRequested(
-        kind="steer",
+        kind="question",
         title=f"Question: {subject}",
         body_md=f"**Done so far**\n\n{summary}\n\n**Question**\n\n{question}",
         responses=[ANSWER],
@@ -337,7 +360,7 @@ def steer_flag_note(step: StepRow, flag: Flag) -> NoteRaiseRequested:
     guidance reaches its later Steps as owner direction.
     """
     return NoteRaiseRequested(
-        kind="steer",
+        kind="question",
         title=f"Steer: {_flag_headline(flag)}",
         body_md=(
             _flag_body(step, flag)
@@ -513,7 +536,11 @@ def recommendation_note(  # noqa: PLR0913, PLR0917
             "**Alternatives**\n\n" + "\n".join(f"- {a}" for a in move.alternatives)
         )
     alternatives = [
-        NoteResponse(id=alternative_id(i), label=text)
+        NoteResponse(
+            id=alternative_id(i),
+            label=text,
+            starts="the Manager acts on this alternative",
+        )
         for i, text in enumerate(move.alternatives)
     ]
     responses = [

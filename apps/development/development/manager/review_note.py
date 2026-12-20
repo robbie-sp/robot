@@ -126,7 +126,7 @@ def _steers(db: Session, task_id: int) -> str:
     """Return the Task's Steer Notes and the owner's replies, in the order raised."""
     notes = db.scalars(
         select(NoteRow)
-        .where(NoteRow.task_id == task_id, NoteRow.kind == "steer")
+        .where(NoteRow.task_id == task_id, NoteRow.kind == "question")
         .order_by(NoteRow.id)
     )
     raised = [note for note in notes if note.provenance.get("steer") == "flag"]

@@ -1,4 +1,4 @@
-import type { AppOut, DocumentOut, HealthOut, NoteOut, ProjectDetailOut, ProjectOut } from "../src/client";
+import type { AppOut, DocumentOut, HealthOut, NoteOut, ProjectDetailOut, ProjectOut, StepOut, TaskDetailOut } from "../src/client";
 
 const note = (fields: Partial<NoteOut> & Pick<NoteOut, "id" | "title">): NoteOut => ({
   answer: null,
@@ -147,7 +147,13 @@ const notes: NoteOut[] = [
 const project: ProjectOut = {
   app: "development",
   details: [{ label: "Branch", value: "dev/standards-and-skill-foundation" }],
-  goal: "Land the written process so every session follows one process.",
+  goal:
+    "Land the written process so every session follows one process.\n" +
+    "Three things matter:\n" +
+    "- one **process** for every session\n" +
+    "- a [specification](context/specification.md) to read\n" +
+    "- checks that run\n\n" +
+    "Typed on separate lines,\nso it reads as typed.",
   id: 1,
   last_activity_at: "2025-01-01T09:00:00Z",
   state: "active",
@@ -159,7 +165,66 @@ const documents: DocumentOut[] = [
   { id: 10, task_id: null, kind: "project_design", version: 1, state: "accepted" },
 ];
 
-const projectDetail: ProjectDetailOut = { ...project, tasks: [], plan_steps: [] };
+const step = (fields: Partial<StepOut> & Pick<StepOut, "id" | "result">): StepOut => ({
+  input: {},
+  kind: "execute",
+  project_id: null,
+  sessions: [],
+  state: "done",
+  task_id: 2,
+  ...fields,
+});
+
+const projectDetail: ProjectDetailOut = {
+  ...project,
+  tasks: [],
+  plan_steps: [
+    step({ id: 30, kind: "design", project_id: 1, task_id: null, result: { summary: "Designed it:\n\n- one component\n- no new dependency", status: "done" } }),
+  ],
+};
+
+const taskDescription = `Show agent-written text as a document.
+Typed on separate lines,
+so it keeps its breaks.
+
+- a list item with \`code\`
+- see [the specification](context/specification.md)
+
+| Surface | Result |
+|---------|--------|
+| Description | markdown |
+| Goal | markdown |
+
+\`\`\`python
+def render(text: str) -> str:
+    return text.strip()
+\`\`\`
+
+<script>alert(1)</script>
+`;
+
+const taskDetail: TaskDetailOut = {
+  app: "development",
+  blocked_on: null,
+  blocked_reason: null,
+  description: taskDescription,
+  details: [],
+  facts: [],
+  id: 2,
+  items: [],
+  notes: [],
+  position: 1,
+  project_id: null,
+  requests: [],
+  state: "active",
+  steps: [
+    step({ id: 40, result: { summary: "Built it.\n\n| File | Change |\n|---|---|\n| a.ts | new |\n\n- tests pass", status: "done", pr_number: 7 } }),
+    step({ id: 41, kind: "validate", result: { verdict: "pass", findings: [] } }),
+    step({ id: 42, kind: "design", result: { summary: "A fence:\n\n```\ninside\n```\n\nafter it.", status: "done" } }),
+  ],
+  task_type: "build",
+  title: "Markdown for Task descriptions",
+};
 
 const health: HealthOut = {
   draining: false,
@@ -194,6 +259,7 @@ export const fixtures: Record<string, unknown> = {
   "/api/health": health,
   "/api/projects": projects,
   "/api/projects/1": projectDetail,
+  "/api/tasks/2": taskDetail,
   "/api/projects/1/documents": documents,
   "/api/projects/1/documents/10": design,
   "/api/repository": { url: "https://github.com/robbie-sp/robot", ref: "main" },

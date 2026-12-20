@@ -195,3 +195,61 @@ test("no diagram, no Mermaid request", async ({ page }) => {
   await page.waitForLoadState("networkidle");
   expect(urls.filter((url) => /node_modules|\.vite\/deps/.test(url) && /mermaid/i.test(url))).toEqual([]);
 });
+
+test("task description", async ({ page }) => {
+  await page.goto("/#/tasks/2");
+  await expect(page.getByRole("heading", { name: "Markdown for Task descriptions" })).toBeVisible();
+  const text = page.locator(".prose").first();
+  if (label() === "after") {
+    await expect(text.locator("li")).toHaveCount(2);
+    await expect(text.locator("table")).toBeVisible();
+    await expect(text.locator("pre code span").first()).toBeVisible();
+    await expect(text.locator("p").first().locator("br")).toHaveCount(2);
+    await expect(text.locator("a[href$='context/specification.md']")).toHaveAttribute("href", "https://github.com/robbie-sp/robot/blob/main/context/specification.md");
+    await expect(text.getByText("<script>alert(1)</script>")).toBeVisible();
+    await expect(text.locator("script")).toHaveCount(0);
+  }
+  await page.screenshot({ path: `visual-record/${label()}/task-description.png`, fullPage: true });
+});
+
+test("project goal", async ({ page }) => {
+  await page.goto("/#/projects/1");
+  await expect(page.getByRole("heading", { name: "Standards and Skills foundation" })).toBeVisible();
+  if (label() === "after") {
+    const goal = page.locator(".prose").first();
+    await expect(goal.locator("li")).toHaveCount(3);
+    await expect(goal.locator("strong")).toHaveText("process");
+    await expect(goal.locator("br").first()).toBeAttached();
+    await expect(goal.getByText("**process**")).toHaveCount(0);
+  }
+  await page.screenshot({ path: `visual-record/${label()}/project-goal.png` });
+});
+
+test("step result", async ({ page }) => {
+  await page.goto("/#/tasks/2");
+  await expect(page.getByRole("heading", { name: "Steps" })).toBeVisible();
+  for (const result of await page.locator("details > summary", { hasText: /^Result$/ }).all()) {
+    await result.click();
+  }
+  if (label() === "after") {
+    const first = page.locator("details", { hasText: "Built it." }).first();
+    await expect(first.locator("table")).toBeVisible();
+    await first.getByText("Full result").click();
+    await expect(first.locator("pre code span").first()).toBeVisible();
+    // A fence in a summary does not end the JSON block early: the full result still holds the closing text.
+    const fenced = page.locator("details", { hasText: "A fence:" }).first();
+    await fenced.getByText("Full result").click();
+    await expect(fenced.locator("pre").last()).toContainText("after it.");
+    await expect(page.locator("pre.json")).toHaveCount(0);
+  }
+  await page.screenshot({ path: `visual-record/${label()}/step-result.png`, fullPage: true });
+});
+
+test("no diagram, no Mermaid request on the project page", async ({ page }) => {
+  const urls: string[] = [];
+  page.on("request", (request) => urls.push(request.url()));
+  await page.goto("/#/projects/1");
+  await expect(page.getByRole("heading", { name: "Standards and Skills foundation" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  expect(urls.filter((url) => /node_modules|\.vite\/deps/.test(url) && /mermaid/i.test(url))).toEqual([]);
+});

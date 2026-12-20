@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Details } from "../components/Details";
 import { Documents } from "../components/Documents";
+import { Markdown } from "../components/Markdown";
 import { Pill } from "../components/Pill";
 import { RaiseNote } from "../components/RaiseNote";
-import { type ProjectDetailOut, type ProjectOut, post, useLiveQuery } from "../client";
+import { StepResult } from "../components/StepResult";
+import { type ProjectDetailOut, type ProjectOut, post, useLiveQuery, useRepository } from "../client";
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString();
@@ -65,6 +67,7 @@ export function ProjectEditForm({
 
 function ProjectDetail({ id }: { id: number }) {
   const { data: project, error } = useLiveQuery<ProjectDetailOut>(`/api/projects/${id}`);
+  const repository = useRepository();
   const [raising, setRaising] = useState(false);
   const [abandonError, setAbandonError] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ title: string; goal: string } | null>(null);
@@ -110,7 +113,13 @@ function ProjectDetail({ id }: { id: number }) {
       {draft === null ? (
         <>
           <h1>{project.title}</h1>
-          <div className="prose">{project.goal}</div>
+          {project.goal.trim() !== "" && (
+            <div className="prose">
+              <Markdown breaks repository={repository}>
+                {project.goal}
+              </Markdown>
+            </div>
+          )}
         </>
       ) : (
         <ProjectEditForm
@@ -161,7 +170,7 @@ function ProjectDetail({ id }: { id: number }) {
               <Pill value={step.kind} />
               <Pill value={step.state} />
             </div>
-            {step.result !== null && <pre className="json">{JSON.stringify(step.result, null, 2)}</pre>}
+            {step.result !== null && <StepResult result={step.result} />}
           </div>
         ))}
       </details>

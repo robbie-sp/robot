@@ -3,7 +3,7 @@ import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
 import type { Repository } from "../client";
 import { textOf } from "../lib/hastText";
 import { resolveLink } from "../lib/links";
-import { REHYPE_PLUGINS, REMARK_PLUGINS } from "../lib/markdownPlugins";
+import { REHYPE_PLUGINS, REMARK_PLUGINS, REMARK_PLUGINS_BREAKS } from "../lib/markdownPlugins";
 import { ExpandButton, ExpandedView, useExpand } from "./ExpandedView";
 import { MermaidDiagram } from "./MermaidDiagram";
 
@@ -70,9 +70,9 @@ function link(repository: Repository | undefined) {
 
 /**
  * Markdown as formatted, safe React elements: GitHub Flavoured Markdown, raw HTML shown as source text,
- * fenced code syntax highlighted, relative links resolved to files in `repository`, and every block carrying its source line range.
+ * fenced code syntax highlighted, a single newline a line break when `breaks` is set, relative links resolved to files in `repository`, and every block carrying its source line range.
  */
-export function Markdown({ children, repository }: { children: string; repository?: Repository }) {
+export function Markdown({ children, repository, breaks = false }: { children: string; repository?: Repository; breaks?: boolean }) {
   const components: Components = {
     p: block("p"),
     h1: block("h1"),
@@ -89,7 +89,7 @@ export function Markdown({ children, repository }: { children: string; repositor
     a: link(repository),
   };
   return (
-    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components}>
+    <ReactMarkdown remarkPlugins={breaks ? REMARK_PLUGINS_BREAKS : REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components}>
       {children}
     </ReactMarkdown>
   );

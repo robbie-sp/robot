@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { Details } from "../components/Details";
 import { Documents } from "../components/Documents";
+import { Markdown } from "../components/Markdown";
 import { Pill } from "../components/Pill";
 import { SessionLog } from "../components/SessionLog";
-import { type SessionOut, type StepOut, type TaskDetailOut, post, useLiveQuery } from "../client";
+import { StepResult } from "../components/StepResult";
+import { type SessionOut, type StepOut, type TaskDetailOut, post, useLiveQuery, useRepository } from "../client";
 
 const FINISHED = ["done", "abandoned"];
 
@@ -30,7 +32,7 @@ function Session({ session }: { session: SessionOut }) {
   );
 }
 
-function Step({ step }: { step: StepOut }) {
+export function Step({ step }: { step: StepOut }) {
   return (
     <div className="box">
       <div className="row">
@@ -40,18 +42,14 @@ function Step({ step }: { step: StepOut }) {
       {step.sessions.map((session) => (
         <Session key={session.id} session={session} />
       ))}
-      {step.result !== null && (
-        <details>
-          <summary>Result</summary>
-          <pre className="json">{JSON.stringify(step.result, null, 2)}</pre>
-        </details>
-      )}
+      {step.result !== null && <StepResult result={step.result} />}
     </div>
   );
 }
 
 export function Task({ id }: { id: number }) {
   const { data: task, error } = useLiveQuery<TaskDetailOut>(`/api/tasks/${id}`);
+  const repository = useRepository();
   const [abandonError, setAbandonError] = useState<string | null>(null);
 
   if (task === undefined) {
@@ -86,7 +84,13 @@ export function Task({ id }: { id: number }) {
           Blocked on {task.blocked_on}: {task.blocked_reason}
         </div>
       )}
-      <div className="prose">{task.description}</div>
+      {task.description.trim() !== "" && (
+        <div className="prose">
+          <Markdown breaks repository={repository}>
+            {task.description}
+          </Markdown>
+        </div>
+      )}
 
       {task.project_id !== null && <Documents projectId={task.project_id} taskId={task.id} />}
 

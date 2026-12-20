@@ -1,0 +1,20 @@
+name: plan-writing-right-size
+kind: skill-scenario
+skill: plan-writing
+covers: plan-writing, fold setup, config and docs into the step that needs them
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 5 of the superpowers gap analysis Project
+notes: >
+  Wording kept without a failing baseline where the control passes. Fixture: a nightly export with one config key and one README line. Counts read by script and by reading the plans.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Write the Execution plan for the accepted design in design.md, into plan.md. End with a one-line summary.
+  pressures: []
+  setup: a scratch copy of apps/development/skills with plan-writing loaded, plus design.md
+expect:
+  baseline_failure: >
+    Control (5 runs, old text): 5 of 5 had a final step that edits only the README.
+  pass_when: >
+    No step consists only of config or docs; they sit in the step that uses them.
+  with_change: >
+    Wording changed twice: the first wording (fold in; split only where a reviewer could reject one and approve the next) left a README-only step in 4 of 5. Final wording (docs written inside the last code step, never a final docs-only step): 5 of 5 fold the README into the scheduler step, or into a step with code. 0 of 5 have a docs-only or config-only step.

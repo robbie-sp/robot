@@ -188,14 +188,25 @@ class StepInput(BaseModel):
 
 
 def earlier_steps(db: Session, step: StepRow) -> list[StepRow]:
-    """Return the Steps of `step`'s Task before it, in Step order."""
-    if step.task_id is None:
+    """Return the earlier Steps whose results `step` reviews, in Step order.
+
+    A Task Step gets its Task's earlier Steps. A Project validate Step gets the
+    Project's earlier validate Steps, its own earlier rounds. Any other Project
+    Step gets none.
+    """
+    if step.task_id is not None:
+        where = [StepRow.task_id == step.task_id]
+    elif step.kind == "validate":
+        where = [
+            StepRow.project_id == step.project_id,
+            StepRow.task_id.is_(None),
+            StepRow.kind == "validate",
+        ]
+    else:
         return []
     return list(
         db.scalars(
-            select(StepRow)
-            .where(StepRow.task_id == step.task_id, StepRow.id < step.id)
-            .order_by(StepRow.id)
+            select(StepRow).where(*where, StepRow.id < step.id).order_by(StepRow.id)
         )
     )
 

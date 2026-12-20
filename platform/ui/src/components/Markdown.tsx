@@ -4,6 +4,7 @@ import type { Repository } from "../client";
 import { textOf } from "../lib/hastText";
 import { resolveLink } from "../lib/links";
 import { REHYPE_PLUGINS, REMARK_PLUGINS } from "../lib/markdownPlugins";
+import { ExpandButton, ExpandedView, useExpand } from "./ExpandedView";
 import { MermaidDiagram } from "./MermaidDiagram";
 
 type Props<Tag extends keyof React.JSX.IntrinsicElements> = ComponentProps<Tag> & ExtraProps;
@@ -35,9 +36,20 @@ function Pre({ node, ...rest }: Props<"pre">) {
 }
 
 function Table({ node, ...rest }: Props<"table">) {
+  const expand = useExpand();
   return (
     <div className="tablewrap">
-      <table {...rest} {...lineProps(node)} />
+      <ExpandButton what="table" onClick={expand.show} buttonRef={expand.button} />
+      <div className="tablescroll">
+        <table {...rest} {...lineProps(node)} />
+      </div>
+      {expand.open && (
+        <ExpandedView title="Table" lines={lineProps(node)} onClose={expand.close}>
+          <div className="expanded-body">
+            <table {...rest} />
+          </div>
+        </ExpandedView>
+      )}
     </div>
   );
 }

@@ -24,7 +24,7 @@ async function expectDiagrams(page: Page) {
   if (label() === "before") {
     return;
   }
-  const drawn = page.locator("figure.diagram img");
+  const drawn = page.locator("figure.diagram img").first();
   await expect(drawn).toBeVisible();
   await expect(drawn).toHaveJSProperty("complete", true);
   expect(await drawn.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
@@ -75,7 +75,7 @@ test("documents", async ({ page }) => {
   await options.scrollIntoViewIfNeeded();
   await expectDiagrams(page);
   await expect(page.locator("body > [id^=d]")).toHaveCount(0);
-  await expect(page.locator(".prose table")).toBeVisible();
+  await expect(page.locator(".prose table").first()).toBeVisible();
   await page.screenshot({ path: `visual-record/${label()}/documents.png`, fullPage: true });
   if (label() === "before") {
     return;
@@ -101,6 +101,82 @@ test("outline navigation", async ({ page }) => {
   await expect(heading).toBeInViewport();
   await expect(heading).toBeFocused();
   expect(page.url()).toMatch(/#\/projects\/1$/);
+});
+
+async function openDocument(page: Page) {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto("/#/projects/1");
+  await page.getByText("project_design").click();
+}
+
+const wideTable = (page: Page) => page.locator(".tablewrap").filter({ hasText: "Column 10" });
+const largeDiagram = (page: Page) => page.locator("figure.diagram").nth(2);
+
+test("expanded table", async ({ page }) => {
+  await openDocument(page);
+  const block = wideTable(page);
+  await block.scrollIntoViewIfNeeded();
+  if (label() === "before") {
+    await block.screenshot({ path: `visual-record/${label()}/expanded-table.png` });
+    return;
+  }
+  const open = block.getByRole("button", { name: "Expand table" });
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "Table" });
+  await expect(dialog).toBeVisible();
+  const area = dialog.locator(".expanded-body");
+  expect(await area.evaluate((el) => el.scrollWidth > el.clientWidth && el.scrollHeight > el.clientHeight)).toBe(true);
+  await area.evaluate((el) => el.scrollTo(300, 200));
+  expect(await area.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  const header = dialog.locator("th").first();
+  const top = await header.evaluate((el) => el.getBoundingClientRect().top);
+  expect(top).toBeLessThan(120);
+  await page.screenshot({ path: `visual-record/${label()}/expanded-table.png` });
+  // The page behind cannot be tabbed into.
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement === document.body || document.activeElement?.closest("dialog") != null)).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await open.click();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeFocused();
+});
+
+test("expanded diagram", async ({ page }) => {
+  await openDocument(page);
+  const figure = largeDiagram(page);
+  await figure.scrollIntoViewIfNeeded();
+  if (label() === "before") {
+    await figure.screenshot({ path: `visual-record/${label()}/expanded-diagram.png` });
+    return;
+  }
+  await expect(figure.locator("img")).toHaveJSProperty("complete", true);
+  const open = figure.getByRole("button", { name: "Expand diagram" });
+  await open.click();
+  const dialog = page.getByRole("dialog", { name: "Diagram" });
+  await expect(dialog).toBeVisible();
+  const image = dialog.locator("img");
+  await expect(image).toHaveJSProperty("complete", true);
+  expect(await dialog.getAttribute("data-line-start")).toBe(await figure.getAttribute("data-line-start"));
+  expect(await dialog.getAttribute("data-line-end")).toBe(await figure.getAttribute("data-line-end"));
+  const width = () => image.evaluate((el) => el.getBoundingClientRect().width);
+  const fitted = await width();
+  await page.screenshot({ path: `visual-record/${label()}/expanded-diagram.png` });
+  await dialog.getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(width).toBeGreaterThan(fitted);
+  const area = dialog.locator(".expanded-body");
+  expect(await area.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  await page.keyboard.press("-");
+  await expect.poll(width).toBeLessThan(await image.evaluate((el: HTMLImageElement) => el.naturalWidth));
+  await dialog.getByRole("button", { name: "Fit" }).click();
+  await expect.poll(width).toBeCloseTo(fitted, 0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(open).toBeFocused();
 });
 
 test("note body", async ({ page }) => {

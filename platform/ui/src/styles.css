@@ -153,7 +153,6 @@ table.t tr.cl:hover td { background: var(--accT); }
 .kv dt { color: var(--ink3); }
 .kv dd { margin: 0; }
 details > summary { cursor: pointer; font-weight: 600; color: var(--ink2); }
-pre.json { background: var(--sunk); border-radius: var(--r); padding: 10px 12px; overflow-x: auto; font-size: 12px; margin: 6px 0; }
 .term { background: #2d2620; color: #efe5da; border-radius: var(--r2); padding: 14px 16px; font-family: "DM Mono", ui-monospace, monospace; font-size: 12px; line-height: 1.75; margin: 8px 0; white-space: pre-wrap; }
 .term .tc { color: #f4a77a; }
 .term .dim { color: #a39586; }

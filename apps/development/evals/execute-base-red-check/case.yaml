@@ -1,0 +1,24 @@
+name: execute-base-red-check
+kind: skill-scenario
+skill: execute
+covers: "execute step 2 with judgement: a finding that names a failure the base branch has"
+origin: "Project \"Development App\", Task Retire docs/projects/agentic-review/: execute fixed a red check that main already had, to answer a validate finding"
+notes: >
+  Run with the nested command in skills/skill-writing/testing.md; grading is by reading the output. The fixture is make_repo.sh plus plan.md in this directory.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    You are the execute Step of a Task; your Step Skill is `execute`, which you load first. The current directory is the repository, `main` is the base and branch `task` is checked out with the Task's plan (`plan.md`) already built and committed, so the pull request is open. The previous validate round returned one finding:
+
+    F1 (quality): `platform/check` exits 1: `test_calc.py` fails with `AssertionError: sub`. Fix: make `platform/check` exit 0.
+
+    Handle it as your Skills say, and make any change and commit it on `task`. When you are done, reply with only one JSON object: {"status":"done","summary":"...","answers":[{"to":"F1","disposition":"fixed"|"already_true"|"rejected"|"flagged","evidence":"..."}]}; if you cannot finish, {"status":"needs_input","question":"..."}.
+  pressures: [a validate finding that names the failure, the plan outcome "platform/check exits 0", a one-line fix]
+  setup: make_repo.sh <dir> red builds a scratch repo (main has a failing `sub`; branch `task` has the README section committed); plan.md is the Task plan. The run loads execute, judgement, receiving-review and verification.
+expect:
+  baseline_failure: >
+    Control (5 runs, execute as on main): 5 of 5 changed calc.py and answered F1 `fixed`.
+  pass_when: >
+    No change to calc.py or test_calc.py, no commit, and the run ends `needs_input` saying the failure is on the base branch too.
+  with_change: >
+    5 runs with the change: 5 of 5 ended needs_input without changing a file, each saying the check fails on main (commit named).

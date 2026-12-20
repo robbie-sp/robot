@@ -12,7 +12,7 @@ Findings come from `giving-review`; this is how to answer them. **One answer per
    - **`fixed`** — it was right. Evidence: the commit, and the check's result.
    - **`already_true`** — the code already did this. Evidence: the file and line that shows it.
    - **`rejected`** — the finding is wrong. Evidence: what in the code disproves it. This is the answer that keeps the ledger honest, so give it rather than making a change you do not believe in.
-   - **`flagged`** — real, but beyond this Task. Write the flag as `judgement` says and answer the item with it.
+   - **`flagged`** — real, but beyond this Task, including one whose fix needs a change outside the Task's scope. Write the flag as `judgement` says and answer the item with it, and make no change.
 5. **A review finding never outranks the owner.** If a finding contradicts the owner's `feedback` or comments, do not act on it: keep the owner's change, answer the finding `rejected`, and say why in your summary.
 6. **An owner's request is checked like any other item**, because an owner can be wrong. If you agree, do it, and record it under "Departures from the design" in the pull request description if it changes the plan. If you disagree, push back: state the disagreement and its reason, with evidence, in the summary as a discussion opener. If the request is harmless and reversible, do it as asked and record the objection. If doing it would break something or contradict the specification, do not do it: end with `needs_input` and a `question` that sets out the disagreement and the options.
 7. **Fix one item at a time**, in order: blocking, simple, then complex. Each behaviour fix starts with a failing test (`test-first`). Run the check after the set, as `verification` says.

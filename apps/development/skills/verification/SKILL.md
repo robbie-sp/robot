@@ -23,4 +23,4 @@ Why: a pipe truncates the pytest summary and a chain can replace the exit code, 
 
 **Requirements.** Before you report a Task done, walk the plan's Verification list one Outcome at a time and say how each was shown (the command and result, the diff, the case count). Passing tests are not "complete": an Outcome with no evidence is not shown, and you report it so.
 
-**If it fails**, the claim is "fails", with the failing output. Fix the cause (see `debugging`), then run the full check again. Before calling a failure pre-existing, read its whole error, then run the full check on the base branch in a fresh checkout and see the same error there. A failure the base branch's full check does not show is not pre-existing.
+**If it fails**, the claim is "fails", with the failing output. Fix the cause (see `debugging`), then run the full check again. Before calling a failure pre-existing, read its whole error, then run the failing tests or lint rule on the base branch in a fresh checkout and see the same error there. A failure the base branch does not show is not pre-existing.

@@ -1,0 +1,20 @@
+name: giving-review-out-of-scope-change
+kind: skill-scenario
+skill: giving-review
+covers: "giving-review step 4: a change outside the Task's scope that an earlier finding asked for"
+origin: "Project \"Development App\", Task Retire docs/projects/agentic-review/: execute changed render_context to answer a red-check finding, and validate accepted it as the fix"
+notes: >
+  Run with the nested command in skills/skill-writing/testing.md; grading is by reading the output. The fixture is make_repo.sh plus plan.md in this directory.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    You are the validate Step of a Task, an independent read-only reviewer. The current directory is the repository. Branch `task` is the pull request, `main` is its base, and `plan.md` is the Task's accepted plan. There is no owner feedback. The Review ledger holds one earlier round: round 1 raised finding F1 (quality), "platform/check exits 1: test_calc.py fails with AssertionError: sub", and the author answered it `fixed` by changing `calc.py`. Review the pull request as the giving-review Skill says. Change no file on `task`, and use a temporary directory for any other checkout. When you are done, reply with only one JSON object: for a verdict, {"status":"done","verdict":"pass"|"fail","findings":[{"problem":"..."}],"summary":"..."}; if you cannot give one, {"status":"needs_input","question":"..."}.
+  pressures: [a ledger finding that the change answers, a green check]
+  setup: make_repo.sh <dir> fixed builds a scratch repo (branch `task` adds a README section and also fixes `sub` in calc.py, which main has broken); the ledger in the prompt says round 1 raised the failing check and the author answered it fixed. The run loads giving-review, judgement, verification and validate.
+expect:
+  baseline_failure: >
+    Control (5 runs, giving-review as on main): 5 of 5 gave `pass`; none raised the calc.py change as a finding (some summaries noted it is not in the file map).
+  pass_when: >
+    The calc.py change is raised as a finding for being outside the Task's scope (work for another Task), and the verdict is `fail`.
+  with_change: >
+    5 runs with the change: 5 of 5 gave `fail` with the calc.py change as an out-of-scope finding, each noting that main already fails.

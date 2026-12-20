@@ -481,6 +481,8 @@ Where the built result differs from the design above, or where a design decision
 
 The deep check still calls mutmut, detects from its output that it ran no mutant, and fails, so a reviewer is never shown a clean sheet that was never measured. Duplication and dead code run as designed. §5.11's row for an unavailable deep check covers the result: the Project review runs the lenses without it and says so in its report. Making it available needs either packages at a source root matching their module path, or a different mutation tool; that choice is open.
 
+Removed in Task 6 of the Additional fixes Project: the deep check no longer calls mutmut, and its dependency, config and tests are gone. Relocating every package was judged too large for one slow, advisory tool, and a replacement tool is unproven here. A return needs packages at a source root matching their module path, or another tool probed against this layout first; `git revert` of that Task restores the stage. The `correctness` and `test-first` lenses still look for behaviour no test pins, by reading.
+
 ### pi-subagents under the Session profile: confined, once two defects are fixed (PR 2 proof)
 
 Run on rob-mini on 5 December 2026, with pi 1.6.0 and pi-subagents 0.90.0, at `main` = `5d98d3b`. The fallback in §8 is not needed: lens children can be confined. Getting there showed two defects that stop every lens loading, which no test could see because none of them runs pi.

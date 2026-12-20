@@ -226,9 +226,3 @@ This repository builds paths that way, for example `test_skill_layout.py`.
 - Each other Skill above carries its change, or the pull request says why it was dropped.
 - `platform/check` passes.
 - Development specification §8 and architecture §4 list `ui-verification`.
-
-## Open questions
-
-- **Where the template lives.** In `plan-writing`, as proposed, `task-design` must also load `plan-writing` to get the first four sections, although it writes no plan. The alternative is that `design-writing` holds the template, and `plan-writing` holds only the Execution plan's rules.
-- **The Project design.** Should it use the same template at its own altitude (Goal, Outcomes, Steer, Design, with no Execution plan)?
-- **"Steer" is already a name.** The specification uses it for a `steer` flag and a Steer Note: a question the owner should answer now. One name per concept means either an open question in the Steer section that blocks the plan is also raised as a `steer` flag, so the owner can answer before the gate, or the section takes another name.

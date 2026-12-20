@@ -1,6 +1,6 @@
 # Skill improvements
 
-Recommended changes to Development's Skills in `apps/development/skills/`, by Skill. They come from a comparison, made on 2026-12-05, with the Skills of the owner's more mature `tasks` project, and were checked against this repository on the same date.
+Status: built. Recommended changes to Development's Skills in `apps/development/skills/`, by Skill. They come from a comparison, made on 2026-12-05, with the Skills of the owner's more mature `tasks` project, and were checked against this repository on the same date.
 
 The largest change is a fixed template for a Task's design and plan (Goal, Outcomes, Steer, Design, Execution plan), held by `plan-writing`. Today a Task section is just `### Design` and `### Plan`, with no fixed parts. The rest adds a method to design work: today `design-writing` lists what a design covers, and `architecture` checks the shape only after the code exists.
 
@@ -189,11 +189,7 @@ This repository builds paths that way, for example `test_skill_layout.py`.
 
 ## `ui-verification` (new, low-medium)
 
-**Today.** The Playwright harness captures before and after screenshots (README → Visual record), and `visual-design` and `pull-request` put them in the description. No Skill says to look at them, and the harness does not report console errors.
-
-**Change.** A short discipline Skill, loaded by `visual-design` and `pull-request` for a UI change, plus a listener in `platform/ui/e2e/visual.spec.ts` that fails the run on a console error or page error. Draft:
-
-> After a UI change, capture the screenshots (README → Visual record), then read each image captured in this round. Check for overlapping or clipped elements, broken images, placeholder text, and text that does not fit. A claim about the UI names the image and what it shows. Capture fresh each round; never reuse an earlier image. A missing browser or harness fails the Step; it is not skipped. At most two rounds of fix and re-capture, then flag what remains.
+**Built.** The Skill is `apps/development/skills/ui-verification/`, loaded by `visual-design` and `pull-request`, and the console and page error listener is `platform/ui/e2e/console-errors.ts`.
 
 ## `document-standards` (low)
 
@@ -218,11 +214,8 @@ This repository builds paths that way, for example `test_skill_layout.py`.
 
 ## Proposed Tasks
 
-1. **Skill updates.** Every change above in one pull request, with the harness listener. Each change is tested as [Skill testing](skill-testing.md) says, and a change whose baseline shows no failure is dropped.
+Built, in six Tasks of the Project "Skill improvements". Each change was tested as [Skill testing](skill-testing.md) says.
 
 ## Done when
 
-- A Task section written by `task-design-plan` has Goal, Outcomes, Steer, Design and Execution plan, as `plan-writing` describes them.
-- Each other Skill above carries its change, or the pull request says why it was dropped.
-- `platform/check` passes.
-- Development specification §8 and architecture §4 list `ui-verification`.
+Met: every change above is in its Skill, Development specification §8 and architecture §4 list `ui-verification`, and `platform/check` passes.

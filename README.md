@@ -66,7 +66,7 @@ A tool with no path of its language is skipped with a one-line message. Knip dec
 
 Findings never fail the run: it exits non-zero only when a tool could not run at all, and the other tools still run. It is not part of `all`, because its findings need judgement. `platform/vulture_whitelist.py` holds the names a framework reads by convention, which vulture cannot see used.
 
-Mutation testing was tried and removed; the reason and the way back are in [the agentic-review design](docs/projects/agentic-review/design.md), "Mutation testing is not available".
+Mutation testing was tried and removed; the reason and the way back are in [`context/development/implementation-decisions.md`](context/development/implementation-decisions.md) §8.
 
 `platform/check` also takes `python`, `lint`, `types`, `tests` or `ui` to run one part. CI runs the same checks as separate jobs (using the official ruff, pyrefly and gitleaks actions where they exist, and `platform/check tests` / `ui` otherwise), plus a CI-only secrets scan and a `gate` job that succeeds only if all the others do.
 

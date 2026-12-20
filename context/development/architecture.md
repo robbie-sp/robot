@@ -88,7 +88,55 @@ Whether the Project is ready for Project validate is fixed code (§2). The owner
 |---|---|
 | `project-design`, `project-design-plan`, `task-design`, `task-design-plan`, `execute`, `validate`, `spike` | visual design, writing plans, test-driven development, debugging, verification, giving review, receiving review, code standards, document standards, judgement, working documents (reading and proposing them through Core), pull-request management (creating, updating, reading checks and feedback, responding, rebasing a stacked branch), and UI verification (reading the captured screenshots) |
 
-**A review's lenses** are Skills too, one per lens, and they are the same Skills an author loads while writing: `giving-review` (intent), `correctness`, `test-first` (tests), `security`, `architecture`, `code-standards` (quality) and `document-standards`. A review Step runs each lens the change engages as a subagent inside its own Session, refutes every candidate against the code, and reports what survives ([Agentic review design](../../docs/projects/agentic-review/design.md)).
+**A review's lenses** are Skills too, one per lens, and they are the same Skills an author loads while writing: `giving-review` (intent), `correctness`, `test-first` (tests), `security`, `architecture`, `code-standards` (quality) and `document-standards`. A review Step runs each lens the change engages as a subagent inside its own Session, refutes every candidate against the code, and reports what survives, as the next part describes.
+
+**How a review runs.** Review has two tiers, and `giving-review` and `validate` hold the procedure.
+
+```mermaid
+flowchart LR
+  T[Each Task: execute] --> V[validate: light] --> M((merge))
+  M --> N[next Task]
+  N -.-> P
+  V -.->|deferred observations| P
+  P[Closing Task: project_review<br/>deep, then execute refactors] --> W[validate: light] --> MP((merge))
+```
+
+| | Light: each Task's `validate` | Deep: the closing `project_review` |
+|---|---|---|
+| Purpose | Nothing broken or wrong merges | Remove what builds up across Tasks: duplication, drift, slop |
+| Reads | The Task's diff, its design, its ledger | Every file the Project's merged pull requests touched, with the Project design and each Task's ledger |
+| Lenses | Intent, correctness, tests; security when the diff touches where outside input enters | All of them |
+| Tools | `platform/check` | `platform/check` and `platform/check deep <paths>` (duplication, dead code) |
+| Findings | Must-fix only; the rest is recorded as deferred | Each finding is a refactor item for the `execute` Step that follows |
+
+The cost of the split is that, until the closing Task merges, the base branch holds code that has had only the light review.
+
+- **The coordinator refutes.** The `validate` Session is the coordinator. It runs the lenses as subagents, then tries to disprove each candidate against the code, and sorts what survives into a finding (fix now), a deferred observation (for the deep review), a flag (beyond the Project) or a drop, with the reason. `execute` checks each finding again before acting, so a wrong one is answered `rejected` with evidence.
+- **Small diffs run fewer lenses.** The lenses and files not covered are listed under "not checked".
+- **The ledger stops repeats.** Each round's coordinator and lenses receive the Task's findings with their dispositions, deferred observations and dropped candidates. Anything rebutted or dropped is not raised again without new evidence, and the finding then cites the entry it overturns.
+- **The owner's direction has weight, not infallibility.** `validate` never makes an owner-requested change a finding. `execute` does what was asked when that is harmless and reversible, records its objection, and stops with a question when doing it would break something.
+- **Pitfalls are learned.** Each lens Skill has a "Known pitfalls" section. The deep review proposes entries where a problem recurred or escaped the light review, and prunes entries that raised nothing true. Where a tool can catch a pitfall, it proposes a check rule instead.
+
+A review Step can ask the owner without waiting for the merge Note:
+
+| | Steer (does not block) | Question (blocks) |
+|---|---|---|
+| When | The Step can still finish: an owner request that looks wrong, a design open to two readings, a tradeoff the owner may want to choose | The verdict depends on the answer |
+| What happens | The outcome carries a flag marked `steer`; the Manager raises a Steer Note and the Task goes on | The Step ends `needs_input` with its question; the Manager raises the question Note |
+| The answer returns as | `guidance` to the Task's next Step | `qa` when the Step reruns |
+
+Steer is the default; a question is for when no verdict can be given without the answer.
+
+When a review cannot be completed:
+
+| Case | Behaviour |
+|---|---|
+| The outcome is invalid (a finding lacks a location, problem, evidence or fix; an item is left unanswered) | The Step fails and its `on_failure` applies |
+| A lens subagent fails | The coordinator reruns it once, then lists the lens under "not checked" |
+| The subagent extension cannot load | The Session fails before it starts; it never reviews silently without lenses |
+| `execute` and `validate` still disagree after `validate_max_rounds` | The merge Note shows both sides of each disputed finding |
+| The change is too large to read whole | Unread files are listed under "not checked" and a flag suggests a split |
+| `platform/check deep` is unavailable | The deep review runs the lenses without it and says so in its report |
 
 Which discipline Skills each Step Skill calls is the Skills' own design. A change to a Skill is a pull request on Development, reviewed like any other change to it (platform architecture §11, §16).
 
@@ -154,3 +202,4 @@ The outcome and flag schemas; how a Session is limited to Development's Skills a
 
 - **A branch per Project.** At the goal, the owner reviews a Project's implementation as a whole, yet each Task's pull request is merged as it completes, and merges to `platform/` are pinned at always ask. One answer: Task pull requests merge into a Project branch under a gate that can ratchet, and one Project pull request reaches the base branch at the pinned gate. It trades a long-lived branch and a large final review for the owner's attention.
 - **Invariant 2's reach** bears on the same goal; see platform architecture §23.
+- **A branch under review can rewrite its own lens agents.** A Session's working directory is the branch's worktree, and `.pi/settings.json` there points `agentScanDirs` at `apps/development/agents`, so a change to those agents or their Skills takes effect for the review of that change. The fix is a Session-private pi agent directory that scans only the package's agents; it needs pi tried first, because it also moves pi's credentials. Today the only guard is the merge Note, which names the touched files.

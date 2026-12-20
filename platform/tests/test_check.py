@@ -100,44 +100,120 @@ def test_an_app_importing_another_breaks_the_contract_by_name(tmp_path):
     assert "Apps do not import each other BROKEN" in result.stdout
 
 
-# `uv run <tool> ...`: the exit code comes from SHIM_EXIT_<tool>, else SHIM_EXIT.
+# `uv run <tool> ...` and `npm ... run <script> ...`: the exit code comes from
+# SHIM_EXIT_<tool or script>, else SHIM_EXIT.
 DEEP_SHIM = """
-echo "$*" >> "$SHIM_LOG"
-per_tool="SHIM_EXIT_$2"
+echo "$(basename "$0") $*" >> "$SHIM_LOG"
+if [ "$(basename "$0")" = npm ]; then
+    per_tool="SHIM_EXIT_${5#deep:}"
+else
+    per_tool="SHIM_EXIT_$2"
+fi
 exit "${!per_tool:-${SHIM_EXIT:-0}}"
 """
 
 
 def deep(tmp_path, monkeypatch, *paths, **env):
-    """Run `platform/check deep` with `uv` shimmed, and return its args per line."""
+    """Run `platform/check deep` with `uv` and `npm` shimmed, and return the calls."""
     bin_dir = tmp_path / "bin"
     write_shim(bin_dir, "uv", DEEP_SHIM)
+    write_shim(bin_dir, "npm", DEEP_SHIM)
     log = tmp_path / "shims.log"
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("SHIM_LOG", str(log))
     for name, value in env.items():
         monkeypatch.setenv(name, value)
     result = subprocess.run(
-        [str(CHECK), "deep", *paths], capture_output=True, text=True, check=False
+        [str(CHECK), "deep", *paths],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=REPO_ROOT,
     )
     calls = log.read_text().splitlines() if log.exists() else []
     return result, calls
 
 
-def test_deep_runs_both_tools_over_the_given_paths(tmp_path, monkeypatch):
-    result, calls = deep(tmp_path, monkeypatch, "apps/development/development/slug.py")
+def tools(calls):
+    """The tool each call ran: the `uv run` tool or the npm script."""
+    return [c.split()[2] if c.startswith("uv") else c.split()[5] for c in calls]
+
+
+PY = "apps/development/development/slug.py"
+TS = "platform/ui/src/lib/zoom.ts"
+TSX = "platform/ui/src/App.tsx"
+
+
+def test_deep_runs_all_four_tools_over_the_given_paths(tmp_path, monkeypatch):
+    result, calls = deep(tmp_path, monkeypatch, PY, TS)
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls == [
-        (
-            "run vulture apps/development/development/slug.py "
-            "platform/vulture_whitelist.py"
-        ),
-        (
-            "run pylint --disable=all --enable=duplicate-code "
-            "apps/development/development/slug.py"
-        ),
+        f"uv run vulture {PY} platform/vulture_whitelist.py",
+        f"uv run pylint --disable=all --enable=duplicate-code {PY}",
+        f"npm --prefix platform/ui run --silent deep:dup -- {REPO_ROOT / TS}",
+        f"npm --prefix platform/ui run --silent deep:dead -- {REPO_ROOT / TS}",
     ]
+
+
+def test_deep_sends_each_path_only_to_the_tools_of_its_language(tmp_path, monkeypatch):
+    result, calls = deep(tmp_path, monkeypatch, PY, TSX, "platform/check")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert tools(calls) == ["vulture", "pylint", "deep:dup", "deep:dead"]
+    assert all(TSX not in c for c in calls[:2])
+    assert all(PY not in c for c in calls[2:])
+    assert "deep: ignoring platform/check (not Python or TypeScript)" in result.stderr
+    assert all("platform/check" not in c for c in calls)
+
+
+def test_deep_ignores_a_missing_path(tmp_path, monkeypatch):
+    result, calls = deep(tmp_path, monkeypatch, PY, "gone/deleted.py")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "deep: ignoring gone/deleted.py (not found)" in result.stderr
+    assert all("deleted.py" not in c for c in calls)
+    assert tools(calls) == ["vulture", "pylint"]
+
+
+def test_deep_sends_a_directory_to_all_four_tools(tmp_path, monkeypatch):
+    result, calls = deep(tmp_path, monkeypatch, "platform/core")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert tools(calls) == ["vulture", "pylint", "deep:dup", "deep:dead"]
+
+
+def test_deep_skips_python_tools_when_given_only_typescript(tmp_path, monkeypatch):
+    result, calls = deep(tmp_path, monkeypatch, TSX)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert tools(calls) == ["deep:dup", "deep:dead"]
+    assert "--- vulture/pylint: skipped (no Python path) ---" in result.stdout
+
+
+def test_deep_skips_typescript_tools_when_given_only_python(tmp_path, monkeypatch):
+    result, calls = deep(tmp_path, monkeypatch, PY)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert tools(calls) == ["vulture", "pylint"]
+    assert "--- jscpd/knip: skipped (no TypeScript path) ---" in result.stdout
+
+
+def test_deep_with_every_path_ignored_runs_nothing(tmp_path, monkeypatch):
+    result, calls = deep(tmp_path, monkeypatch, "platform/check", "README.md")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == []
+
+
+def test_deep_passes_a_python_path_with_a_space_as_one_argument(tmp_path, monkeypatch):
+    spaced = tmp_path / "a b.py"
+    spaced.write_text("")
+    result, calls = deep(tmp_path, monkeypatch, str(spaced))
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls[0] == f"uv run vulture {spaced} platform/vulture_whitelist.py"
+    assert "a b.py" in calls[0]
 
 
 def test_deep_passes_findings_through_without_failing(tmp_path, monkeypatch):
@@ -155,14 +231,20 @@ def test_deep_passes_findings_through_without_failing(tmp_path, monkeypatch):
 
 
 def test_deep_fails_when_a_tool_could_not_run(tmp_path, monkeypatch):
-    result, calls = deep(
-        tmp_path, monkeypatch, "platform/core/config.py", SHIM_EXIT="9"
-    )
+    result, calls = deep(tmp_path, monkeypatch, PY, TS, SHIM_EXIT="9")
 
     assert result.returncode != 0
     assert "could not run (exit 9)" in result.stderr
     # Every tool still ran: one that cannot run does not stop the others.
-    assert len(calls) == 2
+    assert tools(calls) == ["vulture", "pylint", "deep:dup", "deep:dead"]
+
+
+def test_deep_fails_when_a_typescript_tool_could_not_run(tmp_path, monkeypatch):
+    result, calls = deep(tmp_path, monkeypatch, PY, TS, SHIM_EXIT_dup="9")
+
+    assert result.returncode != 0
+    assert "jscpd (duplicate code) could not run (exit 9)" in result.stderr
+    assert tools(calls) == ["vulture", "pylint", "deep:dup", "deep:dead"]
 
 
 def test_deep_without_a_path_says_how_to_call_it(tmp_path, monkeypatch):

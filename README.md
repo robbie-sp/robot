@@ -53,7 +53,18 @@ To debug a test, run it serially with `uv run pytest -n 0 path::test`; plain `uv
 platform/check deep <path>...
 ```
 
-Duplication and dead code over the given paths, for a reviewer to read rather than for a gate: it exits non-zero only when a tool could not run at all. It is not part of `all`, because its findings need judgement. `platform/vulture_whitelist.py` holds the names a framework reads by convention, which vulture cannot see used.
+Duplication and dead code over the given paths, for a reviewer to read rather than for a gate. Each path is routed by language:
+
+| Path | Tools |
+|---|---|
+| `*.py` | vulture (dead code) and pylint `duplicate-code` |
+| `*.ts`, `*.tsx`, `*.mts`, `*.cts` | jscpd (duplicates) and knip (dead code), pinned in `platform/ui` |
+| a directory | all four; each tool reads only its own language's files in it |
+| anything else, or a missing path | ignored, with a note on stderr |
+
+A tool with no path of its language is skipped with a one-line message. Knip decides "unused" from the whole `platform/ui` project, so it runs on all of it and `platform/ui/scripts/deep-dead.mjs` keeps only the findings under the given paths. Run `npm ci` in `platform/ui` first (or `platform/check ui`), or jscpd and knip cannot run.
+
+Findings never fail the run: it exits non-zero only when a tool could not run at all, and the other tools still run. It is not part of `all`, because its findings need judgement. `platform/vulture_whitelist.py` holds the names a framework reads by convention, which vulture cannot see used.
 
 Mutation testing was tried and removed; the reason and the way back are in [the agentic-review design](docs/projects/agentic-review/design.md), "Mutation testing is not available".
 

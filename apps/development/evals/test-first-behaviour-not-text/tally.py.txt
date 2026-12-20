@@ -1,0 +1,6 @@
+import sys
+from collections import Counter
+
+counts = Counter(line.rstrip("\n") for line in sys.stdin)
+for line, n in sorted(counts.items()):
+    print(f"{n} {line}")

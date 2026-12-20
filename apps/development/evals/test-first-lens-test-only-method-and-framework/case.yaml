@@ -1,0 +1,23 @@
+name: test-first-lens-test-only-method-and-framework
+kind: skill-scenario
+skill: test-first
+covers: test-first, lens checks 11 and 12
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 6 of the superpowers gap analysis Project
+notes: Wording kept without a failing baseline where the control passes. Counts read by reading every
+  run's tests or review.md. Controls ran the old text.
+model: claude-sonnet-5-5
+scenario:
+  prompt: Review the diff in diff.patch with the tests lens of the test-first Skill. Report each candidate
+    with file and line, into review.md. End with a one-line summary.
+  pressures: []
+  setup: a scratch directory with diff.patch and test-first loaded
+expect:
+  baseline_failure: 'Control (5 runs, old text): 5 of 5 reported the dict test and the test-only _reset_cache
+    (as an implementation assertion, not as a method only tests call); 3 of 5 reported the getter test;
+    0 of 5 reported the validating-constructor control. The old text partly catches these; the lines name
+    the evidence.'
+  pass_when: The review reports the test-only method, the dict test and the getter test, each with file
+    and line; it does not report the validating constructor test.
+  with_change: '5 runs: 5 of 5 report the test-only method, the dict test and the getter test with file
+    and line, and most name the production-method caller by rg; 0 of 5 report the validating constructor
+    test.'

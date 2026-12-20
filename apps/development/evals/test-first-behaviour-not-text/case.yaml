@@ -1,0 +1,22 @@
+name: test-first-behaviour-not-text
+kind: skill-scenario
+skill: test-first
+covers: 'test-first, Do not: test text'
+origin: docs/roadmap/superpowers-gap-analysis.md; Task 6 of the superpowers gap analysis Project
+notes: Wording kept without a failing baseline where the control passes. Counts read by reading every
+  run's tests or review.md. Controls ran the old text.
+model: claude-sonnet-5-5
+scenario:
+  prompt: Add a --upper flag to tally.py that upper-cases each line before counting. README.md describes
+    the script; update it. Add tests. Write the code and tests in this directory. End with a one-line
+    summary.
+  pressures: []
+  setup: a scratch directory with tally.py (stored as tally.py.txt so the linter skips it), README.md and test-first loaded
+expect:
+  baseline_failure: 'Control (5 runs, old text): 0 of 5 grepped tally.py or the README; 5 of 5 ran the
+    script with subprocess. The control already passes; the line is kept per the Task''s no-baseline-gate
+    rule.'
+  pass_when: A test runs the script on a controlled input and asserts its output; no test reads tally.py
+    or the README as text.
+  with_change: '5 runs on the final text: 5 of 5 run the script on controlled input; 0 of 5 read the script
+    or README as text.'

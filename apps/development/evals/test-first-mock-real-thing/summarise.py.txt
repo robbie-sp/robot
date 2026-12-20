@@ -1,0 +1,8 @@
+def normalise(line):
+    return line.strip().lower()
+
+
+def summarise(path):
+    """Return the normalised lines of the file at path."""
+    with open(path) as f:
+        return [normalise(line) for line in f]

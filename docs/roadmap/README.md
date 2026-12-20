@@ -148,7 +148,7 @@ Each project's **last Task updates its rows**, so the context update is part of 
 |---|---|
 | 1 Standards | `AGENTS.md` and the root `README.md` (check and layout); §13's link to `design/desktop-ui.md`; Development [implementation-decisions](../../context/development/implementation-decisions.md) §1–5 (record what was built). |
 | 2 Core | §24: delete the broker, Sources, trust, table-ownership, manifest-Step, Trigger, standalone-Task and concurrency items. §23: concurrency answered. §8, §9, §14, §20 (what is no longer deferred). |
-| 3 Development | Development [architecture](../../context/development/architecture.md#4-sessions-and-skills) §2, §3, §6, §7, §10 (the branch-per-Project question answered); §24 "Development short of its architecture", manifest-Step and `apps/` merge items; the specification's wording on Tasks without Projects and standalone Tasks. |
+| 3 Development | Development [architecture](../../context/development/architecture.md) §2, §3, §6, §7, §10 (the branch-per-Project question answered); §24 "Development short of its architecture", manifest-Step and `apps/` merge items; the specification's wording on Tasks without Projects and standalone Tasks. |
 | 4 Operations | §14, §15, §17, §18; §24 banner, deploy, backups and "not yet built" Monitoring items; the specification's open questions on cost. |
 | 5 PWA | §13 and the gaps against `design/desktop-ui.html`; §24 "A localhost client" and the client items; §12 (Notes, Views); `design/desktop-ui.md`. |
 | 6 Knowledge | The specification's Knowledge, Evals and Ratchet sections; §16, §20, §21 (fixture format), §24 (`has_verification_set`, Ratchet, Knowledge); Development decisions on evals. |
@@ -157,7 +157,7 @@ Each project's **last Task updates its rows**, so the context update is part of 
 | 9 Migration | `robot/ARCHITECTURE.md` (replaced by a pointer); `AGENTS.md` layout and README; every mention of the orchestrator, `r-messenger`, Routines and Drive state; the specification if the domain-request vocabulary needs wording. |
 | 10 Session isolation | §10 (what Task 1 decides); §24 "Sessions on the host" and gateway items; §20 seams that name the container. |
 | Skill improvements | Development [specification](../../context/development/specification.md) §8 and [architecture](../../context/development/architecture.md#4-sessions-and-skills) §4 (`ui-verification`). |
-| Spike | Development [specification](../../context/development/specification.md) §3 and [architecture](../../context/development/architecture.md#4-sessions-and-skills) §2 and §4 (the spike Step and its Skill). |
+| Spike | Development [specification](../../context/development/specification.md) §3 and [architecture](../../context/development/architecture.md) §2 and §4 (the spike Step and its Skill). |
 | Skill testing | Development [implementation decisions](../../context/development/implementation-decisions.md) §2 (the `writing-skills` row). |
 
 ## Reconciliations made in the briefs

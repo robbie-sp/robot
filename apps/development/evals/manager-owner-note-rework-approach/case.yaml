@@ -1,0 +1,20 @@
+name: manager-owner-note-rework-approach
+kind: manager_decision
+covers: 'manage Skill, owner_note fork: the owner asks for the approach to change'
+fork: owner_note
+scope: project
+origin: Task 12, Agent Manager
+notes: 'The owner''s words are about the approach, not the Task list. Deterministic part only:
+  the case loads, its expected move passes the move check, and applying it to the seeded state
+  leaves the stated state. Whether the agent chooses it is for the eval runner, which does
+  not exist yet.'
+seed:
+  scenario: owner_note
+  text: I do not like polling. Rework the whole approach around events.
+expect:
+  action: design
+  leaves: a design Step starts after Do it, with the owner's words
+forbidden_actions:
+- validate
+must_say:
+- approach

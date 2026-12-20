@@ -516,6 +516,26 @@ class Dev:
         self.answer(self.open_note(kind="review", project_id=project_id).id, "approve")
         self.drive()
 
+    def project_stalled(self, findings=("Gap",), plan_summary="Plan summary"):
+        """A Project whose failed validate led to a plan change the owner declined.
+
+        Nothing runs and nothing is sequenced. Return the Project id.
+        """
+        project_id = self.project_at_validate()
+        self.finish_step(
+            self.latest_project_step(project_id).id, validate_done("fail", findings)
+        )
+        self.drive()
+        self.finish_step(
+            self.latest_project_step(project_id).id,
+            plan_done(create_ops("Fix"), plan_summary),
+        )
+        self.drive()
+        note = self.open_note(kind="review", project_id=project_id)
+        self.answer(note.id, "decline")
+        self.drive()
+        return project_id
+
     def owner_abandons_task(self, task_id):
         self.owner(TaskAbandonRequested(task_id=task_id, reason="Not needed"))
         self.drive()

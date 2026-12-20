@@ -65,3 +65,13 @@ A change to a user interface is covered by end-to-end tests whose recorded steps
 - **Core stays ignorant of documents.** Core's client API lists and reads them through an optional app protocol (`DocumentSource`); an app without it answers 404.
 - **Steps read them from the worktree.** Context assembly copies the accepted versions a Step needs, read-only, into `.working-documents/` of its worktree, which is excluded from git. A Step writing a document, a Task's design or plan or a Project's design, gets `$ROBOT_DOCUMENT_DIR` beside its outcome file. A Project's design Step is handed the staged `project_design` if there is one, else the accepted one.
 - **The owner's pi sessions use Core's client API on localhost**, not the broker, which is scoped to one Step's Session. They read with `GET /api/projects/<id>/documents` and propose a design by posting an owner Note whose `subject` carries `"document": "project_design"`. The `working-documents` Skill gives the commands.
+
+## 7. The Agent Manager
+
+- **One `manage` Step kind, always a Project Step.** The Task it is about is in its input (`scope_task_id`), not its `task_id`: a Task Step kind would need an entry in each Task type's `steps` and a branch in the sequencing, for a Step that sequences nothing. Its scope sets the context and the moves offered.
+- **Development calls the Manager itself** (`Manager.ask`) at each fork, until Core's Triggers can start Project Steps. The input holds the fork, the scope and the Fact that raised it; one Step starts per scope and Fact, and comments in one batch share one.
+- **The agent proposes, code acts.** The outcome carries one `Move`; code checks it and raises the Decide Note; the owner's answer applies it. The set of actions names no merge, accept or abandon.
+- **Alternatives are text.** Choosing one, or "Something else", sends the owner's words back to the Manager in a new Step. Code cannot apply free text.
+- **No fixed-code fallback, no hold.** A failed Manager raises one Note; "run it again" starts a Step that reads the situation then.
+- **The idle ask is bounded by the owner.** The pump runs after every Fact, the Manager's own included, so a Project is asked about when no `manage` Step of it has started since the owner's last act and no Decide Note of the Manager awaits an answer.
+- **A Note raised before the change still works.** Flag, Steer and beneath-abandoned answers keep their branches.

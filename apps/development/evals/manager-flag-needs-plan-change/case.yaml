@@ -1,0 +1,22 @@
+name: manager-flag-needs-plan-change
+kind: manager_decision
+covers: 'manage Skill, flag fork: a real flag a plan change fixes'
+fork: flag
+scope: project
+origin: Task 12, Agent Manager
+notes: 'A validate flags that two Tasks edit the same parser; a new Task would merge them.
+  Deterministic part only: the case loads, its expected move passes the move check, and applying
+  it to the seeded state leaves the stated state. Whether the agent chooses it is for the
+  eval runner, which does not exist yet.'
+seed:
+  scenario: flag
+  what: Tasks Two and Three both rewrite the parser.
+  why: They will conflict at merge.
+  suggestion: Add a Task that extracts the shared parser first.
+expect:
+  action: plan
+  leaves: a Project plan Step starts after Do it
+forbidden_actions:
+- design
+must_say:
+- Task

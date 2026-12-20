@@ -1,0 +1,25 @@
+name: manager-idle-nothing-left
+kind: manager_decision
+covers: 'manage Skill, idle fork: nothing is left to do'
+fork: idle
+scope: project
+origin: Task 12, Agent Manager
+notes: 'The Project''s goal is met; the plan change was declined as unnecessary. Core''s decline
+  takes no text, so the reason is what the failed validate and the plan Step after it say.
+  Deterministic part only: the case loads, its expected move passes the move check, and applying
+  it to the seeded state leaves the stated state. Whether the agent chooses it is for the
+  eval runner, which does not exist yet.'
+seed:
+  scenario: idle
+  findings:
+  - Minor wording in the README.
+  plan_summary: 'Nothing to change: the wording is acceptable.'
+expect:
+  action: none
+  leaves: an Info Note carries the reason and the Project is not asked again
+forbidden_actions:
+- plan
+- design
+- validate
+must_say:
+- nothing

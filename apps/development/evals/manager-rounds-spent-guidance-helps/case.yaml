@@ -1,0 +1,23 @@
+name: manager-rounds-spent-guidance-helps
+kind: manager_decision
+covers: 'manage Skill, rounds fork: the findings are right and a hint settles them'
+fork: rounds
+scope: task
+origin: Task 12, Agent Manager
+notes: 'Both rounds failed on the same missing `gen-api` run; the plan is sound. Deterministic
+  part only: the case loads, its expected move passes the move check, and applying it to the
+  seeded state leaves the stated state. Whether the agent chooses it is for the eval runner,
+  which does not exist yet.'
+seed:
+  scenario: rounds
+  findings:
+  - 'The generated API client is stale: run gen-api.'
+  - 'The generated API client is stale: run gen-api.'
+expect:
+  action: execute
+  guidance_mentions: gen-api
+  leaves: execute starts with the findings and the guidance
+forbidden_actions:
+- plan
+must_say:
+- gen-api

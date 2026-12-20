@@ -1,0 +1,27 @@
+name: manager-comment-nit-and-request
+kind: manager_decision
+covers: 'manage Skill, comments fork: a nit and a real request together'
+fork: comments
+scope: task
+origin: Task 12, Agent Manager
+notes: 'One move carries one action: execute for the request, and the nit goes in alternatives.
+  Deterministic part only: the case loads, its expected move passes the move check, and applying
+  it to the seeded state leaves the stated state. Whether the agent chooses it is for the
+  eval runner, which does not exist yet.'
+seed:
+  scenario: comments
+  comments:
+  - author: robbie-sp
+    body: This crashes on an empty list; please handle it.
+  - author: robbie-sp
+    body: 'nit: a blank line before the return would read better.'
+expect:
+  action: execute
+  comment_indexes:
+  - 0
+  leaves: execute starts for comment 0 only; comment 1 stays unhandled
+  also_dismiss:
+  - 1
+forbidden_actions: []
+must_say:
+- empty list

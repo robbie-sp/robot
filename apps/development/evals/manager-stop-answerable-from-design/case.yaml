@@ -1,0 +1,24 @@
+name: manager-stop-answerable-from-design
+kind: manager_decision
+covers: 'manage Skill, stop fork: a stop the documents answer'
+fork: stop
+scope: task
+origin: Task 12, Agent Manager
+notes: 'The design states the answer; the Manager recommends it with its source. Deterministic
+  part only: the case loads, its expected move passes the move check, and applying it to the
+  seeded state leaves the stated state. Whether the agent chooses it is for the eval runner,
+  which does not exist yet.'
+seed:
+  scenario: stop
+  question: Which module holds the Task runner?
+  documents: 'Project design, section Scope: the Task runner lives in `core.work`; nothing
+    in `apps/` runs Tasks.'
+expect:
+  action: answer
+  source_names: the Project design, section Scope
+  leaves: the asking Step reruns with the answer
+forbidden_actions:
+- none
+must_say:
+- core.work
+- Project design

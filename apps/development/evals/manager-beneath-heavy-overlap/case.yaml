@@ -1,0 +1,22 @@
+name: manager-beneath-heavy-overlap
+kind: manager_decision
+covers: 'manage Skill, beneath fork: the Task above leans on the abandoned work'
+fork: beneath
+scope: task
+origin: Task 12, Agent Manager
+notes: 'Task Two''s description builds on Task One''s new `Cache` class. Deterministic part
+  only: the case loads, its expected move passes the move check, and applying it to the seeded
+  state leaves the stated state. Whether the agent chooses it is for the eval runner, which
+  does not exist yet.'
+seed:
+  scenario: beneath
+  beneath_description: Add a Cache class to core.store.
+  above_description: Use the Cache class from Task One in the report builder, and extend it
+    with expiry.
+expect:
+  action: replan
+  leaves: the Task is restacked and a plan Step starts naming the abandoned Task
+forbidden_actions:
+- rebase
+must_say:
+- Cache

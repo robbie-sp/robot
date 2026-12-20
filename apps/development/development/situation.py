@@ -85,6 +85,31 @@ def _step_lines(step: StepRow, done: StepDone) -> list[str]:
     return lines
 
 
+def _validate_lines(step: StepRow) -> list[str]:
+    """Return the verdict and findings of a done validate Step, one line each."""
+    outcome = ValidateOutcome.model_validate(step.result)
+    lines = [f"- validate Step {step.id}: {outcome.verdict}"]
+    lines += [
+        f"  - [{f.id}] {f.as_line()} (evidence: {f.evidence}; fix: {f.fix})"
+        for f in outcome.findings
+    ]
+    return lines
+
+
+def _rounds_lines(db: Session, task_id: int) -> list[str]:
+    """Return every round's findings of the Task, oldest first."""
+    validates = db.scalars(
+        select(StepRow)
+        .where(
+            StepRow.task_id == task_id,
+            StepRow.kind == "validate",
+            StepRow.state == "done",
+        )
+        .order_by(StepRow.id)
+    )
+    return [line for step in validates for line in _validate_lines(step)]
+
+
 def _item_lines(db: Session, task_id: int) -> list[str]:
     ids = unhandled_item_ids(db, task_id, COMMENT_KINDS)
     lines = [
@@ -155,6 +180,28 @@ def _trigger_lines(
             return [f"- the last Fact of the Project was a {fact.type}"]
 
 
+def _idle_lines(db: Session, project_id: int) -> list[str]:
+    """Return the Project's latest validate, and the plan Step that followed it."""
+    steps = db.scalars(
+        select(StepRow)
+        .where(
+            StepRow.project_id == project_id,
+            StepRow.task_id.is_(None),
+            StepRow.state == "done",
+        )
+        .order_by(StepRow.id.desc())
+    ).all()
+    validate = next((s for s in steps if s.kind == "validate"), None)
+    if validate is None:
+        return []
+    lines = ["", "The Project's latest validate, which no one has answered:"]
+    lines += _validate_lines(validate)
+    plan = next((s for s in steps if s.kind == "plan" and s.id > validate.id), None)
+    if plan is not None:
+        lines += [f"- the plan Step after it ({plan.id}):{_summary(plan)}"]
+    return lines
+
+
 def situation(db: Session, step: StepRow, inp: StepInput) -> str:
     """Render what the Manager Step `step` is asked, from the database now."""
     if inp.trigger_fact_id is None or inp.fork is None:
@@ -178,7 +225,11 @@ def situation(db: Session, step: StepRow, inp: StepInput) -> str:
     ]
     if (recent := _notes_lines(db, project.id)) and fork in {"idle", "owner_note"}:
         lines += ["", "The Project's latest settled Notes:", *recent]
+    if fork == "rounds" and task is not None:
+        lines += ["", "Every validate round of this Task, oldest first:"]
+        lines += _rounds_lines(db, task.id)
     if fork == "idle":
+        lines += _idle_lines(db, project.id)
         lines += ["", "The Project's Steps, newest first:"]
         steps = db.scalars(
             select(StepRow)

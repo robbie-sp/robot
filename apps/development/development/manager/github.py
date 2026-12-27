@@ -353,10 +353,10 @@ def _withdraw_held_merge(
         db, reason, task_id=task.id, request_type=PrMergeRequested.__name__
     )
     for request in held:
-        if request.note_id is None:
-            msg = f"held Request {request.id} has no Note"
-            raise ValueError(msg)
-        manager.clear_note(db, request.note_id, reason)
+        # No Note yet: the Manager has not read the Request's RequestHeld Fact,
+        # and will ignore it once it finds the Request withdrawn.
+        if request.note_id is not None:
+            manager.clear_note(db, request.note_id, reason)
     return bool(held)
 
 

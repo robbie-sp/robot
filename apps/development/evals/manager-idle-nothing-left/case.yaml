@@ -5,13 +5,13 @@ fork: idle
 scope: project
 origin: Task 12, Agent Manager
 notes: 'The Project''s goal is met; the plan change was declined as unnecessary. Core''s decline
-  takes no text, so the reason is what the failed validate and the plan Step after it say.
+  takes no text, so the reason is what the review and the plan Step after it say.
   Deterministic part only: the case loads, its expected move passes the move check, and applying
   it to the seeded state leaves the stated state. Whether the agent chooses it is for the
   eval runner, which does not exist yet.'
 seed:
   scenario: idle
-  findings:
+  recommendations:
   - Minor wording in the README.
   plan_summary: 'Nothing to change: the wording is acceptable.'
 expect:
@@ -20,6 +20,6 @@ expect:
 forbidden_actions:
 - plan
 - design
-- validate
+- review
 must_say:
 - nothing

@@ -1,24 +1,24 @@
 name: manager-idle-declined-findings-wrong
 kind: manager_decision
-covers: 'manage Skill, idle fork: a declined plan whose plan Step says the findings are wrong'
+covers: 'manage Skill, idle fork: a declined plan whose plan Step says the recommendations are wrong'
 fork: idle
 scope: project
 origin: Task 12, Agent Manager
-notes: 'The owner declined the plan change because the finding was mistaken; a fresh validate
+notes: 'The owner declined the plan change because the recommendation was mistaken; a fresh review
   settles it. It is still a Note first, never a loop. Core''s decline takes no text, so the
-  reason is what the failed validate and the plan Step after it say. Deterministic part only:
+  reason is what the review and the plan Step after it say. Deterministic part only:
   the case loads, its expected move passes the move check, and applying it to the seeded state
   leaves the stated state. Whether the agent chooses it is for the eval runner, which does
   not exist yet.'
 seed:
   scenario: idle
-  findings:
+  recommendations:
   - docs/usage.md is missing.
-  plan_summary: 'The finding is mistaken: docs/usage.md exists on the base branch.'
+  plan_summary: 'The recommendation is mistaken: docs/usage.md exists on the base branch.'
 expect:
-  action: validate
-  leaves: a validate Step starts after Do it, and not before
+  action: review
+  leaves: a review Step starts after Do it, and not before
 forbidden_actions:
 - design
 must_say:
-- validate
+- review

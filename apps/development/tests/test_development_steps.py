@@ -10,7 +10,6 @@ from manager_support import (
     REPO,
     finding,
     report,
-    review_done,
     validate_done,
 )
 from pydantic import JsonValue, ValidationError
@@ -132,13 +131,9 @@ def task_row(task_type):
         ("plan", None, "project-plan"),
         ("execute", None, "project-plan"),
         ("plan", "build", "plan"),
-        ("plan", "project_review", "plan"),
         ("execute", "build", "execute"),
-        ("execute", "project_review", "refactor"),
-        ("review", "project_review", "review"),
+        ("review", None, "project-review"),
         ("validate", "build", "validate"),
-        ("validate", "project_review", "validate"),
-        ("validate", None, "project-validate"),
         ("manage", None, "manage"),
     ],
 )
@@ -190,29 +185,16 @@ def test_spec_for_a_task_step_includes_input(dev, tmp_path):
     assert spec.cwd == tmp_path
 
 
-def test_the_closing_task_starts_with_its_review_step(dev, tmp_path):
-    project_id = dev.project_at_closing_task()
-    closing = dev.closing_task(project_id)
-    step = dev.latest_step(closing.id)
-    assert step.kind == "review"
+def test_the_project_review_step_runs_deep_with_the_subagent_extension(dev, tmp_path):
+    project_id = dev.project_at_review()
+    step = dev.latest_project_step(project_id)
+    assert (step.kind, step.task_id) == ("review", None)
     with dev.tx() as db:
         spec = sessions_of(dev).spec(db, step, tmp_path, tmp_path / "out.json")
-    assert spec.system_prompt_files[1] == PROMPTS_DIR / "review.md"
+    assert spec.system_prompt_files[1] == PROMPTS_DIR / "project-review.md"
     assert spec.extensions == [steps.EXTENSIONS_DIR / "pi-subagents"]
     assert "- mode: deep" in spec.prompt
     assert "- lenses: all seven" in spec.prompt
-
-
-def test_the_closing_tasks_execute_step_uses_the_refactor_prompt(dev, tmp_path):
-    project_id = dev.project_at_closing_task()
-    closing = dev.closing_task(project_id)
-    dev.finish_step(dev.latest_step(closing.id).id, review_done())
-    dev.drive()
-    step = dev.latest_step(closing.id)
-    assert step.kind == "execute"
-    with dev.tx() as db:
-        spec = sessions_of(dev).spec(db, step, tmp_path, tmp_path / "out.json")
-    assert spec.system_prompt_files[1] == PROMPTS_DIR / "refactor.md"
 
 
 # parse_outcome

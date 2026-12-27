@@ -31,6 +31,7 @@ from development.outcomes import (
     Finding,
     ManageOutcome,
     ProjectPlanOutcome,
+    Recommendation,
     check_ref,
     comment_ref,
     outcome_model,
@@ -60,8 +61,8 @@ def session_skills() -> list[Path]:
     return sorted(path.parent for path in SKILLS_DIR.glob("*/SKILL.md"))
 
 
-# The pi extensions each kind of Step names. A review Step needs the subagent
-# extension to run its lenses; no other kind needs one.
+# The pi extensions each kind of Step names. A validate or review Step needs the
+# subagent extension to run its lenses; no other kind needs one.
 STEP_EXTENSIONS: dict[str, list[str]] = {
     "validate": ["pi-subagents"],
     "review": ["pi-subagents"],
@@ -172,6 +173,9 @@ class RebaseConflict(BaseModel):
     files: list[str]
 
 
+RETIRED_INPUT_FIELDS = ("pitfalls", "validate_step_id")
+
+
 class StepInput(BaseModel):
     """What sent a Step off: stored as the Step's `input`."""
 
@@ -181,7 +185,7 @@ class StepInput(BaseModel):
     comments: list[CommentRef] = []
     checks: list[CheckRef] = []
     findings: list[Finding] = []
-    pitfalls: list[str] = []
+    recommendations: list[Recommendation] = []
     owner_text: str | None = None
     flag: FlagRef | None = None
     owner_steer: list[str] = []
@@ -192,7 +196,8 @@ class StepInput(BaseModel):
     breakdown: bool = False
     spike: SpikeAsk | None = None
     spike_results: list[SpikeResult] = []
-    validate_step_id: int | None = None
+    # A plan Step planning a Project review's recommendations: that review Step.
+    review_step_id: int | None = None
     rebase_conflict: RebaseConflict | None = None
     # The error of the failed Step this one retries; None for any other Step.
     previous_failure: str | None = None
@@ -208,24 +213,31 @@ class StepInput(BaseModel):
 
     @classmethod
     def from_json(cls, data: dict[str, JsonValue]) -> Self:
-        """Return the input stored on a Step."""
-        return cls.model_validate(data)
+        """Return the input stored on a Step.
+
+        Fields that earlier versions stored (`pitfalls` and `validate_step_id`,
+        of the closing review Task and the Project validate) are dropped, so
+        the Steps that hold them can still be read.
+        """
+        return cls.model_validate(
+            {k: v for k, v in data.items() if k not in RETIRED_INPUT_FIELDS}
+        )
 
 
 def earlier_steps(db: Session, step: StepRow) -> list[StepRow]:
     """Return the earlier Steps whose results `step` reviews, in Step order.
 
-    A Task Step gets its Task's earlier Steps. A Project validate Step gets the
-    Project's earlier validate Steps, its own earlier rounds. Any other Project
+    A Task Step gets its Task's earlier Steps. A Project review Step gets the
+    Project's earlier review Steps, its own earlier rounds. Any other Project
     Step gets none.
     """
     if step.task_id is not None:
         where = [StepRow.task_id == step.task_id]
-    elif step.kind == "validate":
+    elif step.kind == "review":
         where = [
             StepRow.project_id == step.project_id,
             StepRow.task_id.is_(None),
-            StepRow.kind == "validate",
+            StepRow.kind == "review",
         ]
     else:
         return []
@@ -281,13 +293,11 @@ def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
     if task is None:
         return {
             "design": "project-design",
-            "validate": "project-validate",
+            "review": "project-review",
             "manage": "manage",
         }.get(step.kind, "project-plan")
     if step.kind in {"design", "plan"}:
         return step.kind
-    if step.kind == "execute" and task.task_type == "project_review":
-        return "refactor"
     return step.kind
 
 
@@ -425,15 +435,11 @@ class DevelopmentSessions:
     def project_changes(self, db: Session, step: StepRow) -> ProjectChanges:
         """Return what the Project's merged PRs touched, and what cannot be read.
 
-        The Project review and the Project validate Step read those files at the
-        head of the base branch. A Task whose files GitHub will not say is listed
-        as unread, with the error: the Step reports what it could not read
-        rather than guessing.
+        The Project review reads those files at the head of the base branch. A
+        Task whose files GitHub will not say is listed as unread, with the
+        error: the Step reports what it could not read rather than guessing.
         """
-        reads_merged = step.kind == "review" or (
-            step.kind == "validate" and step.task_id is None
-        )
-        if not reads_merged or step.project_id is None:
+        if step.kind != "review" or step.project_id is None:
             return [], []
         if self.github is None:
             msg = "Development's Sessions have no GitHub Tool: no Manager was built"

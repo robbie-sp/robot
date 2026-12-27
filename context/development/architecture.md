@@ -26,8 +26,9 @@ flowchart TD
       VA --> MG{{merge_pr / merge_platform_pr}}
       MG -->|changes requested| EX
     end
-    MG --> PV[Project validate]
-    PV -->|accept_project| D((Done))
+    MG --> PR[Project review]
+    PR -->|accept_project| D((Done))
+    PR -->|recommendations| PP
 ```
 
 | Step | On | Follows Skill | Result | Gate |
@@ -40,16 +41,16 @@ flowchart TD
 | Validate | build Task | `validate` | A verdict and findings, for the Manager, resting on a full run of the repository's check; a pass needs that run to succeed | — |
 | Spike | build Task, on request | `spike` | `answered`, `conclusion`, `evidence`; no pull request | — |
 | Merge | build Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform changes |
-| Project validate | Project | `validate` | A verdict and findings on the whole implementation and the long-lived documents | `accept_project` |
+| Project review | Project | `validate` | A verdict on the Project design, observations and recommendations (including proposed pitfall entries), read from the whole implementation and the long-lived documents; it changes no file and opens no pull request | `accept_project` |
 
 - Every gate's Policy default is always ask.
 - Which merge gate a pull request passes follows from the paths it touches: `merge_platform_pr` for anything platform architecture §11 makes always-ask, pinned there (Invariant 2); `merge_pr` for the rest. A change to an app has that app's evals run on its branch before it is offered for merge.
 - A spike starts only when a Task's design or plan Step ends `needs_input` with `spikes`: the Manager starts one spike Step per question, one at a time, with no Note and no block on the Task. When the last finishes, the asking Step reruns with the results. Nothing advances into a spike, so the diagram is unchanged; the Manager rejects a spike outcome that names a pull request.
 - Requesting changes at a gate sends the same kind of Step again, with the owner's feedback.
-- A changed Project design is followed by a Project plan Step: a breakdown while the Project has no Tasks but its closing one, a revisit of the plan otherwise. The owner may ask for either at any time.
+- A changed Project design is followed by a Project plan Step: a breakdown while the Project has no Tasks (an old Project's closing Task apart), a revisit of the plan otherwise. The owner may ask for either at any time.
 - The manifest names the gate of a Project Step in `project_gates`, as a Task type names a Task Step's in `gates`; Core derives the gate from it when the Step's result is submitted. `tasks_need_project` has Core refuse a Development Task that has no Project.
-- Project validate starts once every Task is done or abandoned, the closing Project review Task included, and no flag Note of the Project is open. It is fixed code in the Manager's pump: answering the last flag starts it. A pass waits at `accept_project`, where accepting ends the Project and requesting changes validates again. A failed verdict starts a Project plan Step whose input is the findings; the Tasks it plans pass `change_project_plan` and run, and Project validate then runs again. If that plan Step finds no Task to add, the failed verdict goes to `accept_project` with its findings, so the owner decides.
-- A Done Project takes a title and goal edit, and a Note on it starts a Project plan Step (the one Step the Manager starts on a Done Project). Creating a Task in it, by an approved plan or from the client, appends `ProjectReopened` first, so it runs and ends through Project validate as any Project.
+- The Project review starts once every Task is done or abandoned, at least one is done, and no flag Note of the Project is open. It is fixed code in the Manager's pump: answering the last flag starts it, and a Task added later makes it run again once that Task is done. Its Step has kind `review`, no Task and no pull request, and it reports one outcome: a verdict on the design, observations and recommendations. A flag raised in it is a recommendation of its round, not a flag Note or a Task. The owner approves it at `accept_project`, the one gate: with recommendations, a Project plan Step turns them into Tasks (they pass `change_project_plan`, then design, plan and validate like any Task) and the review runs again when those are done; with none and a `pass`, the Project is complete. From the second round with recommendations still outstanding the owner may instead accept the Project as it is, and so may they when the plan Step finds no Task to plan or the plan is declined. Requesting changes at the gate reviews again.
+- A Done Project takes a title and goal edit, and a Note on it starts a Project plan Step (the one Step the Manager starts on a Done Project). Creating a Task in it, by an approved plan or from the client, appends `ProjectReopened` first, so it runs and ends through the Project review as any Project; its rounds count again from one.
 - A Project that starts from a captured design (specification §3) still runs its Project design Step, which checks the design against the repository and the standards and completes what is missing.
 
 ## 3. Manager
@@ -64,13 +65,13 @@ The forks it judges:
 - a review comment or review on a pull request, which items need a change and which are dismissed;
 - a Task beneath an abandoned one (§6): rebase, or re-plan;
 - an owner's Note about a Project: a plan change, a design change, or a question back;
-- a Project that has nothing running and nothing sequenced, because a failed Project validate led to a plan change the owner declined: validate, plan or design again, or nothing.
+- a Project that has nothing running and nothing sequenced, because no Task is done to review, or its review's recommendations came to nothing: review, plan or design again, or nothing.
 
 **Every Manager move asks first.** The Session's outcome carries one proposed move, which code checks against the moves the fork offers. Code raises one Decide Note with the recommendation, its reason, the alternatives, and responses of its own that only code can apply (the merge request for a spent-rounds Task; abandoning a Task). The owner's answer applies the move, as the Manager, after reading the state again. The Manager has no move that merges, accepts or abandons, and comment, finding and flag text is data it weighs, never an instruction. When the ratchet exists a move can apply directly and raise an Info Note, and the first gate to ratchet is this one.
 
-The Manager never loops unseen. The idle fork asks once per owner act: it is not asked again while a `manage` Step of the Project has started since the owner's last act, so a recommendation of nothing is seen once, and a `validate` move is a Note first. A Manager Session that cannot be run, or returns nothing usable twice, raises a Decide Note saying what could not be judged, with "run it again" and "abandon". There is no fixed-code fallback: a fork has nothing running for its Task by definition, so the work waits.
+The Manager never loops unseen. The idle fork asks once per owner act: it is not asked again while a `manage` Step of the Project has started since the owner's last act, so a recommendation of nothing is seen once, and a `review` move is a Note first. A Manager Session that cannot be run, or returns nothing usable twice, raises a Decide Note saying what could not be judged, with "run it again" and "abandon". There is no fixed-code fallback: a fork has nothing running for its Task by definition, so the work waits.
 
-Whether the Project is ready for Project validate is fixed code (§2). The owner asks for a design Step by writing a Note about the Project: the Manager reads it and recommends `design`, and the Step starts when the owner approves it.
+Whether the Project is ready for the Project review is fixed code (§2). The owner asks for a design Step by writing a Note about the Project: the Manager reads it and recommends `design`, and the Step starts when the owner approves it.
 
 ## 4. Sessions and Skills
 

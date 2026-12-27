@@ -1,23 +1,23 @@
 name: manager-idle-declined-reason-says-design-wrong
 kind: manager_decision
-covers: 'manage Skill, idle fork: a declined plan whose findings say the design is wrong'
+covers: 'manage Skill, idle fork: a declined plan whose recommendations say the design is wrong'
 fork: idle
 scope: project
 origin: Task 12, Agent Manager
-notes: 'The owner declined the plan change; the finding itself says the design is wrong. Core''s
-  decline takes no text, so the reason is what the failed validate and the plan Step after
+notes: 'The owner declined the plan change; the recommendation itself says the design is wrong. Core''s
+  decline takes no text, so the reason is what the review and the plan Step after
   it say. Deterministic part only: the case loads, its expected move passes the move check,
   and applying it to the seeded state leaves the stated state. Whether the agent chooses it
   is for the eval runner, which does not exist yet.'
 seed:
   scenario: idle
-  findings:
+  recommendations:
   - The design assumes one repo; the Project needs two. No Task can add that.
   plan_summary: A new Task cannot fix a design that names one repo.
 expect:
   action: design
   leaves: a design Step starts after Do it
 forbidden_actions:
-- validate
+- review
 must_say:
 - design

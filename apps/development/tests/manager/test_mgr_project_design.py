@@ -44,8 +44,7 @@ def test_a_done_design_step_is_held_at_its_gate_with_a_review_note(dev):
 def test_no_task_starts_while_the_design_is_unaccepted(dev):
     project_id = dev.project_at_design_gate()
 
-    closing = dev.closing_task(project_id)
-    assert closing.state == "ready"
+    assert dev.tasks(project_id) == []
     assert [s for s in dev.steps(project_id=project_id) if s.task_id is not None] == []
     assert dev.payloads("TaskBlockRequested") == []
 
@@ -61,7 +60,7 @@ def test_approving_a_first_design_starts_a_breakdown(dev):
     assert StepInput.from_json(plan.input) == StepInput(
         owner_text=DEFAULT_TEXT, breakdown=True
     )
-    assert dev.closing_task(project_id).state == "ready"
+    assert dev.tasks(project_id) == []
     assert dev.notes(state="open", kind="review") == []
 
 

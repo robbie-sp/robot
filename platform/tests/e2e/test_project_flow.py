@@ -9,11 +9,9 @@ from e2e.harness import (
     execute,
     file_on_main,
     manage,
-    no_change,
     note,
     project,
     project_design,
-    project_steps,
     review,
     revision,
     task,
@@ -22,19 +20,17 @@ from e2e.harness import (
     validate,
 )
 
-CLEANUP = "Project review: refactor and pitfalls"
-
 SCENARIO = {
     "project-design": [project_design("# Demo\n\n## Design\n\nTwo small files.\n")],
     "project-plan": [
         breakdown("Task one", "Task two"),
-        no_change(),  # after Task one merges
-        no_change(),  # after Task two merges
         revision("Demo, revised", "Demo, with a revised goal."),  # the owner's Note
+        breakdown("Task three"),  # the review's recommendation
     ],
     "design": [
         task_plan("## Task one\n\n### Design\n\nAdd src/one.py.\n"),
         task_plan("## Task two\n\n### Design\n\nAdd src/two.py.\n"),
+        task_plan("## Task three\n\n### Design\n\nNote the design in NOTES.md.\n"),
     ],
     "plan": [
         task_plan("## Task one\n\n### Plan\n\nAdd src/one.py.\n"),
@@ -42,6 +38,7 @@ SCENARIO = {
             "## Task one\n\nAdd src/one.py.\n\n## Task two\n\n### Plan\n\n"
             "Add src/two.py.\n",
         ),
+        task_plan("## Task three\n\n### Plan\n\nAdd NOTES.md.\n"),
     ],
     "execute": [
         execute("src/one.py", "ONE = 1\n", open_pr=True),
@@ -50,7 +47,6 @@ SCENARIO = {
         execute("src/two.py", "SECOND = 2\n"),
         execute("NOTES.md", "The design now lives in the code.\n", open_pr=True),
     ],
-    "review": [review(["src/two.py repeats src/one.py"])],
     "validate": [
         validate("fail", ["src/one.py has no test"]),
         # A pass raises no finding: an observation beyond must-fix is deferred.
@@ -59,7 +55,7 @@ SCENARIO = {
         validate("pass"),
         validate("pass"),
     ],
-    "project-validate": [validate("pass")],
+    "project-review": [review(["src/two.py repeats src/one.py"]), review()],
     "project-manage": [
         manage("execute", "It is a real change.", item_ids="$ITEMS"),  # a comment
         manage("plan", "The owner wants the project renamed."),  # the owner's Note
@@ -80,10 +76,6 @@ def origin_fact_types(db):
         if fact_type == "ProjectCreated":
             break
     return before_project
-
-
-def done_project_steps(db):
-    return [step for step in project_steps(db) if step.state == "done"]
 
 
 async def approve_project_design(cut):
@@ -145,6 +137,38 @@ async def assert_plans_stored(cut):
     return project_id
 
 
+async def plan_review_recommendation_and_finish(cut, review_note):
+    """Approve the review so its recommendation becomes a Task, then end the Project.
+
+    The Task runs like any other; the review runs again, passes and is approved.
+    """
+    # 6. Approving the review plans its recommendation as a Task, which
+    # runs like any other.
+    await cut.answer(review_note.id, "approve")
+    breakdown_note = await cut.open_note(kind="review", title_contains="Plan for")
+    assert "Task three" in breakdown_note.body_md
+    await cut.answer(breakdown_note.id, "approve")
+    await approve_design_and_plan(cut, "Task three")
+    await cut.answer(
+        (await cut.open_note(title_contains="ready: Task three")).id, "approve"
+    )
+    await cut.wait_for(lambda db: task(db, "Task three").state == "done")
+    assert file_on_main(cut.github, "NOTES.md") is not None
+
+    # 7. The review runs again and passes; approving it ends the Project.
+    reviewed = await cut.open_note(
+        kind="review", title_contains="Project review: Demo, revised"
+    )
+    assert "Round 2" in reviewed.body_md
+    assert "**Verdict on the design:** pass" in reviewed.body_md
+    assert await cut.read(lambda db: project(db).state) == "active"
+    await cut.answer(reviewed.id, "approve")
+    await cut.wait_for(lambda db: project(db).state == "done")
+    await cut.open_note(kind="info", title_contains="Project complete")
+    every_note = (await cut.api.get("/api/notes", params={"state": "all"})).json()
+    assert not [n for n in every_note if n["title"].startswith("No plan change")]
+
+
 async def test_full_project(start_core):
     async with start_core(SCENARIO) as cut:
         # 1. Raise a Note, approve the Project design, then the breakdown.
@@ -172,6 +196,9 @@ async def test_full_project(start_core):
             "execute",
             "validate",
         ]
+        # Task two starts, stacked on Task one, while Task one waits at its gate:
+        # the plan is then not revisited when Task one merges.
+        await cut.wait_for(lambda db: task(db, "Task two").state == "active")
         await cut.answer(pr_note.id, "approve")
         await cut.wait_for(lambda db: task(db, "Task one").state == "done")
         one_pr = await cut.pr_number("Task one")
@@ -180,8 +207,7 @@ async def test_full_project(start_core):
             file_on_main(cut.github, "src/one.py") == "ONE = 1  # covered by test_one\n"
         )
 
-        # 3. A Project plan Step with no change: no Note, Task two starts.
-        await cut.wait_for(lambda db: len(done_project_steps(db)) == 3)
+        # 3. Task two, stacked on Task one while it waited, goes on to its plan.
         await approve_design_and_plan(cut, "Task two")
 
         # 4. Task two: a comment while it waits at merge_pr clears the Note;
@@ -203,9 +229,20 @@ async def test_full_project(start_core):
         await cut.wait_for(lambda db: task(db, "Task two").state == "done")
         assert file_on_main(cut.github, "src/two.py") == "SECOND = 2\n"
 
-        # 5. A Note about the Project, a plan change, approved.
-        await cut.wait_for(lambda db: len(done_project_steps(db)) == 4)
+        # 5. Task two merged, so the Project review ran and waits at its gate,
+        # with its recommendation. A Note about the Project meanwhile revises
+        # its title and goal.
         project_id = await assert_plans_stored(cut)
+        review_note = await cut.open_note(
+            kind="review", title_contains="Project review: Project: demo"
+        )
+        assert "Round 1" in review_note.body_md
+        assert "src/two.py repeats src/one.py" in review_note.body_md
+        assert [r.id for r in review_note.responses] == [
+            "approve",
+            "request_changes",
+            "abandon_project",
+        ]
         about = await cut.api.post(
             "/api/notes", json={"text": "Rename the project", "project_id": project_id}
         )
@@ -216,18 +253,4 @@ async def test_full_project(start_core):
         await cut.answer(change_note.id, "approve")
         await cut.wait_for(lambda db: project(db).title == "Demo, revised")
 
-        # 6. Cleanup, then Project validate, then the Project is complete.
-        await cut.answer(
-            (await cut.open_note(title_contains=f"ready: {CLEANUP}")).id, "approve"
-        )
-        validated = await cut.open_note(
-            kind="review", title_contains="Project validate: Demo, revised"
-        )
-        assert "**Verdict:** pass" in validated.body_md
-        assert await cut.read(lambda db: project(db).state) == "active"
-        await cut.answer(validated.id, "approve")
-        await cut.wait_for(lambda db: project(db).state == "done")
-        await cut.open_note(kind="info", title_contains="Project complete")
-        assert file_on_main(cut.github, "NOTES.md") is not None
-        every_note = (await cut.api.get("/api/notes", params={"state": "all"})).json()
-        assert not [n for n in every_note if n["title"].startswith("No plan change")]
+        await plan_review_recommendation_and_finish(cut, review_note)

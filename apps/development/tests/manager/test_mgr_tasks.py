@@ -5,7 +5,6 @@ from manager_support import (
     finding,
     needs_input,
     plan_done,
-    review_done,
     task_plan_done,
     validate_done,
 )
@@ -25,7 +24,6 @@ from development.context import render_context
 from development.documents import Selection
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
-    Answer,
     DevPlanChange,
     ProjectPlanOutcome,
     ValidateOutcome,
@@ -407,7 +405,7 @@ def test_approved_merge_does_not_unblock_done_task(dev):
     assert len(dev.payloads("TaskUnblockRequested")) == unblocks_before
 
 
-def test_completed_info_restart_and_replan(dev):
+def test_completed_info_restart_and_review(dev):
     t = dev.task_at_merge_gate({"apps/development/x.py": "x = 1\n"})
 
     dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
@@ -426,8 +424,7 @@ def test_completed_info_restart_and_replan(dev):
     ]
     assert "No Sessions are running." in restart.body_md
     step = dev.latest_project_step(t.project_id)
-    assert (step.kind, step.state) == ("plan", "pending")
-    assert dev.closing_task(t.project_id).state == "ready"
+    assert (step.kind, step.state) == ("review", "pending")
 
 
 def test_restart_note_lists_running_sessions(dev):
@@ -477,49 +474,6 @@ def test_completed_without_core_change_has_no_restart_note(dev):
     assert dev.notes(kind="decide") == []
 
 
-def test_the_project_review_is_followed_by_project_validate(dev):
-    project_id = dev.project_at_closing_task()
-    project_steps = len(dev.project_steps(project_id))
-    cleanup = dev.closing_task(project_id)
-    assert dev.latest_step(cleanup.id).kind == "review"
-    dev.finish_step(
-        dev.latest_step(cleanup.id).id,
-        review_done(["A near-duplicate helper"], ["A duplicated helper, in two Tasks"]),
-    )
-    dev.drive()
-    # The review's findings and pitfalls are the refactor Step's input.
-    refactor = dev.latest_step(cleanup.id)
-    assert refactor.kind == "execute"
-    inp = StepInput.from_json(refactor.input)
-    assert [f.problem for f in inp.findings] == ["A near-duplicate helper"]
-    assert inp.pitfalls == ["A duplicated helper, in two Tasks"]
-    number = dev.open_pr(cleanup.id, {"README.md": "bye\n"})
-    dev.finish_step(
-        refactor.id,
-        execute_done(
-            number,
-            answers=[Answer(to="t:r1:1", disposition="fixed", evidence="4e1c2a0")],
-        ),
-    )
-    dev.drive()
-    dev.finish_step(dev.latest_step(cleanup.id).id, validate_done("pass"))
-    dev.drive()
-
-    dev.answer(dev.open_note(kind="review", task_id=cleanup.id).id, "approve")
-    dev.drive()
-
-    assert dev.project(project_id).state == "active"
-    assert dev.payloads("ProjectCompleteRequested") == []
-    assert dev.latest_project_step(project_id).kind == "validate"
-    dev.finish_project(project_id)
-
-    assert dev.project(project_id).state == "done"
-    assert len(dev.payloads("ProjectCompleteRequested")) == 1
-    titles = [n.title for n in dev.notes(kind="info")]
-    assert "Project complete: Add widgets" in titles
-    assert len(dev.project_steps(project_id)) == project_steps + 1
-
-
 def test_merge_failure_reruns_execute(dev):
     t = dev.task_at_merge_gate()
     dev.github.close_on_github(REPO, t.pr_number)
@@ -548,7 +502,7 @@ def test_abandon_task_response(dev):
     assert dev.notes(kind="info") == []
 
 
-def test_abandoned_task_replans(dev):
+def test_abandoning_the_only_task_asks_the_manager(dev):
     t = dev.task_at_merge_gate()
     review = dev.open_note(kind="review", task_id=t.id)
 
@@ -559,8 +513,9 @@ def test_abandoned_task_replans(dev):
     assert dev.request(review.request_id).state == "withdrawn"
     assert dev.notes(state="open", task_id=t.id) == []
     assert dev.notes(kind="info") == []
+    # Nothing is done to review, so the Manager is asked, as of any idle Project.
     step = dev.latest_project_step(t.project_id)
-    assert (step.kind, step.state) == ("plan", "pending")
+    assert (step.kind, step.state) == ("manage", "pending")
 
 
 def test_plan_change_abandon_op_does_not_replan(dev):
@@ -632,15 +587,7 @@ def test_completed_task_clears_its_notes(dev):
 
 
 def test_project_completed_withdraws_held_and_clears_awaiting_notes(dev):
-    project_id = dev.project_at_closing_task()
-    cleanup = dev.closing_task(project_id)
-    dev.finish_step(dev.latest_step(cleanup.id).id, review_done())
-    dev.drive()
-    number = dev.open_pr(cleanup.id, {"apps/development/x.py": "x = 1\n"})
-    dev.finish_step(dev.latest_step(cleanup.id).id, execute_done(number))
-    dev.drive()
-    dev.finish_step(dev.latest_step(cleanup.id).id, validate_done("pass"))
-    dev.drive()
+    project_id = dev.project_at_review()
     dev.raise_note("Which docs?", project_id=project_id)
     dev.drive()
     dev.manage_approved(project_id, "plan", "A plan question.")
@@ -658,26 +605,19 @@ def test_project_completed_withdraws_held_and_clears_awaiting_notes(dev):
     steer = dev.open_note(kind="steer", project_id=project_id)
     plan_review = dev.open_note(kind="review", project_id=project_id)
     assert plan_review.task_id is None
-
-    dev.answer(dev.open_note(kind="review", task_id=cleanup.id).id, "approve")
-    dev.drive()
-    assert dev.project(project_id).state == "active"
     assert dev.request(plan_review.request_id).state == "held"
+
     dev.manager_completes(project_id)
 
     assert dev.project(project_id).state == "done"
     assert dev.request(plan_review.request_id).state == "withdrawn"
     assert dev.note(plan_review.id).state == "cleared"
     assert dev.note(steer.id).state == "cleared"
-    still_open = dev.notes(state="open", project_id=project_id)
-    assert sorted(n.title for n in still_open) == [
-        "Core changed — restart now or later?",
-        f"Merged: {cleanup.title}",
-    ]
+    assert dev.notes(state="open", project_id=project_id, kind="review") == []
 
 
-def test_abandoned_cleanup_ends_the_project_through_project_validate(dev):
-    project_id = dev.project_at_validate()
+def test_the_last_task_done_ends_the_project_through_the_review(dev):
+    project_id = dev.project_at_review()
 
     assert dev.project(project_id).state == "active"
     assert dev.payloads("ProjectCompleteRequested") == []
@@ -690,20 +630,15 @@ def test_abandoned_cleanup_ends_the_project_through_project_validate(dev):
     assert [s.kind for s in dev.project_steps(project_id)] == [
         "design",
         "plan",
-        "plan",
-        "validate",
+        "review",
     ]
 
 
-def test_abandoned_cleanup_waits_for_task_held_at_merge_gate(dev):
+def test_no_review_starts_while_a_task_waits_at_its_merge_gate(dev):
     t = dev.task_at_merge_gate()
-    cleanup = dev.closing_task(t.project_id)
-
-    dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
-    dev.drive()
 
     assert dev.project(t.project_id).state == "active"
-    assert dev.payloads("ProjectCompleteRequested") == []
+    assert [s for s in dev.project_steps(t.project_id) if s.kind == "review"] == []
 
     dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
     dev.drive()
@@ -717,39 +652,10 @@ def test_abandoned_cleanup_waits_for_task_held_at_merge_gate(dev):
     assert "Project complete: Add widgets" in titles
 
 
-def test_abandoned_cleanup_then_last_task_merges_completes_project(dev):
-    project_id = dev.new_project()
-    dev.finish_step(
-        dev.latest_project_step(project_id).id, plan_done(create_ops("One"))
-    )
-    dev.drive()
-    dev.raise_note("Hold on", project_id=project_id)
-    dev.drive()
-    dev.manage_approved(project_id, "plan", "A plan check.")
-    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
-    dev.drive()
+def test_the_last_task_merging_ends_the_project_after_its_review(dev):
+    project_id = dev.project_with_tasks("One")
     (one,) = dev.build_tasks(project_id)
-    assert dev.task(one.id).state == "ready"
-    cleanup = dev.closing_task(project_id)
-
-    dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
-    dev.drive()
-
-    assert dev.project(project_id).state == "active"
-    for step in dev.project_steps(project_id):
-        if step.state == "pending":
-            dev.finish_step(step.id, plan_done())
-    dev.drive()
-    for _ in range(2):  # the design, then the plan
-        dev.finish_step(dev.latest_step(one.id).id, task_plan_done())
-        dev.drive()
-        dev.answer(dev.open_note(kind="review", task_id=one.id).id, "approve")
-        dev.drive()
-    number = dev.open_pr(one.id, {"docs/one.md": "one\n"})
-    dev.finish_step(dev.latest_step(one.id).id, execute_done(number))
-    dev.drive()
-    dev.finish_step(dev.latest_step(one.id).id, validate_done("pass"))
-    dev.drive()
+    dev.task_to_merge(one.id)
     dev.answer(dev.open_note(kind="review", task_id=one.id).id, "approve")
     dev.drive()
 

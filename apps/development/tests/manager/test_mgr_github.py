@@ -145,8 +145,10 @@ def test_closed_on_github_abandons(dev):
     (info,) = dev.notes(kind="info")
     assert (info.title, info.state) == ("Task abandoned: One", "open")
     assert "PR closed on GitHub" in info.body_md
+    # The only Task is gone and none is done, so there is nothing to review:
+    # the Manager is asked what follows.
     step = dev.latest_project_step(t.project_id)
-    assert (step.kind, step.state) == ("plan", "pending")
+    assert (step.kind, step.state) == ("manage", "pending")
 
 
 def test_comment_during_project_plan_step_reruns_execute(dev):

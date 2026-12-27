@@ -17,24 +17,25 @@ from e2e.harness import (
     note,
     project_design,
     project_steps,
+    review,
     task,
     task_plan,
     task_steps,
     validate,
 )
 
-CLEANUP_EXECUTE = execute("NOTES.md", "Cleaned up.\n", open_pr=True)
-
 
 def one_task_scenario(**kinds):
     """A Project of one build Task; `kinds` replaces a kind's entries."""
     return {
         "project-design": [project_design("# Demo\n")],
-        "project-plan": [breakdown("Task one"), no_change(), no_change()],
+        "project-plan": [breakdown("Task one"), no_change()],
+        "project-review": [review()],
+        "project-manage": [manage("none", "Nothing is left to review.")],
         "design": [task_plan("## Task one\n\nGoal.\n")],
         "plan": [task_plan("## Task one\n\nAdd src/one.py.\n")],
-        "execute": [execute("src/one.py", "ONE = 1\n", open_pr=True), CLEANUP_EXECUTE],
-        "validate": [validate("pass"), validate("pass")],
+        "execute": [execute("src/one.py", "ONE = 1\n", open_pr=True)],
+        "validate": [validate("pass")],
     } | kinds
 
 
@@ -116,9 +117,8 @@ async def test_merge_failure_reruns_execute(start_core):
         execute=[
             execute("src/one.py", "ONE = 1\n", open_pr=True),
             execute("src/one.py", "ONE = 1  # rebased\n"),
-            CLEANUP_EXECUTE,
         ],
-        validate=[validate("pass"), validate("pass"), validate("pass")],
+        validate=[validate("pass"), validate("pass")],
     )
     async with start_core(scenario) as cut:
         pr_note = await reach_pr_note(cut)
@@ -180,15 +180,18 @@ async def test_pr_closed_on_github(start_core):
         await cut.wait_for(lambda db: task(db, "Task one").state == "abandoned")
         await cut.wait_for(lambda db: note(db, pr_note.id).state == "cleared")
         await cut.open_note(kind="info", title_contains="Task abandoned: Task one")
-        # The abandonment revisits the Project plan.
-        await cut.wait_for(lambda db: len(project_steps(db)) == 3)
+        # Nothing is done to review, so the abandonment asks the Manager.
+        await cut.wait_for(
+            lambda db: (
+                [s.kind for s in project_steps(db)] == ["design", "plan", "manage"]
+            )
+        )
 
 
 async def test_platform_pr_uses_platform_gate(start_core):
     scenario = one_task_scenario(
         execute=[
             execute("platform/core/feature.py", "FEATURE = 1\n", open_pr=True),
-            CLEANUP_EXECUTE,
         ]
     )
     async with start_core(scenario) as cut:

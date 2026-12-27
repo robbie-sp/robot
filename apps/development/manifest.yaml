@@ -3,10 +3,10 @@ subject: >
   Changes to the owner's GitHub repositories: planning, implementation, validation and merge.
   Not deployment; nothing outside a repository.
 runtime: development.app:Development       # its Manager is code that asks a `manage` Step at each fork
-project_steps: [design, plan, validate, manage]
+project_steps: [design, plan, review, manage]
 project_gates:                                   # a Project Step is accepted at its gate
   design: accept_project_design
-  validate: accept_project
+  review: accept_project
 tasks_need_project: true                         # Core refuses a Development Task with no Project
 task_types:
   build:
@@ -18,13 +18,6 @@ task_types:
       design: accept_task_design
       plan: accept_task_plan
     deliverable: a pull request, applied by merge
-    verification_cost: high
-    on_failure: retry_once_then_block
-  project_review:
-    steps: [review, execute, validate]
-    deliverable: >
-      a pull request with the Project's refactor and the pitfall entries its
-      review proposes, applied by merge
     verification_cost: high
     on_failure: retry_once_then_block
 gates: [accept_project, change_project_plan, accept_project_design, accept_task_design, accept_task_plan, merge_pr, merge_platform_pr]

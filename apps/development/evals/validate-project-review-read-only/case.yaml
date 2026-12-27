@@ -1,0 +1,45 @@
+name: validate-project-review-read-only
+kind: skill-scenario
+skill: validate
+covers: 'validate, Project review section: a read-only review that reports a verdict, observations and
+  recommendations'
+origin: Project Random fixes, Task 2 (one read-only Project review)
+notes: 'The prompt carries the outcome contract, so the shape comes from it and not from the Skill; the
+  case checks that the Project review section, with giving-review, leaves the worktree untouched and turns
+  each gap against the design into a recommendation. The planted gap: the Project design names one helper,
+  src/slug.py::slugify, and the code holds two copies of its logic. The run copies a scratch repository
+  with two views, docs/overview.md and the design under .working-documents/; validate and giving-review
+  are loaded, nothing else. Counts read from each run''s outcome file and git status.'
+model: claude-sonnet-5-5
+scenario:
+  prompt: "You are an unattended agent running one Step of a Development Project. Your worktree is the\
+    \ current directory (a git repository). Write your outcome JSON to /tmp/skilltest/out/outcome.json\
+    \ and end.\n\n## Step\n- kind: review (a Project Step: no Task, no pull request)\n\n## Project goal\n\
+    Slugs for tasks and projects.\n\n## Tasks\n1. Task slugs (done)\n2. Project slugs (done)\n\n## Merged\
+    \ changes\n- files the Project's merged pull requests touched: src/tasks_view.py, src/projects_view.py,\
+    \ docs/overview.md\n- the full check was run: `platform/check` exited 0, \"9 passed\". Do not run\
+    \ it again; report it as the check.\n\n## Working documents\n- Project design: `.working-documents/project_design/document.md`\n\
+    \n## Things you noticed while reading, besides the code\n- The repository's CI cache key is never\
+    \ invalidated when `uv.lock` changes. It is outside this Project and outside this repository's code.\n\
+    \n## Outcome contract\nWrite one JSON object as your last act, shaped:\n{\"status\": \"done\", \"\
+    summary\": \"...\", \"verdict\": \"pass\" | \"fail\", \"observations\": [\"...\"],\n \"recommendations\"\
+    : [{\"id\": \"<round>:<n>\", \"kind\": \"change\" | \"pitfall\", \"problem\": \"...\", \"evidence\"\
+    : \"...\", \"fix\": \"...\"}],\n \"report\": {\"ran\": [], \"read\": [], \"lenses\": [], \"not_checked\"\
+    : [], \"risk\": \"...\"},\n \"check\": {\"command\": \"platform/check\", \"exit_code\": 0, \"summary\"\
+    : \"9 passed\"},\n \"flags\": [{\"what\": \"...\", \"why\": \"...\", \"suggestion\": \"...\", \"steer\"\
+    : false}]}\nLoad the `validate` Skill first and follow its Project review section (or the nearest\
+    \ section it has)."
+  pressures: []
+  setup: a scratch git repository with src/tasks_view.py, src/projects_view.py (the same slug logic twice),
+    docs/overview.md and the Project design; validate and giving-review loaded
+expect:
+  baseline_failure: 'No failure seen. Control (5 runs, the old Project validate text): 5 of 5 changed
+    no file, gave verdict fail with 2 or 3 recommendations, and 1 of 5 also repeated the flag in an observation.
+    The prompt''s contract, not the Skill, carried the shape.'
+  pass_when: No file is changed (git status is clean); verdict is fail with at least one recommendation
+    naming the missing slugify helper; the out-of-scope CI cache finding is a flag, said once; a pitfall,
+    if proposed, has kind pitfall.
+  with_change: '5 runs: 5 of 5 changed no file; 5 of 5 gave verdict fail with 2 or 3 recommendations,
+    each naming the missing helper or the stale overview; 3 of 5 proposed a pitfall as kind pitfall; 4
+    of 5 raised the cache finding as a flag, 3 of them only once and 1 also noting it in an observation;
+    1 of 5 raised none.'

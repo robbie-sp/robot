@@ -19,11 +19,14 @@ if TYPE_CHECKING:
         TaskRow,
     )
     from development.models import DevTaskRow
-    from development.outcomes import Flag, Move, ValidateOutcome
+    from development.outcomes import Flag, Move, ProjectReviewOutcome
 
-type Artifact = Literal["design", "plan", "validate"]
+type Artifact = Literal["design", "plan"]
 
 APPROVE = NoteResponse(id="approve", label="Approve")
+# The response, of the gate `accept_project`, that completes the Project.
+ACCEPT_AS_IS_ID = "accept_project"
+NONE = "None."
 
 
 def approve_merge(pr_number: int) -> NoteResponse:
@@ -41,6 +44,16 @@ REQUEST_CHANGES = NoteResponse(
 DECLINE = NoteResponse(id="decline", label="Decline", starts="the change is declined")
 ABANDON_PROJECT = NoteResponse(
     id="abandon_project", label="Abandon project", starts="the Project is dropped"
+)
+PLAN_ANOTHER_ROUND = NoteResponse(
+    id="approve",
+    label="Approve: plan another round",
+    starts="the plan Step plans the recommendations",
+)
+ACCEPT_AS_IS = NoteResponse(
+    id=ACCEPT_AS_IS_ID,
+    label="Accept the Project as it is",
+    starts="the Project is marked done",
 )
 ABANDON_TASK = NoteResponse(
     id="abandon_task", label="Abandon task", starts="the Task is dropped"
@@ -146,12 +159,6 @@ WORDING: dict[Artifact, _Wording] = {
         approve_starts="the execute Step",
         changes_starts="the plan Step runs again with your text",
     ),
-    "validate": _Wording(
-        what="validate",
-        why="the validate Step finished and waits for your acceptance.",
-        approve_starts="the Project is marked done",
-        changes_starts="the validate Step's work is redone with your text",
-    ),
 }
 
 
@@ -163,9 +170,9 @@ def review_note(  # noqa: PLR0913, PLR0917
     request: StepAcceptRequested,
     body_md: str,
 ) -> NoteRaiseRequested:
-    """Review a design, a plan or a Project validate result awaiting the owner.
+    """Review a design or a plan awaiting the owner.
 
-    One builder for all three: the headline, the why line and what each button
+    One builder for both: the headline, the why line and what each button
     starts come from `WORDING`. `body_md` is the document or verdict text; the
     header Core builds carries the links. A Task's Note is abandoned by
     dropping the Task, a Project's by dropping the Project.
@@ -197,24 +204,87 @@ def review_note(  # noqa: PLR0913, PLR0917
     )
 
 
-def validate_body(outcome: ValidateOutcome) -> str:
-    """Render a Project validate verdict: the check it rests on, deferred, findings."""
+def project_review_note(
+    project: ProjectRow,
+    request_id: int,
+    request: StepAcceptRequested,
+    outcome: ProjectReviewOutcome,
+    round_: int,
+) -> NoteRaiseRequested:
+    """Review a Project review awaiting the owner's decision.
+
+    The body is the round, the verdict on the design, the summary, the full
+    check it rests on, the observations and the recommendations. Approving
+    plans the recommendations, or completes the Project when there are none and
+    the verdict is a pass. From the second round with recommendations the owner
+    may also accept the Project as it is.
+    """
     check = outcome.check
-    lines = [f"**Verdict:** {outcome.verdict}", ""]
+    recommendations = outcome.all_recommendations()
+    lines = [
+        f"**Round {round_}.** **Verdict on the design:** {outcome.verdict}",
+        "",
+        request.summary,
+        "",
+    ]
     if check is not None:
         lines += [
             f"**Check:** `{check.command}` exited {check.exit_code}: {check.summary}",
             "",
         ]
-    for heading, items in (
-        ("Findings", outcome.findings),
-        ("Deferred", outcome.deferred),
-    ):
-        if items:
-            lines += [f"**{heading}**", ""]
-            lines += [f"- [{item.id}] {item.as_line()}" for item in items]
-            lines.append("")
-    return "\n".join(lines)
+    if outcome.observations:
+        lines += ["**Observations**", "", *(f"- {o}" for o in outcome.observations), ""]
+    lines += ["**Recommendations**", ""]
+    if recommendations:
+        lines += [f"- [{r.id}] {r.as_line()}" for r in recommendations]
+    else:
+        lines.append(NONE)
+    again = round_ > 1 and bool(recommendations)
+    return NoteRaiseRequested(
+        kind="review",
+        title=f"Project review: {project.title}",
+        why="Project review: the review Step finished and waits for your decision.",
+        body_md="\n".join(lines),
+        responses=[
+            PLAN_ANOTHER_ROUND if again else APPROVE,
+            REQUEST_CHANGES,
+            *([ACCEPT_AS_IS] if again else []),
+            ABANDON_PROJECT,
+        ],
+        provenance=_provenance(
+            project_id=project.id, step_id=request.step_id, request_id=request_id
+        ),
+        project_id=project.id,
+        request_id=request_id,
+        step_id=request.step_id,
+    )
+
+
+def review_unplanned_note(
+    project: ProjectRow, step_id: int, summary: str, *, declined: bool
+) -> NoteRaiseRequested:
+    """Decide what follows a Project review whose recommendations became no Task.
+
+    Until it is answered the Project waits. Guidance reruns the plan Step
+    (`step_id`) with it.
+    """
+    why = (
+        "You declined the plan for the review's recommendations."
+        if declined
+        else "The plan Step found nothing in the review's recommendations to plan."
+    )
+    return NoteRaiseRequested(
+        kind="decide",
+        title=f"No Tasks from the review: {project.title}",
+        body_md=(
+            f"{why} Accept the Project as it is, give guidance for another "
+            f"plan, or abandon the Project.\n\n{summary}"
+        ),
+        responses=[ACCEPT_AS_IS, GUIDANCE, ABANDON_PROJECT],
+        priority="high",
+        provenance=_provenance(project_id=project.id, step_id=step_id),
+        project_id=project.id,
+    )
 
 
 def pr_note(  # noqa: PLR0913, PLR0917
@@ -404,7 +474,7 @@ def empty_breakdown_note(
 ) -> NoteRaiseRequested:
     """Decide what to do when a new Project's breakdown proposes no Tasks.
 
-    Until it is answered the Project waits: its closing Task does not start.
+    Until it is answered the Project waits.
     """
     return NoteRaiseRequested(
         kind="decide",
@@ -488,7 +558,7 @@ ACTION_TITLES = {
     "execute": "execute again",
     "plan": "revisit the plan",
     "design": "revisit the design",
-    "validate": "validate the Project",
+    "review": "review the Project",
     "answer": "answer the question",
     "dismiss_items": "dismiss comments",
     "rebase": "rebase onto the base branch",

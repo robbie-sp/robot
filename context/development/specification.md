@@ -35,11 +35,12 @@ flowchart TD
       VA -->|findings| EX
       VA -->|gate: merge| M(( ))
     end
-    M --> PV["Project validate"]
+    M --> PV["Project review"]
     PV -->|gate| D(("Done"))
+    PV -->|recommendations| PP
 ```
 
-A Done Project still takes the owner's edits to its title and goal and Notes raised on it. A Note starts a Project plan Step that proposes Tasks or no change, and a new Task reopens the Project, which then ends through Project validate again.
+A Done Project still takes the owner's edits to its title and goal and Notes raised on it. A Note starts a Project plan Step that proposes Tasks or no change, and a new Task reopens the Project, which then ends through the Project review again.
 
 | Layer | Kind of Step | Answers | Altitude |
 |---|---|---|---|
@@ -49,7 +50,7 @@ A Done Project still takes the owner's edits to its title and goal and Notes rai
 | **Task plan** | Planning, on the Task | The implementation steps in order, and how each is tested | Detailed enough to build from; not the code itself |
 | **Execute** | Carrying out | The code and tests, as a proposed change to the codebase | — |
 | **Validate** | Checking | Whether the change meets its Task design, or justifies departing from it, and meets the standards (§7) | — |
-| **Project validate** | Checking, on the Project | Whether the whole implementation meets the Project design, and the repository's long-lived documents describe it | — |
+| **Project review** | Checking, on the Project | Whether the whole implementation meets the Project design, and the repository's long-lived documents describe it; what it would change, as recommendations | — |
 
 A planning Step on a Task may ask for a **spike**: a Step that answers one question about behaviour, which reading cannot, with evidence, and keeps nothing it changed. The asking Step reruns with the result. A spike runs only on request and is not a layer.
 
@@ -78,12 +79,14 @@ What must last — what the code cannot say — reaches code, tests and long-liv
 
 The way from one to the other is the ratchet, gate by gate (platform §5). Development's gates start at the autonomy floor, as every app's do (platform §6). When the owner corrects a change that the validate Step passed, that correction is the signal the ratchet and the learning loop need: it becomes an eval case, and the verification set of Development's checking grows from it (platform Principle 1, Invariant 3).
 
+**The Project review** is the one review of a finished Project. It reads everything the Project changed with every lens and the deep checks, and checks the result against the Project design and the long-lived documents. It only reports: it changes no file and opens no pull request. Its report is observations, recommendations (a proposed pitfall entry is one) and a verdict on the design. The owner approves it. Each recommendation becomes a Task through the Project plan, with its own design and plan, and the review runs again when they are done. When the review recommends nothing and passes, the Project is complete. After two rounds with recommendations outstanding the owner decides: another round, or accept the Project as it is.
+
 ## 6. Judgement
 
 An agent in a Step decides within its scope, flags what lies beyond it and carries on, and stops only when it cannot finish without an answer. The `judgement` Skill holds how.
 
 - **The Manager decides** what each flag and stop becomes. Absorption is deferred (platform §7), so for now every flag reaches the owner as a Note.
-- A Project is not validated while any of its flags is unanswered.
+- A Project is not reviewed while any of its flags is unanswered.
 
 ## 7. Standards
 

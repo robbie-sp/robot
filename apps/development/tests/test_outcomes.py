@@ -34,7 +34,7 @@ from development.outcomes import (
     ManageOutcome,
     Move,
     ProjectPlanOutcome,
-    ReviewOutcome,
+    ProjectReviewOutcome,
     ReviewReport,
     SpikeOutcome,
     ValidateOutcome,
@@ -115,6 +115,57 @@ def test_a_pass_requires_the_full_check_to_exit_0():
     assert outcome.check.exit_code == 1
 
 
+def recommendation(**fields):
+    return {
+        "id": "1:1",
+        "kind": "change",
+        "problem": "A duplicated helper",
+        "evidence": "a.py and b.py",
+        "fix": "Share one",
+    } | fields
+
+
+def review_done(**fields):
+    return done(report=report().model_dump(), check=full_check(), **fields)
+
+
+def test_a_fail_review_requires_a_recommendation():
+    with pytest.raises(ValueError, match="requires a recommendation"):
+        ProjectReviewOutcome.model_validate(review_done(verdict="fail"))
+    outcome = ProjectReviewOutcome.model_validate(
+        review_done(verdict="fail", recommendations=[recommendation()])
+    )
+    assert [r.id for r in outcome.recommendations] == ["1:1"]
+
+
+def test_a_pass_review_requires_the_full_check_to_exit_0():
+    with pytest.raises(ValueError, match="exit code 1"):
+        ProjectReviewOutcome.model_validate(
+            done(verdict="pass", report=report().model_dump(), check=full_check(1))
+        )
+    outcome = ProjectReviewOutcome.model_validate(review_done(verdict="pass"))
+    assert outcome.recommendations == []
+
+
+def test_a_done_review_requires_its_verdict():
+    with pytest.raises(ValueError, match="requires verdict"):
+        ProjectReviewOutcome.model_validate(review_done())
+
+
+def test_a_pitfall_recommendation_has_no_path_and_a_flag_is_one_too():
+    outcome = ProjectReviewOutcome.model_validate(
+        review_done(
+            verdict="pass",
+            recommendations=[recommendation(kind="pitfall")],
+            flags=[FLAG],
+        )
+    )
+    first, flagged = outcome.all_recommendations()
+    assert (first.kind, first.path, first.line) == ("pitfall", None, None)
+    assert (flagged.kind, flagged.problem, flagged.fix) == ("change", "w", "s")
+    assert flagged.path is None
+
+
 def test_task_plan_outcome_carries_no_document_fields():
     outcome = DocumentOutcome.model_validate(done())
     assert outcome.status == "done"
@@ -172,11 +223,14 @@ def test_outcome_model_by_step_kind(engine, router):
         project_design = db.get_one(
             StepRow, start_step(db, router, project_id, kind="design")
         )
+        project_review = db.get_one(
+            StepRow, start_step(db, router, project_id, kind="review")
+        )
+        assert outcome_model(project_review, None) is ProjectReviewOutcome
         assert outcome_model(project_design, None) is DocumentOutcome
         assert outcome_model(project_plan, None) is ProjectPlanOutcome
         assert outcome_model(task_plan, "build") is DocumentOutcome
         assert outcome_model(execute, "build") is ExecuteOutcome
-        assert outcome_model(execute, "project_review") is ExecuteOutcome
         assert outcome_model(validate, "build") is ValidateOutcome
 
 
@@ -399,7 +453,10 @@ FLAG = {"what": "w", "why": "y", "suggestion": "s"}
             ValidateOutcome,
             {"verdict": "pass", "report": {"risk": "r"}, "check": full_check()},
         ),
-        (ReviewOutcome, {"report": {"risk": "r"}}),
+        (
+            ProjectReviewOutcome,
+            {"verdict": "pass", "report": {"risk": "r"}, "check": full_check()},
+        ),
     ],
 )
 def test_every_outcome_carries_flags(model, fields):

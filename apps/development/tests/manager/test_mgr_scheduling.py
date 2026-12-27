@@ -1,4 +1,10 @@
-from manager_support import create_ops, needs_input, plan_done, task_plan_done
+from manager_support import (
+    create_ops,
+    needs_input,
+    plan_done,
+    review_done,
+    task_plan_done,
+)
 
 from core.history import FactContext, FactRow, append
 from core.inbox import NoteRaised
@@ -60,12 +66,10 @@ def test_next_task_waits_for_held_project_plan(dev):
     )
     dev.drive()
 
-    cleanup = dev.closing_task(project_id)
-    assert cleanup.state == "ready"
-    assert dev.steps(task_id=cleanup.id) == []
+    assert dev.tasks(project_id) == []
     with dev.tx() as db:
         assert schedule.project_busy(db, project_id)
-        assert next_task_id(db, project_id) == cleanup.id
+        assert next_task_id(db, project_id) is None
 
 
 def test_next_task_lowest_ready_position(dev):
@@ -86,8 +90,7 @@ def test_next_task_waits_for_project_plan_answer(dev):
     dev.drive()
     dev.manage(project_id, "none", "Only the owner knows.")
 
-    cleanup = dev.closing_task(project_id)
-    assert dev.steps(task_id=cleanup.id) == []
+    assert dev.tasks(project_id) == []
     with dev.tx() as db:
         assert schedule.project_busy(db, project_id)
 
@@ -110,9 +113,8 @@ def test_next_task_waits_for_project_plan_decide(dev):
         dev.fail_step(dev.latest_project_step(project_id).id)
         dev.drive()
 
-    cleanup = dev.closing_task(project_id)
     assert dev.open_note(kind="decide", project_id=project_id).task_id is None
-    assert dev.steps(task_id=cleanup.id) == []
+    assert dev.tasks(project_id) == []
     with dev.tx() as db:
         assert schedule.project_busy(db, project_id)
 
@@ -123,38 +125,35 @@ def test_restart_note_does_not_hold_scheduling(dev):
     dev.drive()
     assert dev.open_note(kind="decide").task_id == t.id
 
-    dev.finish_step(dev.latest_project_step(t.project_id).id, plan_done())
-    dev.drive()
-
-    cleanup = dev.closing_task(t.project_id)
-    assert dev.latest_step(cleanup.id).kind == "review"
+    review = dev.latest_project_step(t.project_id)
+    assert (review.kind, review.state) == ("review", "pending")
 
 
 def test_pump_after_owner_asked_empty_plan_change(dev):
     t = dev.task_at_merge_gate()
     dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
     dev.drive()
-    replan = dev.latest_project_step(t.project_id)
+    review = dev.latest_project_step(t.project_id)
+    assert review.kind == "review"
     dev.raise_note("Anything else?", project_id=t.project_id)
     dev.drive()
     dev.manage_approved(t.project_id, "plan", "A plan check.")
     asked = dev.latest_project_step(t.project_id)
-    assert asked.id != replan.id
+    assert asked.id != review.id
 
-    dev.finish_step(replan.id, plan_done())
-    dev.drive()
     dev.finish_step(asked.id, plan_done())
     dev.drive()
 
     assert dev.notes(kind="info")[-1].title == "No plan change: Add widgets"
-    cleanup = dev.closing_task(t.project_id)
-    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["review"]
+    reviews = [s for s in dev.project_steps(t.project_id) if s.kind == "review"]
+    assert [s.id for s in reviews] == [review.id]
 
 
 def test_pump_after_fact_without_reaction(dev):
-    project_id = dev.project_with_tasks("One")
-    (one,) = dev.build_tasks(project_id)
-    dev.owner(TaskAbandonRequested(task_id=one.id, reason="Not needed"))
+    project_id = dev.project_with_tasks("One", "Two")
+    (one, two) = dev.build_tasks(project_id)
+    dev.complete_task(one.id)
+    dev.owner(TaskAbandonRequested(task_id=two.id, reason="Not needed"))
     dev.drive()
     dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
     with dev.tx() as db:
@@ -185,30 +184,24 @@ def test_pump_after_fact_without_reaction(dev):
 
     dev.drive()
 
-    cleanup = dev.closing_task(project_id)
-    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["review"]
+    review = dev.latest_project_step(project_id)
+    assert (review.kind, review.state) == ("review", "pending")
 
 
 def test_pending_step_of_abandoned_task_does_not_hold_project(dev):
-    t = dev.task_at_merge_gate()
-    dev.raise_note("What next?", project_id=t.project_id)
+    project_id = dev.project_with_tasks("One", "Two")
+    (one, two) = dev.build_tasks(project_id)
+    dev.complete_task(one.id)
+    dev.finish_step(dev.latest_project_step(project_id).id, plan_done())
     dev.drive()
-    dev.manage_approved(t.project_id, "plan", "A plan check.")
-    asked = dev.latest_project_step(t.project_id)
-    dev.activate_step(asked.id)
-    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "request_changes", "Fix")
-    dev.drive()
-    assert dev.latest_step(t.id).state == "pending"
+    assert dev.latest_step(two.id).state == "pending"
 
-    dev.owner(TaskAbandonRequested(task_id=t.id, reason="Changed my mind"))
-    dev.drive()
-    dev.finish_step(asked.id, plan_done())
-    dev.drive()
-    dev.finish_step(dev.latest_project_step(t.project_id).id, plan_done())
+    dev.owner(TaskAbandonRequested(task_id=two.id, reason="Changed my mind"))
     dev.drive()
 
-    cleanup = dev.closing_task(t.project_id)
-    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["review"]
+    assert dev.latest_step(two.id).state == "pending"
+    review = dev.latest_project_step(project_id)
+    assert (review.kind, review.state) == ("review", "pending")
 
 
 def test_pending_step_of_merged_task_does_not_hold_project(dev):
@@ -231,11 +224,9 @@ def test_pending_step_of_merged_task_does_not_hold_project(dev):
     dev.sweep()
     dev.drive()
     assert dev.task(t.id).state == "done"
-    dev.finish_step(dev.latest_project_step(t.project_id).id, plan_done())
-    dev.drive()
 
-    cleanup = dev.closing_task(t.project_id)
-    assert [s.kind for s in dev.steps(task_id=cleanup.id)] == ["review"]
+    review = dev.latest_project_step(t.project_id)
+    assert (review.kind, review.state) == ("review", "pending")
 
 
 def raise_flag(dev, step, *, steer):
@@ -284,12 +275,69 @@ def test_a_merged_info_note_is_not_a_flag(dev):
         assert schedule.open_flags(db, project_id) == []
 
 
-def test_latest_validate_and_last_task_step_id(dev):
+def test_latest_review_and_last_task_step_id(dev):
     project_id = dev.project_with_tasks("One")
     with dev.tx() as db:
-        assert schedule.latest_validate(db, project_id) is None
+        assert schedule.latest_review(db, project_id) is None
         (one,) = dev.build_tasks(project_id)
         assert schedule.last_task_step_id(db, project_id) == dev.latest_step(one.id).id
     empty = dev.new_project()
     with dev.tx() as db:
         assert schedule.last_task_step_id(db, empty) is None
+
+
+def test_any_task_done_and_whether_a_review_was_put_to_the_owner(dev):
+    project_id = dev.project_with_tasks("One")
+    (one,) = dev.build_tasks(project_id)
+    with dev.tx() as db:
+        assert not schedule.any_task_done(db, project_id)
+    dev.complete_task(one.id)
+    with dev.tx() as db:
+        assert schedule.any_task_done(db, project_id)
+        review = schedule.latest_review(db, project_id)
+        assert review is not None
+        assert not schedule.review_gated(db, review)
+    dev.finish_step(review.id, review_done())
+    dev.drive()
+    with dev.tx() as db:
+        assert schedule.review_gated(db, db.get_one(type(review), review.id))
+
+
+def test_review_round_counts_plan_steps_of_recommendations_since_a_reopen(dev):
+    project_id = dev.project_at_review()
+    with dev.tx() as db:
+        assert schedule.review_round(db, project_id) == 1
+    dev.finish_step(dev.latest_project_step(project_id).id, review_done(["Gap"]))
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
+    dev.drive()
+    with dev.tx() as db:
+        assert schedule.review_round(db, project_id) == 2
+    dev.finish_step(
+        dev.latest_project_step(project_id).id, plan_done(create_ops("Fix"))
+    )
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
+    dev.drive()
+    (fix,) = [t for t in dev.build_tasks(project_id) if t.title == "Fix"]
+    dev.complete_task(fix.id)
+    dev.finish_step(dev.latest_project_step(project_id).id, review_done())
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
+    dev.drive()
+    assert dev.project(project_id).state == "done"
+    with dev.tx() as db:
+        assert schedule.review_round(db, project_id) == 2
+
+    # A new Task reopens the Project: the rounds count again from 1.
+    dev.raise_note("Add one more", project_id=project_id)
+    dev.drive()
+    dev.finish_step(
+        dev.latest_project_step(project_id).id, plan_done(create_ops("More"))
+    )
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
+    dev.drive()
+    assert len(dev.payloads("ProjectReopened")) == 1
+    with dev.tx() as db:
+        assert schedule.review_round(db, project_id) == 1

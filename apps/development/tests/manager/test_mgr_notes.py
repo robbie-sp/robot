@@ -8,7 +8,6 @@ from core.work import (
     ProjectRow,
     StepAcceptRequested,
     StepRow,
-    TaskAbandonRequested,
     TaskRow,
 )
 from development.manager import notes
@@ -25,14 +24,15 @@ from development.outcomes import (
 from development.steps import StepInput
 
 
-def task(task_id, title, position, state="ready", task_type="build"):
+def task(task_id, title, position, state="ready", *, closing=False):
     return TaskRow(
         id=task_id,
         project_id=1,
         title=title,
         position=position,
         state=state,
-        task_type=task_type,
+        task_type="build",
+        closing=closing,
     )
 
 
@@ -42,7 +42,7 @@ TASKS = [
     task(3, "C", 3),
     task(5, "Old", 4, state="abandoned"),
     task(6, "D", 5),
-    task(4, "Clean up", 6, task_type="project_review"),
+    task(4, "Clean up", 6, closing=True),
 ]
 PROJECT = ProjectRow(id=1, title="Widgets", goal="All the widgets")
 
@@ -463,11 +463,9 @@ def test_a_response_to_a_flag_of_a_finished_project_is_not_lost(dev):
         ),
     )
     dev.drive()
-    cleanup = dev.closing_task(project_id)
-    dev.owner(TaskAbandonRequested(task_id=cleanup.id, reason="Nothing to tidy"))
+    dev.raise_note("Nothing left to do", project_id=project_id)
     dev.drive()
-    # The open flag holds the Project validate Step, so the owner ends the Project.
-    assert dev.steps(project_id=project_id)[-1].kind == "manage"
+    # The open flag holds the Project; the owner ends it.
     dev.manager_completes(project_id)
     assert dev.project(project_id).state == "done"
     (flag,) = [
@@ -599,22 +597,20 @@ def test_a_task_with_no_accepted_design_says_so():
     assert "- Design: No accepted design\n" in _pr_note("D", design_version=None)
 
 
-def test_one_builder_makes_the_three_review_notes():
+def test_one_builder_makes_the_design_and_plan_review_notes():
     request = StepAcceptRequested(step_id=8, summary="S")
     design = notes.review_note("design", PROJECT, None, 11, request, "Body")
     plan = notes.review_note("plan", PROJECT, TASKS[1], 12, request, "Body")
-    validate = notes.review_note("validate", PROJECT, None, 13, request, "Body")
 
-    for note in (design, plan, validate):
+    for note in (design, plan):
         assert note.kind == "review"
         assert note.why
         assert note.step_id == 8
         assert note.body_md == "S\n\nBody"
         assert all(r.starts for r in note.responses)
-    assert [n.responses[0].starts for n in (design, plan, validate)] == [
+    assert [n.responses[0].starts for n in (design, plan)] == [
         "the plan Step",
         "the execute Step",
-        "the Project is marked done",
     ]
     assert ids(design)[2] == "abandon_project"
     assert ids(plan)[2] == "abandon_task"
@@ -623,7 +619,7 @@ def test_one_builder_makes_the_three_review_notes():
 
 def test_no_review_text_names_a_task_by_number_alone():
     request = StepAcceptRequested(step_id=8, summary="S")
-    for artifact, task in (("design", None), ("plan", TASKS[1]), ("validate", None)):
+    for artifact, task in (("design", None), ("plan", TASKS[1])):
         note = notes.review_note(artifact, PROJECT, task, 1, request, "Body")
         texts = [note.title, note.why]
         texts += [r.label for r in note.responses]

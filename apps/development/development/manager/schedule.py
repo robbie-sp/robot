@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import and_, func, or_, select
 
+from core.history import FactRow
 from core.inbox import NoteRow
 from core.work import ProjectRow, StepRow, TaskRow
 from development.models import DevTaskRow
@@ -120,7 +121,7 @@ def next_task(db: Session, project_id: int) -> TaskRow | None:
 
 
 def ready_tasks_remain(db: Session, project_id: int) -> bool:
-    """Whether the Project has any Ready Task (its closing Task included)."""
+    """Whether the Project has any Ready Task."""
     return next_task(db, project_id) is not None
 
 
@@ -173,17 +174,68 @@ def open_flags(db: Session, project_id: int) -> list[NoteRow]:
     ]
 
 
-def latest_validate(db: Session, project_id: int) -> StepRow | None:
-    """Return the Project's latest Project `validate` Step, if any."""
+def latest_review(db: Session, project_id: int) -> StepRow | None:
+    """Return the Project's latest Project `review` Step, if any."""
     return db.scalars(
         select(StepRow)
         .where(
             StepRow.project_id == project_id,
             StepRow.task_id.is_(None),
-            StepRow.kind == "validate",
+            StepRow.kind == "review",
         )
         .order_by(StepRow.id.desc())
     ).first()
+
+
+def review_gated(db: Session, step: StepRow) -> bool:
+    """Whether a Project review Step's result was ever put to the owner.
+
+    That is whether a `StepAcceptRequested` for it exists, held, decided or
+    withdrawn: the Step is `done` in each case, so its state cannot say.
+    """
+    return (
+        db.scalars(
+            select(FactRow.id)
+            .where(FactRow.type == "StepAcceptRequested", FactRow.step_id == step.id)
+            .limit(1)
+        ).first()
+        is not None
+    )
+
+
+def any_task_done(db: Session, project_id: int) -> bool:
+    """Whether any Task of the Project is done."""
+    return (
+        db.scalars(
+            select(TaskRow.id)
+            .where(TaskRow.project_id == project_id, TaskRow.state == "done")
+            .limit(1)
+        ).first()
+        is not None
+    )
+
+
+def review_round(db: Session, project_id: int) -> int:
+    """Return the round the Project's next review is.
+
+    It is 1, and one more for each earlier review whose recommendations went to
+    a plan Step. Rounds count from the Project's last `ProjectReopened`: a Done
+    Project that a new Task reopened starts again at round 1.
+    """
+    reopened = db.scalars(
+        select(func.max(FactRow.id)).where(
+            FactRow.type == "ProjectReopened", FactRow.project_id == project_id
+        )
+    ).one()
+    planned = db.scalars(
+        select(StepRow.input).where(
+            StepRow.project_id == project_id,
+            StepRow.task_id.is_(None),
+            StepRow.kind == "plan",
+            StepRow.id > (reopened or 0),
+        )
+    )
+    return 1 + sum(1 for inp in planned if inp.get("review_step_id") is not None)
 
 
 def last_task_step_id(db: Session, project_id: int) -> int | None:

@@ -156,7 +156,7 @@ def seed_owner_note(dev, seed):
 
 
 def seed_idle(dev, seed):
-    project_id = dev.project_stalled(seed["findings"], seed["plan_summary"])
+    project_id = dev.project_stalled(seed["recommendations"], seed["plan_summary"])
     return Seeded(project_id=project_id)
 
 
@@ -242,7 +242,7 @@ def leaves(dev, case, seeded):
             assert [s.kind for s in dev.steps(task_id=task_id)][-1] != "execute"
         case "plan":
             assert (last_project.kind, last_project.state) == ("plan", "pending")
-        case "design" | "validate":
+        case "design" | "review":
             assert (last_project.kind, last_project.state) == (action, "pending")
         case "rebase":
             assert dev.get(DevTaskRow, task_id).base_task_id is None

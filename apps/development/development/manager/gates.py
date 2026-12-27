@@ -13,6 +13,7 @@ from core.route import (
     RequestApproved,
     RequestDeclined,
     RequestHeld,
+    RequestRow,
 )
 from core.tools.github import GitHubError, PrMergeRequested
 from core.work import (
@@ -23,18 +24,18 @@ from core.work import (
     TaskRow,
 )
 from development.documents import TASK_PLAN, latest
-from development.manager import github, schedule
+from development.manager import github, projects, schedule
 from development.manager.note_images import vet_images
 from development.manager.notes import (
     info_note,
     pr_note,
     project_plan_note,
+    project_review_note,
     review_note,
-    validate_body,
 )
 from development.manager.review_note import review_body
 from development.models import DevDocumentRow, DevTaskRow
-from development.outcomes import ValidateOutcome
+from development.outcomes import ProjectReviewOutcome
 from development.steps import StepInput
 
 if TYPE_CHECKING:
@@ -134,14 +135,13 @@ def _review_note(
             step = db.get_one(StepRow, request.step_id)
             if step.task_id is None:
                 project = db.get_one(ProjectRow, step.project_id)
-                if step.kind == "validate":
-                    return review_note(
-                        "validate",
+                if step.kind == "review":
+                    return project_review_note(
                         project,
-                        None,
                         request_id,
                         request,
-                        validate_body(ValidateOutcome.model_validate(step.result)),
+                        ProjectReviewOutcome.model_validate(step.result),
+                        schedule.review_round(db, project.id),
                     )
                 return review_note(
                     "design",
@@ -194,6 +194,15 @@ def _held_for_trust(db: Session, request_id: int) -> bool:
     return bool(below_trust)
 
 
+def _retired_validate(step: StepRow) -> bool:
+    """Whether the Step is a Project validate, which the Project review replaced.
+
+    The upgrade withdraws its gate (`retire.retire_closing_review`), so no Note
+    is raised for it.
+    """
+    return step.task_id is None and step.kind == "validate"
+
+
 def request_held(
     manager: Manager, db: Session, _fact: FactRow, held: RequestHeld
 ) -> None:
@@ -203,10 +212,15 @@ def request_held(
     its Session is still running.
 
     Ignored once the gated Step's Task is closed or its Project inactive: the
-    Manager can read this Fact after the owner abandoned them.
+    Manager can read this Fact after the owner abandoned them. It is ignored for
+    an old Project validate Step too. It is ignored for a Request already decided
+    (withdrawn, say, by an earlier Fact's reaction): no Note can hold it.
     """
+    if db.get_one(RequestRow, held.request_id).state != "held":
+        return
     row, request = _request(db, held.request_id)
-    if not schedule.step_is_live(db, db.get_one(StepRow, row.step_id)):
+    step = db.get_one(StepRow, row.step_id)
+    if not schedule.step_is_live(db, step) or _retired_validate(step):
         return
     if held.below_trust:
         manager.note(db, trust_note(db, held))
@@ -233,7 +247,7 @@ def _reported_note(
     if isinstance(request, StepAcceptRequested) and _project_gated(db, request):
         project = db.get_one(ProjectRow, row.project_id)
         kind = db.get_one(StepRow, request.step_id).kind
-        verb = "validated" if kind == "validate" else "design accepted"
+        verb = "reviewed" if kind == "review" else "design accepted"
         return info_note(
             f"Project {verb}: {project.title}",
             request.summary + footer,
@@ -299,6 +313,24 @@ def _request_changes(
     manager.rerun_step(db, held, inp)
 
 
+def _project_id(row: FactRow) -> int:
+    if row.project_id is None:
+        msg = f"Request {row.id} names no Project"
+        raise ValueError(msg)
+    return row.project_id
+
+
+def _declined_plan(manager: Manager, db: Session, request: Request) -> None:
+    """Ask the owner what follows a declined plan of a review's recommendations."""
+    if not isinstance(request, ProjectPlanChangeRequested):
+        return
+    step = db.get_one(StepRow, request.step_id)
+    if StepInput.from_json(step.input).review_step_id is not None:
+        projects.raise_unplanned_review(
+            manager, db, step, request.summary, declined=True
+        )
+
+
 def request_declined(
     manager: Manager, db: Session, _fact: FactRow, declined: RequestDeclined
 ) -> None:
@@ -313,17 +345,16 @@ def request_declined(
                 raise ValueError(msg)
             _request_changes(manager, db, row, request, declined.text)
         case "decline":
-            return
+            _declined_plan(manager, db, request)
+        case "accept_project":
+            projects.complete_project(manager, db, _project_id(row))
         case "abandon_task":
             gated = _task_gated(request)
             manager.abandon_task(
                 db, _gated_task_id(row), f"Owner abandoned the Task at {gated.gate()}"
             )
         case "abandon_project":
-            if row.project_id is None:
-                msg = f"Request {row.id} names no Project"
-                raise ValueError(msg)
-            manager.abandon_project(db, row.project_id, "Owner abandoned the Project")
+            manager.abandon_project(db, _project_id(row), "Owner abandoned the Project")
         case response:
             msg = f"unknown response {response!r} to Request {row.id}"
             raise ValueError(msg)

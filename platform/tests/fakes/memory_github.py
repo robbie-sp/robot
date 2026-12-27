@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from core.tools.github import (
     CHECK_OUTPUT_LIMIT,
+    BranchUpdate,
     GitHubError,
     PrState,
     RebaseResult,
@@ -64,6 +65,7 @@ class MemoryGitHub:
         self._conflicts: dict[str, list[str]] = {}
         self._rebase_error: str | None = None
         self.rebases: list[tuple[str, str, str, str]] = []
+        self.updated_branches: list[tuple[str, int]] = []
 
     # The test's side
 
@@ -101,6 +103,7 @@ class MemoryGitHub:
             "comments": [],
             "checks": [],
             "mergeable": "mergeable",
+            "behind": False,
             "head_sha": f"sha-{number}-0",
             "files": [{"filename": name} for name in files],
         }
@@ -168,6 +171,10 @@ class MemoryGitHub:
         (check,) = [c for c in self.pr(repo, number)["checks"] if c["id"] == run_id]
         check["status"] = "completed"
         check["conclusion"] = conclusion
+
+    def set_behind(self, repo: str, number: int) -> None:
+        """Make the base branch hold commits the PR's branch lacks."""
+        self.pr(repo, number)["behind"] = True
 
     def set_mergeable(self, repo: str, number: int, mergeable: str) -> None:
         """Set what GitHub reports: `mergeable`, `conflicting` or `unknown`."""
@@ -284,6 +291,21 @@ class MemoryGitHub:
             msg = f"Pull request #{number} is {pr['state']}"
             raise GitHubError(msg)
         pr["base"] = base
+
+    def pr_update_branch(self, repo: str, number: int) -> BranchUpdate:
+        pr = self._get(repo, number)
+        if not pr["behind"]:
+            return BranchUpdate(updated=False, conflicts=[], old_base_sha="")
+        conflicts = self._conflicts.get(pr["head"], [])
+        if conflicts:
+            return BranchUpdate(
+                updated=False, conflicts=list(conflicts), old_base_sha="fork"
+            )
+        self.updated_branches.append((repo, number))
+        pr["behind"] = False
+        pr["head_sha"] = f"{pr['head_sha']}+up"
+        pr["checks"] = []
+        return BranchUpdate(updated=True, conflicts=[], old_base_sha="fork")
 
     def rebase_branch(
         self, repo: str, branch: str, onto: str, old_base_sha: str

@@ -583,3 +583,44 @@ def test_concurrent_fetches_of_a_moving_remote_all_succeed(tmp_path, tool):
         fetcher.join()
 
     assert errors == []
+
+
+def test_pr_update_branch_leaves_a_branch_level_with_its_base(
+    tmp_path, tool, fake_github
+):
+    number = open_pr(fake_github, tool, REPO, tmp_path / "a", "dev/p/1-a", {"a": "a"})
+    before = _remote(tool, "dev/p/1-a")
+
+    assert not tool.pr_update_branch(REPO, number).updated
+    assert _remote(tool, "dev/p/1-a") == before
+
+
+def test_pr_update_branch_rebases_a_branch_behind_its_base(tmp_path, tool, fake_github):
+    number = open_pr(fake_github, tool, REPO, tmp_path / "a", "dev/p/1-a", {"a": "a"})
+    _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
+    )
+
+    assert tool.pr_update_branch(REPO, number).updated
+
+    assert _remote(tool, "dev/p/1-a", "m.txt") == "m"
+    assert _remote(tool, "dev/p/1-a", "a") == "a"
+    assert not tool.pr_update_branch(REPO, number).updated
+
+
+def test_pr_update_branch_names_the_conflict_and_pushes_nothing(
+    tmp_path, tool, fake_github
+):
+    number = open_pr(fake_github, tool, REPO, tmp_path / "a", "dev/p/1-a", {"a": "a"})
+    _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"a": "other\n"}, push_to="main"
+    )
+    before = _remote(tool, "dev/p/1-a")
+
+    update = tool.pr_update_branch(REPO, number)
+
+    assert (update.updated, update.conflicts) == (False, ["a"])
+    assert update.old_base_sha == git(
+        tool.ensure_clone(REPO), "rev-parse", "origin/main~1"
+    )
+    assert _remote(tool, "dev/p/1-a") == before

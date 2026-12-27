@@ -457,3 +457,29 @@ def test_a_staged_project_design_refuses_foreign_images(dev):
     assert f"![ok]({GOOD_IMAGE})" in body
     assert "bad (https://evil.example/x.png)" in body
     assert "![bad]" not in body
+
+
+def test_comment_read_before_the_held_merge_is_withdrawn_without_a_note(dev):
+    """The last check passes and a comment arrives before the Manager reads either.
+
+    The merge is requested on the check's Fact, so its held Fact comes after
+    the comment's. No Note holds the Request when the comment is read; the
+    comment withdraws it, and the late held Fact raises nothing.
+    """
+    t = dev.task_validating()[0]
+    number = dev.get(DevTaskRow, t).pr_number
+    ui = dev.github.add_check(REPO, number, "ui")
+    dev.finish_step(dev.latest_step(t).id, validate_done("pass"))
+    dev.drive()
+    assert dev.task(t).blocked_reason == "awaiting checks"
+
+    dev.github.complete_check(REPO, number, ui, "success")
+    dev.sweep()
+    dev.github.add_comment(REPO, number, "robbie-sp", "rename foo")
+    dev.sweep()
+    dev.drive()
+
+    _, _, request = dev.last_request("PrMergeRequested")
+    assert request.state == "withdrawn"
+    assert dev.notes(state="open", kind="review", task_id=t) == []
+    assert dev.runner.stopped == {}

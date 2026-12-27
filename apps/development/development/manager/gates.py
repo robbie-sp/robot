@@ -13,6 +13,7 @@ from core.route import (
     RequestApproved,
     RequestDeclined,
     RequestHeld,
+    RequestRow,
 )
 from core.tools.github import GitHubError, PrMergeRequested
 from core.work import (
@@ -210,8 +211,11 @@ def request_held(
 
     Ignored once the gated Step's Task is closed or its Project inactive: the
     Manager can read this Fact after the owner abandoned them. It is ignored for
-    an old Project validate Step too.
+    an old Project validate Step too. It is ignored for a Request already decided
+    (withdrawn, say, by an earlier Fact's reaction): no Note can hold it.
     """
+    if db.get_one(RequestRow, held.request_id).state != "held":
+        return
     row, request = _request(db, held.request_id)
     step = db.get_one(StepRow, row.step_id)
     if not schedule.step_is_live(db, step) or _retired_validate(step):

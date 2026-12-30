@@ -1,7 +1,8 @@
-from typing import TYPE_CHECKING, Annotated, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Literal, Self, override
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.inbox import reject_bare_task_number
 from core.work import AbandonOp, CreateOp, EditOp, MoveOp, PlanChange, ProjectRevision
 from core.work.sessions.app import BaseOutcome
 
@@ -196,9 +197,20 @@ def _require(outcome: BaseOutcome, **fields: object) -> None:
 
 
 class DevOutcome(BaseOutcome):
-    """What every Development Step's outcome carries: Core's, and its flags."""
+    """What every Development Step's outcome carries: Core's, and its flags.
+
+    `check_task_names` covers each text a Note shows in a title or a label. A
+    flag or an alternative with a bare Task number would stop the Manager: Core
+    refuses its Note. `context.TASK_NAMES` tells the agent which texts it covers.
+    """
 
     flags: list[Flag] = Field(default_factory=list)
+
+    @override
+    def check_task_names(self) -> None:
+        super().check_task_names()
+        for index, flag in enumerate(self.flags):
+            reject_bare_task_number(flag.what, f"flags[{index}].what")
 
 
 class DevCreateOp(BaseModel):
@@ -252,6 +264,19 @@ class ProjectPlanOutcome(DevOutcome):
     def _done_fields(self) -> Self:
         _require(self, plan_change=self.plan_change)
         return self
+
+    @override
+    def check_task_names(self) -> None:
+        super().check_task_names()
+        if self.plan_change is None:
+            return
+        if self.plan_change.project is not None:
+            reject_bare_task_number(
+                self.plan_change.project.title, "plan_change.project.title"
+            )
+        for index, op in enumerate(self.plan_change.ops):
+            if isinstance(op, DevCreateOp | EditOp) and op.title is not None:
+                reject_bare_task_number(op.title, f"plan_change.ops[{index}].title")
 
 
 class DocumentOutcome(DevOutcome):
@@ -466,6 +491,13 @@ class ManageOutcome(DevOutcome):
     def _done_fields(self) -> Self:
         _require(self, move=self.move)
         return self
+
+    @override
+    def check_task_names(self) -> None:
+        super().check_task_names()
+        if self.move is not None:
+            for index, text in enumerate(self.move.alternatives):
+                reject_bare_task_number(text, f"move.alternatives[{index}]")
 
 
 def outcome_model(step: StepRow, task_type: str | None) -> type[DevOutcome]:

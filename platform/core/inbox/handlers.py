@@ -21,6 +21,8 @@ from core.inbox.notes import (
 from core.inbox.templates import check_template
 from core.policy import NOTE_CARRIED_REQUESTS
 from core.route import Request, RequestRow, Router
+from core.work.projects.models import ProjectRow
+from core.work.tasks.models import TaskRow
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -49,18 +51,35 @@ class NoteNotForwardable(ValueError):  # noqa: N818
     """The Note is not forwardable by the requester, or `to_app` is not installed."""
 
 
-def _reject_bare_task_numbers(request: NoteRaiseRequested) -> None:
+def _titles_of(db: Session, request: NoteRaiseRequested) -> list[str]:
+    """Return the titles of the Note's Project and Task, the longest first."""
+    rows = [
+        None if request.project_id is None else db.get(ProjectRow, request.project_id),
+        None if request.task_id is None else db.get(TaskRow, request.task_id),
+    ]
+    titles = [row.title for row in rows if row is not None]
+    return sorted(titles, key=len, reverse=True)
+
+
+def _reject_bare_task_numbers(db: Session, request: NoteRaiseRequested) -> None:
     """Refuse a Manager's Note that names a Task by number alone.
 
-    `body_md` is not checked: it quotes documents, which may say "Task 3".
+    `body_md` is not checked: it quotes documents, which may say "Task 3". Nor
+    is the title of the Note's Project or Task where a text quotes it: the owner
+    may have written it, and it is not the Manager's wording. The longest title
+    is taken out first, since one may hold the other.
     """
     texts = {"title": request.title, "why": request.why or ""}
     texts["exact_action"] = request.exact_action or ""
     for response in request.responses:
         texts[f"label of response {response.id}"] = response.label
         texts[f"starts of response {response.id}"] = response.starts or ""
+    titles = _titles_of(db, request)
     for field, text in texts.items():
-        reject_bare_task_number(text, field)
+        wording = text
+        for title in titles:
+            wording = wording.replace(title, '""')
+        reject_bare_task_number(wording, field)
 
 
 def _open_note(db: Session, note_id: int) -> NoteRow:
@@ -157,7 +176,7 @@ def make_raise_handler(
         else:
             app = _manager_note_app(db, row, raise_request)
             check_template(raise_request)
-            _reject_bare_task_numbers(raise_request)
+            _reject_bare_task_numbers(db, raise_request)
             envelope = build_envelope(db, apps, app, raise_request)
         append(
             db,

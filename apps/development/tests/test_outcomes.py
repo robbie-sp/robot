@@ -1,3 +1,4 @@
+import re
 from typing import get_args
 
 import pytest
@@ -575,3 +576,84 @@ def test_an_outcome_naming_a_task_by_number_alone_fails_its_check():
         bare.check_task_names()
     named = {"status": "done", "summary": "Finished Plan it (#4)"}
     DevOutcome.model_validate(named).check_task_names()
+
+
+def flagging(what):
+    return DevOutcome, done(flags=[{"what": what, "why": "w", "suggestion": "s"}])
+
+
+def planning(change):
+    return ProjectPlanOutcome, done(plan_change=change)
+
+
+def offering(alternative):
+    move = {"action": "none", "reason": "r", "alternatives": ["Wait", alternative]}
+    return ManageOutcome, done(move=move)
+
+
+def managing_with_flag(what):
+    flag = {"what": what, "why": "w", "suggestion": "s"}
+    move = {"action": "none", "reason": "r"}
+    return ManageOutcome, done(move=move, flags=[flag])
+
+
+def create_op(title):
+    return {"op": "create", "title": title, "description": "d", "after": None}
+
+
+def edit_op(title):
+    return {"op": "edit", "task_id": 4, "title": title, "description": None}
+
+
+@pytest.mark.parametrize(
+    ("model_and_data", "field"),
+    [
+        (flagging("Task 2 is blocked"), "flags[0].what"),
+        (
+            planning({"project": {"title": "After Task 2", "goal": "g"}}),
+            "plan_change.project.title",
+        ),
+        (
+            planning({"ops": [edit_op(None), create_op("Finish Task 2")]}),
+            "plan_change.ops[1].title",
+        ),
+        (planning({"ops": [edit_op("Finish Task 2")]}), "plan_change.ops[0].title"),
+        (offering("Fix Task 2 first"), "move.alternatives[1]"),
+        (managing_with_flag("Task 2 is blocked"), "flags[0].what"),
+    ],
+    ids=[
+        "flag",
+        "project title",
+        "created title",
+        "edited title",
+        "alternative",
+        "manage flag",
+    ],
+)
+def test_a_stored_text_naming_a_task_by_number_loads_but_is_not_accepted(
+    model_and_data, field
+):
+    model, data = model_and_data
+
+    outcome = model.model_validate(data)
+
+    with pytest.raises(BareTaskNumber, match=re.escape(field)):
+        outcome.check_task_names()
+
+
+@pytest.mark.parametrize(
+    "model_and_data",
+    [
+        flagging("Plan it (#4) is blocked"),
+        planning({"project": {"title": "After Plan it (#4)", "goal": "g"}}),
+        planning({"ops": [edit_op("Finish Plan it (#4)"), edit_op(None)]}),
+        planning({"ops": [{"op": "abandon", "task_id": 4, "reason": "obsolete"}]}),
+        (ManageOutcome, {"status": "needs_input", "summary": "s", "question": "q"}),
+        offering("Fix Plan it (#4) first"),
+    ],
+    ids=["flag", "project title", "edited title", "no title", "no move", "alternative"],
+)
+def test_an_outcome_that_names_its_tasks_is_accepted(model_and_data):
+    model, data = model_and_data
+
+    model.model_validate(data).check_task_names()

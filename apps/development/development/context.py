@@ -157,6 +157,22 @@ KIND_SHAPES = {
 """,
 }
 
+# The rule by which `check_task_names` refuses an outcome. A kind with checked
+# texts beyond the common ones names them in `MORE_TASK_NAMES`.
+TASK_NAMES = (
+    "An outcome that names a Task by number alone, such as `Task 2` or "
+    "`Task 2 (Title)`, is refused, and the Step fails. This holds for `summary`, "
+    "`question`, `error`, each flag's `what`{more}. Name a Task there as "
+    "`Title (#id)`, with its id from the Tasks section (`id` or `task_id`): the "
+    "number that starts a line there is the Task's place in the list, not its "
+    "id. A Task with no id yet is named by its title alone."
+)
+MORE_TASK_NAMES = {
+    "project-plan": ", the Project's `title` and each op's `title`",
+    "manage": " and each of the move's `alternatives`",
+    "task-document": " and `spikes` given without a `question`",
+}
+
 
 DONE_PROJECT = (
     "The Project is Done. A Task you create reopens it, so propose Tasks only "
@@ -483,6 +499,8 @@ def _contract(step: StepRow) -> str:
         + FLAGS_SHAPE
         + "}\n```"
         + legend
+        + "\n\n"
+        + TASK_NAMES.format(more=MORE_TASK_NAMES.get(kind, ""))
     )
 
 

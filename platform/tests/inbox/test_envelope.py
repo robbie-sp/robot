@@ -3,14 +3,21 @@ from sqlalchemy import select
 from work_support import MANAGER
 
 from core.history import FactRow, payload_of
-from core.inbox import NoteLink, NoteRaised, NoteRaiseRequested, NoteResponse, NoteRow
-from core.work import StepRow, TaskRow
+from core.inbox import (
+    BareTaskNumber,
+    NoteLink,
+    NoteRaised,
+    NoteRaiseRequested,
+    NoteResponse,
+    NoteRow,
+)
+from core.work import ProjectRow, StepRow, TaskRow
 
 
-def raise_note(core, **fields):
+def raise_note(core, title="Ready", **fields):
     note = NoteRaiseRequested(
         kind="info",
-        title="Ready",
+        title=title,
         body_md="b",
         responses=[NoteResponse(id="ok", label="Ok")],
         **fields,
@@ -134,3 +141,34 @@ def test_a_missing_task_leaves_that_part_empty(core, dev_state):
         core, project_id=dev_state["project_id"], task_id=9999
     ).envelope
     assert envelope["task"] is None
+
+
+def titled(core, dev_state, *, project, task):
+    """Set the titles of the Project and the Task; return a Note's ids of them."""
+    ids = {"project_id": dev_state["project_id"], "task_id": dev_state["task_id"]}
+    with core.services.transaction() as db:
+        db.get_one(ProjectRow, ids["project_id"]).title = project
+        db.get_one(TaskRow, ids["task_id"]).title = task
+    return ids
+
+
+@pytest.mark.parametrize(
+    ("project", "task", "title"),
+    [
+        ("Widgets", "Finish Task 2", "Merged: Finish Task 2"),
+        ("Fix Task 3", "One", "Project design: Fix Task 3"),
+        ("Finish", "Finish Task 2", "Merged: Finish Task 2"),
+        ("Fix Task 3", "Fix", "Project design: Fix Task 3"),
+    ],
+)
+def test_a_note_may_quote_a_title_that_names_a_task_by_number(
+    core, dev_state, project, task, title
+):
+    ids = titled(core, dev_state, project=project, task=task)
+    assert raise_note(core, title=title, **ids).title == title
+
+
+def test_wording_beside_a_quoted_title_may_not_name_a_task_by_number(core, dev_state):
+    ids = titled(core, dev_state, project="Widgets", task="Finish Task 2")
+    with pytest.raises(BareTaskNumber, match="Task 5"):
+        raise_note(core, title="Task 5 merged: Finish Task 2", **ids)

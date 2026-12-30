@@ -84,7 +84,7 @@ The terms of the platform Core implements. The format is in the `document-standa
 
 **Ready**: A **Task** state: not started, with nothing stopping it.
 
-**Registry**: What exists and whether it is well: **App**, their lifecycle state, the capabilities each offers and consumes, and their health.
+**Registry**: What exists and whether it is well: **App**s, their lifecycle state, the capabilities each offers and consumes, and their health.
 
 **Request**: An instruction on the **Route**: a **Fact** recording that a **Principal** asked for something to be done. It is distinct from the "at the owner's request" kind of **Trigger**.
 
@@ -100,7 +100,7 @@ The terms of the platform Core implements. The format is in the `document-standa
 
 **Staged Deliverable**: A **Step**'s result held at a **Gate**: a **Deliverable** prepared but not yet applied, such as a pull request not yet merged.
 
-**State**: What **App** and the system hold and carry between occurrences of work: operational working state and each **App**'s domain data. It is also a **Store**.
+**State**: What **App**s and the system hold and carry between occurrences of work: operational working state and each **App**'s domain data. It is also a **Store**.
 
 **Steer**: A **Note** kind: a preference or a direction only the owner can give.
 

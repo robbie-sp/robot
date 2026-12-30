@@ -176,6 +176,7 @@ test.each([
   ["a file that is not a PNG", "https://github.com/robbie-sp/robot/blob/abc123/my-slug/after/home.svg?raw=true"],
   ["a missing raw=true", "https://github.com/robbie-sp/robot/blob/abc123/my-slug/after/home.png"],
   ["more after raw=true", `${SCREENSHOT}#x`],
+  ["a path that climbs out of the repository", "https://github.com/robbie-sp/robot/blob/../../../other/x/blob/abc123/my-slug/after/home.png?raw=true"],
   ["a relative path", "docs/home.png"],
   ["a data: address", "data:image/png;base64,AAAA"],
 ])("%s is not loaded", (_case, address) => {
@@ -193,6 +194,11 @@ test.each([
   ["by reference", `![home][r]\n\n[r]: ${SCREENSHOT}`],
 ])("a published screenshot given %s is drawn", (_form, text) => {
   expect(render(text, repository)).toContain(`<img src="${SCREENSHOT}" alt="home"/>`);
+});
+
+test("a published screenshot of the state before the change is drawn", () => {
+  const before = SCREENSHOT.replace("/after/", "/before/");
+  expect(render(`![home](${before})`, repository)).toContain(`<img src="${before}" alt="home"/>`);
 });
 
 test("a published screenshot is not loaded while the repository is unknown", () => {

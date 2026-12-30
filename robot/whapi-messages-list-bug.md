@@ -4,7 +4,7 @@
 
 ## Issue
 
-`GET /messages/list` and `GET /messages/list/{chat_id}` return `{"messages":[],"total":0}` for the Note-to-Self chat (`447450000487@s.whatsapp.net`) under every time window tested — including a message the API itself sent seconds earlier and confirmed `sent: true`. Meanwhile `GET /chats/{chat_id}`'s `last_message` field correctly reflects the same chat in real time.
+`GET /messages/list` and `GET /messages/list/{chat_id}` return `{"messages":[],"total":0}` for the Note-to-Self chat (`447700900123@s.whatsapp.net`) under every time window tested — including a message the API itself sent seconds earlier and confirmed `sent: true`. Meanwhile `GET /chats/{chat_id}`'s `last_message` field correctly reflects the same chat in real time.
 
 Ruled out during diagnosis (2026-08-02): wrong chat_id, URL-encoding of `@`, indexing delay, general "WhatsApp doesn't sync self-chat to linked devices" (Blueticks' browser-based engine polled Note-to-Self successfully in production on 2026-08-01, before it was retired for the browser-must-stay-open cost issue — see git history / `whatsapp.md`). This looks like a gap specific to Whapi's `/messages/list` indexing for self-chat, not a WhatsApp platform limitation.
 

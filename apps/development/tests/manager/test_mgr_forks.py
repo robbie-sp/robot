@@ -111,7 +111,9 @@ def test_a_stop_with_flags_is_one_manage_step_whose_situation_holds_both(dev):
     dev.drive()
 
     assert len(dev.manage_steps(project_id)) == 1
-    flag_note = [n for n in dev.notes(kind="info") if n.title.startswith("Flag:")]
+    flag_note = [
+        n for n in dev.notes(kind="info") if n.provenance.get("flag") == "beyond"
+    ]
     assert len(flag_note) == 1
 
 
@@ -128,7 +130,7 @@ def test_a_flag_raises_its_own_note_then_asks_the_manager(dev):
     dev.finish_step(dev.latest_step(task_id).id, outcome)
     dev.drive()
 
-    assert next(n.title for n in dev.notes(kind="info")).startswith("Flag:")
+    assert next(n for n in dev.notes(kind="info")).provenance["flag"] == "beyond"
     (step,) = dev.manage_steps(project_id)
     assert StepInput.from_json(step.input).fork == "flag"
 
@@ -146,7 +148,9 @@ def test_a_flag_on_a_manage_step_asks_nothing(dev):
     dev.drive()
 
     assert len(dev.manage_steps(project_id)) == 1
-    assert [n.title for n in dev.notes(kind="info") if n.title.startswith("Flag:")]
+    assert [
+        n.title for n in dev.notes(kind="info") if n.provenance.get("flag") == "beyond"
+    ]
 
 
 def test_a_flag_note_raised_before_the_change_still_reaches_the_manager(dev):
@@ -158,7 +162,9 @@ def test_a_flag_note_raised_before_the_change_still_reaches_the_manager(dev):
     dev.finish_step(dev.latest_step(task_id).id, outcome)
     dev.drive()
     dev.manage(project_id, "none", "Information only.")
-    (flag,) = [n for n in dev.notes(kind="info") if n.title.startswith("Flag:")]
+    (flag,) = [
+        n for n in dev.notes(kind="info") if n.provenance.get("flag") == "beyond"
+    ]
 
     dev.answer(flag.id, "respond", "Yes, add a Task")
     dev.drive()

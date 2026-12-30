@@ -200,7 +200,7 @@ def test_validate_pass_requests_merge(dev):
     assert (request_row.state, request_row.gate) == ("held", "merge_pr")
     assert row.step_id == dev.latest_step(t.id).id
     note = dev.open_note(kind="review", task_id=t.id)
-    assert note.title == f"PR #{t.pr_number} ready: One"
+    assert note.title == f"PR #{t.pr_number} is ready to merge"
     assert note.responses[0] == {
         "id": "approve",
         "label": f"Approve & merge PR #{t.pr_number}",
@@ -291,7 +291,7 @@ def test_platform_pr_uses_platform_gate(dev):
     assert (request.touches_platform, request.touches_core) == (True, True)
     assert (request_row.state, request_row.gate) == ("held", "merge_platform_pr")
     note = dev.open_note(kind="review", task_id=t.id)
-    assert note.title == f"PR #{t.pr_number} ready: One"
+    assert note.title == f"PR #{t.pr_number} is ready to merge"
 
 
 def test_request_changes_on_pr_reruns_execute(dev):
@@ -453,7 +453,7 @@ def test_restart_note_lists_running_sessions(dev):
 
     restart = dev.open_note(kind="decide", task_id=t.id)
     title = dev.project(other).title
-    assert f"- plan Step {plan.id} (Project {title!r})" in restart.body_md
+    assert f"- the plan Step of {title}" in restart.body_md
 
 
 def test_task_abandoned_before_its_merge_completes_stays_abandoned(dev):

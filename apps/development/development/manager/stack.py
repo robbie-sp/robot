@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal, cast
 from sqlalchemy import select
 
 from core.history import FactContext, append
-from core.inbox import NoteAnswered, NoteRow
+from core.inbox import NoteAnswered, NoteRow, task_name
 from core.tools.github import GitHubError
 from core.work import StepRow, TaskRow
 from development.manager import ask, github, schedule
@@ -378,7 +378,7 @@ def replan(manager: Manager, db: Session, task: TaskRow, beneath: TaskRow) -> No
         task.id,
         StepInput(
             guidance=(
-                f"Task {beneath.position}, {beneath.title!r}, was abandoned. This "
+                f"{task_name(beneath.title, beneath.id)} was abandoned. This "
                 "Task was built on its branch and is now rebased onto the base "
                 "branch without that work; plan it again without relying on it."
             )

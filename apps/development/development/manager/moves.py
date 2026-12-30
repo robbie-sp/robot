@@ -120,7 +120,7 @@ def _question_note(  # noqa: PLR0913, PLR0917
         f"{outcome.summary}\n\n**The Manager could not answer it from the "
         f"documents:** {move.reason}"
     )
-    manager.note(db, steer_note(project, task, asker.id, summary, outcome.question))
+    manager.note(db, steer_note(project, task, asker, summary, outcome.question))
 
 
 def _asker(db: Session, inp: StepInput) -> StepRow:

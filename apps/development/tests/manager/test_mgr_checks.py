@@ -17,7 +17,10 @@ def test_green_checks_raise_the_merge_note(dev):
 
     _validate_passes(dev, task_id)
 
-    assert f"PR #{number} ready" in dev.open_note(kind="review", task_id=task_id).title
+    assert (
+        f"PR #{number} is ready to merge"
+        in dev.open_note(kind="review", task_id=task_id).title
+    )
     _, _, request = dev.last_request("PrMergeRequested")
     assert request.state == "held"
 
@@ -57,7 +60,10 @@ def test_the_merge_note_follows_the_last_check_passing(dev):
     dev.drive()
 
     assert dev.github.pr(REPO, number)["draft"] is False
-    assert f"PR #{number} ready" in dev.open_note(kind="review", task_id=task_id).title
+    assert (
+        f"PR #{number} is ready to merge"
+        in dev.open_note(kind="review", task_id=task_id).title
+    )
     row, _, request = dev.last_request("PrMergeRequested")
     assert request.state == "held"
     validate = [s for s in dev.steps(task_id=task_id) if s.kind == "validate"][-1]
@@ -112,7 +118,7 @@ def test_a_check_still_failing_after_execute_goes_to_the_owner(dev):
         "checks failing",
     )
     note = dev.open_note(kind="decide", task_id=task_id)
-    assert note.title == "Checks failing: One"
+    assert note.title == "Checks on the PR are failing"
     assert f"https://github.com/{REPO}/actions/runs/" in note.body_md
     assert "ui" in note.body_md
     assert [r["id"] for r in note.responses] == ["guidance", "abandon_task"]
@@ -182,7 +188,10 @@ def test_a_branch_behind_its_base_is_updated_and_waits_for_new_checks(dev):
     dev.drive()
 
     assert dev.github.updated_branches == [(REPO, number)]
-    assert f"PR #{number} ready" in dev.open_note(kind="review", task_id=task_id).title
+    assert (
+        f"PR #{number} is ready to merge"
+        in dev.open_note(kind="review", task_id=task_id).title
+    )
     _, _, request = dev.last_request("PrMergeRequested")
     assert request.state == "held"
 

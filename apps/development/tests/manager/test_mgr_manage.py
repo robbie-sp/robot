@@ -343,7 +343,7 @@ def test_a_manage_step_that_fails_twice_raises_one_note_with_two_responses(dev):
     dev.drive()
 
     note = cannot_judge_note(dev, project_id)
-    assert "rounds" in note.body_md
+    assert note.provenance["fork"] == "rounds"
     assert "second" in note.body_md
     assert [r["id"] for r in note.responses] == ["run_again", "abandon_task"]
     assert dev.task(task_id).state == "blocked"

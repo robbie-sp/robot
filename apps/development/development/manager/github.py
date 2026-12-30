@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select
 
+from core.inbox import task_name
 from core.sources import (
     ItemArrived,
     ItemBatch,
@@ -453,12 +454,13 @@ def _running_sessions(db: Session) -> list[str]:
     described = []
     for step in steps:
         if step.task_id is not None:
-            subject = f"Task {db.get_one(TaskRow, step.task_id).title!r}"
+            task = db.get_one(TaskRow, step.task_id)
+            subject = task_name(task.title, task.id)
         else:
             # `StepStartRequested` requires a project_id or a task_id.
             project_id = cast("int", step.project_id)
-            subject = f"Project {db.get_one(ProjectRow, project_id).title!r}"
-        described.append(f"{step.kind} Step {step.id} ({subject})")
+            subject = db.get_one(ProjectRow, project_id).title
+        described.append(f"the {step.kind} Step of {subject}")
     return described
 
 

@@ -620,7 +620,7 @@ def test_revised_title_and_goal_reach_context_and_plan_note(engine, router):
         )
         note = notes.project_plan_note(project, [], 1, change)
     assert section(text, "Project goal").strip() == "A fresh goal"
-    assert note.title == "Plan for Renamed"
+    assert note.title == "Proposed plan change"
 
 
 def ledger_of(dev, task_id):

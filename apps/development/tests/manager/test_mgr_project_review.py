@@ -100,7 +100,7 @@ def open_flags(dev, project_id):
     return [
         n
         for n in dev.notes(state="open", project_id=project_id)
-        if n.title.startswith(("Flag:", "Steer:"))
+        if n.provenance.get("flag") == "beyond" or n.provenance.get("steer") == "flag"
     ]
 
 
@@ -301,7 +301,7 @@ def test_a_review_that_fails_twice_asks_the_owner_to_decide(dev):
     dev.drive()
 
     note = dev.open_note(kind="decide", project_id=project_id)
-    assert note.title.startswith("Step failed twice")
+    assert note.title == "The review Step failed twice"
     dev.answer(note.id, "retry")
     dev.drive()
     assert len(review_steps(dev, project_id)) == 3
@@ -476,8 +476,8 @@ def test_a_plan_with_no_task_for_the_recommendations_asks_the_owner(dev):
     dev.drive()
 
     note = dev.open_note(kind="decide", project_id=project_id)
-    assert note.title == "No Tasks from the review: Add widgets"
-    assert "found nothing in the review's recommendations to plan" in note.body_md
+    assert note.title == "No Tasks from the review"
+    assert "found nothing in the review's recommendations to plan" in note.why
     assert "Each one is wrong" in note.body_md
     assert [r["id"] for r in note.responses] == [
         "accept_project",
@@ -523,8 +523,8 @@ def test_a_declined_plan_for_the_recommendations_asks_the_same_question(dev):
     dev.drive()
 
     note = dev.open_note(kind="decide", project_id=project_id)
-    assert note.title == "No Tasks from the review: Add widgets"
-    assert "You declined the plan" in note.body_md
+    assert note.title == "No Tasks from the review"
+    assert "You declined the plan" in note.why
     assert len(review_steps(dev, project_id)) == 1
     assert dev.project(project_id).state == "active"
     # The open Note holds the Project: the Manager is not asked as well.

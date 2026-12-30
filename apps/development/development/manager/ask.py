@@ -132,7 +132,6 @@ def cannot_judge(
             project,
             task,
             inp.fork,
-            inp.trigger_fact_id,
             cause,
             json.dumps(inp.to_json()),
         ),

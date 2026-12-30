@@ -149,8 +149,9 @@ class CoreUnderTest:
         kind: str | None = None,
         title_contains: str | None = None,
         timeout: float = TIMEOUT_S,  # noqa: ASYNC109 (each wait has its own deadline)
+        task_title: str | None = None,
     ) -> NoteOut:
-        """Wait for the one open Note of `kind` whose title contains the text."""
+        """Wait for the one open Note of `kind`, titled so, about the Task titled so."""
         try:
             async with asyncio.timeout(timeout):
                 while True:
@@ -162,6 +163,7 @@ class CoreUnderTest:
                         for note in map(NoteOut.model_validate, response.json())
                         if (kind is None or note.kind == kind)
                         and (title_contains is None or title_contains in note.title)
+                        and (task_title is None or note.task_title == task_title)
                     ]
                     if len(matches) > 1:
                         titles = [note.title for note in matches]

@@ -47,7 +47,9 @@ async def start_project(cut):
     raised.raise_for_status()
     design = await cut.open_note(title_contains="Project design:")
     await cut.answer(design.id, "approve")
-    await cut.answer((await cut.open_note(title_contains="Plan for")).id, "approve")
+    await cut.answer(
+        (await cut.open_note(title_contains="Proposed plan")).id, "approve"
+    )
 
 
 async def reach_pr_note(cut):
@@ -59,7 +61,9 @@ async def reach_pr_note(cut):
     await cut.answer(
         (await cut.open_note(title_contains="Task plan: Task one")).id, "approve"
     )
-    return await cut.open_note(title_contains="ready: Task one")
+    return await cut.open_note(
+        title_contains="is ready to merge", task_title="Task one"
+    )
 
 
 def sessions_of(db, step):
@@ -79,7 +83,7 @@ async def test_failure_retry_then_decide(start_core):
     async with start_core(scenario) as cut:
         await start_project(cut)
         decide = await cut.open_note(
-            kind="decide", title_contains="Step failed twice: Task one"
+            kind="decide", title_contains="failed twice", task_title="Task one"
         )
         assert "outcome is not valid JSON" in decide.body_md
         await cut.wait_for(lambda db: task(db, "Task one").state == "blocked")
@@ -100,7 +104,7 @@ async def test_needs_input_steer_answer(start_core):
     async with start_core(scenario) as cut:
         await start_project(cut)
         steer = await cut.open_note(
-            kind="question", title_contains="Question: Task one"
+            kind="question", title_contains="A question about", task_title="Task one"
         )
         assert steer.body_md.endswith("Which database?")
         assert "No document names the database." in steer.body_md
@@ -126,7 +130,9 @@ async def test_merge_failure_reruns_execute(start_core):
         pr_note = await reach_pr_note(cut)
         cut.github.refuse_next_merge("merge conflict in src/one.py")
         await cut.answer(pr_note.id, "approve")
-        again = await cut.open_note(title_contains="ready: Task one")
+        again = await cut.open_note(
+            title_contains="is ready to merge", task_title="Task one"
+        )
         steps = await cut.read(task_steps, "Task one")
         assert [s.kind for s in steps] == [
             "design",
@@ -198,7 +204,7 @@ async def test_platform_pr_uses_platform_gate(start_core):
     )
     async with start_core(scenario) as cut:
         pr_note = await reach_pr_note(cut)
-        assert "merge_platform_pr" in pr_note.body_md
+        assert "changes Core itself" in pr_note.body_md
         request = await cut.read(lambda db: db.get_one(RequestRow, pr_note.request_id))
         assert (request.gate, request.state) == ("merge_platform_pr", "held")
         await cut.answer(pr_note.id, "approve")

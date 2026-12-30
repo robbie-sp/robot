@@ -245,7 +245,7 @@ def test_the_pr_is_marked_ready_before_the_merge_note(dev):
 
     assert dev.github.pr(REPO, number)["draft"] is False
     note = dev.open_note(kind="review", task_id=t)
-    assert f"PR #{number} ready" in note.title
+    assert f"PR #{number} is ready to merge" in note.title
     _, _, request = dev.last_request("PrMergeRequested")
     assert request.state == "held"
 
@@ -265,7 +265,7 @@ def test_a_github_failure_requesting_the_merge_blocks_on_the_github_note(dev):
 
     assert dev.task(t).state == "blocked"
     note = dev.open_note(kind="decide", task_id=t)
-    assert "GitHub failed" in note.title
+    assert note.title == "Could not ask for the merge"
     assert "check-runs" in note.body_md
     assert note.provenance["step_id"] == str(step_id)
     assert dev.facts("PrMergeRequested") == []

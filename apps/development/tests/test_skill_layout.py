@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from development.steps import session_skills
+from development.steps import PROMPTS_DIR, STEP_SKILLS, step_skills
 
 REPO = Path(__file__).resolve().parents[3]
 SKILLS = REPO / "apps" / "development" / "skills"
@@ -200,11 +200,58 @@ SKILL_NAMES = frozenset(
 BACKTICKED = re.compile(r"`([a-z0-9]+(?:-[a-z0-9]+)*)`")
 
 
-def test_a_session_loads_every_skill():
-    names = [path.name for path in session_skills()]
-    assert names == sorted(p.name for p in SKILLS.iterdir() if p.is_dir())
-    for path in session_skills():
-        assert (path / "SKILL.md").is_file()
+def test_every_prompt_kind_has_a_skill_list():
+    prompts = {path.stem for path in PROMPTS_DIR.glob("*.md")} - {"common"}
+    assert set(STEP_SKILLS) == prompts
+
+
+def test_each_list_names_existing_skills_once():
+    for kind, names in STEP_SKILLS.items():
+        assert len(names) == len(set(names)), kind
+        assert [path.name for path in step_skills(kind)] == names
+
+
+def test_each_list_holds_the_step_skill_its_prompt_names():
+    for kind, names in STEP_SKILLS.items():
+        prompt = (PROMPTS_DIR / f"{kind}.md").read_text()
+        step_skill = re.search(r"Load the `([a-z-]+)` Skill first", prompt)
+        assert step_skill, kind
+        assert step_skill.group(1) in names, kind
+
+
+def named_skills(skill: str) -> set[str]:
+    """Return the other Skills `skill`'s text names."""
+    existing = {p.name for p in SKILLS.iterdir() if p.is_dir()}
+    text = (SKILLS / skill / "SKILL.md").read_text()
+    return (set(BACKTICKED.findall(text)) & existing) - {skill}
+
+
+# Backticked words that are a Skill's name but mean something else there:
+# `execute` is a Manager's move and `validate` is a Step.
+NOT_A_SKILL_REFERENCE = {"manage": {"execute"}, "execute": {"validate"}}
+
+
+def test_a_step_skill_names_no_skill_its_session_lacks():
+    for kind, names in STEP_SKILLS.items():
+        step_skill = names[0]
+        named = named_skills(step_skill) - NOT_A_SKILL_REFERENCE.get(step_skill, set())
+        assert named <= set(names), (kind, named - set(names))
+
+
+def test_a_planning_list_holds_every_skill_the_design_lenses_name():
+    named = (
+        named_skills("architecture")
+        | named_skills("security")
+        | named_skills("test-first")
+    )
+    for kind in ("design", "plan", "project-design"):
+        assert named <= set(STEP_SKILLS[kind]), (kind, named - set(STEP_SKILLS[kind]))
+
+
+def test_every_skill_is_in_some_list():
+    """A Skill no list names is offered to no Step."""
+    listed = {name for names in STEP_SKILLS.values() for name in names}
+    assert listed == {p.name for p in SKILLS.iterdir() if p.is_dir()}
 
 
 def test_a_skill_refers_only_to_skills_that_exist():

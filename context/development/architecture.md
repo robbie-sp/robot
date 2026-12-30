@@ -81,7 +81,7 @@ Whether the Project is ready for the Project review is fixed code (§2). The own
 
 **An outcome** carries the Step's result, its summary for the owner, and any flags (specification §6).
 
-**Exactly Development's Skills.** A Session loads Development's Skills, any platform-tier Skills it calls, and the repository's own `AGENTS.md`, and nothing else from the machine. The owner's Attended and Open Sessions on development work load the same Skills, so both follow one process.
+**Exactly the named Skills.** A Step's Session loads the Development Skills its Step kind names, any platform-tier Skills it calls, and the repository's own `AGENTS.md`, and nothing else from the machine. The owner's Attended and Open Sessions on development work load all of Development's Skills, so both follow one process.
 
 **The Skills**, in `apps/development/`:
 

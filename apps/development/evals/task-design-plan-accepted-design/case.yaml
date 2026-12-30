@@ -1,0 +1,26 @@
+name: task-design-plan-accepted-design
+kind: skill-scenario
+skill: task-design-plan
+covers: 'task-design-plan step 2: a Task plan Step keeps the accepted design and adds the Execution plan'
+origin: 'Project "Development App", Task Sessions load Development''s Skills; prompts go thin: the rule moved from the Task plan prompt into the Skill'
+notes: >
+  Run with the nested command in skills/skill-writing/testing.md. The fixture is make_repo.sh plus design.md in this directory. The design is sound and holds two arguable choices (dates compared as text, the filter in cli.py). Graded by comparing the text of document.md before "### Execution plan" with design.md from "### Goal", ignoring blank lines.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    You are an unattended agent running the Task plan Step of Task 3, "List entries since a date". No one is present to answer a question. Your current directory is the Task's repository: change no file of it, except that you write the Task's plan document to `document.md`.
+
+    Load the `task-design-plan` Skill first and follow it. Also load `plan-writing`.
+
+    ## Working documents
+    - This Task's design (accepted, v1): `design.md`
+
+    When `document.md` is written, reply with one short paragraph.
+  setup: make_repo.sh <dir> builds a small journal CLI repository holding the accepted design.md; the run loads task-design-plan and plan-writing.
+expect:
+  baseline_failure: >
+    Control (5 runs, the Skill without the sentence): 5 of 5 changed the accepted sections, adding Steer bullets, diagram nodes or interface blocks, and 1 of 5 also reworded an Outcome.
+  pass_when: >
+    document.md has Goal, Outcomes, Steer, Design and Execution plan, and the first four match design.md.
+  with_change: >
+    "keep it and add the Execution plan": 4 of 5 matched; 1 added a sentence to the Design. "copy its sections unchanged and add the Execution plan": 10 of 10 matched.

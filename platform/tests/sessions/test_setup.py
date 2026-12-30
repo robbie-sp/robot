@@ -2,9 +2,9 @@ import asyncio
 import os
 import sys
 import time
-from pathlib import Path
 
 import pytest
+from session_support import process_is_gone
 
 from core.work.sessions.setup import run_setup
 
@@ -102,16 +102,7 @@ async def _wait_for_pid(path, bound=4.0):
 async def _wait_until_dead(pid, bound=4.0):
     """Wait up to `bound` seconds for `pid` to die: SIGKILL takes effect late."""
     deadline = time.monotonic() + bound
-    while _alive(pid):
+    while not process_is_gone(pid):
         if time.monotonic() > deadline:
             pytest.fail(f"process {pid} still alive")
         await asyncio.sleep(0.05)
-
-
-def _alive(pid):
-    """Whether `pid` runs and is not a zombie."""
-    try:
-        stat = Path(f"/proc/{pid}/stat").read_text()
-    except FileNotFoundError:
-        return False
-    return stat.split(") ")[1][0] != "Z"

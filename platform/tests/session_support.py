@@ -102,3 +102,13 @@ class RunnerEnv:
             task.cancel()
             with pytest.raises(asyncio.CancelledError):
                 await task
+
+
+def process_is_gone(pid):
+    """Whether `pid` has exited; a zombie nobody has reaped yet counts as gone."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text()
+    except FileNotFoundError, ProcessLookupError:
+        # A process reaped between the open and the read raises ProcessLookupError.
+        return True
+    return stat.rsplit(")", 1)[1].split()[0] == "Z"

@@ -1,9 +1,10 @@
 import { type ComponentProps, createContext, type ReactNode, useContext } from "react";
-import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
+import ReactMarkdown, { type Components, defaultUrlTransform, type ExtraProps } from "react-markdown";
 import type { Repository } from "../client";
 import { textOf } from "../lib/hastText";
 import { resolveLink } from "../lib/links";
 import { REHYPE_PLUGINS, REMARK_PLUGINS, REMARK_PLUGINS_BREAKS } from "../lib/markdownPlugins";
+import { isPublishedScreenshot } from "../lib/publishedScreenshot";
 import { ExpandButton, ExpandedView, useExpand } from "./ExpandedView";
 import { MermaidDiagram } from "./MermaidDiagram";
 
@@ -69,6 +70,20 @@ function Link({ node: _node, href, children, ...rest }: Props<"a">): ReactNode {
   );
 }
 
+/** A published screenshot of the repository as an image; any other image as its alt text and address, so that it requests nothing. */
+function Image({ node: _node, src, alt, ...rest }: Props<"img">): ReactNode {
+  const repository = useContext(RepositoryContext);
+  if (src !== undefined && repository !== undefined && isPublishedScreenshot(src, repository)) {
+    return <img {...rest} src={src} alt={alt} />;
+  }
+  return alt ? `${alt} (${src})` : src;
+}
+
+/** An image's address reaches `Image` whole, for it to judge and show; every other address is made safe. */
+function urlTransform(url: string, key: string): string {
+  return key === "src" ? url : defaultUrlTransform(url);
+}
+
 /** Built once: a component made inside a render is a new type each time and React remounts it. */
 const COMPONENTS: Components = {
   p: block("p"),
@@ -84,16 +99,22 @@ const COMPONENTS: Components = {
   pre: Pre,
   table: Table,
   a: Link,
+  img: Image,
 };
 
 /**
  * Markdown as formatted, safe React elements: GitHub Flavoured Markdown, raw HTML shown as source text,
- * fenced code syntax highlighted, a single newline a line break when `breaks` is set, relative links resolved to files in `repository`, and every block carrying its source line range.
+ * fenced code syntax highlighted, a single newline a line break when `breaks` is set, relative links resolved to files in `repository`, only its published screenshots loaded as images, and every block carrying its source line range.
  */
 export function Markdown({ children, repository, breaks = false }: { children: string; repository?: Repository; breaks?: boolean }) {
   return (
     <RepositoryContext.Provider value={repository}>
-      <ReactMarkdown remarkPlugins={breaks ? REMARK_PLUGINS_BREAKS : REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={COMPONENTS}>
+      <ReactMarkdown
+        remarkPlugins={breaks ? REMARK_PLUGINS_BREAKS : REMARK_PLUGINS}
+        rehypePlugins={REHYPE_PLUGINS}
+        components={COMPONENTS}
+        urlTransform={urlTransform}
+      >
         {children}
       </ReactMarkdown>
     </RepositoryContext.Provider>

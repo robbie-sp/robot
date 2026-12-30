@@ -189,7 +189,7 @@ A Note body is CommonMark with GitHub tables. Four things in it are drawn; every
 | Mockup | a fenced block with info string `html mockup` | the block in a `sandbox` frame (no scripts, no same-origin) |
 | Link | `#/tasks/<id>`, `#/projects/<id>` or a full URL | an in-client route or an external link |
 
-Screenshots are stored on the `visual-record` branch, where `publish.sh` puts them, and reach a Note through the pull request's description. An image at any other address becomes its alt text and address, as plain text (`development.manager.note_images.vet_images`). A merge Note's order is: summary, description, the validate report, then links to the accepted Task design (with its version) and the diff. A description GitHub would not give shows as unknown; the Note is still raised.
+Screenshots are stored on the `visual-record` branch, where `publish.sh` puts them, and reach a Note through the pull request's description. An image at any other address becomes its alt text and address, as plain text, and requests nothing. The client decides this on the parsed Markdown (`Markdown.tsx`), for screenshots of the repository that holds Core; `development.manager.note_images.vet_images` also rewrites the common forms in the body itself. A merge Note's order is: summary, description, the validate report, then links to the accepted Task design (with its version) and the diff. A description GitHub would not give shows as unknown; the Note is still raised.
 
 ## 8. Evals and the ratchet
 

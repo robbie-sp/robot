@@ -410,10 +410,16 @@ def request_merge_if_clear(manager: Manager, db: Session, task: TaskRow) -> None
 def resume_merge(manager: Manager, db: Session, task: TaskRow) -> None:
     """Go on with a Task whose PR is open again: its items first, else its merge.
 
-    Only a Task at its merge is blocked on its closed PR, so its latest validate
+    A restack still owed comes before both: execute may rebase the branch itself,
+    and the recorded base could not be found in its history after that. A Task with
+    a Step to run, as after a re-plan, goes on with that Step instead.
+
+    Any other Task blocked on its closed PR was at its merge, so its latest validate
     already led there, whatever the verdict: the owner may have chosen to merge.
     """
     manager.unblock_if_blocked(db, task.id)
+    if _running(db, task) or stack.settled_by_restack(manager, db, task):
+        return
     if not handle_items(manager, db, task):
         request_merge(manager, db, task, latest_step(db, task, "validate"))
 

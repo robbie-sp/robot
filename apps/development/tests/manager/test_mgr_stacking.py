@@ -586,6 +586,21 @@ def test_a_failing_check_on_a_reopened_pr_goes_to_execute(dev):
     )
 
 
+def test_a_conflict_on_a_reopened_pr_is_met_by_its_restack_first(dev):
+    """Execute rebases the branch, and the old base is not in its history after."""
+    one, two_id, number = stacked_at_base_wait(dev)
+    merge_on_github_site(dev, one)
+    dev.services.github.pr_reopen(REPO, number)
+    dev.github.set_mergeable(REPO, number, "conflicting")
+
+    dev.sweep()
+    dev.drive()
+
+    assert dev.github.rebases == [(REPO, row(dev, two_id).branch, "main", "sha-1-0")]
+    assert row(dev, two_id).base_task_id is None
+    assert dev.latest_step(two_id).kind == "execute"
+
+
 def test_a_closed_pr_is_not_pushed_to_on_the_way_to_its_merge(dev):
     """GitHub would not reopen it, and the poll has not read that it closed."""
     task_id, number = dev.task_validating()
@@ -806,6 +821,27 @@ def test_re_plan_restacks_then_plans_again_with_guidance(dev):
     assert step.kind == "plan"
     assert "One (#" in (StepInput.from_json(step.input).guidance or "")
     assert dev.task(two_id).state == "active"
+
+
+def test_reopening_the_pr_asks_for_no_merge_of_a_task_being_planned_again(dev):
+    one, two_id, number = stacked_at_base_wait(dev)
+    beneath = row(dev, one.id).branch
+    abandon_beneath(dev, one)
+    note = recommends(dev, two_id, "replan")
+    dev.github.delete_branch(REPO, beneath)
+    dev.sweep()
+    dev.drive()
+    closed = dev.open_note(kind="decide", task_id=two_id)
+    assert "was closed" in closed.title
+    dev.answer(note.id, "do_it")
+    dev.drive()
+    assert dev.latest_step(two_id).kind == "plan"
+
+    dev.answer(closed.id, "retry")
+    dev.drive()
+
+    assert merges_asked(dev, number) == 0
+    assert dev.latest_step(two_id).kind == "plan"
 
 
 def test_abandon_abandons_the_task_above_too(dev):

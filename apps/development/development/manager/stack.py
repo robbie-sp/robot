@@ -17,7 +17,11 @@ from core.inbox import NoteAnswered, NoteRow, task_name
 from core.tools.github import GitHubError
 from core.work import StepRow, TaskRow
 from development.manager import ask, github, schedule
-from development.manager.notes import info_note, stack_failure_note
+from development.manager.notes import (
+    info_note,
+    reopen_failure_note,
+    stack_failure_note,
+)
 from development.models import DevProjectRow, DevTaskRow, TaskStacked, project_id_of
 from development.steps import RebaseConflict, StepInput
 
@@ -149,6 +153,8 @@ def restack(manager: Manager, db: Session, above: TaskRow) -> Restacked:
     A clean rebase records the new base, retargets the pull request when the base
     is now the base branch, tells the owner, and, if the Task was waiting for its
     base, asks for its merge. A conflict starts an execute Step, told the files.
+    A failed retarget ends it there. A closed pull request waits: GitHub would not
+    reopen it after the push.
     A GitHub or git failure changes nothing and blocks the Task on a Decide Note.
     """
     dev = db.get_one(DevTaskRow, above.id)
@@ -170,8 +176,10 @@ def restack(manager: Manager, db: Session, above: TaskRow) -> Restacked:
         )
     except GitHubError as error:
         return _failed(manager, db, above, str(error), "restack")
-    if result is None:
-        return "clean"
+    if isinstance(result, str):
+        if result == "waiting":
+            github.block_on_closed_pr(manager, db, above)
+        return result
     old_base_sha = dev.base_sha
     _record(manager, db, above, link, result.base_sha)
     if result.conflicts:
@@ -180,8 +188,15 @@ def restack(manager: Manager, db: Session, above: TaskRow) -> Restacked:
         )
         _conflicted(manager, db, above, conflict)
         return "conflict"
-    if gone:
-        _retarget(manager, db, above)
+    return _rebased(manager, db, above, onto, gone=gone)
+
+
+def _rebased(
+    manager: Manager, db: Session, above: TaskRow, onto: str, *, gone: bool
+) -> Restacked:
+    """Retarget the pull request if its base is gone; tell the owner, and go on."""
+    if gone and not _retarget(manager, db, above):
+        return "failed"
     manager.note(
         db,
         info_note(
@@ -203,11 +218,12 @@ def _rebase(
     beneath: DevTaskRow,
     *,
     gone: bool,
-) -> tuple[RebaseResult | None, str]:
-    """Rebase the Task's branch; return the result and the branch it went onto.
+) -> tuple[RebaseResult | Literal["clean", "waiting"], str]:
+    """Rebase the Task's branch; return the result and the branch it goes onto.
 
-    The result is None when the Task beneath is open and its tip has not moved
-    since the branch was built on it. Raise `GitHubError` on any failure.
+    Nothing is rebased when the Task beneath is open and its tip has not moved
+    since the branch was built on it ("clean"), or when the Task's own pull
+    request is closed ("waiting"). Raise `GitHubError` on any failure.
     """
     onto = project.base_branch if gone else beneath.branch
     if onto is None:
@@ -220,7 +236,12 @@ def _rebase(
     if not gone and beneath.pr_number is not None:
         head = github_tool.pr_view(project.repo, beneath.pr_number).head_sha
         if head == dev.base_sha:
-            return None, onto
+            return "clean", onto
+    if (
+        dev.pr_number is not None
+        and github_tool.pr_view(project.repo, dev.pr_number).state == "closed"
+    ):
+        return "waiting", onto
     result = github_tool.rebase_branch(project.repo, dev.branch, onto, dev.base_sha)
     return result, onto
 
@@ -231,6 +252,7 @@ def _conflicted(
     """Hand a conflicting rebase to an execute Step, which resolves it and pushes."""
     if task.state == "blocked" and task.blocked_reason in {
         github.AWAITING_BASE_MERGE,
+        github.PR_CLOSED,
         *RELEASED_REASONS,
     }:
         manager.unblock_if_blocked(db, task.id)
@@ -263,6 +285,21 @@ def _retarget(manager: Manager, db: Session, task: TaskRow) -> bool:
     return True
 
 
+def _reopen(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Reopen the pull request GitHub closed with its base branch, then go on.
+
+    Reopening comes first, since the push of a restack would prevent it.
+    """
+    number = github.pr_number(db, task)
+    try:
+        manager.services.github.pr_reopen(github.repo_of(db, task), number)
+    except GitHubError as error:
+        manager.note(db, reopen_failure_note(task, number, str(error)))
+        return
+    if restack(manager, db, task) == "unstacked":
+        _after_clean(manager, db, task)
+
+
 def _after_clean(manager: Manager, db: Session, task: TaskRow) -> None:
     """Ask for the merge a Task was waiting for its base to allow, or unblock it."""
     if task.state != "blocked":
@@ -271,6 +308,8 @@ def _after_clean(manager: Manager, db: Session, task: TaskRow) -> None:
         github.request_merge(
             manager, db, task, github.latest_step(db, task, "validate")
         )
+    elif task.blocked_reason == github.PR_CLOSED:
+        github.resume_merge(manager, db, task)
     else:
         _release(manager, db, task)
 
@@ -310,6 +349,20 @@ def beneath_closed(db: Session, task: TaskRow) -> bool:
     return _gone(db, db.get_one(TaskRow, dev.base_task_id))
 
 
+def settled_by_restack(manager: Manager, db: Session, task: TaskRow) -> bool:
+    """Restack a Task whose base merged meanwhile; return whether to leave it there.
+
+    A restack that had to wait for a question about the Task is asked for by nothing
+    else once the answer goes straight to the merge. A conflict or a failure says
+    itself what follows, and so does the restack of a Task blocked on its base or its
+    closed pull request, which asks for the merge when it ends clean.
+    """
+    if not beneath_closed(db, task):
+        return False
+    goes_on = task.blocked_reason in {github.AWAITING_BASE_MERGE, github.PR_CLOSED}
+    return restack(manager, db, task) in {"conflict", "failed"} or goes_on
+
+
 def beneath_abandoned(
     manager: Manager, db: Session, beneath: TaskRow, fact_id: int
 ) -> None:
@@ -342,11 +395,7 @@ def answered(
         return True
     match answer.response:
         case "retry":
-            if note.provenance["stack"] == "retarget":
-                if _retarget(manager, db, task):
-                    _after_clean(manager, db, task)
-            else:
-                restack(manager, db, task)
+            _retry(manager, db, task, note.provenance["stack"])
         case "rebase":
             restack(manager, db, task)
         case "re_plan":
@@ -359,6 +408,32 @@ def answered(
         case _:
             return False
     return True
+
+
+def _retry(manager: Manager, db: Session, task: TaskRow, failed: str) -> None:
+    """Redo what failed; go on from the Step whose end the failure stopped at.
+
+    That Step was done and never judged, so nothing else would follow it.
+    """
+    stopped = task.blocked_reason == RESTACK_FAILED
+    match failed:
+        case "retarget":
+            if _retarget(manager, db, task):
+                _after_clean(manager, db, task)
+        case "reopen":
+            _reopen(manager, db, task)
+        case _:
+            restack(manager, db, task)
+    if not stopped or task.state != "active":
+        return
+    step = db.scalars(
+        select(StepRow)
+        .where(StepRow.task_id == task.id)
+        .order_by(StepRow.id.desc())
+        .limit(1)
+    ).one()
+    if step.state == "done":
+        manager.rerun_step(db, step, StepInput.from_json(step.input))
 
 
 def replan(manager: Manager, db: Session, task: TaskRow, beneath: TaskRow) -> None:

@@ -5,8 +5,10 @@ import shutil
 import signal
 import subprocess
 import tempfile
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, cast
+from urllib.parse import quote
 
 from core.tools.github.tool import (
     CHECK_OUTPUT_LIMIT,
@@ -21,6 +23,8 @@ from core.tools.github.tool import (
 NO_PROMPTS_ENV = {"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
 TERMINATE_GRACE_S = 5
 TRACKING = "refs/remotes/origin/"
+# GitHub records a branch's deletion and the closing it causes in the same second.
+CLOSED_WITH_BASE_WITHIN = timedelta(seconds=30)
 
 
 def _completed(command: list[str], timeout_s: int) -> subprocess.CompletedProcess[str]:
@@ -314,9 +318,33 @@ class GhCli:
             "pr", "merge", str(number), "-R", repo, f"--{method}", "--delete-branch"
         )
 
+    def open_prs_onto(self, repo: str, branch: str) -> list[int]:
+        """Return the numbers of the open pull requests of `repo` based on `branch`."""
+        endpoint = f"repos/{repo}/pulls?state=open&base={quote(branch, safe='')}"
+        return [pr["number"] for pr in self._api_list(endpoint)]
+
     def pr_close(self, repo: str, number: int) -> None:
         """Close pull request `number` of `repo`."""
         self._gh("pr", "close", str(number), "-R", repo)
+
+    def pr_closed_with_base(self, repo: str, number: int) -> bool:
+        """Return whether deleting its base branch is what closed a pull request.
+
+        GitHub gives no cause for a closing, so it is read from the timeline: the
+        last `closed` comes with a `base_ref_deleted`.
+        """
+        at: dict[str, list[datetime]] = {"closed": [], "base_ref_deleted": []}
+        for entry in self._api_list(f"repos/{repo}/issues/{number}/timeline"):
+            if entry["event"] in at:
+                at[entry["event"]].append(datetime.fromisoformat(entry["created_at"]))
+        return any(
+            abs(max(at["closed"]) - deleted) <= CLOSED_WITH_BASE_WITHIN
+            for deleted in at["base_ref_deleted"]
+        )
+
+    def pr_reopen(self, repo: str, number: int) -> None:
+        """Reopen closed pull request `number` of `repo`."""
+        self._gh("pr", "reopen", str(number), "-R", repo)
 
     def pr_ready(self, repo: str, number: int) -> None:
         """Mark draft pull request `number` of `repo` ready for review."""

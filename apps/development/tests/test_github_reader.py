@@ -69,6 +69,33 @@ def test_read_pr_merged_without_merger_is_unknown(dev):
     )
 
 
+def test_read_pr_closed_with_its_base_is_told_apart_from_a_closed_one(dev):
+    number = opened(dev)
+    dev.github.pr(REPO, number)["base"] = "beneath"
+    dev.github.delete_branch(REPO, "beneath")
+
+    (item,) = read_pr(dev.services.github, REPO, number)
+
+    assert item.kind == "pr_closed_with_base"
+    # Not the id of a closing, which the owner may still do once it is reopened.
+    assert item.external_id != f"{REPO}#{number}:closed"
+    assert not item.verified
+
+
+def test_a_second_closing_with_a_base_is_a_new_item(dev):
+    number = opened(dev)
+    ids = set()
+    for head in ("first", "second"):
+        dev.github.pr(REPO, number)["base"] = "beneath"
+        dev.github.set_head_sha(REPO, number, head)
+        dev.github.delete_branch(REPO, "beneath")
+        (item,) = read_pr(dev.services.github, REPO, number)
+        ids.add(item.external_id)
+        dev.services.github.pr_reopen(REPO, number)
+
+    assert len(ids) == 2
+
+
 def test_read_pr_closed_state_item(dev):
     number = opened(dev)
     dev.github.close_on_github(REPO, number)

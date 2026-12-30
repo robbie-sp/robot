@@ -104,6 +104,8 @@ class MemoryGitHub:
             "checks": [],
             "mergeable": "mergeable",
             "behind": False,
+            "closed_with_base": False,
+            "force_pushed": False,
             "head_sha": f"sha-{number}-0",
             "files": [{"filename": name} for name in files],
         }
@@ -192,6 +194,15 @@ class MemoryGitHub:
     def close_on_github(self, repo: str, number: int) -> None:
         self.pr(repo, number)["state"] = "closed"
 
+    def delete_branch(self, repo: str, branch: str, onto: str = "main") -> None:
+        """Delete `branch`, closing the open PRs based on it and moving them to `onto`.
+
+        GitHub does this to some of the pull requests based on a branch it deletes.
+        """
+        for pr in self._repos[repo]["prs"].values():
+            if pr["base"] == branch and pr["state"] == "open":
+                pr |= {"state": "closed", "closed_with_base": True, "base": onto}
+
     def report_rename(self, repo: str, number: int, old: str, new: str) -> None:
         self.pr(repo, number)["files"] = [{"filename": new, "previous_filename": old}]
 
@@ -270,6 +281,7 @@ class MemoryGitHub:
             raise GitHubError(msg)
         pr["state"] = "merged"
         pr["merged_by"] = GH_USER
+        self.delete_branch(repo, pr["head"], pr["base"])
 
     def pr_close(self, repo: str, number: int) -> None:
         pr = self._get(repo, number)
@@ -277,6 +289,23 @@ class MemoryGitHub:
             msg = f"Pull request #{number} is already merged"
             raise GitHubError(msg)
         pr["state"] = "closed"
+
+    def pr_reopen(self, repo: str, number: int) -> None:
+        pr = self._get(repo, number)
+        if pr["state"] == "merged" or pr["force_pushed"]:
+            msg = "Could not open the pull request."
+            raise GitHubError(msg)
+        pr |= {"state": "open", "closed_with_base": False}
+
+    def pr_closed_with_base(self, repo: str, number: int) -> bool:
+        return self._get(repo, number)["closed_with_base"]
+
+    def open_prs_onto(self, repo: str, branch: str) -> list[int]:
+        return [
+            number
+            for number, pr in self._repos[repo]["prs"].items()
+            if pr["base"] == branch and pr["state"] == "open"
+        ]
 
     def pr_ready(self, repo: str, number: int) -> None:
         pr = self._get(repo, number)
@@ -319,8 +348,9 @@ class MemoryGitHub:
         if conflicts:
             return RebaseResult(conflicts=list(conflicts), base_sha=new_base)
         for pr in self._repos[repo]["prs"].values():
-            if pr["head"] == branch and pr["state"] == "open":
+            if pr["head"] == branch and pr["state"] != "merged":
                 pr["head_sha"] = f"{pr['head_sha']}+{len(self.rebases)}"
+                pr["force_pushed"] = pr["state"] == "closed"
         return RebaseResult(conflicts=[], base_sha=new_base)
 
     def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:

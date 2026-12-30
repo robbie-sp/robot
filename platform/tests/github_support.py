@@ -100,6 +100,15 @@ class FailingPrTool:
     def pr_close(self, repo: str, number: int) -> None:
         self._tool.pr_close(repo, number)
 
+    def pr_reopen(self, repo: str, number: int) -> None:
+        self._tool.pr_reopen(repo, number)
+
+    def pr_closed_with_base(self, repo: str, number: int) -> bool:
+        return self._tool.pr_closed_with_base(repo, number)
+
+    def open_prs_onto(self, repo: str, branch: str) -> list[int]:
+        return self._tool.open_prs_onto(repo, branch)
+
     def pr_ready(self, repo: str, number: int) -> None:
         if number in self.failing:
             msg = f"gh pr ready {number} -R {repo}: HTTP 502"

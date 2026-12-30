@@ -685,6 +685,59 @@ def stack_failure_note(task: TaskRow, error: str, stack: str) -> NoteRaiseReques
     )
 
 
+def closed_with_base_note(task: TaskRow, pr_number: int) -> NoteRaiseRequested:
+    """Decide what to do about a PR that GitHub closed with its base branch."""
+    return _reopen_note(
+        task,
+        title=f"PR #{pr_number} was closed when its base branch was deleted",
+        why="GitHub closed the PR on its own, so the Task waits for you.",
+        body_md=(
+            f"The PR of {task_name(task.title, task.id)} was based on another "
+            "branch. That branch was deleted, usually because its own PR merged, "
+            "and GitHub closed this one with it. The Task's branch and commits are "
+            "untouched."
+        ),
+    )
+
+
+def reopen_failure_note(
+    task: TaskRow, pr_number: int, error: str
+) -> NoteRaiseRequested:
+    """Decide what to do when GitHub would not reopen a PR closed with its base."""
+    return _reopen_note(
+        task,
+        title=f"Could not reopen PR #{pr_number}",
+        why="The PR was closed when its base branch was deleted, and still is.",
+        body_md=(
+            f"Reopening the PR of {task_name(task.title, task.id)} failed:\n\n"
+            f"{error}\n\nGitHub never reopens a PR whose branch was force-pushed "
+            "while it was closed. If that happened here, retrying cannot work: the "
+            "commits are on the Task's branch, and need a PR of their own."
+        ),
+    )
+
+
+def _reopen_note(
+    task: TaskRow, *, title: str, why: str, body_md: str
+) -> NoteRaiseRequested:
+    return NoteRaiseRequested(
+        kind="decide",
+        title=title,
+        why=why,
+        body_md=body_md,
+        responses=[
+            retry("the PR is reopened and the Task goes on to its merge"),
+            ABANDON_TASK,
+        ],
+        priority="high",
+        provenance=_provenance(
+            project_id=task.project_id, task_id=task.id, stack="reopen"
+        ),
+        project_id=task.project_id,
+        task_id=task.id,
+    )
+
+
 ACTION_TITLES = {
     "execute": "execute again",
     "plan": "revisit the plan",

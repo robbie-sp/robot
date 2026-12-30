@@ -169,9 +169,13 @@ class FakeGitHub:
             pr["merged_by"] = by
 
     def close_on_github(self, repo: str, number: int) -> None:
-        """Mark a pull request closed, as if done in the web UI."""
-        with self._locked() as state:
-            state["repos"][repo]["prs"][str(number)]["state"] = "closed"
+        """Close a pull request, as if done in the web UI."""
+        subprocess.run(
+            [str(self.bin_dir / "gh"), "pr", "close", str(number), "-R", repo],
+            check=True,
+            capture_output=True,
+            env=os.environ | self.env(),
+        )
 
     def report_rename(self, repo: str, number: int, old: str, new: str) -> None:
         """Make a pull request's file list report only `old` renamed to `new`."""

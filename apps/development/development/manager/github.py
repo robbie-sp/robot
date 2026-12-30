@@ -37,6 +37,7 @@ from development.forks import (
 from development.manager import ask, schedule, stack
 from development.manager.notes import (
     checks_failing_note,
+    closed_with_base_note,
     github_failure_note,
     info_note,
     restart_note,
@@ -132,22 +133,25 @@ def request_merge(
     A PR must target the Project's base branch to merge: one still built on
     another Task's branch is never merged into it. The Task is then blocked on
     the world, `AWAITING_BASE_MERGE`, and no Request is made; the rebase after
-    the Task beneath merges asks again (`stack.restack`). GitHub says what the
-    PR targets, not our record, so a stale record cannot merge into a Task branch.
+    the Task beneath merges asks again (`stack.restack`). Both GitHub's base and our
+    record must say so: a stale record cannot merge into a Task branch, and a PR
+    that targets the base branch early cannot take the Task beneath along. If the
+    Task beneath has merged and the rebase had to wait then, it is done here first.
+
+    A closed PR blocks the Task: its item, read by the poll, says what follows.
 
     A branch that is behind its base is rebased onto it first (`_updated_to_base`):
     checks that passed on the old base say nothing of the two together.
     """
+    if stack.settled_by_restack(manager, db, task):
+        return
     outcome = ValidateOutcome.model_validate(validate.result)
     repo = repo_of(db, task)
     number = pr_number(db, task)
     try:
-        base = manager.services.github.pr_view(repo, number).base_ref
-        if base != db.get_one(DevProjectRow, task.project_id).base_branch:
-            if task.blocked_reason != AWAITING_BASE_MERGE:
-                manager.block(db, task, AWAITING_BASE_MERGE, on="world")
-            return
-        if _brought_to_base(manager, db, task, repo, number):
+        if _not_mergeable_yet(manager, db, task, repo, number) or _brought_to_base(
+            manager, db, task, repo, number
+        ):
             return
         checks = manager.services.github.pr_checks(repo, number)
         failing = [check for check in checks if check.state == "fail"]
@@ -175,6 +179,25 @@ def request_merge(
     except GitHubError as error:
         manager.block(db, task, "GitHub failed")
         manager.note(db, github_failure_note(task, validate.id, str(error)))
+
+
+def _not_mergeable_yet(
+    manager: Manager, db: Session, task: TaskRow, repo: str, number: int
+) -> bool:
+    """Block a Task whose PR is closed or is still stacked; return whether it is."""
+    pr = manager.services.github.pr_view(repo, number)
+    if pr.state == "closed":
+        if task.blocked_reason != PR_CLOSED:
+            manager.block(db, task, PR_CLOSED)
+        return True
+    if (
+        pr.base_ref != db.get_one(DevProjectRow, task.project_id).base_branch
+        or db.get_one(DevTaskRow, task.id).base_task_id is not None
+    ):
+        if task.blocked_reason != AWAITING_BASE_MERGE:
+            manager.block(db, task, AWAITING_BASE_MERGE, on="world")
+        return True
+    return False
 
 
 def _brought_to_base(
@@ -384,6 +407,32 @@ def request_merge_if_clear(manager: Manager, db: Session, task: TaskRow) -> None
         request_merge(manager, db, task, validate)
 
 
+def resume_merge(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Go on with a Task whose PR is open again: its items first, else its merge.
+
+    A restack still owed comes before both: execute may rebase the branch itself,
+    and the recorded base could not be found in its history after that. A Task with
+    a Step to run, as after a re-plan, goes on with that Step instead.
+
+    Any other Task blocked on its closed PR was at its merge, so its latest validate
+    already led there, whatever the verdict: the owner may have chosen to merge.
+    """
+    manager.unblock_if_blocked(db, task.id)
+    if _running(db, task) or stack.settled_by_restack(manager, db, task):
+        return
+    if not handle_items(manager, db, task):
+        request_merge(manager, db, task, latest_step(db, task, "validate"))
+
+
+def block_on_closed_pr(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Block a Task that waits at its merge on its closed PR.
+
+    Any other Task is stopped when it gets there (`request_merge`).
+    """
+    if task.blocked_reason in {*schedule.MERGE_REASONS, AWAITING_BASE_MERGE}:
+        manager.block(db, task, PR_CLOSED)
+
+
 def _withdraw_held_merge(
     manager: Manager, db: Session, task: TaskRow, reason: str
 ) -> bool:
@@ -499,6 +548,16 @@ def _pr_closed(manager: Manager, db: Session, task: TaskRow) -> None:
     )
 
 
+def _pr_closed_with_base(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Ask the owner about a PR GitHub closed because its base branch was deleted.
+
+    A Task at its merge is taken back from it and blocked.
+    """
+    _withdraw_held_merge(manager, db, task, PR_CLOSED)
+    block_on_closed_pr(manager, db, task)
+    manager.note(db, closed_with_base_note(task, pr_number(db, task)))
+
+
 def close_open_pr(manager: Manager, db: Session, task: TaskRow) -> None:
     """Close the Task's PR on GitHub if it is open there."""
     dev_task = db.get_one(DevTaskRow, task.id)
@@ -543,6 +602,13 @@ def item_arrived(
             _pr_merged(manager, db, task)
         case "pr_closed":
             _pr_closed(manager, db, task)
+        case "pr_closed_with_base":
+            _pr_closed_with_base(manager, db, task)
+        case "check_passed" | "check_failed" | "pr_conflict" if (
+            task.blocked_reason == PR_CLOSED
+        ):
+            # These are read only from an open PR, so it was reopened on GitHub.
+            resume_merge(manager, db, task)
         case "check_passed":
             if task.state == "blocked" and task.blocked_reason == AWAITING_CHECKS:
                 request_merge(manager, db, task, latest_step(db, task, "validate"))

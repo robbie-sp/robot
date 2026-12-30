@@ -100,11 +100,29 @@ class GitHubTool(Protocol):
         ...
 
     def pr_merge(self, repo: str, number: int, method: str) -> None:
-        """Merge pull request `number` by `method` and delete its branch."""
+        """Merge pull request `number` by `method` and delete its branch.
+
+        GitHub may close an open pull request still based on that branch.
+        """
+        ...
+
+    def open_prs_onto(self, repo: str, branch: str) -> list[int]:
+        """Return the numbers of the open pull requests of `repo` based on `branch`."""
         ...
 
     def pr_close(self, repo: str, number: int) -> None:
         """Close pull request `number` of `repo`."""
+        ...
+
+    def pr_closed_with_base(self, repo: str, number: int) -> bool:
+        """Return whether deleting its base branch is what closed a pull request."""
+        ...
+
+    def pr_reopen(self, repo: str, number: int) -> None:
+        """Reopen closed pull request `number` of `repo`.
+
+        GitHub refuses if its branch was force-pushed while it was closed.
+        """
         ...
 
     def pr_ready(self, repo: str, number: int) -> None:

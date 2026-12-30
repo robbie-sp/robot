@@ -2,7 +2,7 @@
 
 import pytest
 from github_support import git
-from manager_support import REPO, execute_done, task_plan_done
+from manager_support import REPO, execute_done, task_plan_done, validate_done
 
 from core.db import writing_as
 from core.history import FactContext, append
@@ -10,7 +10,7 @@ from core.inbox import NoteRaiseRequested, NoteResponse
 from core.tools.github import GitHubError
 from core.work import StepRow, TaskRow
 from development.forks import offered
-from development.manager import schedule, stack
+from development.manager import github, schedule, stack
 from development.manager.notes import ABANDON_TASK, _provenance, steer_note
 from development.models import DevTaskRow, TaskStacked
 from development.steps import DevelopmentSessions, StepInput
@@ -269,7 +269,7 @@ def test_a_failed_rebase_changes_nothing_and_retry_tries_again(dev):
     note = dev.open_note(kind="decide", task_id=two_id)
     assert note.title == "Could not rebase the Task"
     assert "push refused" in note.body_md
-    assert dev.github.pr(REPO, number)["base"] == row(dev, one.id).branch
+    assert merges_asked(dev, number) == 0
 
     dev.answer(note.id, "retry")
     dev.drive()
@@ -279,31 +279,415 @@ def test_a_failed_rebase_changes_nothing_and_retry_tries_again(dev):
     assert dev.open_note(task_id=two_id, kind="review").request_id is not None
 
 
-def test_a_retarget_that_fails_after_the_rebase_is_retried_alone(dev):
+def merges_asked(dev, number):
+    return [r.pr_number for r in dev.payloads("PrMergeRequested")].count(number)
+
+
+def merge_with_retargets_failing(dev, one, monkeypatch):
+    """Merge One, then fail every retarget until `monkeypatch` is undone."""
+    dev.answer(dev.open_note(task_id=one.id, kind="review").id, "approve")
+
+    def set_base(*_args):
+        msg = "gh api: HTTP 502"
+        raise GitHubError(msg)
+
+    monkeypatch.setattr(dev.services.github, "pr_set_base", set_base)
+    dev.drive()
+
+
+def test_a_retarget_that_fails_after_the_rebase_is_retried_alone(dev, monkeypatch):
     one, two_id, number = stacked_at_base_wait(dev)
-    tool = dev.services.github
-    failing = {"on": True}
-    real = tool.pr_set_base
 
-    def set_base(repo, pr, base):
-        if failing["on"]:
-            msg = "gh api: HTTP 502"
-            raise GitHubError(msg)
-        real(repo, pr, base)
-
-    tool.pr_set_base = set_base
-
-    merge_beneath(dev, one)
+    merge_with_retargets_failing(dev, one, monkeypatch)
 
     assert len(dev.github.rebases) == 1
+    assert [n for n in dev.notes(kind="info") if n.title.startswith("Restacked")] == []
+    assert merges_asked(dev, number) == 0
     note = dev.open_note(kind="decide", task_id=two_id)
-    failing["on"] = False
+    assert note.title == "Could not move the PR to the base branch"
+    monkeypatch.undo()
     dev.answer(note.id, "retry")
     dev.drive()
 
     assert len(dev.github.rebases) == 1
     assert dev.github.pr(REPO, number)["base"] == "main"
     assert dev.open_note(task_id=two_id, kind="review").request_id is not None
+
+
+def stacked_and_validating(dev):
+    """One at its merge gate, Two built on it with its validate Step running."""
+    one, two_id = dev.stacked_pair()
+    for _ in range(2):
+        dev.finish_step(dev.latest_step(two_id).id, task_plan_done())
+        dev.drive()
+        dev.answer(dev.open_note(kind="review", task_id=two_id).id, "approve")
+        dev.drive()
+    number = dev.open_pr(two_id, {"docs/two.md": "two\n"})
+    dev.finish_step(dev.latest_step(two_id).id, execute_done(number))
+    dev.drive()
+    dev.activate_step(dev.latest_step(two_id).id)
+    return one, two_id, number
+
+
+def test_retry_goes_on_after_a_retarget_that_failed_as_a_step_ended(dev, monkeypatch):
+    one, two_id, number = stacked_and_validating(dev)
+    validate = dev.latest_step(two_id)
+    merge_with_retargets_failing(dev, one, monkeypatch)
+    dev.finish_step(validate.id, validate_done("pass"))
+    dev.drive()
+    assert merges_asked(dev, number) == 0
+    monkeypatch.undo()
+
+    dev.answer(dev.open_note(kind="decide", task_id=two_id).id, "retry")
+    dev.drive()
+
+    assert dev.task(two_id).state == "active"
+    again = dev.latest_step(two_id)
+    assert (again.kind, again.state, again.id != validate.id) == (
+        "validate",
+        "pending",
+        True,
+    )
+
+
+def test_a_stacked_merge_is_not_requested_though_the_pr_targets_the_base_branch(dev):
+    """A failed merge of the Task beneath can leave the pull request there."""
+    _one, two_id, number = stacked_and_validating(dev)
+    dev.github.pr(REPO, number)["base"] = "main"
+
+    dev.finish_step(dev.latest_step(two_id).id, validate_done("pass"))
+    dev.drive()
+
+    assert dev.task(two_id).blocked_reason == "awaiting base merge"
+    assert merges_asked(dev, number) == 0
+
+
+def comment_pending_as_the_base_merges(dev):
+    """Two's PR gets a comment, and One merges while the Manager is asked about it."""
+    one, two_id, number = stacked_at_base_wait(dev)
+    dev.github.add_comment(REPO, number, "robbie-sp", "rename foo")
+    dev.sweep()
+    dev.drive()
+    merge_beneath(dev, one)
+    assert dev.github.rebases == []
+    return one, two_id, number
+
+
+def test_dismissing_a_comment_after_the_base_merged_restacks_and_asks_once(dev):
+    one, two_id, number = comment_pending_as_the_base_merges(dev)
+
+    dev.manage_approved(
+        one.project_id,
+        "dismiss_items",
+        "Not needed.",
+        item_ids=dev.unhandled_item_ids(two_id),
+    )
+
+    assert len(dev.github.rebases) == 1
+    assert dev.task(two_id).blocked_reason == "awaiting approval: merge_pr"
+    assert merges_asked(dev, number) == 1
+
+
+def rounds_spent(dev, task_id):
+    """The Task's validate Steps fail until the Manager is asked what follows."""
+    number = dev.get(DevTaskRow, task_id).pr_number
+    rounds = dev.manager.config.validate_max_rounds
+    for left in range(rounds, -1, -1):
+        dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["Gap"]))
+        dev.drive()
+        if left:
+            dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
+            dev.drive()
+
+
+def recommended(dev, task_id):
+    """The open Note of the Manager's recommendation about the Task."""
+    dev.manage(dev.task(task_id).project_id, "none", "It is good enough.")
+    return dev.open_note(kind="decide", task_id=task_id)
+
+
+def test_going_to_the_merge_after_the_base_merged_restacks_and_asks_once(dev):
+    one, two_id, number = stacked_and_validating(dev)
+    rounds_spent(dev, two_id)
+    merge_beneath(dev, one)
+    assert dev.github.rebases == []
+
+    dev.answer(recommended(dev, two_id).id, "go_to_merge")
+    dev.drive()
+
+    assert len(dev.github.rebases) == 1
+    assert dev.task(two_id).blocked_reason == "awaiting approval: merge_pr"
+    assert merges_asked(dev, number) == 1
+
+
+def test_a_merge_asked_for_while_awaiting_the_merged_base_is_requested_once(dev):
+    """The restack asks for the merge itself when the Task was waiting for its base."""
+    one, two_id, number = stacked_at_base_wait(dev)
+    dev.github.merge_on_github(REPO, one.pr_number, "robbie-sp")
+    dev.complete_task(one.id)
+
+    with dev.tx() as db:
+        task = db.get_one(TaskRow, two_id)
+        github.request_merge(
+            dev.manager, db, task, github.latest_step(db, task, "validate")
+        )
+
+    assert dev.task(two_id).state == "active"
+    assert merges_asked(dev, number) == 1
+
+
+def test_a_restack_that_conflicts_on_the_way_to_the_merge_goes_to_execute(dev):
+    one, two_id, number = comment_pending_as_the_base_merges(dev)
+    dev.github.set_rebase_conflicts(row(dev, two_id).branch, ["a.py"])
+
+    dev.manage_approved(
+        one.project_id,
+        "dismiss_items",
+        "Not needed.",
+        item_ids=dev.unhandled_item_ids(two_id),
+    )
+
+    assert merges_asked(dev, number) == 0
+    assert (dev.latest_step(two_id).kind, dev.task(two_id).state) == (
+        "execute",
+        "active",
+    )
+
+
+def test_a_restack_that_fails_on_the_way_to_the_merge_asks_the_owner(dev):
+    one, two_id, number = comment_pending_as_the_base_merges(dev)
+    dev.github.refuse_next_rebase("push refused")
+
+    dev.manage_approved(
+        one.project_id,
+        "dismiss_items",
+        "Not needed.",
+        item_ids=dev.unhandled_item_ids(two_id),
+    )
+
+    assert merges_asked(dev, number) == 0
+    assert dev.task(two_id).blocked_reason == "restack failed"
+    note = dev.open_note(kind="decide", task_id=two_id)
+    assert note.title == "Could not rebase the Task"
+
+
+# The pull request closed because its base branch was deleted
+
+
+def merge_on_github_site(dev, one):
+    """The owner merges One on GitHub, which deletes its branch."""
+    dev.github.merge_on_github(REPO, one.pr_number, "robbie-sp")
+    dev.github.delete_branch(REPO, row(dev, one.id).branch)
+    dev.sweep()
+    dev.drive()
+
+
+def test_a_pr_closed_with_its_base_branch_asks_the_owner_and_retry_goes_on(dev):
+    one, two_id, number = stacked_at_base_wait(dev)
+
+    merge_on_github_site(dev, one)
+
+    task = dev.task(two_id)
+    assert (task.state, task.blocked_on) == ("blocked", "owner")
+    # A push now would stop GitHub reopening it.
+    assert dev.github.rebases == []
+    note = dev.open_note(kind="decide", task_id=two_id)
+    assert f"PR #{number}" in note.title
+    assert [r["id"] for r in note.responses] == ["retry", "abandon_task"]
+
+    dev.answer(note.id, "retry")
+    dev.drive()
+
+    assert dev.github.pr(REPO, number)["state"] == "open"
+    assert dev.github.rebases == [(REPO, row(dev, two_id).branch, "main", "sha-1-0")]
+    assert dev.open_note(task_id=two_id, kind="review").request_id is not None
+    assert merges_asked(dev, number) == 1
+
+
+def test_a_pr_closed_with_its_base_after_the_restack_is_taken_from_its_gate(dev):
+    one, two_id, number = stacked_at_base_wait(dev)
+    merge_beneath(dev, one)
+    held = dev.open_note(task_id=two_id, kind="review")
+    assert row(dev, two_id).base_task_id is None
+    dev.github.pr(REPO, number)["base"] = "gone"
+    dev.github.delete_branch(REPO, "gone")
+
+    dev.sweep()
+    dev.drive()
+
+    assert dev.request(held.request_id).state == "withdrawn"
+    assert dev.note(held.id).state == "cleared"
+    assert dev.task(two_id).state == "blocked"
+
+    dev.answer(dev.open_note(kind="decide", task_id=two_id).id, "retry")
+    dev.drive()
+
+    assert dev.github.pr(REPO, number)["state"] == "open"
+    assert dev.open_note(task_id=two_id, kind="review").request_id is not None
+
+
+def test_retry_goes_on_to_the_merge_the_owner_chose_despite_the_verdict(dev):
+    one, two_id, number = stacked_and_validating(dev)
+    rounds_spent(dev, two_id)
+    dev.answer(recommended(dev, two_id).id, "go_to_merge")
+    dev.drive()
+    assert dev.task(two_id).blocked_reason == "awaiting base merge"
+    merge_on_github_site(dev, one)
+
+    dev.answer(dev.open_note(kind="decide", task_id=two_id).id, "retry")
+    dev.drive()
+
+    assert dev.task(two_id).blocked_reason == "awaiting approval: merge_pr"
+    assert merges_asked(dev, number) == 1
+
+
+def reopened_on_github(dev, number):
+    dev.services.github.pr_reopen(REPO, number)
+    dev.github.add_check(REPO, number, "tests", "success")
+    dev.sweep()
+    dev.drive()
+
+
+def test_a_pr_the_owner_reopened_on_github_goes_on_when_its_checks_pass(dev):
+    one, two_id, number = stacked_at_base_wait(dev)
+    merge_on_github_site(dev, one)
+
+    reopened_on_github(dev, number)
+
+    assert dev.task(two_id).blocked_reason == "awaiting approval: merge_pr"
+    assert merges_asked(dev, number) == 1
+
+
+def test_a_pr_reopened_before_the_poll_saw_it_closed_goes_on(dev):
+    """No item says it was closed, so its checks are all that can wake the Task."""
+    one, two_id, number = stacked_at_base_wait(dev)
+    dev.answer(dev.open_note(task_id=one.id, kind="review").id, "approve")
+    dev.github.close_on_github(REPO, number)
+    dev.drive()
+    assert dev.task(two_id).blocked_reason == "PR closed on GitHub"
+
+    reopened_on_github(dev, number)
+
+    assert dev.task(two_id).blocked_reason == "awaiting approval: merge_pr"
+
+
+def test_a_failing_check_on_a_reopened_pr_goes_to_execute(dev):
+    one, two_id, number = stacked_at_base_wait(dev)
+    merge_on_github_site(dev, one)
+    dev.services.github.pr_reopen(REPO, number)
+    dev.github.add_check(REPO, number, "tests", "failure")
+
+    dev.sweep()
+    dev.drive()
+
+    assert (dev.latest_step(two_id).kind, dev.task(two_id).state) == (
+        "execute",
+        "active",
+    )
+
+
+def test_a_conflict_on_a_reopened_pr_is_met_by_its_restack_first(dev):
+    """Execute rebases the branch, and the old base is not in its history after."""
+    one, two_id, number = stacked_at_base_wait(dev)
+    merge_on_github_site(dev, one)
+    dev.services.github.pr_reopen(REPO, number)
+    dev.github.set_mergeable(REPO, number, "conflicting")
+
+    dev.sweep()
+    dev.drive()
+
+    assert dev.github.rebases == [(REPO, row(dev, two_id).branch, "main", "sha-1-0")]
+    assert row(dev, two_id).base_task_id is None
+    assert dev.latest_step(two_id).kind == "execute"
+
+
+def test_a_closed_pr_is_not_pushed_to_on_the_way_to_its_merge(dev):
+    """GitHub would not reopen it, and the poll has not read that it closed."""
+    task_id, number = dev.task_validating()
+    dev.github.set_behind(REPO, number)
+    dev.github.close_on_github(REPO, number)
+
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("pass"))
+    dev.drive()
+
+    assert dev.github.updated_branches == []
+    assert dev.task(task_id).blocked_reason == "PR closed on GitHub"
+
+
+def test_a_reopening_github_refuses_is_said_and_can_be_abandoned(dev):
+    one, two_id, number = stacked_at_base_wait(dev)
+    merge_on_github_site(dev, one)
+    dev.github.pr(REPO, number)["force_pushed"] = True
+
+    dev.answer(dev.open_note(kind="decide", task_id=two_id).id, "retry")
+    dev.drive()
+
+    assert dev.task(two_id).state == "blocked"
+    assert dev.github.rebases == []
+    note = dev.open_note(kind="decide", task_id=two_id)
+    assert "Could not open the pull request." in note.body_md
+
+    dev.answer(note.id, "abandon_task")
+    dev.drive()
+
+    assert dev.task(two_id).state == "abandoned"
+
+
+def test_a_pr_closed_with_its_base_during_a_session_waits_at_its_merge(dev):
+    one, two_id, number = stacked_and_validating(dev)
+
+    merge_on_github_site(dev, one)
+    note = dev.open_note(kind="decide", task_id=two_id)
+    assert dev.task(two_id).state == "active"
+    dev.finish_step(dev.latest_step(two_id).id, validate_done("pass"))
+    dev.drive()
+
+    assert dev.task(two_id).state == "blocked"
+    assert dev.github.rebases == []
+
+    dev.answer(note.id, "retry")
+    dev.drive()
+
+    assert dev.github.pr(REPO, number)["base"] == "main"
+    assert row(dev, two_id).base_task_id is None
+    assert merges_asked(dev, number) == 1
+
+
+def test_a_conflict_after_the_reopening_goes_to_execute(dev):
+    one, two_id, _number = stacked_at_base_wait(dev)
+    merge_on_github_site(dev, one)
+    dev.github.set_rebase_conflicts(row(dev, two_id).branch, ["a.py"])
+
+    dev.answer(dev.open_note(kind="decide", task_id=two_id).id, "retry")
+    dev.drive()
+
+    assert dev.latest_step(two_id).kind == "execute"
+    assert dev.task(two_id).state == "active"
+
+
+def test_a_comment_on_the_closed_pr_is_answered_before_its_merge(dev):
+    one, two_id, number = stacked_at_base_wait(dev)
+    merge_on_github_site(dev, one)
+    dev.github.add_comment(REPO, number, "robbie-sp", "rename foo")
+    dev.sweep()
+    dev.drive()
+
+    dev.answer(dev.open_note(kind="decide", task_id=two_id).id, "retry")
+    dev.drive()
+
+    assert merges_asked(dev, number) == 0
+    inp = StepInput.from_json(dev.latest_manage(one.project_id).input)
+    assert (inp.fork, inp.scope_task_id) == ("comments", two_id)
+
+
+def test_a_stacked_pr_the_owner_closed_abandons_its_task(dev):
+    _one, two_id, number = stacked_at_base_wait(dev)
+
+    dev.github.close_on_github(REPO, number)
+    dev.sweep()
+    dev.drive()
+
+    assert dev.task(two_id).state == "abandoned"
 
 
 def test_new_commits_on_the_task_beneath_rebase_the_task_above(dev):
@@ -437,6 +821,27 @@ def test_re_plan_restacks_then_plans_again_with_guidance(dev):
     assert step.kind == "plan"
     assert "One (#" in (StepInput.from_json(step.input).guidance or "")
     assert dev.task(two_id).state == "active"
+
+
+def test_reopening_the_pr_asks_for_no_merge_of_a_task_being_planned_again(dev):
+    one, two_id, number = stacked_at_base_wait(dev)
+    beneath = row(dev, one.id).branch
+    abandon_beneath(dev, one)
+    note = recommends(dev, two_id, "replan")
+    dev.github.delete_branch(REPO, beneath)
+    dev.sweep()
+    dev.drive()
+    closed = dev.open_note(kind="decide", task_id=two_id)
+    assert "was closed" in closed.title
+    dev.answer(note.id, "do_it")
+    dev.drive()
+    assert dev.latest_step(two_id).kind == "plan"
+
+    dev.answer(closed.id, "retry")
+    dev.drive()
+
+    assert merges_asked(dev, number) == 0
+    assert dev.latest_step(two_id).kind == "plan"
 
 
 def test_abandon_abandons_the_task_above_too(dev):

@@ -16,7 +16,7 @@ def read_pr(tool: GitHubTool, repo: str, number: int) -> list[RawItem]:
     An open pull request also gives one item per completed check run and one
     for a merge conflict; a run still pending gives none, and nor does a
     mergeability GitHub has not yet worked out. A merged or closed one gives a
-    state item instead.
+    state item instead, of its own kind when GitHub closed it with its base branch.
 
     GitHub authenticates every comment author, check app and merger, so those
     are verified. Who closed a pull request is not reported, so its item names
@@ -67,13 +67,22 @@ def read_pr(tool: GitHubTool, repo: str, number: int) -> list[RawItem]:
             )
         )
     elif state.state == "closed":
+        with_base = tool.pr_closed_with_base(repo, number)
         items.append(
             RawItem(
-                external_id=f"{repo}#{number}:closed",
-                kind="pr_closed",
+                external_id=(
+                    f"{repo}#{number}:closed-with-base:{state.head_sha}"
+                    if with_base
+                    else f"{repo}#{number}:closed"
+                ),
+                kind="pr_closed_with_base" if with_base else "pr_closed",
                 originator="unknown",
                 verified=False,
-                body="Closed without merging.",
+                body=(
+                    "Closed because its base branch was deleted."
+                    if with_base
+                    else "Closed without merging."
+                ),
                 url=state.url,
                 path=None,
                 line=None,

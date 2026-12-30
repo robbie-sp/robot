@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type HealthOut, type NoteOut, post, type SweepOut, useLiveQuery } from "./client";
+import { api, type HealthOut, type NoteOut, post, type SweepOut, useLiveQuery } from "./client";
 import { HistoryNav } from "./components/HistoryNav";
 import { RaiseNote } from "./components/RaiseNote";
 import { drainingBanner, queuedBanner, type StoppedSubscriber, stoppedSubscribers, sweepFailingBanner } from "./lib/health";
+import { describeView, type FeedbackContext, selectionText } from "./lib/feedback";
 import { jump, load, type Nav, save, visit } from "./lib/history";
 import { parseRoute, type Route } from "./lib/route";
 import { sweepMessage } from "./lib/sweep";
@@ -58,11 +59,13 @@ function Rail({
   route,
   openCount,
   onRaise,
+  onFeedback,
   history,
 }: {
   route: Route;
   openCount: number;
   onRaise: () => void;
+  onFeedback: () => void;
   history: ReturnType<typeof useNav>;
 }) {
   const [toast, setToast] = useState<string | null>(null);
@@ -92,6 +95,9 @@ function Rail({
       <div className="rl">Actions</div>
       <button className="ri" onClick={onRaise}>
         + Raise note
+      </button>
+      <button className="ri" onMouseDown={(event) => event.preventDefault()} onClick={onFeedback}>
+        Feedback
       </button>
       <button className="ri" onClick={() => void sweep()}>
         Check GitHub now
@@ -140,6 +146,7 @@ export function App() {
   const history = useNav();
   const route = parseRoute(history.nav.entries[history.nav.index] ?? "");
   const [raising, setRaising] = useState(false);
+  const [feedback, setFeedback] = useState<FeedbackContext | null>(null);
   const { data: notes, error } = useLiveQuery<NoteOut[]>("/api/notes?state=all");
   const openNotes = useMemo(() => notes?.filter((n) => n.state === "open"), [notes]);
   useNotifications(openNotes);
@@ -147,14 +154,21 @@ export function App() {
   const openCount = openNotes?.filter((n) => n.kind !== null).length ?? 0;
   const { data: health } = useLiveQuery<HealthOut>("/api/health");
 
+  async function openFeedback() {
+    const selection = selectionText(window.getSelection()?.toString() ?? "");
+    const env = { at: new Date().toISOString(), viewport: `${innerWidth}×${innerHeight}`, selection };
+    setFeedback(await describeView(route, location.hash, api, env));
+  }
+
   return (
     <div className="app">
       <HealthBanner health={health} />
-      <Rail route={route} openCount={openCount} onRaise={() => setRaising(true)} history={history} />
+      <Rail route={route} openCount={openCount} onRaise={() => setRaising(true)} onFeedback={() => void openFeedback()} history={history} />
       {route.page === "inbox" &&
         (notes === undefined ? <div className="page empty">{error ?? "Loading…"}</div> : <Inbox notes={notes} id={route.id} />)}
       {route.page === "projects" && <Projects id={route.id} />}
       {route.page === "tasks" && (route.id === undefined ? <Tasks /> : <Task id={route.id} />)}
+      {feedback !== null && <RaiseNote context={feedback} onClose={() => setFeedback(null)} />}
       {raising && <RaiseNote onClose={() => setRaising(false)} />}
     </div>
   );

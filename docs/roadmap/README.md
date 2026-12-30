@@ -24,7 +24,7 @@ This folder is a **proposal**. It holds one brief per project, and this overview
 | 9 | [Migrating existing robot domains](migrating-existing-domains.md) | Scheduler, kid-admin and fitness run as apps; Routines, orchestrator, messenger and Drive state are gone. | 2, 3 (Task 14), 4, 5 (Task 6), 6, 7 | 4, Migration |
 | 10 | [Session isolation: containers and model gateway](session-isolation.md) | Gates bind agents: each Session is isolated with network only to the broker and the gateway, and the shell holds no credentials. | 2 (Tasks 1–3), 3, 4 (Task 12) | 5, Core |
 
-[Agentic review](../projects/agentic-review/design.md) runs before project 3. It changes how Development reviews its work: lens subagents with refutation, a review ledger, Steer Notes, a review in the merge Note, and a deep review and refactor closing each Project. It is built outside Development as a stack of pull requests ([plan](../projects/agentic-review/plan.md)), and parts of project 3's Tasks 1, 3, 8 and 11 come from it.
+[Agentic review](../../context/development/architecture.md#4-sessions-and-skills) runs before project 3. It changes how Development reviews its work: lens subagents with refutation, a review ledger, Steer Notes, a review in the merge Note, and a deep review and refactor closing each Project. Parts of project 3's Tasks 1, 3, 8 and 11 come from it.
 
 The order follows the goal. Session isolation is last: until it lands, Sessions run on the host and the owner accepts that an agent's shell is not confined, and every earlier project holds the rules in [its brief's](session-isolation.md) first risk that keep the later move cheap. Operations sits in phase 1 and not later because backup and the deploy gate guard every project after it, and because migration cannot go live without them.
 
@@ -156,7 +156,7 @@ Each project's **last Task updates its rows**, so the context update is part of 
 | 8 Android | §13 and §23 (PWA limits); the native-shell decision record; `design/desktop-ui.md` phone section. |
 | 9 Migration | `robot/ARCHITECTURE.md` (replaced by a pointer); `AGENTS.md` layout and README; every mention of the orchestrator, `r-messenger`, Routines and Drive state; the specification if the domain-request vocabulary needs wording. |
 | 10 Session isolation | §10 (what Task 1 decides); §24 "Sessions on the host" and gateway items; §20 seams that name the container. |
-| Skill improvements | Development [specification](../../context/development/specification.md) §8 and [architecture](../../context/development/architecture.md) §4 (`ui-verification`). |
+| Skill improvements | Development [specification](../../context/development/specification.md) §8 and [architecture](../../context/development/architecture.md#4-sessions-and-skills) §4 (`ui-verification`). |
 | Spike | Development [specification](../../context/development/specification.md) §3 and [architecture](../../context/development/architecture.md) §2 and §4 (the spike Step and its Skill). |
 | Skill testing | Development [implementation decisions](../../context/development/implementation-decisions.md) §2 (the `writing-skills` row). |
 

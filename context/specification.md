@@ -2,7 +2,7 @@
 
 > **Scope of this document.** It defines the concepts and the domain language of the platform — *what things are and how they relate*. It deliberately says nothing about how anything is built, hosted, stored, scheduled, or executed, nor in what order it is delivered. Any sentence describing a mechanism belongs in a different document.
 >
-> This is the source of truth for vocabulary. Terms defined here are used consistently everywhere else; synonyms are not introduced.
+> Definitions of terms live in the [glossary](../platform/GLOSSARY.md), the source of truth for vocabulary; this document says how the concepts relate and why. Terms are used consistently everywhere else; synonyms are not introduced.
 >
 > **Nothing here is permanent.** This document is expected to be refined as the system is built, and a later session is welcome to question anything it says and to propose something better.
 
@@ -48,14 +48,7 @@ The platform holds no domain knowledge and no domain logic. It governs, and it p
 
 The single place where matters awaiting the owner sit, and where the owner raises anything of their own. The owner's interface to everything the system is doing, and the only channel by which the system asks for anything.
 
-A **Note** in the Inbox is of one kind:
-
-- **Decide** — a choice only the owner can make.
-- **Review** — work done, offered for confirmation and feedback.
-- **Steer** — a preference or a direction only the owner can give.
-- **Authorise** — permission or access only the owner can grant.
-- **Do** — a Task for the owner to perform.
-- **Info** — something the owner should know, requiring nothing.
+A **Note** in the Inbox is of one kind: Decide, Review, Steer, Authorise, Do or Info (see the [glossary](../platform/GLOSSARY.md)).
 
 Every Note carries: its originating app, a priority, and the provenance of anything it asserts.
 
@@ -167,13 +160,13 @@ A Manager operates under Policy like anything else. It holds no privileged stand
 
 ### Trigger
 
-A standing rule, owned by an app, by which work arises: on a schedule, on an event, or at the owner's request. A Trigger is not work and never completes; it creates Tasks or starts Steps.
+A Trigger creates Tasks or starts Steps; it is not work and never completes.
 
 A Trigger is always standing, so a one-off future obligation is not one. Something due on a date — a payment, an item to bring on the day — is a Task carrying that date, and a standing Trigger sweeps for what is coming due. Held that way it shows up in a View and it lasts, which a one-off rule would not.
 
 ### Task
 
-The single unit of work. It completes, and it produces a **Deliverable**:
+A Task completes, and it produces a **Deliverable**, one of:
 
 - a proposed change to a codebase
 - a change to the owner's commitments or records
@@ -189,19 +182,11 @@ A Task is the continuity container for its own work: it persists across however 
 
 A Task is work to be done, whoever does it, and it says which: the system or the owner. Some work only the owner can do — packing a lunch on the morning of a trip — but what the platform can reach grows over time, so the performer of a given kind of work may change while the work itself does not. It belongs in the same list either way. A Task also carries the date by which it must be done, where it has one.
 
-A Task is in one of five states:
-
-- **Ready** — not started, with nothing stopping it.
-- **Active** — being worked.
-- **Blocked** — waiting on the owner, another app, or the world.
-- **Done** — its deliverable produced.
-- **Abandoned** — closed without one.
-
-A Blocked Task always names what it waits on, which is what lets a Manager tell work that is waiting properly from work that has been forgotten.
+A Task is in one of five states: Ready, Active, Blocked, Done or Abandoned. A Blocked Task always names what it waits on, which is what lets a Manager tell work that is waiting properly from work that has been forgotten.
 
 ### Project
 
-An optional grouping of Tasks sharing a goal. The goal is the stable element; the set of Tasks is expected to evolve, and a changed breakdown is the normal case rather than an event requiring ceremony.
+The goal is the stable element of a Project; the set of Tasks is expected to evolve, and a changed breakdown is the normal case rather than an event requiring ceremony.
 
 Most apps never have a Project. Where work is recurring with occasional exceptions, imposing one produces empty containers.
 
@@ -209,7 +194,7 @@ A Project's characteristic failure is not collapse but **silence**. One that has
 
 ### Step
 
-A piece of work on a Task or a Project, of one **kind** — planning, carrying out, checking. A Task's type declares the kinds of Step it moves through, in order, and a kind may recur: more work follows feedback, and another plan follows a request for changes. A Project has plan Steps: one when it is created, and another whenever its breakdown should be revisited.
+A Step is of one **kind** — planning, carrying out, checking. A Task's type declares the kinds of Step it moves through, in order, and a kind may recur: more work follows feedback, and another plan follows a request for changes. A Project has plan Steps: one when it is created, and another whenever its breakdown should be revisited.
 
 Planning within a Task or a Project is a Step, never a Task of its own. A Task whose Deliverable is proposals is still a Task.
 
@@ -217,13 +202,9 @@ A Step whose result needs approval is **held** at its gate (§9), and its Task i
 
 ### Session
 
-One bounded engagement with an agent — a single exchange or many, with the owner present or not. It is where agent work happens, and it carries the outcome and the cost. Except when Open, a Session works on a Step of a Task or Project. Its internal unit is a turn; turns are not a domain concept.
+A Session is where agent work happens: a single exchange or many, with the owner present or not. Except when Open, a Session works on a Step of a Task or Project. Its internal unit is a turn; turns are not a domain concept.
 
-Three modes:
-
-- **Unattended** — nobody present. Most work.
-- **Attended** — the owner may watch and steer.
-- **Open** — the owner is present, there is no Task, and no deliverable is contracted.
+A Session is Unattended (most work), Attended or Open.
 
 ### Open Sessions
 
@@ -242,12 +223,12 @@ This is the human half of Principle 1. Failures teach the system through evals; 
 
 ## 9. Capabilities
 
-A **Capability** is something an app can use that it does not itself provide. Two kinds, kept distinct because they fail differently:
+A **Capability** is a Tool or a Skill, kept distinct because they fail differently:
 
-- **Tool** — the ability to reach or act on something outside the app. Has an authorisation, a scope, and a health: it can become **unavailable**.
+- **Tool** — can become **unavailable**.
 
 The changes a Tool can make to the world are simply its calls — send an email, add a calendar entry, merge a change. Where Policy decides whether a change waits for the owner, its app declares a **gate** in front of it. A gate may equally stand in front of a change to the app's own plan, such as accepting a Task's plan. Reading passes no gate. A Task is broader: one piece of work may pass several gates, and Policy governs each gate separately.
-- **Skill** — a procedure the system knows how to carry out. Has a version and a verification set: it can be **wrong**, but never unavailable.
+- **Skill** — can be **wrong**, but never unavailable.
 
 Both exist at two tiers:
 
@@ -260,15 +241,9 @@ The tier describes where a capability is defined and maintained, not who may use
 
 ### Sources
 
-A **Source** is where material comes from. It has two levels: the **channel** through which material arrives — a mailbox, a calendar, a chat, an account, the web — and the **originator** of each item within it, such as the sender of an email.
+A Source has two levels: the **channel** through which material arrives and the **originator** of each item within it.
 
-Every item carries the **trust level** of its originator:
-
-- **Internal** — the owner and the system itself, including what the owner's own accounts and devices produce.
-- **Trusted** — originators the owner has named.
-- **Unknown** — everything else, and anything whose originator cannot be verified.
-
-Trust is granted and withdrawn only by the owner. The system may suggest trusting an originator; it never raises a trust level itself.
+Every item carries the **trust level** of its originator: Internal, Trusted or Unknown. Trust is granted and withdrawn only by the owner. The system may suggest trusting an originator; it never raises a trust level itself.
 
 ---
 

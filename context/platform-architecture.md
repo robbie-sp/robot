@@ -1,6 +1,6 @@
 # Platform Architecture
 
-> **Scope.** How the platform defined in [`specification.md`](specification.md) is built, at the highest level: what runs where, the major components and their single responsibilities, how instructions travel, how the invariants are enforced, and how the system is deployed. It uses the specification's vocabulary and does not redefine it — read that first. It says nothing about delivery order or implementation steps; §21 lists what is left to planning.
+> **Scope.** How the platform defined in [`specification.md`](specification.md) is built, at the highest level: what runs where, the major components and their single responsibilities, how instructions travel, how the invariants are enforced, and how the system is deployed. It uses the specification's vocabulary and the [glossary](../platform/GLOSSARY.md), and does not redefine either — read the specification first. It says nothing about delivery order or implementation steps; §21 lists what is left to planning.
 >
 > `robot/ARCHITECTURE.md` describes the system running today, which this platform replaces and is not constrained by. §24 records where the Core built so far still falls short of this document.
 >
@@ -77,22 +77,8 @@ These govern the code as much as the architecture. Code follows Development's `c
 
 ## 4. Terms
 
-The specification's vocabulary is used throughout. These mechanism terms belong to this document only.
+The specification's vocabulary and the mechanism terms (Request, Fact, Route and the rest) are defined in the [glossary](../platform/GLOSSARY.md).
 
-| Term | Meaning |
-|---|---|
-| **Request** | An instruction on the route: a Fact recording that a principal asked for something to be done (distinct from the specification's "at the owner's request", which is a kind of Trigger) |
-| **Fact** | An entry on the log recording that something happened: a Request, Policy's decision on it, or a handler's result |
-| **Route** | The single path every Request travels (§6) |
-| **Adapter** | Translates an outside form — HTTPS, MCP, a model call, a clock tick — into Requests; holds no logic |
-| **Handler** | What carries out a Request and appends its result Facts: a Core component, a Tool, or an app task type |
-| **Principal** | Who a Request is made by: the owner, an app's Manager role, a work Session, a code Task, a Tool server, or a Core component |
-| **Domain request** | A Request an app publishes naming a need in its own terms, answered by every app that declares it handles that need |
-| **Gate** | Specification §9; the unit autonomy is held in, per app |
-| **Reader** | Code that sweeps one channel for new items, run by Sources |
-| **Code Task** | An internal job carried out by a Python function in an app package, with no agent — a sweep for things coming due, housekeeping |
-| **Staged Deliverable** | A Step's result held at a gate: a Deliverable prepared but not yet applied, such as a pull request not yet merged |
-| **Artifact** | A stored file — an ingested item, a transcript, a staged Deliverable — that messages reference |
 
 ---
 
@@ -173,7 +159,7 @@ Rules that keep the route legible:
 
 ## 7. Principals and the Manager role
 
-Every Request carries one principal, and Policy decides by principal (§4).
+Every Request carries one principal, and Policy decides by principal (see the [glossary](../platform/GLOSSARY.md)).
 
 A Manager is a role, not a process type. It does not sequence Steps: Core runs the Steps and gates a manifest declares for a task type (`steps`, `gates`), going from a done Step to the next declared kind through its gate, and the Manager only judges what a finished Step's outcome leads to — go on, redo a Step, or something that is not a Step, such as a merge request — and supplies the next Step's input. For most apps the judgement part of the role is held by an agent Session, started by the app's own Triggers on the Facts a Manager judges — a Task finishing, blocking or going quiet; a Note answered; a periodic plan review. Parts that need no judgement are fixed code: raising the Note for a held Request (§6), and, for the **platform app**, the liveness delivery, Authorise Notes for lapsing authorisations, and Notes for Monitoring's threshold breaches. Policy's capability scope denies raising a Note to any principal but **the owner or a Manager role**, which is how Invariant 1 holds. An app's manifest names its Manager task types; Sessions and code running for them carry the Manager principal, and changing that declaration is always-ask.
 

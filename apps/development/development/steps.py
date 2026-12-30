@@ -87,9 +87,8 @@ _REVIEWING = [
     "pull-request",
 ]
 
-# The Skills each kind of Step loads, by its prompt file's stem: its Step Skill
-# first, then the Skills that one and its review lenses name. A Skill in no list
-# is offered to no Step.
+# The Skills each kind of Step loads, by its prompt file's stem, its Step Skill
+# first. A Skill in no list is offered to no Step.
 STEP_SKILLS: dict[str, list[str]] = {
     "design": ["task-design", "task-design-plan", *_DESIGNING],
     "plan": ["task-design-plan", *_DESIGNING],

@@ -124,6 +124,7 @@ def test_the_approval_covers_the_merge_asked_for_again(merges):
 
 def test_a_commit_core_did_not_push_asks_again(merges):
     merges.approve_behind_main()
+    merges.checks_end("success")
     merges.commit(BRANCH, {"evil.txt": "evil\n"})
     merges.checks_end("success")
 

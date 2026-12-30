@@ -215,6 +215,7 @@ def test_a_repository_that_runs_no_checks_asks_again_then_merges(dev):
 def test_a_commit_someone_else_pushed_meanwhile_asks_the_owner_again(dev):
     t = at_merge_gate(dev)
     approve_behind(dev, t)
+    dev.github.add_check(REPO, t.pr_number, "tests", "success")
     dev.github.set_head_sha(REPO, t.pr_number, "foreign")
 
     checks_end(dev, t, "success")

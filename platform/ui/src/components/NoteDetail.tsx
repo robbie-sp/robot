@@ -45,6 +45,15 @@ function Responses({ note }: { note: NoteOut }) {
           </button>
         ))}
       </div>
+      <ul className="starts">
+        {note.responses
+          .filter((response) => response.starts)
+          .map((response) => (
+            <li key={response.id}>
+              <strong>{response.label}</strong> starts: {response.starts}
+            </li>
+          ))}
+      </ul>
       {textFor !== null && (
         <div className="box">
           <textarea
@@ -91,6 +100,53 @@ function Outcome({ note }: { note: NoteOut }) {
   );
 }
 
+function Header({ envelope }: { envelope: NonNullable<NoteOut["envelope"]> }) {
+  return (
+    <div className="box sunk envelope">
+      {envelope.project !== null && (
+        <div>
+          <span className="sub">Project</span> <a href={envelope.project.url}>{envelope.project.name}</a>
+        </div>
+      )}
+      {envelope.task !== null && (
+        <div>
+          <span className="sub">Task</span> <a href={envelope.task.url}>{envelope.task.name}</a>
+        </div>
+      )}
+      {envelope.step !== null && (
+        <div>
+          <span className="sub">Step</span> {envelope.step.kind}
+          {envelope.stages.length > 0 && (
+            <span className="stages">
+              {" "}
+              {envelope.stages.map((stage) => (
+                <span key={stage} className={stage === envelope.stage ? "stage on" : "stage"}>
+                  {stage === envelope.stage ? `[${stage}]` : stage}{" "}
+                </span>
+              ))}
+            </span>
+          )}
+        </div>
+      )}
+      {envelope.purpose !== null && (
+        <div>
+          <span className="sub">Purpose</span> {envelope.purpose}
+        </div>
+      )}
+      {envelope.links.length > 0 && (
+        <div>
+          <span className="sub">Links</span>{" "}
+          {envelope.links.map((link) => (
+            <a key={link.url} className="ext" href={link.url}>
+              {link.label}{" "}
+            </a>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Provenance({ provenance }: { provenance: NoteOut["provenance"] }) {
   const entries = Object.entries(provenance);
   if (entries.length === 0) {
@@ -127,21 +183,33 @@ export function NoteDetail({ note }: { note: NoteOut }) {
         <Pill value={note.state} />
         <span className="tag">{note.app}</span>
         <span>from {note.raised_by}</span>
-        {note.project_id !== null && (
+        {note.envelope === null && note.project_id !== null && (
           <a className="ext" href={`#/projects/${note.project_id}`}>
             Project: {note.project_title}
           </a>
         )}
-        {note.task_id !== null && (
+        {note.envelope === null && note.task_id !== null && (
           <a className="ext" href={`#/tasks/${note.task_id}`}>
             Task: {note.task_title}
           </a>
         )}
       </div>
+      {note.envelope !== null && <Header envelope={note.envelope} />}
       <h1>{note.title}</h1>
+      {note.why !== null && (
+        <p className="why">
+          <strong>Why you are seeing this:</strong> {note.why}
+        </p>
+      )}
       <div className="prose">
         <Markdown repository={repository}>{note.body_md}</Markdown>
       </div>
+      {note.exact_action !== null && (
+        <>
+          <h3>Exact action</h3>
+          <div className="quote exact">{note.exact_action}</div>
+        </>
+      )}
       <Provenance provenance={note.provenance} />
       {note.state === "open" && note.kind !== null ? <Responses key={note.id} note={note} /> : <Outcome note={note} />}
       <div className="acts">

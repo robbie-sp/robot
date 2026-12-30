@@ -3,7 +3,9 @@ from typing import TYPE_CHECKING
 from pydantic import ValidationError
 
 from core.history import FACT_TYPES, FactRow, append, ctx_of
+from core.inbox.envelope import build_envelope
 from core.inbox.models import NoteRow
+from core.inbox.names import reject_bare_task_number
 from core.inbox.notes import (
     NoteAnswered,
     NoteAnswerRequested,
@@ -16,6 +18,7 @@ from core.inbox.notes import (
     NoteRequest,
     NoteResponse,
 )
+from core.inbox.templates import check_template
 from core.policy import NOTE_CARRIED_REQUESTS
 from core.route import Request, RequestRow, Router
 
@@ -44,6 +47,20 @@ class InvalidOwnerNote(ValueError):  # noqa: N818
 
 class NoteNotForwardable(ValueError):  # noqa: N818
     """The Note is not forwardable by the requester, or `to_app` is not installed."""
+
+
+def _reject_bare_task_numbers(request: NoteRaiseRequested) -> None:
+    """Refuse a Manager's Note that names a Task by number alone.
+
+    `body_md` is not checked: it quotes documents, which may say "Task 3".
+    """
+    texts = {"title": request.title, "why": request.why or ""}
+    texts["exact_action"] = request.exact_action or ""
+    for response in request.responses:
+        texts[f"label of response {response.id}"] = response.label
+        texts[f"starts of response {response.id}"] = response.starts or ""
+    for field, text in texts.items():
+        reject_bare_task_number(text, field)
 
 
 def _open_note(db: Session, note_id: int) -> NoteRow:
@@ -131,6 +148,7 @@ def make_raise_handler(
 
     def raise_note(db: Session, row: FactRow, request: Request) -> None:
         raise_request = _expect(request, NoteRaiseRequested)
+        envelope = None
         for response in raise_request.responses:
             if response.request is not None:
                 _carried_request(response.request)
@@ -138,6 +156,9 @@ def make_raise_handler(
             app = owner_note_app(db, raise_request)
         else:
             app = _manager_note_app(db, row, raise_request)
+            check_template(raise_request)
+            _reject_bare_task_numbers(raise_request)
+            envelope = build_envelope(db, apps, app, raise_request)
         append(
             db,
             NoteRaised(
@@ -155,6 +176,9 @@ def make_raise_handler(
                 request_id=raise_request.request_id,
                 subject=raise_request.subject,
                 target_project_id=raise_request.target_project_id,
+                why=raise_request.why,
+                exact_action=raise_request.exact_action,
+                envelope=envelope,
             ),
             ctx_of(row, INBOX_PRINCIPAL, request_id=row.id),
         )

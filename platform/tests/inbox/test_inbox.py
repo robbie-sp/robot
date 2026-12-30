@@ -6,7 +6,9 @@ from core.config import Config
 from core.db import transaction
 from core.history import FactContext, FactRow
 from core.inbox import (
+    BareTaskNumber,
     InvalidNoteResponse,
+    InvalidNoteTemplate,
     InvalidOwnerNote,
     NoteAnswerRequested,
     NoteClearRequested,
@@ -102,6 +104,7 @@ def test_manager_raises_review_note(engine, router):
             "takes_text": True,
             "approves": False,
             "request": None,
+            "starts": None,
         }
         assert fact_types(db) == [
             "NoteRaiseRequested",
@@ -335,8 +338,9 @@ def restart_note():
                 id="restart_now",
                 label="Restart now",
                 request=NoteRequest.of(CoreRestartRequested()),
+                starts="Core restarts",
             ),
-            NoteResponse(id="later", label="Later"),
+            NoteResponse(id="later", label="Later", starts="nothing"),
         ],
     )
 
@@ -513,3 +517,129 @@ def test_owner_cannot_forward_a_note(engine, router):
             router.submit(
                 db, NoteForwardRequested(note_id=note_id, to_app="development"), OWNER
             )
+
+
+def starts(response_id, label=None, **fields):
+    return NoteResponse(
+        id=response_id, label=label or response_id, starts="x", **fields
+    )
+
+
+def raised_note(**fields):
+    base = {"title": "Ready", "body_md": "b", "provenance": {}}
+    return NoteRaiseRequested.model_validate(base | fields)
+
+
+TEMPLATE_MISFITS = {
+    "question with no text response": raised_note(
+        kind="question", responses=[NoteResponse(id="ok", label="Ok")]
+    ),
+    "question with two text responses": raised_note(
+        kind="question",
+        responses=[
+            NoteResponse(id="a", label="A", takes_text=True),
+            NoteResponse(id="b", label="B", takes_text=True),
+        ],
+    ),
+    "decide with one response": raised_note(kind="decide", responses=[starts("a")]),
+    "decide option without starts": raised_note(
+        kind="decide", responses=[starts("a"), NoteResponse(id="b", label="B")]
+    ),
+    "review without request_changes": raised_note(
+        kind="review", responses=[NoteResponse(id="approve", label="Approve")]
+    ),
+    "info with no response": raised_note(kind="info", responses=[]),
+    "info response that starts something": raised_note(
+        kind="info", responses=[starts("a")]
+    ),
+}
+
+
+@pytest.mark.parametrize("note", TEMPLATE_MISFITS.values(), ids=TEMPLATE_MISFITS)
+def test_a_note_whose_responses_do_not_fit_its_template_is_refused(
+    engine, router, note
+):
+    with transaction(engine) as db:
+        with pytest.raises(InvalidNoteTemplate):
+            router.submit(db, note, MANAGER)
+        assert db.scalars(select(NoteRow)).all() == []
+
+
+def test_a_decide_holding_a_request_needs_an_exact_action(engine, router):
+    decide = raised_note(
+        kind="decide", responses=[starts("a"), starts("b")], request_id=1
+    )
+    with transaction(engine) as db:
+        seed(db, "development", {"merge_pr": "always_ask"})
+        router.submit(db, InboxGatedRequested(), MANAGER)
+        with pytest.raises(InvalidNoteTemplate, match="exact_action"):
+            router.submit(db, decide, MANAGER)
+        router.submit(db, decide.model_copy(update={"exact_action": "Run it"}), MANAGER)
+        assert db.scalars(select(NoteRow)).one().exact_action == "Run it"
+
+
+PASSING = {
+    "info": {"kind": "info", "responses": [NoteResponse(id="ok", label="Ok")]},
+    "question": {
+        "kind": "question",
+        "responses": [NoteResponse(id="a", label="A", takes_text=True)],
+    },
+    "decide": {"kind": "decide", "responses": [starts("a"), starts("b")]},
+    "review": {"kind": "review", "responses": REVIEW_RESPONSES},
+}
+
+
+@pytest.mark.parametrize("fields", PASSING.values(), ids=PASSING)
+def test_a_note_that_fits_its_template_is_raised(engine, router, fields):
+    with transaction(engine) as db:
+        router.submit(db, raised_note(**fields), MANAGER)
+        assert db.get_one(NoteRow, 1).kind == fields["kind"]
+
+
+@pytest.mark.parametrize("field", ["title", "why", "exact_action", "label", "starts"])
+def test_a_bare_task_number_in_manager_wording_refuses_the_note(engine, router, field):
+    fields = {"title": "Ready", "why": "why", "exact_action": "act"}
+    label, starts_text = "Ok", "runs it"
+    if field == "label":
+        label = "Open Task 5"
+    elif field == "starts":
+        starts_text = "Task 5 reruns"
+    else:
+        fields[field] = "Task 5 is ready"
+    note = raised_note(
+        kind="decide",
+        responses=[
+            NoteResponse(id="ok", label=label, starts=starts_text),
+            starts("b"),
+        ],
+        **fields,
+    )
+    with transaction(engine) as db:
+        with pytest.raises(BareTaskNumber, match="Task 5"):
+            router.submit(db, note, MANAGER)
+        assert db.scalars(select(NoteRow)).all() == []
+
+
+def test_a_task_number_in_the_body_is_accepted(engine, router):
+    with transaction(engine) as db:
+        router.submit(
+            db,
+            raised_note(
+                kind="info",
+                body_md="The design says Task 3 comes first.",
+                responses=[NoteResponse(id="ok", label="Ok")],
+            ),
+            MANAGER,
+        )
+        assert db.get_one(NoteRow, 1).body_md.startswith("The design")
+
+
+def test_a_note_names_the_field_in_a_refusal(engine, router):
+    note = raised_note(
+        kind="info",
+        title="Task 5 is ready",
+        responses=[NoteResponse(id="a", label="A")],
+    )
+    with transaction(engine) as db, pytest.raises(BareTaskNumber) as error:
+        router.submit(db, note, MANAGER)
+    assert "title" in str(error.value)

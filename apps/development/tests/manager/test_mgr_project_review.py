@@ -193,7 +193,8 @@ def test_a_review_is_held_at_accept_project_with_a_review_note(dev):
     assert "- The design is followed." in note.body_md
     assert "- [1:1] change — A duplicated helper" in note.body_md
     assert "- [1:2] pitfall — Pitfall" in note.body_md
-    assert f"#/projects/{project_id}" in note.body_md
+    assert "Links" not in note.body_md
+    assert note.envelope["stage"] == "review"
     assert [r["id"] for r in note.responses] == [
         "approve",
         "request_changes",
@@ -313,7 +314,7 @@ def test_needs_input_raises_the_question_note(dev):
     dev.drive()
     dev.manage(project_id, "none", "Only the owner knows.")
 
-    note = dev.open_note(kind="steer", project_id=project_id)
+    note = dev.open_note(kind="question", project_id=project_id)
     assert "Which branch?" in note.body_md
     assert accepts(dev) == []
 
@@ -611,7 +612,7 @@ def test_a_steer_flag_holds_it_too(dev):
     dev.complete_task(two.id)
     assert review_steps(dev, project_id) == []
 
-    dev.answer(dev.open_note(kind="steer", project_id=project_id).id, "acknowledge")
+    dev.answer(dev.open_note(kind="question", project_id=project_id).id, "acknowledge")
     dev.drive()
 
     assert len(review_steps(dev, project_id)) == 1
@@ -654,7 +655,7 @@ def test_a_steer_flag_in_the_review_is_a_recommendation_too(dev):
     dev.finish_step(step.id, flagged_pass(steer=True))
     dev.drive()
 
-    assert dev.notes(state="open", kind="steer", project_id=project_id) == []
+    assert dev.notes(state="open", kind="question", project_id=project_id) == []
     assert "[flag:1]" in review_note(dev, project_id).body_md
 
 

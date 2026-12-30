@@ -37,7 +37,7 @@ def test_trust_hold_raises_the_note_and_leaves_step_and_task_alone(dev):
     request_id = hold(dev, state)
     dev.drive()
 
-    note = dev.open_note(kind="authorise", task_id=state["task_id"])
+    note = dev.open_note(kind="decide", task_id=state["task_id"])
     assert note.request_id == request_id
     assert [r["id"] for r in note.responses] == [
         "approve_once",
@@ -46,7 +46,7 @@ def test_trust_hold_raises_the_note_and_leaves_step_and_task_alone(dev):
     ]
     assert dev.step(state["step_id"]).state == "active"
     assert dev.task(state["task_id"]).state != "blocked"
-    assert len(dev.notes(kind="authorise")) == 1
+    assert len(dev.notes(kind="decide")) == 1
 
 
 def test_approving_and_trusting_runs_the_request_and_leaves_the_step(dev):
@@ -54,7 +54,7 @@ def test_approving_and_trusting_runs_the_request_and_leaves_the_step(dev):
     request_id = hold(dev, state)
     dev.drive()
 
-    dev.answer(dev.open_note(kind="authorise").id, "approve_and_trust")
+    dev.answer(dev.open_note(kind="decide").id, "approve_and_trust")
     dev.drive()
 
     assert dev.request(request_id).state == "done"
@@ -69,7 +69,7 @@ def test_declining_leaves_the_step_and_raises_nothing_more(dev):
     dev.drive()
     before = len(dev.notes())
 
-    dev.answer(dev.open_note(kind="authorise").id, "decline")
+    dev.answer(dev.open_note(kind="decide").id, "decline")
     dev.drive()
 
     assert dev.request(request_id).state == "declined"
@@ -85,4 +85,4 @@ def test_a_closed_task_skips_the_note(dev):
     hold(dev, state)
     dev.drive()
 
-    assert not dev.notes(kind="authorise")
+    assert not dev.notes(kind="decide")

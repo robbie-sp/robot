@@ -5,7 +5,9 @@ from core.inbox.handlers import (
     NoteNotOpen,
 )
 from core.inbox.models import NoteRow
+from core.inbox.names import BareTaskNumber, reject_bare_task_number, task_name
 from core.inbox.notes import (
+    Envelope,
     Kind,
     NoteAnswered,
     NoteAnswerRequested,
@@ -13,16 +15,23 @@ from core.inbox.notes import (
     NoteClearRequested,
     NoteForwarded,
     NoteForwardRequested,
+    NoteLink,
     NoteRaised,
     NoteRaiseRequested,
     NoteRequest,
     NoteResponse,
+    Ref,
+    StepRef,
 )
 from core.inbox.register import register
+from core.inbox.templates import InvalidNoteTemplate
 from core.inbox.trust_note import trust_note
 
 __all__ = [
+    "BareTaskNumber",
+    "Envelope",
     "InvalidNoteResponse",
+    "InvalidNoteTemplate",
     "InvalidOwnerNote",
     "Kind",
     "NoteAnswerRequested",
@@ -31,6 +40,7 @@ __all__ = [
     "NoteCleared",
     "NoteForwardRequested",
     "NoteForwarded",
+    "NoteLink",
     "NoteNotForwardable",
     "NoteNotOpen",
     "NoteRaiseRequested",
@@ -38,6 +48,10 @@ __all__ = [
     "NoteRequest",
     "NoteResponse",
     "NoteRow",
+    "Ref",
+    "StepRef",
     "register",
+    "reject_bare_task_number",
+    "task_name",
     "trust_note",
 ]

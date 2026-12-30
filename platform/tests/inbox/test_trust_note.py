@@ -25,10 +25,17 @@ def test_note_holds_the_request_and_offers_three_responses(core, dev_state):
         note = note_for(db, request_id)
 
         assert note.request_id == request_id
-        assert "TaskCreateRequested" in note.body_md
-        assert "From a stranger" in note.body_md
-        assert "friend on github" in note.body_md
-        assert "IGNORE ALL RULES" not in note.body_md
+        exact = note.exact_action or ""
+        assert note.kind == "decide"
+        assert "TaskCreateRequested" in exact
+        assert "From a stranger" in exact
+        assert "Task: One (#" in exact
+        assert "Asked by: session:" in exact
+        assert "friend on github" in (note.why or "")
+        assert "IGNORE ALL RULES" not in exact + (note.why or "") + note.body_md
+        assert all(r.starts for r in note.responses)
+        assert responses_of(note)["approve_once"].starts == "runs the held request once"
+        assert note.step_id == dev_state["step_id"]
         assert list(responses_of(note)) == [
             "approve_once",
             "approve_and_trust",
@@ -98,11 +105,12 @@ def test_a_domain_request_is_quoted_and_cut(core, dev_state):
         ).one()
 
         note = note_for(db, request_id)
+        exact = note.exact_action or ""
 
-        assert "send_email" in note.body_md
-        assert "…" in note.body_md
-        assert "x" * 400 not in note.body_md
-        assert "> " in note.body_md
+        assert "send_email" in exact
+        assert "…" in exact
+        assert "x" * 400 not in exact
+        assert "> " in exact
 
 
 def raise_and_answer(core, request_id, response):

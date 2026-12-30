@@ -20,10 +20,11 @@ if args[:2] == ["pr", "edit"]:
     sys.exit("GraphQL: Projects (classic) is being deprecated in favor of the new "
              "Projects experience. (repository.pullRequest.projectCards)")
 if args[:1] == ["api"] and any(a.rstrip("/").endswith("pulls/7") for a in args):
-    fields = [args[i + 1] for i, a in enumerate(args[:-1])
+    fields = [(a, *args[i + 1].split("=", 1)) for i, a in enumerate(args[:-1])
               if a in ("-f", "-F", "--field", "--raw-field")]
-    for name, value in (field.split("=", 1) for field in fields):
-        if value.startswith("@"):
+    for flag, name, value in fields:
+        # As in the real gh, only -F reads a file; -f sends "@file" as the text.
+        if flag in ("-F", "--field") and value.startswith("@"):
             value = sys.stdin.read() if value == "@-" else Path(value[1:]).read_text()
         pr[name] = {"ref": value} if name == "base" else value
     if "--input" in args:

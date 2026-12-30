@@ -148,3 +148,65 @@ test("a table in a list item has one Expand button", () => {
   const html = render("- item\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |");
   expect(html.match(/aria-label="Expand table"/g)).toHaveLength(1);
 });
+
+const SCREENSHOT = "https://github.com/robbie-sp/robot/blob/abc123/my-slug/after/home.png?raw=true";
+
+test.each([
+  ["a double-quoted title", `![a](http://x.test/i.png "t")`],
+  ["a single-quoted title", "![a](http://x.test/i.png 't')"],
+  ["a title in parentheses", "![a](http://x.test/i.png (t))"],
+  ["the address on the next line", "![a](\nhttp://x.test/i.png)"],
+  ["the address in angle brackets", "![a](<http://x.test/i.png>)"],
+  ["a full reference", "![a][r]\n\n[r]: http://x.test/i.png"],
+  ["a collapsed reference", "![a][]\n\n[a]: http://x.test/i.png"],
+  ["a shortcut reference", "![a]\n\n[a]: http://x.test/i.png"],
+])("an outside image with %s is its alt text and address, and loads nothing", (_form, text) => {
+  const html = render(text, repository);
+  expect(html).not.toContain("<img");
+  expect(html).toContain(">a (http://x.test/i.png)</p>");
+});
+
+test.each([
+  ["another repository's screenshot", "https://github.com/other/robot/blob/abc123/my-slug/after/home.png?raw=true"],
+  ["a repository whose name starts the same", "https://github.com/robbie-sp/robot2/blob/abc123/my-slug/after/home.png?raw=true"],
+  ["a screenshot address inside another", `https://x.test/${SCREENSHOT}`],
+  ["a ref that is not a commit", "https://github.com/robbie-sp/robot/blob/main/my-slug/after/home.png?raw=true"],
+  ["a file outside before and after", "https://github.com/robbie-sp/robot/blob/abc123/my-slug/during/home.png?raw=true"],
+  ["a path that climbs", "https://github.com/robbie-sp/robot/blob/abc123/my-slug/after/../../home.png?raw=true"],
+  ["a file that is not a PNG", "https://github.com/robbie-sp/robot/blob/abc123/my-slug/after/home.svg?raw=true"],
+  ["a missing raw=true", "https://github.com/robbie-sp/robot/blob/abc123/my-slug/after/home.png"],
+  ["more after raw=true", `${SCREENSHOT}#x`],
+  ["a relative path", "docs/home.png"],
+  ["a data: address", "data:image/png;base64,AAAA"],
+])("%s is not loaded", (_case, address) => {
+  const html = render(`![shot](${address})`, repository);
+  expect(html).not.toContain("<img");
+  expect(html).toContain(`>shot (${address})</p>`);
+});
+
+test("a refused image without alt text is its address", () => {
+  expect(render("![](http://x.test/i.png)", repository)).toContain(">http://x.test/i.png</p>");
+});
+
+test.each([
+  ["inline", `![home](${SCREENSHOT})`],
+  ["by reference", `![home][r]\n\n[r]: ${SCREENSHOT}`],
+])("a published screenshot given %s is drawn", (_form, text) => {
+  expect(render(text, repository)).toContain(`<img src="${SCREENSHOT}" alt="home"/>`);
+});
+
+test("a published screenshot is not loaded while the repository is unknown", () => {
+  const html = render(`![home](${SCREENSHOT})`);
+  expect(html).not.toContain("<img");
+  expect(html).toContain(`home (${SCREENSHOT})`);
+});
+
+test("a link around a refused image keeps the text as its label", () => {
+  const html = render("[![a](http://x.test/i.png)](https://example.com)", repository);
+  expect(html).not.toContain("<img");
+  expect(html).toMatch(/<a href="https:\/\/example\.com"[^>]*>a \(http:\/\/x\.test\/i\.png\)<\/a>/);
+});
+
+test("a link around a published screenshot is a clickable image", () => {
+  expect(render(`[![home](${SCREENSHOT})](https://example.com)`, repository)).toMatch(/<a href="https:\/\/example\.com"[^>]*><img [^>]*alt="home"\/><\/a>/);
+});

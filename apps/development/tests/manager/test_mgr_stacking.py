@@ -275,7 +275,7 @@ def test_a_retarget_that_fails_after_the_rebase_is_retried_alone(dev):
 
     def set_base(repo, pr, base):
         if failing["on"]:
-            msg = "gh pr edit: HTTP 502"
+            msg = "gh api: HTTP 502"
             raise GitHubError(msg)
         real(repo, pr, base)
 

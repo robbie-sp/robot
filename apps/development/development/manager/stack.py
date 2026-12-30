@@ -177,6 +177,8 @@ def restack(manager: Manager, db: Session, above: TaskRow) -> Restacked:
     except GitHubError as error:
         return _failed(manager, db, above, str(error), "restack")
     if isinstance(result, str):
+        if result == "waiting":
+            github.block_on_closed_pr(manager, db, above)
         return result
     old_base_sha = dev.base_sha
     _record(manager, db, above, link, result.base_sha)
@@ -307,7 +309,6 @@ def _after_clean(manager: Manager, db: Session, task: TaskRow) -> None:
             manager, db, task, github.latest_step(db, task, "validate")
         )
     elif task.blocked_reason == github.PR_CLOSED:
-        manager.unblock_if_blocked(db, task.id)
         github.resume_merge(manager, db, task)
     else:
         _release(manager, db, task)
@@ -346,6 +347,20 @@ def beneath_closed(db: Session, task: TaskRow) -> bool:
     if dev.base_task_id is None:
         return False
     return _gone(db, db.get_one(TaskRow, dev.base_task_id))
+
+
+def settled_by_restack(manager: Manager, db: Session, task: TaskRow) -> bool:
+    """Restack a Task whose base merged meanwhile; return whether to leave it there.
+
+    A restack that had to wait for a question about the Task is asked for by nothing
+    else once the answer goes straight to the merge. A conflict or a failure says
+    itself what follows, and so does the restack of a Task blocked on its base or its
+    closed pull request, which asks for the merge when it ends clean.
+    """
+    if not beneath_closed(db, task):
+        return False
+    goes_on = task.blocked_reason in {github.AWAITING_BASE_MERGE, github.PR_CLOSED}
+    return restack(manager, db, task) in {"conflict", "failed"} or goes_on
 
 
 def beneath_abandoned(

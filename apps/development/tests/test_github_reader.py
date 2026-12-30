@@ -82,6 +82,20 @@ def test_read_pr_closed_with_its_base_is_told_apart_from_a_closed_one(dev):
     assert not item.verified
 
 
+def test_a_second_closing_with_a_base_is_a_new_item(dev):
+    number = opened(dev)
+    ids = set()
+    for head in ("first", "second"):
+        dev.github.pr(REPO, number)["base"] = "beneath"
+        dev.github.set_head_sha(REPO, number, head)
+        dev.github.delete_branch(REPO, "beneath")
+        (item,) = read_pr(dev.services.github, REPO, number)
+        ids.add(item.external_id)
+        dev.services.github.pr_reopen(REPO, number)
+
+    assert len(ids) == 2
+
+
 def test_read_pr_closed_state_item(dev):
     number = opened(dev)
     dev.github.close_on_github(REPO, number)

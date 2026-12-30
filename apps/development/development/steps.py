@@ -20,6 +20,7 @@ from core.work.sessions.app import (
     SessionSpec,
     WorkdirFailed,
 )
+from core.work.sessions.harness.profile import skill_paths
 from development import documents
 from development.config import DevelopmentConfig
 from development.context import ProjectChanges, render_context, writes_document
@@ -52,13 +53,84 @@ SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills"
 EXTENSIONS_DIR = Path(__file__).resolve().parents[1] / "extensions" / "node_modules"
 
 
-def session_skills() -> list[Path]:
-    """Return every Skill of Development, in name order.
+# What a planning Step loads besides its Step Skill.
+_DESIGNING = [
+    "design-writing",
+    "plan-writing",
+    "working-documents",
+    "visual-design",
+    "document-standards",
+    "judgement",
+    "giving-review",
+    "architecture",
+    "security",
+    "test-first",
+    "code-standards",
+    "verification",
+]
 
-    Every Session loads all of them: descriptions are all that load up front,
-    and the Step's prompt names the Step Skill that runs first.
-    """
-    return sorted(path.parent for path in SKILLS_DIR.glob("*/SKILL.md"))
+# What a reviewing Step loads.
+_REVIEWING = [
+    "validate",
+    "giving-review",
+    "correctness",
+    "test-first",
+    "security",
+    "architecture",
+    "code-standards",
+    "document-standards",
+    "judgement",
+    "design-writing",
+    "verification",
+    "ui-verification",
+    "visual-design",
+    "pull-request",
+]
+
+# The Skills each kind of Step loads, by its prompt file's stem: its Step Skill
+# first, then the Skills that one and its review lenses name. A Skill in no list
+# is offered to no Step.
+STEP_SKILLS: dict[str, list[str]] = {
+    "design": ["task-design", "task-design-plan", *_DESIGNING],
+    "plan": ["task-design-plan", *_DESIGNING],
+    "project-design": ["project-design", *_DESIGNING],
+    "project-plan": [
+        "project-design-plan",
+        "document-standards",
+        "judgement",
+        "working-documents",
+    ],
+    "spike": ["spike", "judgement", "debugging", "verification"],
+    "manage": ["manage", "judgement", "working-documents"],
+    "execute": [
+        "execute",
+        "receiving-review",
+        "judgement",
+        "pull-request",
+        "code-standards",
+        "test-first",
+        "verification",
+        "debugging",
+        "correctness",
+        "security",
+        "architecture",
+        "document-standards",
+        "visual-design",
+        "ui-verification",
+        "working-documents",
+        "giving-review",
+        "skill-writing",
+        "plan-writing",
+        "cleanup",
+    ],
+    "validate": _REVIEWING,
+    "project-review": _REVIEWING,
+}
+
+
+def step_skills(kind: str) -> list[Path]:
+    """Return the paths of the Skills a Step of prompt kind `kind` loads."""
+    return skill_paths(SKILLS_DIR, STEP_SKILLS[kind])
 
 
 # The pi extensions each kind of Step names. A validate or review Step needs the
@@ -413,14 +485,15 @@ class DevelopmentSessions:
             if step.kind == "manage"
             else None,
         )
+        prompt_kind = _prompt_kind(step, task)
         return SessionSpec(
             prompt=prompt,
             system_prompt_files=[
                 PROMPTS_DIR / "common.md",
-                PROMPTS_DIR / f"{_prompt_kind(step, task)}.md",
+                PROMPTS_DIR / f"{prompt_kind}.md",
             ],
             cwd=workdir,
-            skills=session_skills(),
+            skills=step_skills(prompt_kind),
             extensions=step_extensions(step.kind),
             exclude_tools=step_excluded_tools(step.kind),
             model=self.config.models.get(step.kind),

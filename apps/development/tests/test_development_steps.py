@@ -4,6 +4,7 @@
 from pathlib import Path
 
 import pytest
+import yaml
 from manager_support import (
     DEFAULT_TEXT,
     FULL_CHECK,
@@ -145,6 +146,15 @@ def test_prompt_kind(kind, task_type, expected):
     assert (PROMPTS_DIR / "common.md").is_file()
 
 
+def test_every_manifest_step_kind_has_a_skill_list():
+    manifest = yaml.safe_load((Path(__file__).parents[1] / "manifest.yaml").read_text())
+    build = manifest["task_types"]["build"]
+    rows = [(step_row(kind), None) for kind in manifest["project_steps"]]
+    rows += [(step_row(kind), task_row("build")) for kind in build["steps"]]
+    for step, task in rows:
+        assert _prompt_kind(step, task) in steps.STEP_SKILLS, step.kind
+
+
 # spec
 
 
@@ -157,7 +167,7 @@ def test_spec_for_a_project_step(dev, tmp_path):
         spec = sessions_of(dev).spec(db, step, workdir, tmp_path / "out.json")
         slug = db.get_one(DevProjectRow, project_id).slug
     assert spec.cwd == workdir
-    assert spec.skills == steps.session_skills()
+    assert spec.skills == steps.step_skills("project-plan")
     assert spec.name == f"{slug}/project/plan-{step.id}"
     assert spec.system_prompt_files == [
         PROMPTS_DIR / "common.md",
@@ -593,11 +603,33 @@ def test_the_skills_a_step_names_resolve_from_the_package(engine, router):
             Path("/tmp/outcome.json"),  # noqa: S108
         )
 
-    assert spec.skills == steps.session_skills()
+    assert spec.skills == steps.step_skills("validate")
     assert spec.skills
     for path in spec.skills:
         assert not path.is_relative_to(WORKTREE)
         assert (path / "SKILL.md").is_file()
+
+
+def test_a_project_design_and_a_task_design_load_different_skills(engine, router):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        with writing_as(db, "development"):
+            db.get_one(DevTaskRow, task_id).branch = "task/one"
+        project_step = start_step(db, router, project_id, kind="design")
+        task_step = start_step(db, router, project_id, task_id, kind="design")
+        project_skills, task_skills = (
+            {
+                path.name
+                for path in DevelopmentSessions()
+                .spec(db, db.get_one(StepRow, step_id), WORKTREE, OUTCOME)
+                .skills
+            }
+            for step_id in (project_step, task_step)
+        )
+
+    assert {"project-design", "task-design"} & project_skills == {"project-design"}
+    assert {"project-design", "task-design"} & task_skills == {"task-design"}
 
 
 def test_only_a_reviewing_step_names_the_subagent_extension():

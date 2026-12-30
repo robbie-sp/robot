@@ -8,7 +8,7 @@ The standards:
 - **Few documents.** A repository's specification and architecture, where it needs them, explain what code cannot. Everything else is code with plain docstrings.
 - **Altitude.** Long-lived documents are high level: concepts, architecture, how to build and check. Implementation detail lives in the code.
 - **Tense.** Documents and comments describe the current state or the target state, never a change between states.
-- **One home per fact**, referenced from elsewhere.
+- **One home per fact**, referenced from elsewhere. A document that needs a term's meaning links to the context's glossary and does not define it again.
 - **Brevity.** A comment or docstring says what its element is, or why it is unusual. It does not explain how the element fits the larger picture.
 - **No coupling to churn.** A Skill or document does not name lower-level detail that changes often (another document's headings, section lists, locations); it points to the home and says to read it.
 - **Agent files are light.** `AGENTS.md` routes to the README, which says how to build and check, and to the long-lived documents. Ways of working live in Skills.
@@ -23,6 +23,24 @@ How to apply them:
 6. **For `AGENTS.md` and READMEs**, route and do not explain: link to where the explanation lives.
 7. **Trim as code lands.** When a change delivers what a specification, roadmap or design document describes, cut that document down to what the code cannot say, or delete it; the code is its home. Do this in the same change.
 8. **Report** each finding with file and line, under the bullet it breaks.
+## Glossaries
+
+A context's glossary fixes its terms in one short file. Each entry follows these rules:
+
+1. A glossary belongs to one context and holds that context's terms only; a term from another context is linked, not redefined.
+2. One entry per term, never repeated in the same glossary.
+3. An entry is the term in bold, then one or two sentences saying what it is.
+4. Another glossary term used in a definition is in bold, so the reader sees which terms to look up.
+5. An `_Avoid_` line lists the synonyms not to use, where there are any.
+6. No implementation detail: no file, table, class or library names. How it is built belongs to the architecture or the code.
+
+Entries are in alphabetical order, with no section headings. An entry looks like this:
+
+```markdown
+**Task**: The single unit of work. It completes and produces a **Deliverable**.
+_Avoid_: ticket, job
+```
+
 ## As a lens
 
 This Skill is also the **documents lens** of a review (`giving-review`). The standards above are what to write; this is what to read a diff for. In a light review the intent lens covers documents; this lens runs in a deep review.

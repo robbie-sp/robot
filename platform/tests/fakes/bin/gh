@@ -4,6 +4,9 @@
 State is JSON in $FAKE_GH_ROOT/state.json under an flock; the bare repos are
 $FAKE_GH_ROOT/remotes/<owner>/<name>.git. Standalone: stdlib and git only.
 A `refuse_next_merge` error in the state fails the next `pr merge`, once.
+Deleting a branch closes the open pull requests based on it, and a pull request
+whose branch was force-pushed while it was closed cannot be reopened. The state's
+`clock` moves an hour on at each thing recorded in a timeline.
 $FAKE_GH_HANG_S makes every invocation sleep that many seconds first; the
 `GIT_TERMINAL_PROMPT` and `GH_PROMPT_DISABLED` values it was started with are
 written to $FAKE_GH_ENV_LOG as JSON, when that is set.
@@ -18,7 +21,9 @@ import sys
 import tempfile
 import time
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(os.environ["FAKE_GH_ROOT"])
 GIT_IDENTITY = ["-c", "user.name=fake-gh", "-c", "user.email=fake-gh@localhost"]
@@ -71,6 +76,38 @@ def get_pr(state, repo, number):
     return prs[str(number)]
 
 
+def record_events(state, pr, *events):
+    """Add `events`, all of the same second, to the PR's timeline."""
+    state["clock"] = state.get("clock", 0) + 3600
+    at = datetime.fromtimestamp(state["clock"], UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    pr["events"] += [{"event": event, "created_at": at} for event in events]
+
+
+def branch_exists(repo, branch):
+    try:
+        git("--git-dir", bare_of(repo), "rev-parse", "--verify", f"refs/heads/{branch}")
+    except GhError:
+        return False
+    return True
+
+
+def delete_branch(state, repo, branch, onto):
+    """Delete `branch`; close the open PRs based on it, then move them to `onto`."""
+    git("--git-dir", bare_of(repo), "branch", "-D", branch)
+    for pr in state["repos"][repo]["prs"].values():
+        if pr["base"] == branch and pr["state"] == "open":
+            pr["state"] = "closed"
+            pr["closed_head"] = head_sha(repo, pr)
+            pr["base"] = onto
+            record_events(
+                state,
+                pr,
+                "base_ref_deleted",
+                "closed",
+                "automatic_base_change_succeeded",
+            )
+
+
 def option(args, name, default=None):
     if name in args:
         return args[args.index(name) + 1]
@@ -118,6 +155,7 @@ def cmd_pr_create(args):
             "draft": "--draft" in args,
             "comments": [],
             "checks": [],
+            "events": [],
             "mergeable": "mergeable",
         }
     print(url_of(repo, number))
@@ -180,10 +218,10 @@ def cmd_pr_merge(args):
             git("merge", "--squash", "FETCH_HEAD", cwd=tmp)
             git("commit", "-m", f"{pr['title']} (#{number})", cwd=tmp)
             git("push", "origin", pr["base"], cwd=tmp)
-        git("--git-dir", bare_of(repo), "branch", "-D", pr["head"])
         pr["state"] = "merged"
         pr["merged_by"] = GH_USER
         pr["files"] = files
+        delete_branch(state, repo, pr["head"], pr["base"])
 
 
 def cmd_pr_close(args):
@@ -193,7 +231,34 @@ def cmd_pr_close(args):
         pr = get_pr(state, repo, number)
         if pr["state"] == "merged":
             raise GhError(f"Pull request #{number} is already merged")
-        pr["state"] = "closed"
+        if pr["state"] == "open":
+            pr["state"] = "closed"
+            pr["closed_head"] = head_sha(repo, pr)
+            record_events(state, pr, "closed")
+
+
+def cmd_pr_reopen(args):
+    repo = option(args, "-R")
+    number = int(args[0])
+    with locked_state() as state:
+        pr = get_pr(state, repo, number)
+        if pr["state"] == "merged":
+            raise GhError(f"Pull request #{number} can't be reopened: already merged")
+        if pr["state"] == "open":
+            return
+        try:
+            git(
+                "--git-dir",
+                bare_of(repo),
+                "merge-base",
+                "--is-ancestor",
+                pr["closed_head"],
+                head_sha(repo, pr),
+            )
+        except GhError as error:
+            raise GhError("Could not open the pull request.") from error
+        pr["state"] = "open"
+        record_events(state, pr, "reopened")
 
 
 def cmd_pr_comment(args):
@@ -223,7 +288,39 @@ def cmd_api(args):
         repo, number = pull.groups()
         with locked_state() as state:
             pr = get_pr(state, repo, int(number))
-            pr["base"] = option(args, "-f").removeprefix("base=")
+            base = option(args, "-f").removeprefix("base=")
+            if pr["state"] != "open":
+                raise GhError("Cannot change the base branch of a closed pull request.")
+            if not branch_exists(repo, base):
+                raise GhError("Validation Failed: base is invalid")
+            pr["base"] = base
+        return
+    listed = re.fullmatch(r"repos/(.+/[^/]+)/pulls", urlsplit(endpoint).path)
+    if listed is not None:
+        query = parse_qs(urlsplit(endpoint).query)
+        with locked_state() as state:
+            prs = list(state["repos"][listed.group(1)]["prs"].values())
+        print(
+            json.dumps(
+                [
+                    {"number": pr["number"]}
+                    for pr in prs
+                    if [pr["state"]] == query["state"] and [pr["base"]] == query["base"]
+                ]
+            )
+        )
+        return
+    timeline = re.fullmatch(r"repos/(.+/[^/]+)/issues/(\d+)/timeline", endpoint)
+    if timeline is not None:
+        repo, number = timeline.groups()
+        with locked_state() as state:
+            # A commit's entry has no date, as on GitHub.
+            print(
+                json.dumps(
+                    [{"event": "committed"}]
+                    + get_pr(state, repo, int(number))["events"]
+                )
+            )
         return
     files = re.fullmatch(r"repos/(.+/[^/]+)/pulls/(\d+)/files", endpoint)
     if files is not None:
@@ -299,6 +396,7 @@ def main(argv):
         ("pr", "view"): cmd_pr_view,
         ("pr", "merge"): cmd_pr_merge,
         ("pr", "close"): cmd_pr_close,
+        ("pr", "reopen"): cmd_pr_reopen,
         ("pr", "ready"): cmd_pr_ready,
         ("pr", "comment"): cmd_pr_comment,
     }

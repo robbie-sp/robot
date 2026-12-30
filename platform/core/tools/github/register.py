@@ -55,6 +55,39 @@ def _make_merge_check(tool: GitHubTool, core_repo: str) -> Validator:
     return check
 
 
+def _merge(tool: GitHubTool, repo: str, number: int, method: str) -> None:
+    """Merge the PR, after moving the open PRs built on its branch onto its base.
+
+    Merging deletes the branch, and GitHub can close a PR whose base branch is
+    deleted. If one cannot be moved nothing is merged. If nothing is merged they
+    are put back, so that what GitHub says each is built on stays true.
+    """
+    pr = tool.pr_view(repo, number)
+    moved: list[int] = []
+    try:
+        for above in tool.open_prs_onto(repo, pr.head_ref):
+            # First, since a move that failed may still have reached GitHub.
+            moved.append(above)
+            tool.pr_set_base(repo, above, pr.base_ref)
+        tool.pr_merge(repo, number, method)
+    except GitHubError as error:
+        failures = _put_back(tool, repo, moved, pr.head_ref)
+        raise GitHubError("\n".join([str(error), *failures])) from error
+
+
+def _put_back(
+    tool: GitHubTool, repo: str, numbers: list[int], branch: str
+) -> list[str]:
+    """Move each PR back onto `branch`; return what to say of those that failed."""
+    failures = []
+    for number in numbers:
+        try:
+            tool.pr_set_base(repo, number, branch)
+        except GitHubError as error:
+            failures.append(f"#{number} could not be put back on {branch}: {error}")
+    return failures
+
+
 def _make_merge_handler(tool: GitHubTool, merge_method: str) -> Handler:
     """Merge the PR; the Facts take their context from the Request."""
 
@@ -62,7 +95,7 @@ def _make_merge_handler(tool: GitHubTool, merge_method: str) -> Handler:
         merge = _expect(request, PrMergeRequested)
         ctx = ctx_of(row, GITHUB_PRINCIPAL, request_id=row.id)
         try:
-            tool.pr_merge(merge.repo, merge.pr_number, merge_method)
+            _merge(tool, merge.repo, merge.pr_number, merge_method)
         except GitHubError as error:
             append(
                 db,

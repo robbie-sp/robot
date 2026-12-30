@@ -1,3 +1,4 @@
+import pytest
 from github_support import open_pr
 from sqlalchemy import select
 from work_support import seed_levels
@@ -87,6 +88,91 @@ def test_merge_handler_failure(tmp_path, engine, router, tool, fake_github):
         assert "merge conflict in x.txt" in failed.error
         assert (row.project_id, row.task_id) == (5, 6)
     assert fake_github.pr(REPO, number)["state"] == "open"
+
+
+@pytest.fixture
+def stacked(tmp_path, engine, tool, fake_github):
+    """An open PR and one based on its branch; merges go ahead. Return both numbers."""
+    with transaction(engine) as db:
+        seed_levels(db, "stub", {"merge_pr": "act_silently"})
+    lower = opened(fake_github, tool, tmp_path, {"x.txt": "x"})
+    upper = open_pr(
+        fake_github, tool, REPO, tmp_path / "up", "dev/p/2-two", {"y.txt": "y"}
+    )
+    tool.pr_set_base(REPO, upper, "dev/p/1-one")
+    return lower, upper
+
+
+def submit_merge(engine, router, number):
+    """Submit the merge; return the Facts of how it went."""
+    with transaction(engine) as db:
+        router.submit(db, request(number), ABOUT_TASK)
+        return [fact for _, fact in facts_of(db, "PrMerged", "PrMergeFailed")]
+
+
+def test_merging_keeps_a_pr_built_on_the_branch_open(
+    engine, router, fake_github, stacked
+):
+    lower, upper = stacked
+
+    (merged,) = submit_merge(engine, router, lower)
+
+    assert isinstance(merged, PrMerged)
+    above = fake_github.pr(REPO, upper)
+    assert (above["state"], above["base"]) == ("open", "main")
+
+
+def test_a_failed_merge_puts_the_pr_above_back_on_the_branch(
+    engine, router, fake_github, stacked
+):
+    lower, upper = stacked
+    fake_github.refuse_next_merge("merge conflict in x.txt")
+
+    submit_merge(engine, router, lower)
+
+    above = fake_github.pr(REPO, upper)
+    assert (above["state"], above["base"]) == ("open", "dev/p/1-one")
+
+
+def fail_set_base(monkeypatch, tool, onto):
+    """Make every move of a PR onto the branch `onto` fail."""
+    real = tool.pr_set_base
+
+    def set_base(repo, number, base):
+        if base == onto:
+            msg = "gh api: HTTP 502"
+            raise GitHubError(msg)
+        real(repo, number, base)
+
+    monkeypatch.setattr(tool, "pr_set_base", set_base)
+
+
+def test_nothing_merges_when_a_pr_above_cannot_be_moved(  # noqa: PLR0913, PLR0917
+    engine, router, tool, fake_github, stacked, monkeypatch
+):
+    lower, upper = stacked
+    fail_set_base(monkeypatch, tool, "main")
+
+    (failed,) = submit_merge(engine, router, lower)
+
+    assert isinstance(failed, PrMergeFailed)
+    assert "HTTP 502" in failed.error
+    assert fake_github.pr(REPO, lower)["state"] == "open"
+    assert fake_github.pr(REPO, upper)["base"] == "dev/p/1-one"
+
+
+def test_a_pr_above_that_cannot_be_put_back_is_named_in_the_failure(  # noqa: PLR0913, PLR0917
+    engine, router, tool, fake_github, stacked, monkeypatch
+):
+    lower, upper = stacked
+    fake_github.refuse_next_merge("merge conflict in x.txt")
+    fail_set_base(monkeypatch, tool, "dev/p/1-one")
+
+    (failed,) = submit_merge(engine, router, lower)
+
+    assert isinstance(failed, PrMergeFailed)
+    assert "merge conflict in x.txt" in failed.error
+    assert f"#{upper} could not be put back on dev/p/1-one" in failed.error
 
 
 def test_close_is_an_ungated_tool_call(tmp_path, engine, router, tool, fake_github):

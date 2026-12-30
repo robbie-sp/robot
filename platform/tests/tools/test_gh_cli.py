@@ -565,8 +565,54 @@ def test_pr_set_base(tmp_path, fake_github, tool):
     number = open_pr(
         fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
     )
+    open_pr(fake_github, tool, REPO, tmp_path / "zero", "dev/p/0-zero", {"z": "z"})
     tool.pr_set_base(REPO, number, "dev/p/0-zero")
     assert tool.pr_view(REPO, number).base_ref == "dev/p/0-zero"
+
+
+def _stacked_prs(tmp_path, fake_github, tool):
+    """Open a PR and one based on its branch; return their numbers."""
+    lower = open_pr(
+        fake_github, tool, REPO, tmp_path / "low", "dev/p/1-low", {"l": "l"}
+    )
+    upper = open_pr(fake_github, tool, REPO, tmp_path / "up", "dev/p/2-up", {"u": "u"})
+    tool.pr_set_base(REPO, upper, "dev/p/1-low")
+    return lower, upper
+
+
+def test_open_prs_onto_lists_the_open_prs_based_on_a_branch(
+    tmp_path, fake_github, tool
+):
+    _lower, upper = _stacked_prs(tmp_path, fake_github, tool)
+    assert tool.open_prs_onto(REPO, "dev/p/1-low") == [upper]
+    tool.pr_close(REPO, upper)
+    assert tool.open_prs_onto(REPO, "dev/p/1-low") == []
+
+
+def test_a_pr_closed_by_its_base_branchs_deletion_is_told_apart_and_reopened(
+    tmp_path, fake_github, tool
+):
+    lower, upper = _stacked_prs(tmp_path, fake_github, tool)
+    tool.pr_merge(REPO, lower, "squash")
+
+    assert tool.pr_view(REPO, upper).state == "closed"
+    assert tool.pr_closed_with_base(REPO, upper)
+
+    tool.pr_reopen(REPO, upper)
+    assert tool.pr_view(REPO, upper).state == "open"
+    # The owner closes it later: the deletion is still in the timeline.
+    fake_github.close_on_github(REPO, upper)
+    assert not tool.pr_closed_with_base(REPO, upper)
+
+
+def test_a_pr_force_pushed_while_closed_cannot_be_reopened(tmp_path, fake_github, tool):
+    lower, upper = _stacked_prs(tmp_path, fake_github, tool)
+    fork = git(tool.ensure_clone(REPO), "rev-parse", "origin/main")
+    tool.pr_merge(REPO, lower, "squash")
+    tool.rebase_branch(REPO, "dev/p/2-up", "main", fork)
+
+    with pytest.raises(GitHubError, match="Could not open the pull request"):
+        tool.pr_reopen(REPO, upper)
 
 
 def test_rebase_branch_moves_the_local_branch_of_its_worktree(tmp_path, tool):

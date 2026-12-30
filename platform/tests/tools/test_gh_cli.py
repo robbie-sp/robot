@@ -424,6 +424,16 @@ KEPT = [("lint", "fail"), ("tests", "fail"), ("gate", "fail")]
             [*KEPT, ("lint", "pass"), ("tests", "pass"), ("gate", "pass")],
             id="names-split-over-two-suites-are-kept",
         ),
+        pytest.param(
+            [("lint", 1), ("tests", 1, None)],
+            [("lint", "pass"), ("tests", "pending")],
+            id="running-replacement-without-gate-yet-drops-the-run",
+        ),
+        pytest.param(
+            [("lint", 1, None)],
+            [*KEPT, ("lint", "pending")],
+            id="running-run-lacking-a-cancelled-job-is-kept",
+        ),
     ],
 )
 def test_pr_checks_drop_a_cancelled_suite_another_suite_replaced(
@@ -434,8 +444,9 @@ def test_pr_checks_drop_a_cancelled_suite_another_suite_replaced(
     )
     for name, conclusion, suite in CANCELLED_SUITE:
         fake_github.add_check(REPO, number, name, conclusion, suite=suite)
-    for name, suite in others:
-        fake_github.add_check(REPO, number, name, "success", suite=suite)
+    for name, suite, *running in others:
+        conclusion = running[0] if running else "success"
+        fake_github.add_check(REPO, number, name, conclusion, suite=suite)
 
     checks = tool.pr_checks(REPO, number)
 

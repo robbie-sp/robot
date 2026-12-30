@@ -121,8 +121,10 @@ def _without_replaced_suites(runs: list[dict[str, Any]]) -> list[dict[str, Any]]
 
     Two events close together start a workflow twice and one run cancels the
     other. A suite with a cancelled run is replaced when one other suite of its
-    app holds, uncancelled, every check name in it. All its runs go, including a
-    job that failed only because the others were cancelled.
+    app holds, uncancelled, every check name in it. While that other suite is
+    still running, holding every cancelled name is enough, as GitHub creates a
+    job that `needs:` others only once they finish. All the replaced suite's runs
+    go, including a job that failed only because the others were cancelled.
     """
 
     def suite(run: dict[str, Any]) -> tuple[str | None, int | None]:
@@ -130,20 +132,21 @@ def _without_replaced_suites(runs: list[dict[str, Any]]) -> list[dict[str, Any]]
         return app, (run.get("check_suite") or {}).get("id")
 
     names: dict[tuple[str | None, int | None], set[str]] = {}
+    cancelled: dict[tuple[str | None, int | None], set[str]] = {}
     uncancelled: dict[tuple[str | None, int | None], set[str]] = {}
     for run in runs:
         names.setdefault(suite(run), set()).add(run["name"])
-        if run["conclusion"] != "cancelled":
-            uncancelled.setdefault(suite(run), set()).add(run["name"])
+        by_end = cancelled if run["conclusion"] == "cancelled" else uncancelled
+        by_end.setdefault(suite(run), set()).add(run["name"])
+    running = {suite(run) for run in runs if run["status"] != "completed"}
     replaced = {
-        suite(run)
-        for run in runs
-        if run["conclusion"] == "cancelled"
-        and any(
-            other != suite(run)
-            and other[0] == suite(run)[0]
-            and names[suite(run)] <= ran
-            for other, ran in uncancelled.items()
+        old
+        for old, stopped in cancelled.items()
+        if any(
+            new != old
+            and new[0] == old[0]
+            and (stopped if new in running else names[old]) <= ran
+            for new, ran in uncancelled.items()
         )
     }
     return [run for run in runs if suite(run) not in replaced]

@@ -215,6 +215,21 @@ def test_invalid_outcome_fails_step(runner_env):
         assert facts_of(db, "SessionEnded", "StepDone") == []
 
 
+def test_an_outcome_naming_a_task_by_number_alone_fails_step(runner_env):
+    step_id, session_id = project_step(runner_env)
+    outcome = {"status": "done", "summary": "Task 2 is left alone"}
+
+    finish(runner_env, step_id, session_id, outcome)
+
+    with runner_env.services.transaction() as db:
+        (session_failed, step_failed) = facts_of(db, "SessionFailed", "StepFailed")
+        assert isinstance(session_failed, SessionFailed)
+        assert session_failed.error.startswith(
+            "invalid outcome: summary names a Task by number alone"
+        )
+        assert step_failed == StepFailed(step_id=step_id, error=session_failed.error)
+
+
 @pytest.mark.parametrize(
     ("outcome", "result_changes", "error"),
     [

@@ -161,6 +161,74 @@ def test_nothing_merges_when_a_pr_above_cannot_be_moved(  # noqa: PLR0913, PLR09
     assert fake_github.pr(REPO, upper)["base"] == "dev/p/1-one"
 
 
+def test_a_move_that_failed_after_reaching_github_is_put_back(  # noqa: PLR0913, PLR0917
+    engine, router, tool, fake_github, stacked, monkeypatch
+):
+    lower, upper = stacked
+    real = tool.pr_set_base
+
+    def times_out(repo, number, base):
+        real(repo, number, base)
+        if base == "main":
+            msg = "gh api timed out after 120s"
+            raise GitHubError(msg)
+
+    monkeypatch.setattr(tool, "pr_set_base", times_out)
+
+    submit_merge(engine, router, lower)
+
+    assert fake_github.pr(REPO, lower)["state"] == "open"
+    assert fake_github.pr(REPO, upper)["base"] == "dev/p/1-one"
+
+
+def test_a_merge_that_reached_github_is_merged_though_gh_failed(  # noqa: PLR0913, PLR0917
+    engine, router, tool, fake_github, stacked, monkeypatch
+):
+    lower, upper = stacked
+    real = tool.pr_merge
+
+    def times_out(repo, number, method):
+        real(repo, number, method)
+        msg = "gh pr merge timed out after 120s"
+        raise GitHubError(msg)
+
+    monkeypatch.setattr(tool, "pr_merge", times_out)
+
+    (merged,) = submit_merge(engine, router, lower)
+
+    assert isinstance(merged, PrMerged)
+    above = fake_github.pr(REPO, upper)
+    assert (above["state"], above["base"]) == ("open", "main")
+
+
+def test_a_failed_merge_is_put_back_when_github_will_not_say_more(  # noqa: PLR0913, PLR0917
+    engine, router, tool, fake_github, stacked, monkeypatch
+):
+    lower, upper = stacked
+    real = tool.pr_view
+    failed = []
+
+    def merge_fails(*_args):
+        failed.append(True)
+        msg = "gh pr merge: HTTP 502"
+        raise GitHubError(msg)
+
+    def view(repo, number):
+        if failed:
+            msg = "gh pr view: HTTP 503"
+            raise GitHubError(msg)
+        return real(repo, number)
+
+    monkeypatch.setattr(tool, "pr_merge", merge_fails)
+    monkeypatch.setattr(tool, "pr_view", view)
+
+    (fact,) = submit_merge(engine, router, lower)
+
+    assert isinstance(fact, PrMergeFailed)
+    assert "HTTP 502" in fact.error
+    assert fake_github.pr(REPO, upper)["base"] == "dev/p/1-one"
+
+
 def test_a_pr_above_that_cannot_be_put_back_is_named_in_the_failure(  # noqa: PLR0913, PLR0917
     engine, router, tool, fake_github, stacked, monkeypatch
 ):

@@ -39,7 +39,7 @@ If no file is found or `last_polled_at` is null, use 70 minutes ago as the compa
 
 ```bash
 curl -s -H "Authorization: Bearer $WHAPI_TOKEN" \
-  "https://gate.whapi.cloud/chats/447450000487@s.whatsapp.net"
+  "https://gate.whapi.cloud/chats/447700900123@s.whatsapp.net"
 ```
 
 Read `last_message` from the response. See `robot/whatsapp.md` for why this uses `/chats` instead of `/messages/list`, and its single-message-per-poll limitation.

@@ -90,7 +90,7 @@ More importantly, **login supports session resume**, avoiding a password login o
   "date": "<activity.startTimeLocal, date part>",
   "type": "run",
   "source": "garmin",
-  "garmin_id": 23815477028,
+  "garmin_id": 12345678901,
   "distance_km": 4.95,
   "time_min": 26.9,
   "avg_hr": 153.0
@@ -117,7 +117,7 @@ Same read/update procedure as every other state file — see `robot/drive-state-
   "garmin_auth": "<tokenstore JSON string from garminconnect's client.dumps()>",
   "sessions": [
     {"date": "2026-08-02", "type": "strength", "source": "hevy", "hevy_id": "...", "exercises": [ ]},
-    {"date": "2026-08-01", "type": "run", "source": "garmin", "garmin_id": 23815477028, "distance_km": 4.95, "time_min": 26.9, "avg_hr": 153.0},
+    {"date": "2026-08-01", "type": "run", "source": "garmin", "garmin_id": 12345678901, "distance_km": 4.95, "time_min": 26.9, "avg_hr": 153.0},
     {"date": "2026-07-29", "type": "football", "source": "manual", "soreness_next_day": 4, "knee_flag": "right, mild, resolved by Tue"}
   ],
   "passive_metrics": [

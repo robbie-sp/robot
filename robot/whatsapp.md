@@ -27,7 +27,7 @@ The designated channel between Rob and robot is WhatsApp's **Note to Self** thre
 
 This keeps all robot comms in one place, separate from normal WhatsApp conversations.
 
-Rob's chat ID for self-message: **447450000487@s.whatsapp.net** (+44 7450 000 487)
+Rob's chat ID for self-message: **447700900123@s.whatsapp.net** (+44 7700 900 123)
 
 ---
 
@@ -37,7 +37,7 @@ Rob's chat ID for self-message: **447450000487@s.whatsapp.net** (+44 7450 000 48
 curl -s -X POST "https://gate.whapi.cloud/messages/text" \
   -H "Authorization: Bearer $WHAPI_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"to": "447450000487@s.whatsapp.net", "body": "<message text>"}'
+  -d '{"to": "447700900123@s.whatsapp.net", "body": "<message text>"}'
 ```
 
 The response's `message.id` is the value to save to `robot_sent_ids` in the state file.
@@ -60,7 +60,7 @@ Rob types in the Note to Self thread. Because WhatsApp doesn't push to Claude, r
 
 ```bash
 curl -s -H "Authorization: Bearer $WHAPI_TOKEN" \
-  "https://gate.whapi.cloud/chats/447450000487@s.whatsapp.net"
+  "https://gate.whapi.cloud/chats/447700900123@s.whatsapp.net"
 ```
 
 **Why `/chats` and not `/messages/list`:** testing found that Whapi's `/messages/list` endpoint (scoped or unscoped) returns nothing for the Note-to-Self chat under any time window — including messages the API itself just sent and confirmed delivered — while `/chats/{chat_id}`'s `last_message` field correctly reflects the same messages in real time. This looks like a gap specific to how Whapi indexes self-chat for that endpoint (a bug report has been filed) rather than a WhatsApp platform limitation — Blueticks' browser-based engine polled Note-to-Self successfully before it was retired. Until/unless Whapi fixes `/messages/list`, `/chats` is the working alternative — see [`robot/whapi-messages-list-bug.md`](whapi-messages-list-bug.md) for status and exact revert steps if it gets fixed.
@@ -100,5 +100,5 @@ The Routine should:
 curl -s -X POST "https://gate.whapi.cloud/messages/text" \
   -H "Authorization: Bearer $WHAPI_TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"to": "447450000487@s.whatsapp.net", "body": "[message text]"}'
+  -d '{"to": "447700900123@s.whatsapp.net", "body": "[message text]"}'
 ```

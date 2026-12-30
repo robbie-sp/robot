@@ -40,6 +40,7 @@ from development.outcomes import (
     ProjectReviewOutcome,
     Recommendation,
     ReviewReport,
+    SpikeOutcome,
     ValidateOutcome,
 )
 
@@ -657,3 +658,46 @@ class Dev:
         self.finish_step(self.latest_step(task_id).id, validate_done("pass"))
         self.drive()
         return number
+
+
+def rounds_spent(dev):
+    """A Task whose validate failed after every round; return its id and PR number."""
+    task_id, number = dev.task_validating()
+    for round_ in (1, 2):
+        dev.finish_step(
+            dev.latest_step(task_id).id, validate_done("fail", [f"F{round_}"])
+        )
+        dev.drive()
+        dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
+        dev.drive()
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["Still F"]))
+    dev.drive()
+    return task_id, number
+
+
+def spike_outcome(conclusion):
+    return SpikeOutcome(
+        status="done",
+        summary="Spiked",
+        answered=True,
+        conclusion=conclusion,
+        evidence=[f"ran it: {conclusion}"],
+    )
+
+
+def asking(dev, *questions):
+    """Return the Task and its design Step, which has asked for `questions`."""
+    task = dev.build_tasks(dev.project_with_tasks("One"))[0]
+    design = dev.latest_step(task.id)
+    dev.finish_step(
+        design.id,
+        needs_input("Which?", DocumentOutcome).model_copy(
+            update={"spikes": list(questions)}
+        ),
+    )
+    dev.drive()
+    return task, design
+
+
+def spikes_of(dev, task):
+    return [s for s in dev.steps(task_id=task.id) if s.kind == "spike"]

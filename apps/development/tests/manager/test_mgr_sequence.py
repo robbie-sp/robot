@@ -1,11 +1,27 @@
 from pathlib import Path
 
-from manager_support import execute_done, task_plan_done, validate_done
+import pytest
+from manager_support import (
+    asking,
+    execute_done,
+    spike_outcome,
+    spikes_of,
+    task_plan_done,
+    validate_done,
+)
 from sqlalchemy import select
 
 from core.history import FactRow
-from core.work import StepAccepted, StepAcceptRequested
+from core.work import (
+    Advance,
+    Rerun,
+    Settled,
+    StepAccepted,
+    StepAcceptRequested,
+    StepRow,
+)
 from development.manager import manager, projects, tasks
+from development.steps import StepInput
 
 # The Fact types of a Task's flow, recorded on the Manager that sequenced Steps
 # itself, before Core's sequencer took that over.
@@ -119,3 +135,83 @@ def test_manager_does_not_sequence():
     assert not hasattr(tasks, "task_step_done")
     source = Path(manager.__file__).read_text()
     assert "steps[0]" not in source
+
+
+def _judge(dev, step):
+    with dev.tx() as db:
+        return dev.manager.judge(db, db.get_one(StepRow, step.id), step.result)
+
+
+def _done_step(dev, kind):
+    """A done Task Step of `kind`, reached with no Core reaction after its finish."""
+    if kind == "spike":
+        task, _ = asking(dev, "Does A hold?")
+        (spike,) = spikes_of(dev, task)
+        dev.finish_step(spike.id, spike_outcome("A holds"))
+        return dev.steps(task_id=task.id)[-1]
+    task_id, _ = dev.task_validating()
+    if kind == "validate":
+        dev.finish_step(dev.latest_step(task_id).id, validate_done("pass"))
+    return [s for s in dev.steps(task_id=task_id) if s.kind == kind][-1]
+
+
+def _declared_kinds(dev):
+    return dev.services.apps["development"].manifest.task_types["build"].steps
+
+
+@pytest.mark.parametrize("kind", ["design", "plan", "execute", "validate", "spike"])
+def test_every_declared_task_step_kind_is_judged(dev, kind):
+    assert kind in _declared_kinds(dev)
+    step = _done_step(dev, kind)
+    assert step.kind == kind
+
+    assert isinstance(_judge(dev, step), Advance | Rerun | Settled)
+
+
+def test_the_manifest_declares_only_kinds_the_manager_judges(dev):
+    assert set(_declared_kinds(dev)) == {
+        "design",
+        "plan",
+        "execute",
+        "validate",
+        "spike",
+    }
+
+
+def test_judge_refuses_a_kind_the_manifest_does_not_declare(dev):
+    task_id, _ = dev.task_validating()
+    step = dev.latest_step(task_id)
+    assert "bogus" not in _declared_kinds(dev)
+    with dev.tx() as db:
+        row = db.get_one(StepRow, step.id)
+        row.kind = "bogus"
+        with pytest.raises(ValueError, match="unknown Step kind"):
+            dev.manager.judge(db, row, {})
+        db.rollback()
+
+
+def test_judge_returns_settled_when_the_rounds_are_spent(dev):
+    task_id, number = dev.task_validating()
+    for round_ in (1, 2):
+        dev.finish_step(
+            dev.latest_step(task_id).id, validate_done("fail", [f"F{round_}"])
+        )
+        dev.drive()
+        dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
+        dev.drive()
+    last = dev.latest_step(task_id)
+    dev.finish_step(last.id, validate_done("fail", ["Still F"]))
+    project_id = dev.task(task_id).project_id
+    assert dev.manage_steps(project_id) == []
+
+    with dev.tx() as db:
+        step = db.get_one(StepRow, last.id)
+        assert dev.manager.judge(db, step, step.result) == Settled()
+    dev.drive()
+
+    (manage,) = dev.manage_steps(project_id)
+    assert StepInput.from_json(manage.input).fork == "rounds"
+    assert manage.task_id is None
+    task = dev.task(task_id)
+    assert (task.state, task.blocked_reason) == ("blocked", "awaiting the Manager")
+    assert dev.latest_step(task_id).id == last.id

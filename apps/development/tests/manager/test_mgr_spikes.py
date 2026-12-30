@@ -1,40 +1,12 @@
 import pytest
-from manager_support import needs_input
+from manager_support import asking, needs_input, spike_outcome, spikes_of
 
 from core.inbox import NoteRow
 from core.work import StepRow
-from development.outcomes import DocumentOutcome, SpikeOutcome
+from development.outcomes import DocumentOutcome
 from development.steps import SpikeAsk, SpikeResult, StepInput
 
 QUESTIONS = ["Does A hold?", "Does B hold?"]
-
-
-def spike_outcome(conclusion):
-    return SpikeOutcome(
-        status="done",
-        summary="Spiked",
-        answered=True,
-        conclusion=conclusion,
-        evidence=[f"ran it: {conclusion}"],
-    )
-
-
-def asking(dev, *questions):
-    """Return the Task and its design Step, which has asked for `questions`."""
-    task = dev.build_tasks(dev.project_with_tasks("One"))[0]
-    design = dev.latest_step(task.id)
-    dev.finish_step(
-        design.id,
-        needs_input("Which?", DocumentOutcome).model_copy(
-            update={"spikes": list(questions)}
-        ),
-    )
-    dev.drive()
-    return task, design
-
-
-def spikes_of(dev, task):
-    return [s for s in dev.steps(task_id=task.id) if s.kind == "spike"]
 
 
 def test_a_planning_step_asking_for_a_spike_starts_one(dev):

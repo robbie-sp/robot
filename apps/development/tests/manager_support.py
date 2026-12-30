@@ -40,6 +40,7 @@ from development.outcomes import (
     ProjectReviewOutcome,
     Recommendation,
     ReviewReport,
+    SpikeOutcome,
     ValidateOutcome,
 )
 
@@ -675,3 +676,31 @@ def recommended(dev, task_id):
     """The open Note of the Manager's recommendation about the Task."""
     dev.manage(dev.task(task_id).project_id, "none", "It is good enough.")
     return dev.open_note(kind="decide", task_id=task_id)
+
+
+def spike_outcome(conclusion):
+    return SpikeOutcome(
+        status="done",
+        summary="Spiked",
+        answered=True,
+        conclusion=conclusion,
+        evidence=[f"ran it: {conclusion}"],
+    )
+
+
+def asking(dev, *questions):
+    """Return the Task and its design Step, which has asked for `questions`."""
+    task = dev.build_tasks(dev.project_with_tasks("One"))[0]
+    design = dev.latest_step(task.id)
+    dev.finish_step(
+        design.id,
+        needs_input("Which?", DocumentOutcome).model_copy(
+            update={"spikes": list(questions)}
+        ),
+    )
+    dev.drive()
+    return task, design
+
+
+def spikes_of(dev, task):
+    return [s for s in dev.steps(task_id=task.id) if s.kind == "spike"]

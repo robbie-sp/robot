@@ -441,7 +441,7 @@ def replan(manager: Manager, db: Session, task: TaskRow, beneath: TaskRow) -> No
 
     A conflict or failure is handled first and the plan is not asked for.
     """
-    if task.state == "blocked" and task.blocked_reason == github.AWAITING_BASE_MERGE:
+    if task.blocked_reason in {github.AWAITING_BASE_MERGE, github.PR_CLOSED}:
         manager.unblock_if_blocked(db, task.id)
     if restack(manager, db, task) in {"conflict", "failed"}:
         return

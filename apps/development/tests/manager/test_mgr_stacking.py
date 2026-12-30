@@ -833,6 +833,31 @@ def test_reopening_the_pr_asks_for_no_merge_of_a_task_being_planned_again(dev):
     assert dev.latest_step(two_id).kind == "plan"
 
 
+def test_reopening_the_pr_while_the_task_is_planned_again_asks_for_no_merge(dev):
+    """The restack waits for the running plan Step, and ends clean after it."""
+    one, two_id, number = stacked_at_base_wait(dev)
+    beneath = row(dev, one.id).branch
+    abandon_beneath(dev, one)
+    note = recommends(dev, two_id, "replan")
+    dev.github.delete_branch(REPO, beneath)
+    dev.sweep()
+    dev.drive()
+    closed = dev.open_note(kind="decide", task_id=two_id)
+    dev.answer(note.id, "do_it")
+    dev.drive()
+    plan = dev.latest_step(two_id)
+    dev.activate_step(plan.id)
+    dev.answer(closed.id, "retry")
+    dev.drive()
+
+    dev.finish_step(plan.id, task_plan_done())
+    dev.drive()
+
+    assert len(dev.github.rebases) == 1
+    assert merges_asked(dev, number) == 0
+    assert dev.task(two_id).blocked_reason == "awaiting approval: accept_task_plan"
+
+
 def test_abandon_abandons_the_task_above_too(dev):
     one, two_id = dev.stacked_pair()
     abandon_beneath(dev, one)

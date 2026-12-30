@@ -690,8 +690,9 @@ def rebased_unchecked_note(task: TaskRow, pr_number: int) -> NoteRaiseRequested:
     return info_note(
         f"PR #{pr_number} was rebased and has no checks",
         "The base branch had moved on when the PR was to be merged, so Core rebased "
-        "the PR onto it. No check has ever run on this PR, so nothing says that the "
-        "two work together. An approval from before the rebase does not cover it.",
+        "the PR onto it. GitHub had no check of the PR before that, so none is awaited "
+        "and nothing says that the two work together. An approval from before the "
+        "rebase does not cover it.",
         project_id=task.project_id,
         task_id=task.id,
     )

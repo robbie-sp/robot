@@ -253,21 +253,6 @@ def _checks_failed(
     manager.note(db, checks_failing_note(task, execute.id, failing))
 
 
-def has_run_checks(db: Session, task: TaskRow) -> bool:
-    """Whether any check has been read from the Task's PR: its repository runs them."""
-    return (
-        db.scalars(
-            select(ItemRow.id)
-            .where(
-                ItemRow.task_id == task.id,
-                ItemRow.kind.in_(("check_passed", "check_failed")),
-            )
-            .limit(1)
-        ).first()
-        is not None
-    )
-
-
 def ingest_pr_comments(manager: Manager, db: Session, task: TaskRow) -> None:
     """Record the comments and checks now on the Task's PR that the poll has not read.
 
@@ -429,7 +414,7 @@ def resume_merge(manager: Manager, db: Session, task: TaskRow) -> None:
 
     A restack still owed comes before both: execute may rebase the branch itself,
     and the recorded base could not be found in its history after that. A Task with
-    a Step to run, as after a re-plan, goes on with that Step instead.
+    a Step to run goes on with that Step instead.
 
     Any other Task blocked on its closed PR was at its merge, so its latest validate
     already led there, whatever the verdict: the owner may have chosen to merge.

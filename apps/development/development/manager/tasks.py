@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from core.history import FactRow
 from core.inbox import NoteRow
+from core.tools.github import GitHubError
 from core.work import (
     Advance,
     Judgement,
@@ -20,7 +21,7 @@ from core.work import (
 )
 from development.forks import done_fact_id
 from development.manager import ask, github, schedule, stack
-from development.manager.notes import rebased_unchecked_note
+from development.manager.notes import github_failure_note, rebased_unchecked_note
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
@@ -284,19 +285,31 @@ def merge_awaiting_checks(
     """Wait for the checks of a branch Core rebased on its way to merging it.
 
     Their results ask for the merge again (`github.item_arrived`); Core knows it as
-    approved. Where no check has ever run none will end the wait, so the merge is asked
-    for at once: no approval covers the new commit, and the owner sees it again.
-    The push moved the branch under any Task above, which follows it.
+    approved. The push moved the branch under any Task above, which follows it.
+
+    If GitHub has no check of the commit the rebase replaced, none is expected of the
+    new one and nothing would end the wait. The merge is then asked for at once: no
+    approval covers the new commit, so the owner sees it again. If GitHub will not
+    say, the Task waits and a Decide Note says so, whose Retry reruns validate.
     """
     task = db.get_one(TaskRow, fact.task_id)
     if task.state in schedule.CLOSED_TASK_STATES:
         return
     stack.restack_above(manager, db, task)
-    if github.has_run_checks(db, task):
+    validate = github.latest_step(db, task, "validate")
+    try:
+        checks = manager.services.github.commit_checks(
+            waiting.repo, waiting.replaced_sha
+        )
+    except GitHubError as error:
+        manager.block(db, task, github.AWAITING_CHECKS, on="world")
+        manager.note(db, github_failure_note(task, validate.id, str(error)))
+        return
+    if checks:
         manager.block(db, task, github.AWAITING_CHECKS, on="world")
         return
     manager.note(db, rebased_unchecked_note(task, waiting.pr_number))
-    github.request_merge(manager, db, task, github.latest_step(db, task, "validate"))
+    github.request_merge(manager, db, task, validate)
 
 
 def task_abandoned(

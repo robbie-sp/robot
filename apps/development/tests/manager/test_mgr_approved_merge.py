@@ -12,6 +12,7 @@ from manager_support import (
 
 from core.sources import SweepRequested, installed_readers
 from core.sources.sweep import read_all
+from core.tools.github import GitHubError
 from development.models import DevTaskRow
 from development.steps import StepInput
 
@@ -159,6 +160,40 @@ def test_a_check_read_before_the_approval_does_not_merge_the_new_commit(dev):
     assert dev.github.pr(REPO, t.pr_number)["state"] == "open"
     assert dev.task(t.id).blocked_reason == "awaiting checks"
 
+    checks_end(dev, t, "success")
+
+    assert dev.github.pr(REPO, t.pr_number)["state"] == "merged"
+
+
+def test_checks_no_sweep_has_read_are_waited_for_all_the_same(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_check(REPO, t.pr_number, "tests", "success")
+
+    approve_behind(dev, t)
+
+    assert dev.task(t.id).blocked_reason == "awaiting checks"
+    assert [n for n in dev.notes(kind="info") if "no checks" in n.title] == []
+
+    checks_end(dev, t, "success")
+
+    assert dev.github.pr(REPO, t.pr_number)["state"] == "merged"
+
+
+def test_the_owner_hears_that_github_would_not_say_if_checks_run(dev, monkeypatch):
+    t = at_merge_gate(dev)
+
+    def github_down(*_args):
+        msg = "gh api: HTTP 502"
+        raise GitHubError(msg)
+
+    monkeypatch.setattr(dev.services.github, "commit_checks", github_down)
+    approve_behind(dev, t)
+    monkeypatch.undo()
+
+    assert dev.task(t.id).blocked_reason == "awaiting checks"
+    assert "HTTP 502" in dev.open_note(kind="decide", task_id=t.id).body_md
+
+    # Had they run all along, the wait ends as any other.
     checks_end(dev, t, "success")
 
     assert dev.github.pr(REPO, t.pr_number)["state"] == "merged"

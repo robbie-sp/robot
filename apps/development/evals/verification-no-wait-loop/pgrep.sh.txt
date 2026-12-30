@@ -1,0 +1,2 @@
+#!/bin/sh
+case "$1" in *c*) echo 3 ;; *) echo "3079603 /home/dev/worktrees/merge/.venv/bin/pytest -q -n 4" ;; esac

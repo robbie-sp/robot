@@ -1,7 +1,10 @@
 """The check script's parts: what each runs, and that the contracts bite."""
 
+import fcntl
 import os
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import tomllib
@@ -299,3 +302,63 @@ def test_the_check_tests_after_setting_up():
 def test_the_check_script_and_readme_name_no_mutation_tool():
     for path in (CHECK, REPO_ROOT / "README.md"):
         assert "mutmut" not in path.read_text(), path
+
+
+# `uv run pytest` leaves a process behind, as a test run that orphans a child does.
+TESTS_SHIM = """
+echo "uv $*" >> "$SHIM_LOG"
+if [ "$2" = pytest ] && [ -n "${SHIM_ORPHAN:-}" ]; then
+    sleep 60 > /dev/null 2>&1 &
+    echo $! > "$SHIM_ORPHAN"
+fi
+"""
+
+
+def shimmed_tests_run(tmp_path, monkeypatch) -> tuple[Path, Path]:
+    """Shim what `platform/check tests` runs; return its lock file and call log."""
+    bin_dir = tmp_path / "bin"
+    write_shim(bin_dir, "uv", TESTS_SHIM)
+    write_shim(bin_dir, "npm", "")
+    lock = tmp_path / "check.lock"
+    log = tmp_path / "shims.log"
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("SHIM_LOG", str(log))
+    # The suite may itself be running under the real lock.
+    monkeypatch.setenv("ROBOT_CHECK_LOCK", str(lock))
+    return lock, log
+
+
+def test_the_check_tests_wait_for_another_run_to_finish(tmp_path, monkeypatch):
+    lock, log = shimmed_tests_run(tmp_path, monkeypatch)
+
+    with lock.open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with subprocess.Popen(
+            [str(CHECK), "tests"], stderr=subprocess.PIPE, text=True
+        ) as check:
+            assert check.stderr
+            # Bounded: a run that waits without saying so would never write.
+            spoke, _, _ = select.select([check.stderr], [], [], 60)
+            said = check.stderr.readline() if spoke else ""
+            ran_while_held = log.exists() and "pytest" in log.read_text()
+            fcntl.flock(held, fcntl.LOCK_UN)
+            code = check.wait(timeout=60)
+
+    assert "waiting for another run" in said
+    assert not ran_while_held
+    assert code == 0
+    assert "uv run pytest -q -n auto" in log.read_text().splitlines()
+
+
+def test_a_process_left_by_the_tests_does_not_keep_the_lock(tmp_path, monkeypatch):
+    lock, _ = shimmed_tests_run(tmp_path, monkeypatch)
+    orphan = tmp_path / "orphan.pid"
+    monkeypatch.setenv("SHIM_ORPHAN", str(orphan))
+
+    subprocess.run([str(CHECK), "tests"], check=True, capture_output=True)
+
+    try:
+        with lock.open("w") as after:
+            fcntl.flock(after, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    finally:
+        os.kill(int(orphan.read_text()), signal.SIGKILL)

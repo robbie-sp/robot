@@ -15,9 +15,20 @@ check_types() {
     uv run pyrefly check
 }
 
+# One test run at a time on this machine: runs from several worktrees at once
+# overload it, and tests that wait on a child process then fail. `-o` keeps a
+# process the tests leave behind from holding the lock.
+run_locked() {
+    local lock="${ROBOT_CHECK_LOCK:-/tmp/robot-check-$UID.lock}"
+    if ! flock -n "$lock" true; then
+        echo "check: waiting for another run's tests ($lock)" >&2
+    fi
+    flock -o "$lock" "$@"
+}
+
 check_tests() {
     platform/setup
-    uv run pytest -q -n auto
+    run_locked uv run pytest -q -n auto
     uv run python -m core migrations-check
 }
 

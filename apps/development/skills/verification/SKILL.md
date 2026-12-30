@@ -14,6 +14,7 @@ Before saying work is done, fixed or passing, run the command that proves it and
 Why: a pipe truncates the pytest summary and a chain can replace the exit code, so the session cannot tell whether the check passed and reruns it. Session 947 ran the check piped to `tail`, chained to a `grep` that exited 1, lost the summary, and ran the whole check again, about 85s.
 
 4. Run the script itself, from the repository root. Never assemble it from its parts (`ruff`, `pyrefly`, `pytest`, …): it also prepares the checkout and covers every test path, and the parts do not.
+5. Never loop or sleep until another process ends or the host's load falls: run the command now. If it fails while the host is loaded (`uptime`), report the load with the failing output.
 
 **Other test commands** follow the same rule. A narrower run (`platform/check tests`, one test file) is fine for fast feedback while working, but the final claim rests on a full `platform/check`.
 

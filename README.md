@@ -43,6 +43,8 @@ platform/check
 
 It runs, in order, and stops at the first failure: `ruff check`, `ruff format --check`, `pyrefly check`, `platform/setup` (so `platform/check tests` gets it too), `pytest` (in parallel, `-n auto`), `python -m core migrations-check`, and the UI check (`npm ci` then `npm run check` in `platform/ui`: API types, `tsc`, `vitest`, `vite build`).
 
+The check's `pytest` run takes a per-user lock (`flock`), so runs from several worktrees queue instead of overloading the machine; a waiting run says so.
+
 To debug a test, run it serially with `uv run pytest -n 0 path::test`; plain `uv run pytest` is also serial.
 
 `lint` includes `lint-imports`, which enforces the import contracts in `pyproject.toml`: Core imports no app, and the apps do not import each other.

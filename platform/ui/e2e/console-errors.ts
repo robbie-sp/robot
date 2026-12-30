@@ -18,12 +18,17 @@ export function collectPageErrors(page: Listenable): string[] {
 }
 
 // A test that fails when its page logs a console error or throws.
-export const test = base.extend<{ pageErrors: void }>({
+// A test that expects the browser to log a failed request (a 4xx it mocks) lists its text in `expectedErrors`.
+export const test = base.extend<{ pageErrors: void; expectedErrors: string[] }>({
+  expectedErrors: [[], { option: true }],
   pageErrors: [
-    async ({ page }, use) => {
+    async ({ page, expectedErrors }, use) => {
       const errors = collectPageErrors(page);
       await use();
-      expect(errors, "page logged errors").toEqual([]);
+      expect(
+        errors.filter((text) => !expectedErrors.some((expected) => text.includes(expected))),
+        "page logged errors",
+      ).toEqual([]);
     },
     { auto: true },
   ],

@@ -259,6 +259,7 @@ export const fixtures: Record<string, unknown> = {
   "/api/health": health,
   "/api/projects": projects,
   "/api/projects/1": projectDetail,
+  "/api/tasks": [],
   "/api/tasks/2": taskDetail,
   "/api/projects/1/documents": documents,
   "/api/projects/1/documents/10": design,

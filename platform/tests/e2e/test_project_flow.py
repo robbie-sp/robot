@@ -94,7 +94,7 @@ async def raise_and_approve_breakdown(cut):
     )
     raised.raise_for_status()
     await approve_project_design(cut)
-    breakdown_note = await cut.open_note(kind="review", title_contains="Plan for")
+    breakdown_note = await cut.open_note(kind="review", title_contains="Proposed plan")
     assert "Task one" in breakdown_note.body_md
     assert "Task two" in breakdown_note.body_md
     # The Note went through the noticeboard: forwarded before the Project.
@@ -116,7 +116,7 @@ async def approve_design_and_plan(cut, title):
 async def approve_manager(cut, what):
     """Approve the Manager's recommendation to `what`."""
     note = await cut.open_note(
-        kind="decide", title_contains=f"Manager recommends: {what}"
+        kind="decide", title_contains=what[:1].upper() + what[1:]
     )
     await cut.answer(note.id, "do_it")
 
@@ -145,12 +145,17 @@ async def plan_review_recommendation_and_finish(cut, review_note):
     # 6. Approving the review plans its recommendation as a Task, which
     # runs like any other.
     await cut.answer(review_note.id, "approve")
-    breakdown_note = await cut.open_note(kind="review", title_contains="Plan for")
+    breakdown_note = await cut.open_note(kind="review", title_contains="Proposed plan")
     assert "Task three" in breakdown_note.body_md
     await cut.answer(breakdown_note.id, "approve")
     await approve_design_and_plan(cut, "Task three")
     await cut.answer(
-        (await cut.open_note(title_contains="ready: Task three")).id, "approve"
+        (
+            await cut.open_note(
+                title_contains="is ready to merge", task_title="Task three"
+            )
+        ).id,
+        "approve",
     )
     await cut.wait_for(lambda db: task(db, "Task three").state == "done")
     assert file_on_main(cut.github, "NOTES.md") is not None
@@ -177,7 +182,9 @@ async def test_full_project(start_core):
         # 2. Task one: plan, approve, execute, validate fail, execute, validate
         # pass, approve the merge.
         await approve_design_and_plan(cut, "Task one")
-        pr_note = await cut.open_note(title_contains="ready: Task one")
+        pr_note = await cut.open_note(
+            title_contains="is ready to merge", task_title="Task one"
+        )
         # The whole review, with the nit deferred rather than raised.
         assert "PASS after 2 round(s)" in pr_note.body_md
         assert "**Findings**\n\n- r1 tests · src/one.py:1 — src/one.py has no test" in (
@@ -212,13 +219,17 @@ async def test_full_project(start_core):
 
         # 4. Task two: a comment while it waits at merge_pr clears the Note;
         # execute and validate run again, then a new Review Note, then merge.
-        held = await cut.open_note(title_contains="ready: Task two")
+        held = await cut.open_note(
+            title_contains="is ready to merge", task_title="Task two"
+        )
         two_pr = await cut.pr_number("Task two")
         cut.github.add_comment(REPO, two_pr, "robbie-sp", "please rename TWO")
         await cut.sweep()
         await cut.wait_for(lambda db: note(db, held.id).state == "cleared")
         await approve_manager(cut, "execute again")
-        again = await cut.open_note(title_contains="ready: Task two")
+        again = await cut.open_note(
+            title_contains="is ready to merge", task_title="Task two"
+        )
         assert again.id != held.id
         comment_execute = (await cut.read(task_steps, "Task two"))[-2]
         assert comment_execute.kind == "execute"
@@ -248,7 +259,7 @@ async def test_full_project(start_core):
         )
         about.raise_for_status()
         await approve_manager(cut, "revisit the plan")
-        change_note = await cut.open_note(kind="review", title_contains="Plan for")
+        change_note = await cut.open_note(kind="review", title_contains="Proposed plan")
         assert "Demo, revised" in change_note.body_md
         await cut.answer(change_note.id, "approve")
         await cut.wait_for(lambda db: project(db).title == "Demo, revised")

@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from core.client.requests import CoreRestartRequested
-from core.inbox import NoteRaiseRequested, NoteRequest, NoteResponse
+from core.inbox import NoteRaiseRequested, NoteRequest, NoteResponse, task_name
 from development.manager.note_images import vet_images
 from development.manager.plan_render import render_plan_change
 
@@ -66,6 +66,22 @@ GUIDANCE = NoteResponse(
     takes_text=True,
     starts="the work carries on with your guidance",
 )
+
+
+def retry(starts: str) -> NoteResponse:
+    """Return `RETRY` saying what this Note's retry starts; the id is unchanged."""
+    return RETRY.model_copy(update={"starts": starts})
+
+
+def guidance(starts: str) -> NoteResponse:
+    """Return `GUIDANCE` saying what this Note's guidance starts."""
+    return GUIDANCE.model_copy(update={"starts": starts})
+
+
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 RESTART_NOW = NoteResponse(
     id="restart_now",
     label="Restart now",
@@ -89,13 +105,17 @@ SOMETHING_ELSE = NoteResponse(
     starts="the Manager acts on your words",
 )
 RUN_AGAIN = NoteResponse(
-    id="run_again", label="Run it again", starts="the Manager judges the fork again"
+    id="run_again", label="Run it again", starts="the Manager decides again"
 )
 GO_TO_MERGE = NoteResponse(
-    id="go_to_merge", label="Go to the merge request", starts="the merge request"
+    id="go_to_merge",
+    label="Go to the merge request",
+    starts="the PR's merge is requested",
 )
 DISMISS_ALL = NoteResponse(
-    id="dismiss_all", label="Dismiss every comment", starts="the comments are dismissed"
+    id="dismiss_all",
+    label="Dismiss every comment",
+    starts="the PR's comments are dismissed",
 )
 ACCEPT = NoteResponse(id="accept", label="Accept suggestion")
 DISMISS = NoteResponse(id="dismiss", label="Dismiss")
@@ -115,17 +135,34 @@ def project_plan_note(
 ) -> NoteRaiseRequested:
     """Review a Project plan: a new Project's breakdown, or a change."""
     heading = "Proposed breakdown" if request.breakdown else "Proposed change"
+    if request.breakdown:
+        title = "Proposed plan"
+        why = "The plan Step finished and waits for your approval."
+        approve = "the Tasks are created"
+        decline = ABANDON_PROJECT.model_copy(
+            update={"starts": "the Project is dropped"}
+        )
+    else:
+        title = "Proposed plan change"
+        why = "The Project's plan needs your approval to change."
+        approve = "the change is applied"
+        decline = DECLINE.model_copy(
+            update={"starts": "the change is dropped and the plan stays as it was"}
+        )
     return NoteRaiseRequested(
         kind="review",
-        title=f"Plan for {project.title}",
+        title=title,
+        why=why,
         body_md=(
             f"{request.summary}\n\n**{heading}**\n\n"
             f"{render_plan_change(tasks, request.change)}"
         ),
         responses=[
-            APPROVE,
-            REQUEST_CHANGES,
-            ABANDON_PROJECT if request.breakdown else DECLINE,
+            APPROVE.model_copy(update={"starts": approve}),
+            REQUEST_CHANGES.model_copy(
+                update={"starts": "the plan Step runs again with your text"}
+            ),
+            decline,
         ],
         provenance=_provenance(
             project_id=project.id, step_id=request.step_id, request_id=request_id
@@ -275,12 +312,17 @@ def review_unplanned_note(
     )
     return NoteRaiseRequested(
         kind="decide",
-        title=f"No Tasks from the review: {project.title}",
+        title="No Tasks from the review",
+        why=why,
         body_md=(
-            f"{why} Accept the Project as it is, give guidance for another "
-            f"plan, or abandon the Project.\n\n{summary}"
+            "Accept the Project as it is, give guidance for another plan, or "
+            f"abandon the Project.\n\n{summary}"
         ),
-        responses=[ACCEPT_AS_IS, GUIDANCE, ABANDON_PROJECT],
+        responses=[
+            ACCEPT_AS_IS,
+            guidance("the plan Step runs again with your text"),
+            ABANDON_PROJECT,
+        ],
         priority="high",
         provenance=_provenance(project_id=project.id, step_id=step_id),
         project_id=project.id,
@@ -295,6 +337,8 @@ def pr_note(  # noqa: PLR0913, PLR0917
     review: str,
     description: str | None,
     design_version: int | None,
+    *,
+    passed: bool,
 ) -> NoteRaiseRequested:
     """Review a PR awaiting approval: the description, the review and the links.
 
@@ -302,12 +346,14 @@ def pr_note(  # noqa: PLR0913, PLR0917
     `description` is the PR's description, `None` where GitHub would not give
     it. `design_version` is the accepted Task design's version, `None` for a
     Task with none. Only screenshots published to `visual-record` stay images.
+    `passed` is the validate verdict; the owner may ask to merge a failed one.
     """
     if dev_task.pr_url is None:
         msg = f"task {task.id} has no PR url"
         raise ValueError(msg)
     platform = (
-        "\n\nThis PR touches `platform/`, so it is held at `merge_platform_pr`."
+        "\n\nThis PR changes Core itself, so it waits for you even if you have "
+        "trusted merges."
         if request.touches_platform
         else ""
     )
@@ -320,16 +366,31 @@ def pr_note(  # noqa: PLR0913, PLR0917
         if design_version is None
         else f"accepted Task design v{design_version} · #/tasks/{task.id}"
     )
+    verdict = (
+        "Validate passed and checks are green"
+        if passed
+        else "Validate did not pass and you chose to go to the merge request. "
+        "Checks are green"
+    )
     return NoteRaiseRequested(
         kind="review",
-        title=f"PR #{request.pr_number} ready: {task.title}",
+        title=f"PR #{request.pr_number} is ready to merge",
+        why=f"{verdict}; the PR waits for your approval to merge.",
         body_md=(
             f"**Summary**\n\n{request.summary}\n\n"
             f"**Description**\n\n{shown}\n\n{review}\n\n"
             f"**Links**\n\n- Design: {design}\n"
             f"- Diff: {dev_task.pr_url}/files{platform}"
         ),
-        responses=[approve_merge(request.pr_number), REQUEST_CHANGES, ABANDON_TASK],
+        responses=[
+            approve_merge(request.pr_number),
+            REQUEST_CHANGES.model_copy(
+                update={"starts": "the execute Step runs again with your text"}
+            ),
+            ABANDON_TASK.model_copy(
+                update={"starts": "the Task is dropped and its PR closed"}
+            ),
+        ],
         provenance=_provenance(
             project_id=task.project_id,
             task_id=task.id,
@@ -345,22 +406,26 @@ def pr_note(  # noqa: PLR0913, PLR0917
 def steer_note(
     project: ProjectRow,
     task: TaskRow | None,
-    step_id: int,
+    step: StepRow,
     summary: str,
     question: str,
 ) -> NoteRaiseRequested:
     """Ask the owner a Session's question, with what it had done when it stopped."""
-    subject = project.title if task is None else task.title
     return NoteRaiseRequested(
         kind="question",
-        title=f"Question: {subject}",
+        title=f"A question about the {step.kind} Step",
+        why=f"The {step.kind} Step stopped because only you can answer this.",
         body_md=f"**Done so far**\n\n{summary}\n\n**Question**\n\n{question}",
-        responses=[ANSWER],
+        responses=[
+            ANSWER.model_copy(
+                update={"starts": f"the {step.kind} Step carries on with your answer"}
+            )
+        ],
         priority="high",
         provenance=_provenance(
             project_id=project.id,
             task_id=None if task is None else task.id,
-            step_id=step_id,
+            step_id=step.id,
         ),
         project_id=project.id,
         task_id=None if task is None else task.id,
@@ -402,7 +467,8 @@ def beyond_flag_note(step: StepRow, flag: Flag) -> NoteRaiseRequested:
     """
     return NoteRaiseRequested(
         kind="info",
-        title=f"Flag: {_flag_headline(flag)}",
+        title=_flag_headline(flag),
+        why=f"The {step.kind} Step found something outside its Task.",
         body_md=(
             _flag_body(step, flag)
             + f"**{ACCEPT.label}** asks a Project plan Step to act on the "
@@ -427,16 +493,33 @@ def steer_flag_note(step: StepRow, flag: Flag) -> NoteRaiseRequested:
 
     A blocking question is `steer_note`: the Step ends `needs_input` and waits.
     This one is raised as the Step ends, the Task carries on, and the owner's
-    guidance reaches its later Steps as owner direction.
+    guidance reaches its later Steps as owner direction. A Project Step has no
+    Task for it to reach, so its Note promises nothing.
     """
+    if step.task_id is None:
+        owner = "Project"
+        promise = "your reply is recorded, but no Step receives it"
+        starts = f"nothing; {promise}"
+    else:
+        owner = "Task"
+        promise = "your reply reaches its next Step"
+        starts = "your words reach the next Step of this Task"
     return NoteRaiseRequested(
         kind="question",
-        title=f"Steer: {_flag_headline(flag)}",
-        body_md=(
-            _flag_body(step, flag)
-            + "The Task carries on either way; your reply reaches its next Step."
+        title=_flag_headline(flag),
+        why=(
+            f"The {step.kind} Step found something to steer. "
+            f"The {owner} carries on either way."
         ),
-        responses=[GUIDANCE, ACKNOWLEDGE],
+        body_md=(
+            _flag_body(step, flag) + f"The {owner} carries on either way; {promise}."
+        ),
+        responses=[
+            guidance(starts),
+            ACKNOWLEDGE.model_copy(
+                update={"starts": f"nothing; the {owner} carries on"}
+            ),
+        ],
         provenance=_provenance(
             project_id=step.project_id,
             task_id=step.task_id,
@@ -449,20 +532,29 @@ def steer_flag_note(step: StepRow, flag: Flag) -> NoteRaiseRequested:
 
 
 def failure_note(
-    project: ProjectRow, task: TaskRow | None, step_id: int, error: str
+    project: ProjectRow, task: TaskRow | None, step: StepRow, error: str
 ) -> NoteRaiseRequested:
     """Decide what to do about a Step that failed twice."""
-    subject = project.title if task is None else task.title
+    kind = step.kind
+    abandon = ABANDON_PROJECT if task is None else ABANDON_TASK
+    owner = "Project" if task is None else "Task"
     return NoteRaiseRequested(
         kind="decide",
-        title=f"Step failed twice: {subject}",
-        body_md=f"The Step failed twice in a row. Last error:\n\n{error}",
-        responses=[RETRY, ABANDON_PROJECT if task is None else ABANDON_TASK, GUIDANCE],
+        title=f"The {kind} Step failed twice",
+        why=(
+            "It failed on the same work two times in a row, so it has stopped trying."
+        ),
+        body_md=f"Last error:\n\n{error}",
+        responses=[
+            retry(f"the {kind} Step runs again"),
+            abandon.model_copy(update={"starts": f"the {owner} is dropped"}),
+            guidance(f"the {kind} Step runs again with your text"),
+        ],
         priority="high",
         provenance=_provenance(
             project_id=project.id,
             task_id=None if task is None else task.id,
-            step_id=step_id,
+            step_id=step.id,
         ),
         project_id=project.id,
         task_id=None if task is None else task.id,
@@ -478,12 +570,15 @@ def empty_breakdown_note(
     """
     return NoteRaiseRequested(
         kind="decide",
-        title=f"Empty plan: {project.title}",
+        title="The plan has no Tasks",
+        why=(
+            "The plan Step finished with nothing to build, so the Project cannot start."
+        ),
         body_md=(
-            f"The breakdown proposed no Tasks. Retry it, or abandon the Project."
+            f"The plan proposed no Tasks. Run it again, or abandon the Project."
             f"\n\n{summary}"
         ),
-        responses=[RETRY, ABANDON_PROJECT],
+        responses=[retry("the plan Step runs again"), ABANDON_PROJECT],
         priority="high",
         provenance=_provenance(project_id=project.id, step_id=step_id),
         project_id=project.id,
@@ -497,9 +592,10 @@ def github_failure_note(task: TaskRow, step_id: int, error: str) -> NoteRaiseReq
     """
     return NoteRaiseRequested(
         kind="decide",
-        title=f"GitHub failed: {task.title}",
+        title="Could not ask for the merge",
+        why="GitHub did not answer while the merge was being requested.",
         body_md=f"Requesting the merge failed while reading GitHub:\n\n{error}",
-        responses=[RETRY, ABANDON_TASK],
+        responses=[retry("the merge request is made again"), ABANDON_TASK],
         priority="high",
         provenance=_provenance(
             project_id=task.project_id, task_id=task.id, step_id=step_id
@@ -519,12 +615,17 @@ def checks_failing_note(
     checks = "\n".join(f"- [{check.name}]({check.url})" for check in failing)
     return NoteRaiseRequested(
         kind="decide",
-        title=f"Checks failing: {task.title}",
-        body_md=(
-            "The validate Step passed, but these checks on the PR still fail "
-            f"after execute answered them, so the merge is not requested:\n\n{checks}"
+        title="Checks on the PR are failing",
+        why=(
+            "GitHub's checks still fail on the PR after the execute Step tried to fix "
+            "them, so the merge is not requested. Validate reviews the change and "
+            "does not run these checks, so it can pass while they fail."
         ),
-        responses=[GUIDANCE, ABANDON_TASK],
+        body_md=f"These checks on the PR still fail:\n\n{checks}",
+        responses=[
+            guidance("the execute Step runs again with your text"),
+            ABANDON_TASK,
+        ],
         priority="high",
         provenance=_provenance(
             project_id=task.project_id, task_id=task.id, step_id=step_id
@@ -540,11 +641,23 @@ def stack_failure_note(task: TaskRow, error: str, stack: str) -> NoteRaiseReques
     `stack` is what Retry redoes: `restack`, the rebase, or `retarget`, moving
     the pull request to the base branch after a rebase that pushed.
     """
+    moving = stack == "retarget"
     return NoteRaiseRequested(
         kind="decide",
-        title=f"Restacking failed: {task.title}",
-        body_md=f"Rebasing the stacked Task {task.title!r} failed:\n\n{error}",
-        responses=[RETRY, ABANDON_TASK],
+        title=(
+            "Could not move the PR to the base branch"
+            if moving
+            else "Could not rebase the Task"
+        ),
+        why=(
+            "The Task is built on another Task's branch and GitHub or git failed "
+            "while updating it."
+        ),
+        body_md=(f"Updating {task_name(task.title, task.id)} failed:\n\n{error}"),
+        responses=[
+            retry("the PR is moved again" if moving else "the rebase runs again"),
+            ABANDON_TASK,
+        ],
         priority="high",
         provenance=_provenance(
             project_id=task.project_id, task_id=task.id, stack=stack
@@ -565,6 +678,30 @@ ACTION_TITLES = {
     "replan": "rebase and re-plan",
     "none": "nothing to do",
 }
+
+
+ACTION_VERBS = {
+    "execute": "the execute Step runs again",
+    "plan": "the plan Step runs again",
+    "design": "the design Step runs again",
+    "review": "the Project is reviewed",
+    "answer": "the question is answered",
+    "dismiss_items": "the PR's comments are dismissed",
+    "rebase": "the Task is rebased onto the base branch",
+    "replan": "the Task is rebased without that work, then planned again",
+    "none": "nothing",
+}
+# Why the owner sees a recommendation, by the situation that raised it.
+FORK_WHY = {
+    "stop": "A Step stopped and the Manager has a recommendation.",
+    "rounds": "Review rounds on this Task did not settle.",
+    "comments": "Review comments on the PR are waiting.",
+    "beneath": "The Task this one was built on was abandoned.",
+    "flag": "The Manager has a recommendation about a flag.",
+    "owner_note": "The Manager has a recommendation for what you raised.",
+    "idle": "Nothing is running; the Manager has a next move.",
+}
+DEFAULT_WHY = "The Manager has a recommendation."
 
 
 def alternative_id(index: int) -> str:
@@ -599,7 +736,6 @@ def recommendation_note(  # noqa: PLR0913, PLR0917
     move offers no "Do it": only the fork's own responses and the free text.
     `extra` is what code needs to apply the move later, kept as provenance.
     """
-    subject = project.title if task is None else task.title
     parts = [move.reason, *_recommended(move)]
     if move.alternatives:
         parts.append(
@@ -614,14 +750,27 @@ def recommendation_note(  # noqa: PLR0913, PLR0917
         for i, text in enumerate(move.alternatives)
     ]
     responses = [
-        *([] if move.action == "none" else [DO_IT]),
+        *(
+            []
+            if move.action == "none"
+            else [
+                DO_IT.model_copy(
+                    update={
+                        "starts": ACTION_VERBS.get(
+                            move.action, "the Manager acts on it"
+                        )
+                    }
+                )
+            ]
+        ),
         *alternatives,
         *fork_responses,
         SOMETHING_ELSE,
     ]
     return NoteRaiseRequested(
         kind="decide",
-        title=f"Manager recommends: {ACTION_TITLES[move.action]}: {subject}",
+        title=_sentence(ACTION_TITLES[move.action]),
+        why=FORK_WHY.get(fork, DEFAULT_WHY),
         body_md="\n\n".join(parts),
         responses=responses,
         priority="high",
@@ -637,23 +786,19 @@ def recommendation_note(  # noqa: PLR0913, PLR0917
     )
 
 
-def unavailable_note(  # noqa: PLR0913, PLR0917
+def unavailable_note(
     project: ProjectRow,
     task: TaskRow | None,
     fork: str,
-    trigger_fact_id: int,
     cause: str,
     manage_input: str,
 ) -> NoteRaiseRequested:
     """Say the Manager could not judge a fork; the owner runs it again or abandons."""
-    subject = project.title if task is None else task.title
     return NoteRaiseRequested(
         kind="decide",
-        title=f"The Manager could not judge: {subject}",
-        body_md=(
-            f"A Manager Step could not judge the {fork} fork (Fact {trigger_fact_id}), "
-            f"so nothing was decided and the work waits. Cause:\n\n{cause}"
-        ),
+        title="The Manager could not decide",
+        why="A Manager Step could not decide what to do next, so the work is waiting.",
+        body_md=f"Nothing was decided and the work waits. Cause:\n\n{cause}",
         responses=[RUN_AGAIN, ABANDON_PROJECT if task is None else ABANDON_TASK],
         priority="high",
         provenance=_provenance(
@@ -681,9 +826,10 @@ def restart_note(task: TaskRow, running: list[str]) -> NoteRaiseRequested:
     )
     return NoteRaiseRequested(
         kind="decide",
-        title="Core changed — restart now or later?",
+        title="Core changed: restart?",
+        why="A merged Task changed Core itself, so the running copy is out of date.",
         body_md=(
-            f"Merging {task.title!r} changed Core (`platform/` or `apps/`). "
+            f"Merging {task_name(task.title, task.id)} changed Core. "
             f"Restart to run the new code.\n\n{sessions}"
         ),
         responses=[RESTART_NOW, RESTART_WHEN_IDLE, LATER],

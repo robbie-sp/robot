@@ -565,6 +565,32 @@ def test_a_note_whose_responses_do_not_fit_its_template_is_refused(
         assert db.scalars(select(NoteRow)).all() == []
 
 
+WHY_KINDS = {
+    "question": [NoteResponse(id="a", label="A", takes_text=True)],
+    "decide": [starts("a"), starts("b")],
+    "review": [
+        NoteResponse(id="approve", label="Approve"),
+        NoteResponse(id="request_changes", label="Change", takes_text=True),
+    ],
+}
+
+
+@pytest.mark.parametrize("why", [None, "", "  "])
+@pytest.mark.parametrize("kind", WHY_KINDS)
+def test_a_note_about_a_project_needs_a_why(engine, router, kind, why):
+    note = raised_note(kind=kind, responses=WHY_KINDS[kind], project_id=1, why=why)
+    with transaction(engine) as db, pytest.raises(InvalidNoteTemplate, match="why"):
+        router.submit(db, note, MANAGER)
+
+
+def test_a_note_without_a_project_or_task_and_an_info_need_no_why(engine, router):
+    bare = raised_note(kind="decide", responses=WHY_KINDS["decide"])
+    info = raised_note(kind="info", responses=[NoteResponse(id="ok", label="Ok")])
+    with transaction(engine) as db:
+        router.submit(db, bare, MANAGER)
+        router.submit(db, info.model_copy(update={"project_id": 1}), MANAGER)
+
+
 def test_a_decide_holding_a_request_needs_an_exact_action(engine, router):
     decide = raised_note(
         kind="decide", responses=[starts("a"), starts("b")], request_id=1

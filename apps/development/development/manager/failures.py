@@ -113,7 +113,7 @@ def step_failed(
         return
     if task is not None:
         manager.block(db, task, "Step failed twice")
-    manager.note(db, failure_note(project, task, step.id, failed.error))
+    manager.note(db, failure_note(project, task, step, failed.error))
 
 
 def step_interrupted(

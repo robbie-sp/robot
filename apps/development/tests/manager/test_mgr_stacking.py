@@ -8,7 +8,7 @@ from core.db import writing_as
 from core.history import FactContext, append
 from core.inbox import NoteRaiseRequested, NoteResponse
 from core.tools.github import GitHubError
-from core.work import TaskRow
+from core.work import StepRow, TaskRow
 from development.forks import offered
 from development.manager import schedule, stack
 from development.manager.notes import ABANDON_TASK, _provenance, steer_note
@@ -134,7 +134,19 @@ def test_stack_base_waits_for_an_open_steer_note(dev):
         task = dev.task(one.id)
         dev.manager.note(
             db,
-            steer_note(dev.project(task.project_id), task, 1, "summary", "Which?"),
+            steer_note(
+                dev.project(task.project_id),
+                task,
+                StepRow(
+                    id=1,
+                    app="development",
+                    project_id=task.project_id,
+                    task_id=task.id,
+                    kind="execute",
+                ),
+                "summary",
+                "Which?",
+            ),
         )
     assert room(dev, one.project_id) is None
 
@@ -255,7 +267,7 @@ def test_a_failed_rebase_changes_nothing_and_retry_tries_again(dev):
     two = row(dev, two_id)
     assert (two.base_task_id, two.base_sha) == (one.id, "sha-1-0")
     note = dev.open_note(kind="decide", task_id=two_id)
-    assert note.title == "Restacking failed: Two"
+    assert note.title == "Could not rebase the Task"
     assert "push refused" in note.body_md
     assert dev.github.pr(REPO, number)["base"] == row(dev, one.id).branch
 
@@ -375,7 +387,7 @@ def test_an_abandoned_base_asks_the_manager_and_holds_the_task_above(dev):
     assert dev.notes(kind="decide", task_id=two_id) == []
     assert dev.task(two_id).state == "blocked"
     note = recommends(dev, two_id, "rebase")
-    assert note.title == "Manager recommends: rebase onto the base branch: Two"
+    assert note.title == "Rebase onto the base branch"
     assert [r["id"] for r in note.responses] == [
         "do_it",
         "abandon_task",
@@ -423,7 +435,7 @@ def test_re_plan_restacks_then_plans_again_with_guidance(dev):
     assert row(dev, two_id).base_task_id is None
     step = dev.latest_step(two_id)
     assert step.kind == "plan"
-    assert "Task 1" in (StepInput.from_json(step.input).guidance or "")
+    assert "One (#" in (StepInput.from_json(step.input).guidance or "")
     assert dev.task(two_id).state == "active"
 
 
@@ -461,6 +473,7 @@ def _old_beneath_note(db, two_id, one_id):
     return NoteRaiseRequested(
         kind="decide",
         title="Task beneath abandoned: Two",
+        why="Old.",
         body_md="Old.",
         responses=[
             NoteResponse(id="rebase", label="Rebase", starts="the rebase"),
@@ -512,7 +525,7 @@ def test_retry_after_the_base_was_abandoned_meanwhile_waits_for_the_decision(dev
     dev.finish_step(dev.latest_step(one.id).id, execute_done(one.pr_number))
     dev.drive()
     failed = dev.open_note(kind="decide", task_id=two_id)
-    assert failed.title == "Restacking failed: Two"
+    assert failed.title == "Could not rebase the Task"
     abandon_beneath(dev, one)
 
     dev.answer(failed.id, "retry")

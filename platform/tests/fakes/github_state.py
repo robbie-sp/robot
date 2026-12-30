@@ -125,6 +125,7 @@ class FakeGitHub:
         title: str = "",
         summary: str = "",
         text: str = "",
+        suite: int = 1,
     ) -> int:
         """Add a check run; no `conclusion` leaves it in progress. Returns its id."""
         with self._locked() as state:
@@ -140,6 +141,7 @@ class FakeGitHub:
                     "title": title,
                     "summary": summary,
                     "text": text,
+                    "suite": suite,
                 }
             )
         return run_id

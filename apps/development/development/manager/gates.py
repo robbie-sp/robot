@@ -35,7 +35,7 @@ from development.manager.notes import (
 )
 from development.manager.review_note import review_body
 from development.models import DevDocumentRow, DevTaskRow
-from development.outcomes import ProjectReviewOutcome
+from development.outcomes import ProjectReviewOutcome, ValidateOutcome
 from development.steps import StepInput
 
 if TYPE_CHECKING:
@@ -177,6 +177,7 @@ def _review_note(
                 review_body(db, task.id, _touched(manager, request)),
                 _description(manager, request),
                 None if design is None else design.version,
+                passed=_passed(db, request_id),
             )
         case _:
             msg = f"no Review Note for {type(request).__name__}"
@@ -192,6 +193,13 @@ def _held_for_trust(db: Session, request_id: int) -> bool:
         )
     ).first()
     return bool(below_trust)
+
+
+def _passed(db: Session, request_id: int) -> bool:
+    """Whether the validate Step that asked for the merge passed."""
+    step_id = db.get_one(FactRow, request_id).step_id
+    outcome = ValidateOutcome.model_validate(db.get_one(StepRow, step_id).result)
+    return outcome.verdict == "pass"
 
 
 def _retired_validate(step: StepRow) -> bool:

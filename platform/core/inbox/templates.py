@@ -26,12 +26,21 @@ def _check_info(request: NoteRaiseRequested) -> None:
         _refuse("info", "needs a response, and none may have `starts`")
 
 
+def _check_why(request: NoteRaiseRequested) -> None:
+    """Refuse a Note about a Project or Task that does not say why it is raised."""
+    named = request.project_id is not None or request.task_id is not None
+    if named and not (request.why or "").strip():
+        _refuse(request.kind or "", "about a Project or Task needs a `why` line")
+
+
 def _check_question(request: NoteRaiseRequested) -> None:
+    _check_why(request)
     if sum(r.takes_text for r in request.responses) != 1:
         _refuse("question", "needs exactly one response that takes text")
 
 
 def _check_decide(request: NoteRaiseRequested) -> None:
+    _check_why(request)
     responses = request.responses
     if len(responses) < 2:  # noqa: PLR2004
         _refuse("decide", "needs at least two responses")
@@ -43,6 +52,7 @@ def _check_decide(request: NoteRaiseRequested) -> None:
 
 
 def _check_review(request: NoteRaiseRequested) -> None:
+    _check_why(request)
     by_id = {r.id: r for r in request.responses}
     if "approve" not in by_id and not any(r.approves for r in request.responses):
         _refuse("review", "needs an approve response")

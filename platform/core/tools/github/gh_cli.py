@@ -116,6 +116,42 @@ def _remote_check(run: dict[str, Any]) -> RemoteCheck:
     )
 
 
+def _without_replaced_suites(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop the check suites that were cancelled and replaced on the same commit.
+
+    Two events close together start a workflow twice and one run cancels the
+    other. A suite with a cancelled run is replaced when one other suite of its
+    app holds, uncancelled, every check name in it. While that other suite is
+    still running, holding every cancelled name is enough, as GitHub creates a
+    job that `needs:` others only once they finish. All the replaced suite's runs
+    go, including a job that failed only because the others were cancelled.
+    """
+
+    def suite(run: dict[str, Any]) -> tuple[str | None, int | None]:
+        app = (run.get("app") or {}).get("slug")
+        return app, (run.get("check_suite") or {}).get("id")
+
+    names: dict[tuple[str | None, int | None], set[str]] = {}
+    cancelled: dict[tuple[str | None, int | None], set[str]] = {}
+    uncancelled: dict[tuple[str | None, int | None], set[str]] = {}
+    for run in runs:
+        names.setdefault(suite(run), set()).add(run["name"])
+        by_end = cancelled if run["conclusion"] == "cancelled" else uncancelled
+        by_end.setdefault(suite(run), set()).add(run["name"])
+    running = {suite(run) for run in runs if run["status"] != "completed"}
+    replaced = {
+        old
+        for old, stopped in cancelled.items()
+        if any(
+            new != old
+            and new[0] == old[0]
+            and (stopped if new in running else names[old]) <= ran
+            for new, ran in uncancelled.items()
+        )
+    }
+    return [run for run in runs if suite(run) not in replaced]
+
+
 class GhCli:
     """The GitHub Tool over the `gh` and `git` executables."""
 
@@ -478,12 +514,16 @@ class GhCli:
         return comments
 
     def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
-        """Return the check runs on the head commit of a pull request."""
+        """Return the check runs on the head commit of a pull request.
+
+        Runs of a cancelled suite that another suite replaced are left out.
+        """
         sha = self.pr_view(repo, number).head_sha
         pages = _json_documents(
             self._gh("api", "--paginate", f"repos/{repo}/commits/{sha}/check-runs")
         )
-        return [_remote_check(run) for page in pages for run in page["check_runs"]]
+        runs = [run for page in pages for run in page["check_runs"]]
+        return [_remote_check(run) for run in _without_replaced_suites(runs)]
 
     def _checkout_branch(self, path: Path, clone: Path, branch: str, base: str) -> None:
         """Check `branch` out in the existing worktree, keeping local commits."""

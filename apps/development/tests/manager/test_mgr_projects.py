@@ -180,7 +180,7 @@ def test_empty_breakdown_asks_the_owner_and_no_review_starts(dev):
 
     note = dev.open_note(kind="decide", project_id=project_id)
     assert note.task_id is None
-    assert note.title.startswith("Empty plan")
+    assert note.title == "The plan has no Tasks"
     assert [r["id"] for r in note.responses] == ["retry", "abandon_project"]
     assert dev.tasks(project_id) == []
 
@@ -229,7 +229,7 @@ def test_plan_change_requested_and_held(dev):
     assert dev.step(step.id).state == "held"
     note = dev.open_note(kind="review", project_id=project_id)
     assert note.request_id == row.id
-    assert note.title == "Plan for Add widgets"
+    assert note.title == "Proposed plan"
     assert [r["id"] for r in note.responses] == [
         "approve",
         "request_changes",

@@ -1,7 +1,11 @@
+import re
+
+import pytest
 from manager_support import FULL_CHECK, REPO, execute_done, finding, report
 
 from core.inbox import NoteRequest, reject_bare_task_number
-from core.tools.github import PrMergeRequested
+from core.inbox.templates import check_template
+from core.tools.github import PrMergeRequested, RemoteCheck
 from core.work import (
     PlanChange,
     ProjectPlanChangeRequested,
@@ -11,6 +15,7 @@ from core.work import (
     TaskRow,
 )
 from development.manager import notes
+from development.manager.moves import FORK_RESPONSES
 from development.manager.plan_render import render_plan_change
 from development.manager.tasks import owner_direction, owner_steer
 from development.models import DevTaskRow
@@ -18,6 +23,7 @@ from development.outcomes import (
     Answer,
     DevPlanChange,
     Flag,
+    Move,
     ProjectPlanOutcome,
     ValidateOutcome,
 )
@@ -131,7 +137,7 @@ def test_project_plan_note_breakdown_and_change():
     assert (first.kind, first.request_id, first.project_id) == ("review", 9, 1)
     assert ids(first) == ["approve", "request_changes", "abandon_project"]
     assert ids(later) == ["approve", "request_changes", "decline"]
-    assert first.title == "Plan for Widgets"
+    assert first.title == "Proposed plan"
     assert "Adds N" in first.body_md
     assert "- + N" in first.body_md
     assert first.provenance == {"project_id": "1", "step_id": "7", "request_id": "9"}
@@ -162,6 +168,7 @@ def test_task_plan_and_pr_notes():
         "**Validate (light)**\n\nPASS after 1 round(s)",
         "The description.",
         2,
+        passed=True,
     )
 
     assert (plan.kind, plan.title, plan.task_id) == ("review", "Task plan: B", 2)
@@ -170,13 +177,14 @@ def test_task_plan_and_pr_notes():
     assert "The plan." in plan.body_md
     assert "Links" not in plan.body_md
     assert plan.step_id == 8
-    assert (pr.kind, pr.title) == ("review", "PR #2 ready: B")
+    assert (pr.kind, pr.title) == ("review", "PR #2 is ready to merge")
     assert ids(pr) == ["approve", "request_changes", "abandon_task"]
     assert pr.responses[0].label == "Approve & merge PR #2"
     assert "PASS after 1 round(s)" in pr.body_md
     assert "Design: accepted Task design v2 · #/tasks/2" in pr.body_md
     assert "https://github.com/o/r/pull/2/files" in pr.body_md
-    assert "platform/" in pr.body_md
+    assert "changes Core itself" in pr.body_md
+    assert "platform/" not in pr.body_md
     assert pr.provenance["pr"] == "2"
 
 
@@ -186,9 +194,9 @@ def test_restart_note_says_when_no_session_runs():
 
 
 def test_steer_failure_restart_info_notes():
-    steer = notes.steer_note(PROJECT, TASKS[1], 7, "Did A.", "Which?")
-    task_failure = notes.failure_note(PROJECT, TASKS[1], 7, "boom")
-    project_failure = notes.failure_note(PROJECT, None, 7, "boom")
+    steer = notes.steer_note(PROJECT, TASKS[1], step("execute", 2), "Did A.", "Which?")
+    task_failure = notes.failure_note(PROJECT, TASKS[1], step("execute", 2), "boom")
+    project_failure = notes.failure_note(PROJECT, None, step("plan", None), "boom")
     restart = notes.restart_note(TASKS[1], ["execute Step 9 (Task 'C')"])
     info = notes.info_note("Merged: B", "Done.", project_id=1, task_id=2)
 
@@ -252,8 +260,8 @@ def test_a_flag_note_is_titled_by_the_flags_first_sentence():
     beyond = notes.beyond_flag_note(step("plan", None), flag)
     steer = notes.steer_flag_note(step("validate", 2), flag)
 
-    assert beyond.title == "Flag: Repo links lack a ref."
-    assert steer.title == "Steer: Repo links lack a ref."
+    assert beyond.title == "Repo links lack a ref."
+    assert steer.title == "Repo links lack a ref."
 
 
 def test_a_long_flag_title_is_cut_at_a_word():
@@ -261,7 +269,7 @@ def test_a_long_flag_title_is_cut_at_a_word():
 
     title = notes.beyond_flag_note(step("plan", None), flag).title
 
-    assert title == "Flag: " + "a" * 70 + "…"
+    assert title == "a" * 70 + "…"
 
 
 def test_a_flag_note_says_which_step_raised_it():
@@ -302,14 +310,14 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
         n for n in dev.notes(kind="question", task_id=task_id) if n.state == "open"
     ]
     assert len(steers) == 1
-    assert steers[0].title == "Steer: The owner asked to cap the ledger at 3 rounds."
+    assert steers[0].title == "The owner asked to cap the ledger at 3 rounds."
     assert STEER.what in steers[0].body_md
     assert STEER.why in steers[0].body_md
     assert STEER.suggestion in steers[0].body_md
     assert [r["id"] for r in steers[0].responses] == ["guidance", "acknowledge"]
     assert steers[0].provenance["steer"] == "flag"
     infos = [n for n in dev.notes(kind="info", task_id=task_id) if n.state == "open"]
-    beyond = [n for n in infos if n.title.startswith("Flag:")]
+    beyond = [n for n in infos if n.provenance.get("flag") == "beyond"]
     assert len(beyond) == 1
     for part in (BEYOND.what, BEYOND.why, BEYOND.suggestion):
         assert part in beyond[0].body_md
@@ -377,7 +385,9 @@ def _flag_on_validate(dev, task_id):
         ),
     )
     dev.drive()
-    return next(n for n in dev.notes(kind="info") if n.title.startswith("Flag:"))
+    return next(
+        n for n in dev.notes(kind="info") if n.provenance.get("flag") == "beyond"
+    )
 
 
 def test_a_response_to_a_flag_asks_the_manager_and_its_plan_move_starts_a_plan(dev):
@@ -471,7 +481,7 @@ def test_a_response_to_a_flag_of_a_finished_project_is_not_lost(dev):
     (flag,) = [
         n
         for n in dev.notes(state="open", kind="info", project_id=project_id)
-        if n.title.startswith("Flag:")
+        if n.provenance.get("flag") == "beyond"
     ]
     steps_before = len(dev.project_steps(project_id))
 
@@ -569,6 +579,7 @@ def _pr_note(description, design_version=2, review="REVIEW"):
         review,
         description,
         design_version,
+        passed=True,
     ).body_md
 
 
@@ -626,3 +637,265 @@ def test_no_review_text_names_a_task_by_number_alone():
         texts += [r.starts for r in note.responses]
         for text in texts:
             reject_bare_task_number(text or "", artifact)
+
+
+# What the owner reads names no Step, Fact, position, brief or internal rule.
+LEAK = re.compile(
+    (
+        r"Step \d|Fact \d|Task \d|position|brief|merge_platform_pr|platform/|apps/"
+        r"|\bfork\b"
+    ),
+    re.IGNORECASE,
+)
+
+
+def _step(kind="execute", task_id=2):
+    return StepRow(id=41, app="development", project_id=1, task_id=task_id, kind=kind)
+
+
+def _move(action, **fields):
+    return Move(action=action, reason="Because.", **fields)
+
+
+def _plan_request(*, breakdown):
+    return ProjectPlanChangeRequested(
+        project_id=1,
+        step_id=7,
+        change=PlanChange.model_validate({"ops": []}),
+        summary="Adds N",
+        breakdown=breakdown,
+    )
+
+
+def _pr():
+    return notes.pr_note(
+        TASKS[1],
+        DevTaskRow(task_id=2, pr_url="https://github.com/o/r/pull/2"),
+        12,
+        PrMergeRequested(
+            repo="o/r",
+            pr_number=2,
+            touches_platform=True,
+            touches_core=True,
+            summary="Looks good",
+            findings=[],
+        ),
+        "review",
+        "The description.",
+        2,
+        passed=True,
+    )
+
+
+def _fork_note(fork, action="execute", **fields):
+    extra: dict[str, str | int] = {"beneath_id": 5} if fork == "beneath" else {}
+    return notes.recommendation_note(
+        PROJECT,
+        TASKS[1],
+        41,
+        fork,
+        _move(action, **fields),
+        FORK_RESPONSES.get(fork, []),
+        extra,
+    )
+
+
+NOTE_CASES = {
+    "plan": lambda: notes.project_plan_note(
+        PROJECT, TASKS, 9, _plan_request(breakdown=True)
+    ),
+    "plan change": lambda: notes.project_plan_note(
+        PROJECT, TASKS, 9, _plan_request(breakdown=False)
+    ),
+    "pr": _pr,
+    "question": lambda: notes.steer_note(PROJECT, TASKS[1], _step(), "Did A.", "Why?"),
+    "steer flag": lambda: notes.steer_flag_note(_step("validate"), STEER),
+    "beyond flag": lambda: notes.beyond_flag_note(_step("plan", None), BEYOND),
+    "task failure": lambda: notes.failure_note(PROJECT, TASKS[1], _step(), "boom"),
+    "project failure": lambda: notes.failure_note(
+        PROJECT, None, _step("plan", None), "boom"
+    ),
+    "unknown step kind": lambda: notes.failure_note(
+        PROJECT, TASKS[1], _step("polish"), "boom"
+    ),
+    "empty plan": lambda: notes.empty_breakdown_note(PROJECT, 41, "Nothing."),
+    "github": lambda: notes.github_failure_note(TASKS[1], 41, "503"),
+    "checks": lambda: notes.checks_failing_note(
+        TASKS[1],
+        41,
+        [
+            RemoteCheck(
+                run_id=1,
+                name="lint",
+                app="ci",
+                state="fail",
+                url="https://x",
+                output="",
+            )
+        ],
+    ),
+    "restack": lambda: notes.stack_failure_note(TASKS[1], "refused", "restack"),
+    "retarget": lambda: notes.stack_failure_note(TASKS[1], "refused", "retarget"),
+    **{
+        f"recommend {fork}": (lambda fork=fork: _fork_note(fork))
+        for fork in ("stop", "rounds", "comments", "beneath", "flag", "owner_note")
+    },
+    "recommend idle": lambda: _fork_note("idle", "plan"),
+    "recommend none": lambda: _fork_note("rounds", "none"),
+    "recommend replan": lambda: _fork_note("beneath", "replan"),
+    "recommend with alternative": lambda: _fork_note(
+        "stop", "execute", alternatives=["Wait."]
+    ),
+    "could not judge": lambda: notes.unavailable_note(
+        PROJECT, TASKS[1], "rounds", "cause", "{}"
+    ),
+    "restart": lambda: notes.restart_note(
+        TASKS[1], ["the design Step of B (#2)", "the plan Step of Widgets"]
+    ),
+    "review unplanned": lambda: notes.review_unplanned_note(
+        PROJECT, 41, "s", declined=True
+    ),
+}
+
+
+@pytest.mark.parametrize("build", NOTE_CASES.values(), ids=NOTE_CASES)
+def test_no_note_text_leaks_an_internal_name(build):
+    note = build()
+
+    check_template(note)
+    assert (note.why or "").strip()
+    fields = {"title": note.title, "why": note.why, "exact_action": note.exact_action}
+    for response in note.responses:
+        fields[f"label of {response.id}"] = response.label
+        fields[f"starts of {response.id}"] = response.starts
+    for name, text in fields.items():
+        assert not LEAK.search(text or ""), f"{name}: {text!r}"
+    if note.kind in {"decide", "review"}:
+        assert all(r.starts for r in note.responses)
+
+
+def test_the_failure_notes_say_what_failed_and_what_each_button_starts():
+    failed = NOTE_CASES["task failure"]()
+    unknown = NOTE_CASES["unknown step kind"]()
+    project = NOTE_CASES["project failure"]()
+
+    assert failed.title == "The execute Step failed twice"
+    assert (failed.why or "").startswith("It failed on the same work two times")
+    assert [(r.id, r.starts) for r in failed.responses] == [
+        ("retry", "the execute Step runs again"),
+        ("abandon_task", "the Task is dropped"),
+        ("guidance", "the execute Step runs again with your text"),
+    ]
+    assert failed.body_md.endswith("boom")
+    assert unknown.title == "The polish Step failed twice"
+    assert project.title == "The plan Step failed twice"
+    assert ids(project) == ["retry", "abandon_project", "guidance"]
+
+
+def test_the_other_failure_notes_use_the_tables_wording():
+    empty = NOTE_CASES["empty plan"]()
+    github = NOTE_CASES["github"]()
+    checks = NOTE_CASES["checks"]()
+    restack = NOTE_CASES["restack"]()
+    retarget = NOTE_CASES["retarget"]()
+
+    assert (empty.title, ids(empty)) == (
+        "The plan has no Tasks",
+        ["retry", "abandon_project"],
+    )
+    assert empty.responses[0].starts == "the plan Step runs again"
+    assert github.title == "Could not ask for the merge"
+    assert github.responses[0].starts == "the merge request is made again"
+    assert checks.title == "Checks on the PR are failing"
+    assert ids(checks) == ["guidance", "abandon_task"]
+    assert checks.responses[0].starts == "the execute Step runs again with your text"
+    assert restack.title == "Could not rebase the Task"
+    assert restack.responses[0].starts == "the rebase runs again"
+    assert retarget.title == "Could not move the PR to the base branch"
+    assert retarget.responses[0].starts == "the PR is moved again"
+    assert "B (#2)" in restack.body_md
+
+
+def test_the_question_flag_and_pr_notes_say_what_each_button_starts():
+    question = NOTE_CASES["question"]()
+    steer = NOTE_CASES["steer flag"]()
+    beyond = NOTE_CASES["beyond flag"]()
+    pr = NOTE_CASES["pr"]()
+
+    assert question.title == "A question about the execute Step"
+    assert (
+        question.responses[0].starts == "the execute Step carries on with your answer"
+    )
+    assert [r.starts for r in steer.responses] == [
+        "your words reach the next Step of this Task",
+        "nothing; the Task carries on",
+    ]
+    assert beyond.kind == "info"
+    assert not any(r.starts for r in beyond.responses)
+    assert ids(beyond) == ["accept", "respond", "dismiss"]
+    assert [r.starts for r in pr.responses] == [
+        "merging PR #2",
+        "the execute Step runs again with your text",
+        "the Task is dropped and its PR closed",
+    ]
+    assert ids(pr) == ["approve", "request_changes", "abandon_task"]
+
+
+def test_a_recommendation_says_why_and_what_do_it_starts():
+    execute = NOTE_CASES["recommend rounds"]()
+    none = NOTE_CASES["recommend none"]()
+    idle = NOTE_CASES["recommend idle"]()
+
+    assert execute.title == "Execute again"
+    assert execute.why == notes.FORK_WHY["rounds"]
+    assert execute.responses[0].starts == "the execute Step runs again"
+    assert none.title == "Nothing to do"
+    assert "do_it" not in ids(none)
+    assert idle.why == "Nothing is running; the Manager has a next move."
+
+
+def test_restart_and_could_not_judge_notes_name_no_internals():
+    restart = NOTE_CASES["restart"]()
+    judge = NOTE_CASES["could not judge"]()
+
+    assert restart.title == "Core changed: restart?"
+    assert "B (#2)" in restart.body_md
+    assert "- the design Step of B (#2)" in restart.body_md
+    assert judge.title == "The Manager could not decide"
+    assert ids(judge) == ["run_again", "abandon_task"]
+    assert "Fact" not in judge.body_md
+
+
+def test_a_note_raised_with_the_old_response_ids_keeps_them():
+    # Behaviour behind the buttons: ids and requests are what answers match on.
+    assert notes.retry("x").id == notes.RETRY.id
+    assert notes.guidance("x").takes_text
+    restart = NOTE_CASES["restart"]()
+    assert [r.id for r in restart.responses] == [
+        "restart_now",
+        "restart_when_idle",
+        "later",
+    ]
+
+
+def test_a_flag_recommendation_does_not_claim_the_owner_raised_it():
+    flag, owner = NOTE_CASES["recommend flag"](), NOTE_CASES["recommend owner_note"]()
+
+    assert flag.why == "The Manager has a recommendation about a flag."
+    assert owner.why == "The Manager has a recommendation for what you raised."
+
+
+def test_a_project_steer_flag_promises_no_later_step():
+    note = notes.steer_flag_note(_step("design", None), STEER)
+
+    assert note.why == (
+        "The design Step found something to steer. The Project carries on either way."
+    )
+    assert note.body_md.endswith(
+        "The Project carries on either way; your reply is recorded, "
+        "but no Step receives it."
+    )
+    assert [r.starts for r in note.responses] == [
+        "nothing; your reply is recorded, but no Step receives it",
+        "nothing; the Project carries on",
+    ]

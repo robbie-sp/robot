@@ -288,7 +288,9 @@ class GhCli:
 
     def pr_set_base(self, repo: str, number: int, base: str) -> None:
         """Retarget pull request `number` of `repo` onto branch `base`."""
-        self._gh("pr", "edit", str(number), "-R", repo, "--base", base)
+        # Not `gh pr edit`: it queries Projects (classic), which GitHub rejects.
+        endpoint = f"repos/{repo}/pulls/{number}"
+        self._gh("api", "-X", "PATCH", endpoint, "-f", f"base={base}")
 
     def pr_update_branch(self, repo: str, number: int) -> BranchUpdate:
         """Rebase the PR's branch onto its base if the base has commits it lacks.

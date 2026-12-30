@@ -2,9 +2,9 @@
 
 import pytest
 from manager_support import (
-    execute_done,
     manage_done,
     needs_input,
+    rounds_spent,
     validate_done,
 )
 
@@ -17,21 +17,6 @@ def sessions_of(dev):
     sessions = dev.services.apps["development"].runtime.sessions
     assert isinstance(sessions, DevelopmentSessions)
     return sessions
-
-
-def rounds_spent(dev):
-    """A Task whose validate failed after every round; return its id and PR number."""
-    task_id, number = dev.task_validating()
-    for round_ in (1, 2):
-        dev.finish_step(
-            dev.latest_step(task_id).id, validate_done("fail", [f"F{round_}"])
-        )
-        dev.drive()
-        dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
-        dev.drive()
-    dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["Still F"]))
-    dev.drive()
-    return task_id, number
 
 
 def decide_note(dev, task_id):

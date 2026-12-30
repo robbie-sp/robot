@@ -199,9 +199,9 @@ def _require(outcome: BaseOutcome, **fields: object) -> None:
 class DevOutcome(BaseOutcome):
     """What every Development Step's outcome carries: Core's, and its flags.
 
-    `check_task_names` covers each text that becomes a title or a label of a
-    Note, where Core refuses a bare Task number and the refusal stops the
-    Manager. `context.TASK_NAMES` tells the agent which texts those are.
+    `check_task_names` covers each text a Note shows in a title or a label. A
+    flag or an alternative with a bare Task number would stop the Manager: Core
+    refuses its Note. `context.TASK_NAMES` tells the agent which texts it covers.
     """
 
     flags: list[Flag] = Field(default_factory=list)

@@ -93,3 +93,17 @@ def test_a_bare_task_number_bound_for_a_note_fails_the_step_and_not_the_manager(
     failure = StepInput.from_json(retry.input).previous_failure
     assert failure is not None
     assert field in failure
+
+
+def test_a_project_named_after_a_task_number_by_the_owner_raises_its_notes(dev):
+    project_id = dev.project_at_design_gate("Fix Task 3\nIt is broken.")
+
+    note = dev.open_note(kind="review", project_id=project_id)
+    assert note.title == "Project design: Fix Task 3"
+
+
+def test_a_task_stored_with_a_task_number_in_its_title_raises_its_notes(dev):
+    task_id = dev.task_at_task_plan_gate("Finish Task 2")
+
+    note = dev.open_note(kind="review", task_id=task_id)
+    assert note.title == "Task plan: Finish Task 2"

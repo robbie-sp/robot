@@ -559,6 +559,8 @@ def test_kind_prompts_do_not_restate_the_rules():
             "### Plan",
             "one PR",
             "Ready Tasks",
+            "Your context holds",
+            "ask for a spike",
         ):
             assert restated not in text, (name, restated)
         assert len(text.splitlines()) <= 8, name

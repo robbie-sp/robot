@@ -1,13 +1,13 @@
 import asyncio
+import contextlib
 import json
 import os
 import signal
 import sys
 import time
-from pathlib import Path
 from typing import Any, cast
 
-from session_support import FAKE_PI, write_scenario
+from session_support import FAKE_PI, process_is_gone, write_scenario
 
 from core.config import Config
 from core.work.sessions.app import SessionSpec
@@ -277,14 +277,6 @@ async def test_shutdown_bounds_reader(tmp_path, monkeypatch):
     assert result.error is None
 
 
-def process_is_gone(pid):
-    try:
-        state = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
-    except FileNotFoundError:
-        return True
-    return state == "Z"
-
-
 async def wait_until_gone(pid):
     for _ in range(50):
         if process_is_gone(pid):
@@ -317,7 +309,8 @@ async def test_shutdown_kills_grandchild_holding_stdout(tmp_path, monkeypatch):
         # Whatever the harness did, don't leave the sleep behind.
         gone = await wait_until_gone(grandchild)
         if not gone:
-            os.kill(grandchild, signal.SIGKILL)
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(grandchild, signal.SIGKILL)
 
     assert result.settled
     assert result.error is None

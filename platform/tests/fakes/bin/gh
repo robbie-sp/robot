@@ -4,6 +4,7 @@
 State is JSON in $FAKE_GH_ROOT/state.json under an flock; the bare repos are
 $FAKE_GH_ROOT/remotes/<owner>/<name>.git. Standalone: stdlib and git only.
 A `refuse_next_merge` error in the state fails the next `pr merge`, once.
+A branch must be up to date with its base to merge, as the repository's ruleset says.
 Deleting a branch closes the open pull requests based on it, and a pull request
 whose branch was force-pushed while it was closed cannot be reopened. The state's
 `clock` moves an hour on at each thing recorded in a timeline.
@@ -86,6 +87,15 @@ def record_events(state, pr, *events):
 def branch_exists(repo, branch):
     try:
         git("--git-dir", bare_of(repo), "rev-parse", "--verify", f"refs/heads/{branch}")
+    except GhError:
+        return False
+    return True
+
+
+def contains(repo, branch, commit):
+    """Whether `commit` is in the history of `branch`; each is a commit or a branch."""
+    try:
+        git("--git-dir", bare_of(repo), "merge-base", "--is-ancestor", commit, branch)
     except GhError:
         return False
     return True
@@ -211,6 +221,11 @@ def cmd_pr_merge(args):
         pr = get_pr(state, repo, number)
         if pr["state"] != "open":
             raise GhError(f"Pull request #{number} is already {pr['state']}")
+        expected = option(args, "--match-head-commit")
+        if expected not in {None, head_sha(repo, pr)}:
+            raise GhError("Head branch was modified. Review and try the merge again.")
+        if not contains(repo, pr["head"], pr["base"]):
+            raise GhError("the head branch is not up to date with the base branch")
         files = pr_files(pr, repo)
         with tempfile.TemporaryDirectory() as tmp:
             git("clone", "--branch", pr["base"], bare_of(repo), tmp)
@@ -246,17 +261,8 @@ def cmd_pr_reopen(args):
             raise GhError(f"Pull request #{number} can't be reopened: already merged")
         if pr["state"] == "open":
             return
-        try:
-            git(
-                "--git-dir",
-                bare_of(repo),
-                "merge-base",
-                "--is-ancestor",
-                pr["closed_head"],
-                head_sha(repo, pr),
-            )
-        except GhError as error:
-            raise GhError("Could not open the pull request.") from error
+        if not contains(repo, head_sha(repo, pr), pr["closed_head"]):
+            raise GhError("Could not open the pull request.")
         pr["state"] = "open"
         record_events(state, pr, "reopened")
 

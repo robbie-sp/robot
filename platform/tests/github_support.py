@@ -94,8 +94,10 @@ class FailingPrTool:
     def pr_files(self, repo: str, number: int) -> list[str]:
         return self._tool.pr_files(repo, number)
 
-    def pr_merge(self, repo: str, number: int, method: str) -> None:
-        self._tool.pr_merge(repo, number, method)
+    def pr_merge(
+        self, repo: str, number: int, method: str, *, head_sha: str | None = None
+    ) -> None:
+        self._tool.pr_merge(repo, number, method, head_sha=head_sha)
 
     def pr_close(self, repo: str, number: int) -> None:
         self._tool.pr_close(repo, number)

@@ -51,10 +51,14 @@ class RemoteComment(BaseModel):
 
 
 class RebaseResult(BaseModel):
-    """What `rebase_branch` did: the conflicting files, or the new base."""
+    """What `rebase_branch` did: the conflicting files, or the new base.
+
+    `head_sha` is the commit it pushed, None when it pushed nothing.
+    """
 
     conflicts: list[str]
     base_sha: str
+    head_sha: str | None = None
 
 
 class BranchUpdate(BaseModel):
@@ -62,11 +66,13 @@ class BranchUpdate(BaseModel):
 
     `old_base_sha` is where the branch forked from its base, which is where a
     conflict is resolved from; it is empty when the branch was level.
+    `head_sha` is the commit pushed, None unless the branch was updated.
     """
 
     updated: bool
     conflicts: list[str]
     old_base_sha: str
+    head_sha: str | None = None
 
 
 class GitHubTool(Protocol):
@@ -99,9 +105,12 @@ class GitHubTool(Protocol):
         """Return the paths pull request `number` changes, renames' old paths too."""
         ...
 
-    def pr_merge(self, repo: str, number: int, method: str) -> None:
+    def pr_merge(
+        self, repo: str, number: int, method: str, *, head_sha: str | None = None
+    ) -> None:
         """Merge pull request `number` by `method` and delete its branch.
 
+        With `head_sha`, GitHub refuses if the branch's tip is any other commit.
         GitHub may close an open pull request still based on that branch.
         """
         ...
@@ -151,7 +160,8 @@ class GitHubTool(Protocol):
 
         A branch that was behind is rebased and pushed with `--force-with-lease`
         (`updated`). One that conflicts with its base is left as it is and
-        `conflicts` names the files.
+        `conflicts` names the files. A pull request that is not open is a
+        `GitHubError`: GitHub reopens none that was pushed to like this.
         """
         ...
 

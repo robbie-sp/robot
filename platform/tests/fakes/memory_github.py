@@ -271,13 +271,21 @@ class MemoryGitHub:
                 paths.append(file["previous_filename"])
         return paths
 
-    def pr_merge(self, repo: str, number: int, method: str) -> None:
+    def pr_merge(
+        self, repo: str, number: int, method: str, *, head_sha: str | None = None
+    ) -> None:
         refusal, self._refuse_next_merge = self._refuse_next_merge, None
         if refusal is not None:
             raise GitHubError(refusal)
         pr = self._get(repo, number)
         if pr["state"] != "open":
             msg = f"Pull request #{number} is already {pr['state']}"
+            raise GitHubError(msg)
+        if pr["behind"]:
+            msg = "the head branch is not up to date with the base branch"
+            raise GitHubError(msg)
+        if head_sha not in {None, pr["head_sha"]}:
+            msg = "Head branch was modified. Review and try the merge again."
             raise GitHubError(msg)
         pr["state"] = "merged"
         pr["merged_by"] = GH_USER
@@ -323,6 +331,9 @@ class MemoryGitHub:
 
     def pr_update_branch(self, repo: str, number: int) -> BranchUpdate:
         pr = self._get(repo, number)
+        if pr["state"] != "open":
+            msg = f"{repo}#{number} is {pr['state']}"
+            raise GitHubError(msg)
         if not pr["behind"]:
             return BranchUpdate(updated=False, conflicts=[], old_base_sha="")
         conflicts = self._conflicts.get(pr["head"], [])
@@ -334,7 +345,9 @@ class MemoryGitHub:
         pr["behind"] = False
         pr["head_sha"] = f"{pr['head_sha']}+up"
         pr["checks"] = []
-        return BranchUpdate(updated=True, conflicts=[], old_base_sha="fork")
+        return BranchUpdate(
+            updated=True, conflicts=[], old_base_sha="fork", head_sha=pr["head_sha"]
+        )
 
     def rebase_branch(
         self, repo: str, branch: str, onto: str, old_base_sha: str

@@ -20,6 +20,7 @@ from core.work import (
 )
 from development.forks import done_fact_id
 from development.manager import ask, github, schedule, stack
+from development.manager.notes import rebased_unchecked_note
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
@@ -278,18 +279,24 @@ def merge_failed(
 
 
 def merge_awaiting_checks(
-    manager: Manager, db: Session, fact: FactRow, _waiting: PrMergeAwaitingChecks
+    manager: Manager, db: Session, fact: FactRow, waiting: PrMergeAwaitingChecks
 ) -> None:
     """Wait for the checks of a branch Core rebased on its way to merging it.
 
     Their results ask for the merge again (`github.item_arrived`); Core knows it as
-    approved. The push moved the branch under any Task above, which follows it.
+    approved. Where no check has ever run none will end the wait, so the merge is asked
+    for at once: no approval covers the new commit, and the owner sees it again.
+    The push moved the branch under any Task above, which follows it.
     """
     task = db.get_one(TaskRow, fact.task_id)
     if task.state in schedule.CLOSED_TASK_STATES:
         return
-    manager.block(db, task, github.AWAITING_CHECKS, on="world")
     stack.restack_above(manager, db, task)
+    if github.has_run_checks(db, task):
+        manager.block(db, task, github.AWAITING_CHECKS, on="world")
+        return
+    manager.note(db, rebased_unchecked_note(task, waiting.pr_number))
+    github.request_merge(manager, db, task, github.latest_step(db, task, "validate"))
 
 
 def task_abandoned(

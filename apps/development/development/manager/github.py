@@ -116,9 +116,10 @@ def request_merge(
     """Request the PR's merge once its checks pass; Core holds it at its gate.
 
     Every check run on the PR's head commit must have passed; a PR with none
-    has nothing to wait for. While a check is pending the Task is blocked on
-    the world, `AWAITING_CHECKS`, and each check result the poll reads asks
-    again (`item_arrived`). A failing check goes back to execute
+    has nothing to wait for, unless the Task already waits for them: a commit just
+    pushed has none until GitHub starts them. While a check is pending the Task is
+    blocked on the world, `AWAITING_CHECKS`, and each check result the poll reads
+    asks again (`item_arrived`). A failing check goes back to execute
     (`_checks_failed`), so a red PR never reaches the owner's merge Note.
 
     Execute opens the PR as a draft, so "under machine review" is visible on
@@ -158,7 +159,8 @@ def request_merge(
         if failing:
             _checks_failed(manager, db, task, failing)
             return
-        if any(check.state == "pending" for check in checks):
+        starting = not checks and task.blocked_reason == AWAITING_CHECKS
+        if starting or any(check.state == "pending" for check in checks):
             if task.blocked_reason != AWAITING_CHECKS:
                 manager.block(db, task, AWAITING_CHECKS, on="world")
             return
@@ -249,6 +251,21 @@ def _checks_failed(
     manager.block(db, task, CHECKS_FAILING)
     execute = latest_step(db, task, "execute")
     manager.note(db, checks_failing_note(task, execute.id, failing))
+
+
+def has_run_checks(db: Session, task: TaskRow) -> bool:
+    """Whether any check has been read from the Task's PR: its repository runs them."""
+    return (
+        db.scalars(
+            select(ItemRow.id)
+            .where(
+                ItemRow.task_id == task.id,
+                ItemRow.kind.in_(("check_passed", "check_failed")),
+            )
+            .limit(1)
+        ).first()
+        is not None
+    )
 
 
 def ingest_pr_comments(manager: Manager, db: Session, task: TaskRow) -> None:

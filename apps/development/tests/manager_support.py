@@ -657,3 +657,21 @@ class Dev:
         self.finish_step(self.latest_step(task_id).id, validate_done("pass"))
         self.drive()
         return number
+
+
+def rounds_spent(dev, task_id):
+    """The Task's validate Steps fail until the Manager is asked what follows."""
+    number = dev.get(DevTaskRow, task_id).pr_number
+    rounds = dev.manager.config.validate_max_rounds
+    for left in range(rounds, -1, -1):
+        dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["Gap"]))
+        dev.drive()
+        if left:
+            dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
+            dev.drive()
+
+
+def recommended(dev, task_id):
+    """The open Note of the Manager's recommendation about the Task."""
+    dev.manage(dev.task(task_id).project_id, "none", "It is good enough.")
+    return dev.open_note(kind="decide", task_id=task_id)

@@ -21,7 +21,13 @@ from core.route import (
     RequestWithdrawRequested,
 )
 from core.sources import ItemArrived
-from core.tools.github import GitHubError, PrCloseFailed, PrMerged, PrMergeFailed
+from core.tools.github import (
+    GitHubError,
+    PrCloseFailed,
+    PrMergeAwaitingChecks,
+    PrMerged,
+    PrMergeFailed,
+)
 from core.work import (
     ProjectAbandoned,
     ProjectAbandonRequested,
@@ -465,6 +471,7 @@ REACTIONS: dict[type[FactPayload], Reaction] = {
     RequestDeclined: gates.request_declined,
     TaskCompleted: tasks.task_completed,
     PrMerged: tasks.pr_merged,
+    PrMergeAwaitingChecks: tasks.merge_awaiting_checks,
     PrMergeFailed: tasks.merge_failed,
     TaskAbandoned: tasks.task_abandoned,
     PrCloseFailed: github.close_failed,

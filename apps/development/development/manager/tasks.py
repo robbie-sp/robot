@@ -28,12 +28,18 @@ from development.outcomes import (
     StepSpikes,
     ValidateOutcome,
 )
-from development.steps import CommentRef, SpikeAsk, SpikeResult, StepInput
+from development.steps import (
+    CommentRef,
+    RebaseConflict,
+    SpikeAsk,
+    SpikeResult,
+    StepInput,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from core.tools.github import PrMerged, PrMergeFailed
+    from core.tools.github import PrMergeAwaitingChecks, PrMerged, PrMergeFailed
     from development.manager.manager import Manager
 
 TASK_COMPLETED = "Task completed"
@@ -258,12 +264,32 @@ def task_completed(
 def merge_failed(
     manager: Manager, db: Session, fact: FactRow, failed: PrMergeFailed
 ) -> None:
-    """Execute again, with the error, after a failed merge."""
+    """Execute again after a failed merge, with the error or the conflicting files."""
     task = db.get_one(TaskRow, fact.task_id)
     manager.unblock_if_blocked(db, task.id)
-    manager.start_step(
-        db, "execute", project_id_of(task), task.id, StepInput(merge_error=failed.error)
+    inp = (
+        StepInput(merge_error=failed.error)
+        if failed.conflict is None
+        else StepInput(
+            rebase_conflict=RebaseConflict.model_validate(failed.conflict.model_dump())
+        )
     )
+    manager.start_step(db, "execute", project_id_of(task), task.id, inp)
+
+
+def merge_awaiting_checks(
+    manager: Manager, db: Session, fact: FactRow, _waiting: PrMergeAwaitingChecks
+) -> None:
+    """Wait for the checks of a branch Core rebased on its way to merging it.
+
+    Their results ask for the merge again (`github.item_arrived`); Core knows it as
+    approved. The push moved the branch under any Task above, which follows it.
+    """
+    task = db.get_one(TaskRow, fact.task_id)
+    if task.state in schedule.CLOSED_TASK_STATES:
+        return
+    manager.block(db, task, github.AWAITING_CHECKS, on="world")
+    stack.restack_above(manager, db, task)
 
 
 def task_abandoned(

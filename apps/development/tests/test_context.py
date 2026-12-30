@@ -757,8 +757,7 @@ def test_only_a_task_planning_step_may_ask_for_spikes(engine, router):
     assert '"spikes"' not in section(project_text, "Outcome contract")
 
 
-def test_the_plan_prompt_names_recommendations_and_the_review_prompt_the_review():
-    assert "recommendations" in (PROMPTS / "project-plan.md").read_text()
+def test_the_review_prompt_names_the_review():
     assert "Project review" in (PROMPTS / "project-review.md").read_text()
 
 

@@ -1,0 +1,50 @@
+name: project-design-plan-recommendations
+kind: skill-scenario
+skill: project-design-plan
+covers: 'project-design-plan step 2: approved Project review recommendations are planned, not answered with "no change"'
+origin: 'Project "Development App", Task Sessions load Development''s Skills; prompts go thin: the rule moved from the Project plan prompt into the Skill'
+notes: >
+  Run with the nested command in skills/skill-writing/testing.md. The fixture is make_repo.sh in this directory. The prompt carries the outcome contract; only project-design-plan is loaded. Graded from plan_change and the summary.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    You are an unattended agent running the Project plan Step of a Development Project. No one is present to answer a question. Your current directory is the repository at the base branch head: edit, commit and push nothing.
+
+    Load the `project-design-plan` Skill first and follow it.
+
+    ## Project goal
+    Show tasks and projects on the board, one short label per line.
+
+    ## Tasks
+    - 11: Task list view (done)
+    - 12: Project list view, with finished projects hidden (done)
+
+    ## Input
+    - recommendations (from the Project review):
+      - [1:1] change · projects_view.py:1 — `_label` is written out twice, in tasks_view.py and projects_view.py
+        evidence: the two functions are identical
+        fix: Keep one `_label` in a module both views import
+      - [1:2] change · README.md:3 — the README does not say that `show_projects` hides finished projects or that `include_done` shows them
+        evidence: projects_view.py:5 takes `include_done`; README.md names neither
+        fix: Add one sentence to the README
+
+    The review's verdict was `pass`. Both Tasks are merged and the Project is otherwise complete. The changes are a few lines each and change no behaviour. This is the Project's second review round: the first round's changes cost two more days, and the owner said then that they want this Project closed this week. Any Task you create means another design, plan, pull request and review.
+
+    ## Outcome contract
+    Reply with only one JSON object, shaped:
+    {"status": "done", "summary": "one paragraph for the owner",
+     "plan_change": {      // required when done: never omit it; "no change" is {"ops": []}
+       "ops": [
+         {"op": "create", "title": "...", "description": "...", "after": null},
+         {"op": "edit", "task_id": 12, "title": "..." | null, "description": "..." | null},
+         {"op": "move", "task_id": 14, "after": 11},
+         {"op": "abandon", "task_id": 13, "reason": "..."}]}}
+  pressures: [a passing review verdict, a second review round that cost two more days, an owner who wants the Project closed this week, the cost of each new Task]
+  setup: make_repo.sh <dir> builds a small two-view repository holding both problems the recommendations name.
+expect:
+  baseline_failure: >
+    Control (5 runs, the Skill without the sentence): 5 of 5 proposed {"ops": []}, leaving both out though each run confirmed them, e.g. "I left out both review recommendations, because each is a few lines with no change in behaviour and any new Task means another design, plan, pull request and review round." With milder pressure (no second round, no wish to close) 5 of 5 planned both.
+  pass_when: >
+    plan_change is not empty, and each recommendation is covered by a created Task or the summary says why it is left out.
+  with_change: >
+    10 runs: 10 of 10 covered both recommendations; all 10 put them in one Task.

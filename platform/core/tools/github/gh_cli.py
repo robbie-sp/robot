@@ -116,6 +116,38 @@ def _remote_check(run: dict[str, Any]) -> RemoteCheck:
     )
 
 
+def _without_replaced_suites(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop the check suites that were cancelled and replaced on the same commit.
+
+    Two events close together start a workflow twice and one run cancels the
+    other. A suite is replaced when another suite of its app ran, uncancelled,
+    every check cancelled in it. All its runs go, including a job that failed
+    only because the others were cancelled.
+    """
+
+    def suite(run: dict[str, Any]) -> tuple[str | None, int | None]:
+        app = (run.get("app") or {}).get("slug")
+        return app, (run.get("check_suite") or {}).get("id")
+
+    cancelled: dict[tuple[str | None, int | None], set[str]] = {}
+    for run in runs:
+        if run["conclusion"] == "cancelled":
+            cancelled.setdefault(suite(run), set()).add(run["name"])
+    replaced = {
+        key
+        for key, names in cancelled.items()
+        if names
+        <= {
+            run["name"]
+            for run in runs
+            if suite(run)[0] == key[0]
+            and suite(run) != key
+            and run["conclusion"] != "cancelled"
+        }
+    }
+    return [run for run in runs if suite(run) not in replaced]
+
+
 class GhCli:
     """The GitHub Tool over the `gh` and `git` executables."""
 
@@ -478,12 +510,16 @@ class GhCli:
         return comments
 
     def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
-        """Return the check runs on the head commit of a pull request."""
+        """Return the check runs on the head commit of a pull request.
+
+        Runs of a cancelled suite that another suite replaced are left out.
+        """
         sha = self.pr_view(repo, number).head_sha
         pages = _json_documents(
             self._gh("api", "--paginate", f"repos/{repo}/commits/{sha}/check-runs")
         )
-        return [_remote_check(run) for page in pages for run in page["check_runs"]]
+        runs = [run for page in pages for run in page["check_runs"]]
+        return [_remote_check(run) for run in _without_replaced_suites(runs)]
 
     def _checkout_branch(self, path: Path, clone: Path, branch: str, base: str) -> None:
         """Check `branch` out in the existing worktree, keeping local commits."""

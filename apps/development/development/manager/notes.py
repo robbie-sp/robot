@@ -601,8 +601,9 @@ def checks_failing_note(
         kind="decide",
         title="Checks on the PR are failing",
         why=(
-            "Validate passed but these checks still fail after the execute Step "
-            "answered them, so the merge is not requested."
+            "GitHub's checks still fail on the PR after the execute Step tried to fix "
+            "them, so the merge is not requested. Validate reviews the change and "
+            "does not run these checks, so it can pass while they fail."
         ),
         body_md=f"These checks on the PR still fail:\n\n{checks}",
         responses=[

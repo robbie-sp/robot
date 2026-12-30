@@ -119,7 +119,8 @@ class GitHubTool(Protocol):
         """Return the check runs on the head commit of a pull request.
 
         A run not yet completed is `pending`; the output is cut at
-        `CHECK_OUTPUT_LIMIT` characters.
+        `CHECK_OUTPUT_LIMIT` characters. Runs of a cancelled check suite that another
+        suite replaced are left out.
         """
         ...
 

@@ -395,6 +395,38 @@ def test_pr_checks_map_conclusions_and_cut_output(tmp_path, fake_github, tool):
     assert len(lint.output) == 4000
 
 
+@pytest.mark.parametrize(
+    ("replacement", "expected"),
+    [
+        pytest.param(
+            ["lint", "tests"],
+            [("lint", "pass"), ("tests", "pass")],
+            id="replaced-run-is-dropped",
+        ),
+        pytest.param(
+            ["lint"],
+            [("lint", "fail"), ("tests", "fail"), ("gate", "fail"), ("lint", "pass")],
+            id="partly-replaced-run-is-kept",
+        ),
+    ],
+)
+def test_pr_checks_drop_a_cancelled_suite_another_suite_replaced(
+    tmp_path, fake_github, tool, replacement, expected
+):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x\n"}
+    )
+    fake_github.add_check(REPO, number, "lint", "cancelled", suite=2)
+    fake_github.add_check(REPO, number, "tests", "cancelled", suite=2)
+    fake_github.add_check(REPO, number, "gate", "failure", suite=2)
+    for name in replacement:
+        fake_github.add_check(REPO, number, name, "success", suite=1)
+
+    checks = tool.pr_checks(REPO, number)
+
+    assert [(c.name, c.state) for c in checks] == expected
+
+
 def _commit_on(tool, wt, branch, base, files, *, push_to=None):  # noqa: PLR0913
     """Commit `files` in a worktree on `branch` (from `base`) and push it."""
     tool.ensure_worktree(REPO, wt, branch, base)

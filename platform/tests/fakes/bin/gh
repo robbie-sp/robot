@@ -245,6 +245,7 @@ def cmd_api(args):
                 "conclusion": c["conclusion"],
                 "html_url": f"https://github.com/{repo}/actions/runs/{c['id']}",
                 "app": {"slug": c["app"]},
+                "check_suite": {"id": c["suite"]},
                 "output": {k: c[k] for k in ("title", "summary", "text")},
             }
             for pr in prs

@@ -136,6 +136,21 @@ def test_do_it_starts_execute_with_the_findings_and_guidance(dev):
     assert [f.problem for f in inp.findings] == ["Still F"]
 
 
+def test_do_it_applies_a_move_stored_before_an_outcome_rule_it_breaks(dev):
+    task_id, _ = rounds_spent(dev)
+    project_id = dev.task(task_id).project_id
+    dev.manage(project_id, "execute", "A hint settles it.", guidance="Run gen-api")
+    step_id = dev.latest_manage(project_id).id
+    with dev.tx() as db:
+        step = db.get_one(StepRow, step_id)
+        step.result = {**step.result, "summary": "Task 2 is left alone"}
+
+    dev.answer(decide_note(dev, task_id).id, "do_it")
+    dev.drive()
+
+    assert dev.latest_step(task_id).kind == "execute"
+
+
 def test_go_to_the_merge_request_raises_the_merge_note_with_the_failing_report(dev):
     task_id, _ = rounds_spent(dev)
     project_id = dev.task(task_id).project_id

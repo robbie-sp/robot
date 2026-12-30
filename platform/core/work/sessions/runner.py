@@ -11,6 +11,7 @@ from sqlalchemy import select
 
 from core.db import transaction
 from core.history import FactContext, append
+from core.inbox import BareTaskNumber
 from core.work.handlers import WORK_PRINCIPAL
 from core.work.projects.models import ProjectRow
 from core.work.sessions.app import BaseOutcome, OutcomeInvalid, WorkdirFailed
@@ -366,12 +367,14 @@ class SessionRunner:
         except ValueError as exc:  # JSONDecodeError or UnicodeDecodeError
             return f"outcome is not valid JSON: {exc}"
         try:
-            return self._apps[step.app].parse_outcome(db, step, data)
-        except OutcomeInvalid as exc:
+            outcome = self._apps[step.app].parse_outcome(db, step, data)
+            outcome.check_task_names()
+        except (OutcomeInvalid, BareTaskNumber) as exc:
             return f"invalid outcome: {exc}"
         except Exception as exc:
             logger.exception("%s's parse_outcome raised on Step %s", step.app, step.id)
             return f"parse_outcome raised {type(exc).__name__}: {exc}"
+        return outcome
 
     def recover(self, db: Session) -> None:
         """At startup, mark every still-running Session and its Step interrupted."""

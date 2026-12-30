@@ -66,13 +66,17 @@ class BaseOutcome(BaseModel):
             raise ValueError(msg)
         return self
 
-    @model_validator(mode="after")
-    def _no_bare_task_number(self) -> Self:
+    def check_task_names(self) -> None:
+        """Raise `BareTaskNumber` if a text names a Task by number alone.
+
+        The runner calls this as it accepts a Session's outcome. It is not a
+        validator: stored results are read back through these models, and must
+        still load if they were accepted before a rule.
+        """
         for name in ("summary", "question", "error"):
             text = getattr(self, name)
             if text is not None:
                 reject_bare_task_number(text, name)
-        return self
 
 
 class SessionApp(Protocol):

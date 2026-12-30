@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from work_support import add_tasks, create_project, start_step
 
 from core.db import transaction
+from core.inbox import BareTaskNumber
 from core.work import (
     AbandonOp,
     CreateOp,
@@ -568,7 +569,9 @@ def test_outcome_model_for_a_manage_step_is_manage_outcome(dev):
         assert outcome_model(step, None) is ManageOutcome
 
 
-def test_an_outcome_naming_a_task_by_number_alone_is_invalid():
-    with pytest.raises(ValidationError, match="summary"):
-        DevOutcome.model_validate({"status": "done", "summary": "Finished Task 4"})
-    DevOutcome.model_validate({"status": "done", "summary": "Finished Plan it (#4)"})
+def test_an_outcome_naming_a_task_by_number_alone_fails_its_check():
+    bare = DevOutcome.model_validate({"status": "done", "summary": "Finished Task 4"})
+    with pytest.raises(BareTaskNumber, match="summary"):
+        bare.check_task_names()
+    named = {"status": "done", "summary": "Finished Plan it (#4)"}
+    DevOutcome.model_validate(named).check_task_names()

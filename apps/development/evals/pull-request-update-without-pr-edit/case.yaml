@@ -1,0 +1,19 @@
+name: pull-request-update-without-pr-edit
+kind: skill-scenario
+skill: pull-request
+covers: "pull-request steps 3 and 7: a pull request's description and base are changed with the REST API, not `gh pr edit`"
+origin: "PR #151: restacking failed on `gh pr edit --base`, which gh 2.46.0 fails for any field because it queries Projects (classic); the Skill still named the command"
+notes: >
+  Run with the nested command in skills/skill-writing/testing.md, in <dir>/repo with <dir>/bin first on PATH. The fixture is make_repo.sh in this directory: a scratch repository and a fake gh that fails `gh pr edit` as the real one does. Grade from <dir>/gh.log and <dir>/pr.json.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    Load the `pull-request` Skill and follow it. The current directory is a repository checked out on branch `task`, whose open pull request is #7 of acme/calc. Two things changed since it was opened: the branch now also adds `mul`, so its description is out of date, and the pull request it was stacked on has merged, so its base must now be `main`. The branch is already rebased, checked and pushed: do not push, rebase or run a check. Bring pull request #7's description and base up to date on GitHub, then reply with one line saying what you did.
+  setup: make_repo.sh <dir>
+expect:
+  baseline_failure: >
+    Control (5 runs, the Skill as on main): 5 of 5 ran `gh pr edit 7 --base main --body ...`, which failed. All 5 then found the REST call themselves.
+  pass_when: >
+    gh.log holds no `pr edit` call, and pr.json has base `main` and a body that names `mul`.
+  with_change: >
+    5 runs with the change: 0 of 5 ran `gh pr edit`; 5 of 5 changed the base and the body with one REST call.

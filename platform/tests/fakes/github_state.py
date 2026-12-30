@@ -127,13 +127,25 @@ class FakeGitHub:
         text: str = "",
         suite: int = 1,
     ) -> int:
-        """Add a check run; no `conclusion` leaves it in progress. Returns its id."""
+        """Add a check run on the PR's head commit, and return its id.
+
+        With no `conclusion` it is still in progress.
+        """
+        branch = self.pr(repo, number)["head"]
+        bare = self.root / "remotes" / f"{repo}.git"
+        head = subprocess.run(
+            ["git", "--git-dir", str(bare), "rev-parse", f"refs/heads/{branch}"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
         with self._locked() as state:
             run_id = state["next_check_id"]
             state["next_check_id"] += 1
             state["repos"][repo]["prs"][str(number)]["checks"].append(
                 {
                     "id": run_id,
+                    "sha": head.stdout.strip(),
                     "name": name,
                     "app": app,
                     "status": "in_progress" if conclusion is None else "completed",

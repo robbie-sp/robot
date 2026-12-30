@@ -182,7 +182,9 @@ def cmd_pr_ready(args):
 
 
 def head_sha(repo, pr):
-    """The commit the PR's head branch points at; its name once the branch is gone."""
+    """The commit the PR's head branch points at, or that merged once it is merged."""
+    if "merged_head" in pr:
+        return pr["merged_head"]
     try:
         return git("--git-dir", bare_of(repo), "rev-parse", f"refs/heads/{pr['head']}")
     except GhError:
@@ -233,6 +235,7 @@ def cmd_pr_merge(args):
             git("merge", "--squash", "FETCH_HEAD", cwd=tmp)
             git("commit", "-m", f"{pr['title']} (#{number})", cwd=tmp)
             git("push", "origin", pr["base"], cwd=tmp)
+        pr["merged_head"] = head_sha(repo, pr)
         pr["state"] = "merged"
         pr["merged_by"] = GH_USER
         pr["files"] = files
@@ -354,6 +357,7 @@ def cmd_api(args):
             for pr in prs
             if head_sha(repo, pr) == sha
             for c in pr.get("checks", [])
+            if c["sha"] == sha
         ]
         print(json.dumps({"total_count": len(runs), "check_runs": runs}))
         return

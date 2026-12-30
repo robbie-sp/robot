@@ -16,6 +16,7 @@ from core.tools.github.facts import (
     PrMergeRequested,
 )
 from core.tools.github.tool import GitHubError, GitHubTool
+from core.work import StepCreated
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -75,8 +76,36 @@ def _carried_approval(
     """Return the owner's approval that this merge of the PR still carries out.
 
     That is, one Core was applying when it rebased the branch and had to wait for
-    new checks. It is used up by the first merge asked for after that. It covers
-    only the commit Core pushed, at the gate the owner was asked at.
+    new checks. It covers only the commit Core pushed, once that commit's checks have
+    passed, at the gate the owner was asked at.
+    """
+    wait = _latest_wait(db, merge)
+    if wait is None:
+        return None
+    approval = db.scalars(
+        select(FactRow).where(
+            FactRow.type == RequestApproved.__name__,
+            FactRow.request_id == wait.request_id,
+        )
+    ).one_or_none()
+    if approval is None:
+        return None
+    approved_id = _expect(payload_of(approval), RequestApproved).request_id
+    asked = _expect(payload_of(db.get_one(FactRow, approved_id)), PrMergeRequested)
+    head_sha = _expect(payload_of(wait), PrMergeAwaitingChecks).head_sha
+    if asked.touches_platform != touches_platform or not _checked(
+        tool, merge.repo, merge.pr_number, head_sha
+    ):
+        return None
+    return CarriedApproval(request_id=approved_id, head_sha=head_sha)
+
+
+def _latest_wait(db: Session, merge: PrMergeRequested) -> FactRow | None:
+    """Return the PR's last `PrMergeAwaitingChecks`, if nothing has overtaken it.
+
+    A later merge Request of the PR has used it up. A Step started for its Task since
+    is new work, or a new review, that the owner has not seen, even if it left the
+    branch as it was.
     """
     latest = db.scalars(
         select(FactRow)
@@ -90,25 +119,31 @@ def _carried_approval(
         .order_by(FactRow.id.desc())
         .limit(1)
     ).first()
-    waiting = None if latest is None else payload_of(latest)
-    if latest is None or not isinstance(waiting, PrMergeAwaitingChecks):
+    if latest is None or latest.type != PrMergeAwaitingChecks.__name__:
         return None
-    approval = db.scalars(
-        select(FactRow).where(
-            FactRow.type == RequestApproved.__name__,
-            FactRow.request_id == latest.request_id,
+    step = db.scalars(
+        select(FactRow.id)
+        .where(
+            FactRow.type == StepCreated.__name__,
+            FactRow.task_id == latest.task_id,
+            FactRow.id > latest.id,
         )
-    ).one_or_none()
-    if approval is None:
-        return None
-    approved_id = _expect(payload_of(approval), RequestApproved).request_id
-    asked = _expect(payload_of(db.get_one(FactRow, approved_id)), PrMergeRequested)
-    if (
-        asked.touches_platform != touches_platform
-        or tool.pr_view(merge.repo, merge.pr_number).head_sha != waiting.head_sha
-    ):
-        return None
-    return CarriedApproval(request_id=approved_id, head_sha=waiting.head_sha)
+        .limit(1)
+    ).first()
+    return latest if step is None else None
+
+
+def _checked(tool: GitHubTool, repo: str, number: int, head_sha: str) -> bool:
+    """Whether `head_sha` is the PR's head and has checks, all of them passed.
+
+    The head is read last, so the checks were not a later commit's.
+    """
+    checks = tool.pr_checks(repo, number)
+    return (
+        bool(checks)
+        and all(check.state == "pass" for check in checks)
+        and tool.pr_view(repo, number).head_sha == head_sha
+    )
 
 
 def _merge(tool: GitHubTool, merge: PrMergeRequested, method: str) -> None:
@@ -118,7 +153,8 @@ def _merge(tool: GitHubTool, merge: PrMergeRequested, method: str) -> None:
     deleted. If one cannot be moved nothing is merged. If nothing is merged they
     are put back, so that what GitHub says each is built on stays true. `gh` can
     fail after the merge went through (a timeout, say): GitHub is asked, and a PR
-    it calls merged is merged.
+    it calls merged is merged. Under a carried approval that holds only for the commit
+    it covers: another one, merged by someone else, is a failure that says so.
     """
     repo = merge.repo
     pr = tool.pr_view(repo, merge.pr_number)
@@ -131,18 +167,23 @@ def _merge(tool: GitHubTool, merge: PrMergeRequested, method: str) -> None:
             tool.pr_set_base(repo, above, pr.base_ref)
         tool.pr_merge(repo, merge.pr_number, method, head_sha=head_sha)
     except GitHubError as error:
-        if _is_merged(tool, repo, merge.pr_number):
+        merged = _merged_head(tool, repo, merge.pr_number)
+        if merged is not None and head_sha in {None, merged}:
             return
+        if merged is not None:
+            msg = f"{error}\nGitHub merged {merged}, not the approved {head_sha}"
+            raise GitHubError(msg) from error
         failures = _put_back(tool, repo, moved, pr.head_ref)
         raise GitHubError("\n".join([str(error), *failures])) from error
 
 
-def _is_merged(tool: GitHubTool, repo: str, number: int) -> bool:
-    """Whether GitHub calls the PR merged; False when it will not say."""
+def _merged_head(tool: GitHubTool, repo: str, number: int) -> str | None:
+    """Return the PR's head if GitHub calls it merged; None if not, or it won't say."""
     try:
-        return tool.pr_view(repo, number).state == "merged"
+        pr = tool.pr_view(repo, number)
     except GitHubError:
-        return False
+        return None
+    return pr.head_sha if pr.state == "merged" else None
 
 
 def _put_back(

@@ -9,7 +9,7 @@ from core.db import transaction
 from core.history import FactRow
 from core.policy import AutonomyRow
 from core.route import RequestRow
-from core.tools.github import PrMergeRequested
+from core.tools.github import GitHubError, PrMergeRequested
 
 REPO = "robbie-sp/robot"
 BRANCH = "dev/p/1-one"
@@ -18,7 +18,7 @@ BRANCH = "dev/p/1-one"
 class Merges:
     """Merges of one pull request, held at an always-ask gate."""
 
-    def __init__(self, engine, router, tool, fake_github, tmp_path):
+    def __init__(self, engine, router, tool, fake_github, tmp_path, branch=BRANCH):  # noqa: PLR0913, PLR0917
         self.engine = engine
         self.router = router
         self.tool = tool
@@ -31,7 +31,7 @@ class Merges:
                 {"merge_pr": "always_ask", "merge_platform_pr": "always_ask"},
             )
         self.number = open_pr(
-            fake_github, tool, REPO, tmp_path / "wt", BRANCH, {"x.txt": "x\n"}
+            fake_github, tool, REPO, tmp_path / "wt", branch, {"x.txt": "x\n"}
         )
 
     def ask(self, **fields):
@@ -68,6 +68,11 @@ class Merges:
         self.commit("main", {"m.txt": "m\n"})
         return self.approve()
 
+    def checks_end(self, *conclusions):
+        """A check of the branch's tip ends with each conclusion; None leaves it be."""
+        for conclusion in conclusions:
+            self.github.add_check(REPO, self.number, "gate", conclusion)
+
     def facts(self, *types):
         with transaction(self.engine) as db:
             return list(
@@ -102,6 +107,7 @@ def test_an_approved_merge_of_a_stale_branch_waits_for_the_new_checks(merges):
 
 def test_the_approval_covers_the_merge_asked_for_again(merges):
     approved = merges.approve_behind_main()
+    merges.checks_end("success", "success")
 
     assert merges.ask() == "allowed"
 
@@ -117,13 +123,115 @@ def test_the_approval_covers_the_merge_asked_for_again(merges):
 def test_a_commit_core_did_not_push_asks_again(merges):
     merges.approve_behind_main()
     merges.commit(BRANCH, {"evil.txt": "evil\n"})
+    merges.checks_end("success")
 
     assert merges.ask() == "held"
     assert merges.state == "open"
 
 
+@pytest.mark.parametrize(
+    "conclusions", [(), (None,), ("success", None), ("success", "failure")]
+)
+def test_an_approval_waits_for_checks_that_all_passed(merges, conclusions):
+    merges.approve_behind_main()
+    merges.checks_end(*conclusions)
+
+    assert merges.ask() == "held"
+
+
+def test_checks_of_the_commit_before_the_rebase_do_not_count(merges):
+    assert merges.ask() == "held"
+    merges.checks_end("success")
+    merges.commit("main", {"m.txt": "m\n"})
+    merges.approve()
+
+    assert merges.ask() == "held"
+
+
+def test_a_merge_of_another_pr_leaves_the_approval(merges, tmp_path):
+    merges.approve_behind_main()
+    merges.checks_end("success")
+    other = tmp_path / "other"
+    other.mkdir()
+    second = Merges(
+        merges.engine, merges.router, merges.tool, merges.github, other, "dev/p/2-two"
+    )
+    assert second.ask() == "held"
+
+    assert merges.ask() == "allowed"
+
+
+def test_a_merge_of_the_same_number_in_another_repo_leaves_the_approval(merges):
+    merges.approve_behind_main()
+    merges.checks_end("success")
+    elsewhere = "robbie-sp/other"
+    merges.github.create_repo(elsewhere, {"o.txt": "o\n"})
+    assert (
+        open_pr(
+            merges.github,
+            merges.tool,
+            elsewhere,
+            merges.tmp_path / "elsewhere",
+            BRANCH,
+            {"y.txt": "y\n"},
+        )
+        == merges.number
+    )
+    request = PrMergeRequested(
+        repo=elsewhere, pr_number=merges.number, summary="s", findings=[]
+    )
+    with transaction(merges.engine) as db:
+        assert merges.router.submit(db, request, MANAGER) == "held"
+
+    assert merges.ask() == "allowed"
+
+
+def fail_after_merging(monkeypatch, merges, before=lambda: None):
+    """Let `gh pr merge` merge the branch's tip, after `before`, and then fail."""
+    real = merges.tool.pr_merge
+
+    def merge(repo, number, method, *, head_sha):
+        before()
+        real(repo, number, method)
+        msg = "gh pr merge timed out after 120s"
+        raise GitHubError(msg)
+
+    monkeypatch.setattr(merges.tool, "pr_merge", merge)
+
+
+def test_the_approved_commit_is_merged_though_gh_failed(merges, monkeypatch):
+    merges.approve_behind_main()
+    merges.checks_end("success")
+    fail_after_merging(monkeypatch, merges)
+
+    assert merges.ask() == "allowed"
+
+    assert len(merges.facts("PrMerged")) == 1
+    assert merges.facts("PrMergeFailed") == []
+
+
+def test_another_commit_someone_merged_is_not_recorded_as_the_approved_one(
+    merges, monkeypatch
+):
+    merges.approve_behind_main()
+    merges.checks_end("success")
+    foreign = []
+    fail_after_merging(
+        monkeypatch,
+        merges,
+        before=lambda: foreign.append(merges.commit(BRANCH, {"evil.txt": "evil\n"})),
+    )
+
+    assert merges.ask() == "allowed"
+
+    assert merges.facts("PrMerged") == []
+    (failed,) = merges.facts("PrMergeFailed")
+    assert f"GitHub merged {foreign[0]}" in failed.payload["error"]
+
+
 def test_a_commit_that_lands_as_the_merge_is_applied_is_not_merged(merges, monkeypatch):
     merges.approve_behind_main()
+    merges.checks_end("success")
     real = merges.tool.pr_update_branch
 
     def overtaken(repo, number):
@@ -150,6 +258,7 @@ def test_a_requester_cannot_claim_an_approval(merges):
 
 def test_an_approval_is_spent_by_the_merge_it_is_used_for(merges):
     merges.approve_behind_main()
+    merges.checks_end("success")
     merges.github.refuse_next_merge("merge conflict in x.txt")
     assert merges.ask() == "allowed"
     assert merges.state == "open"
@@ -163,6 +272,7 @@ def test_a_branch_core_updated_without_an_approval_asks(merges):
     merges.commit("main", {"m.txt": "m\n"})
     assert merges.ask() == "allowed"
     assert len(merges.facts("PrMergeAwaitingChecks")) == 1
+    merges.checks_end("success")
     with transaction(merges.engine) as db:
         db.get_one(AutonomyRow, ("development", "merge_pr")).level = "always_ask"
 
@@ -171,6 +281,7 @@ def test_a_branch_core_updated_without_an_approval_asks(merges):
 
 def test_an_approval_does_not_cover_a_change_that_reaches_the_platform(merges):
     merges.approve_behind_main()
+    merges.checks_end("success")
     merges.github.report_rename(REPO, merges.number, "platform/a.py", "a.py")
 
     assert merges.ask() == "held"
@@ -178,11 +289,13 @@ def test_an_approval_does_not_cover_a_change_that_reaches_the_platform(merges):
 
 def test_a_base_that_moves_again_asks_again(merges):
     merges.approve_behind_main()
+    merges.checks_end("success")
     merges.commit("main", {"m2.txt": "m2\n"})
 
     assert merges.ask() == "allowed"
     assert merges.state == "open"
     assert len(merges.facts("PrMergeAwaitingChecks")) == 2
+    merges.checks_end("success")
 
     assert merges.ask() == "held"
 

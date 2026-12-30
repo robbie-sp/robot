@@ -591,6 +591,12 @@ def offering(alternative):
     return ManageOutcome, done(move=move)
 
 
+def managing_with_flag(what):
+    flag = {"what": what, "why": "w", "suggestion": "s"}
+    move = {"action": "none", "reason": "r"}
+    return ManageOutcome, done(move=move, flags=[flag])
+
+
 def create_op(title):
     return {"op": "create", "title": title, "description": "d", "after": None}
 
@@ -613,8 +619,16 @@ def edit_op(title):
         ),
         (planning({"ops": [edit_op("Finish Task 2")]}), "plan_change.ops[0].title"),
         (offering("Fix Task 2 first"), "move.alternatives[1]"),
+        (managing_with_flag("Task 2 is blocked"), "flags[0].what"),
     ],
-    ids=["flag", "project title", "created title", "edited title", "alternative"],
+    ids=[
+        "flag",
+        "project title",
+        "created title",
+        "edited title",
+        "alternative",
+        "manage flag",
+    ],
 )
 def test_a_stored_text_naming_a_task_by_number_loads_but_is_not_accepted(
     model_and_data, field

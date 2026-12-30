@@ -92,6 +92,7 @@ def merges(engine, router, tool, fake_github, tmp_path):
 
 
 def test_an_approved_merge_of_a_stale_branch_waits_for_the_new_checks(merges):
+    replaced = merges.tool.pr_view(REPO, merges.number).head_sha
     approved = merges.approve_behind_main()
 
     (waiting,) = merges.facts("PrMergeAwaitingChecks", "PrMerged", "PrMergeFailed")
@@ -100,6 +101,7 @@ def test_an_approved_merge_of_a_stale_branch_waits_for_the_new_checks(merges):
         "repo": REPO,
         "pr_number": merges.number,
         "head_sha": merges.tool.pr_view(REPO, merges.number).head_sha,
+        "replaced_sha": replaced,
     }
     assert waiting.request_id == approved
     assert merges.state == "open"
@@ -144,6 +146,28 @@ def test_checks_of_the_commit_before_the_rebase_do_not_count(merges):
     merges.checks_end("success")
     merges.commit("main", {"m.txt": "m\n"})
     merges.approve()
+
+    assert merges.ask() == "held"
+
+
+@pytest.mark.parametrize("lagging_read", [0, 1])
+def test_checks_are_those_of_the_approved_commit_though_github_lags(
+    merges, monkeypatch, lagging_read
+):
+    """One read after the push still names the replaced commit as the head."""
+    assert merges.ask() == "held"
+    merges.checks_end("success")
+    stale = merges.tool.pr_view(REPO, merges.number)
+    merges.commit("main", {"m.txt": "m\n"})
+    merges.approve()
+    real = merges.tool.pr_view
+    reads = []
+
+    def view(repo, number):
+        reads.append(number)
+        return stale if len(reads) == lagging_read + 1 else real(repo, number)
+
+    monkeypatch.setattr(merges.tool, "pr_view", view)
 
     assert merges.ask() == "held"
 

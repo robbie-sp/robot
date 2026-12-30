@@ -152,9 +152,11 @@ class MemoryGitHub:
         """Add a check run; no `conclusion` leaves it in progress. Returns its id."""
         run_id = self._next_check_id
         self._next_check_id += 1
-        self.pr(repo, number)["checks"].append(
+        pr = self.pr(repo, number)
+        pr["checks"].append(
             {
                 "id": run_id,
+                "sha": pr["head_sha"],
                 "name": name,
                 "app": app,
                 "status": "in_progress" if conclusion is None else "completed",
@@ -343,10 +345,14 @@ class MemoryGitHub:
             )
         self.updated_branches.append((repo, number))
         pr["behind"] = False
-        pr["head_sha"] = f"{pr['head_sha']}+up"
-        pr["checks"] = []
+        replaced = pr["head_sha"]
+        pr["head_sha"] = f"{replaced}+up"
         return BranchUpdate(
-            updated=True, conflicts=[], old_base_sha="fork", head_sha=pr["head_sha"]
+            updated=True,
+            conflicts=[],
+            old_base_sha="fork",
+            head_sha=pr["head_sha"],
+            replaced_sha=replaced,
         )
 
     def rebase_branch(
@@ -382,7 +388,9 @@ class MemoryGitHub:
         ]
 
     def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
-        pr = self._get(repo, number)
+        return self.commit_checks(repo, self._get(repo, number)["head_sha"])
+
+    def commit_checks(self, repo: str, sha: str) -> list[RemoteCheck]:
         return [
             RemoteCheck(
                 run_id=c["id"],
@@ -394,5 +402,7 @@ class MemoryGitHub:
                     part for part in (c["title"], c["summary"], c["text"]) if part
                 )[:CHECK_OUTPUT_LIMIT],
             )
+            for pr in self._repos[repo]["prs"].values()
             for c in pr["checks"]
+            if c["sha"] == sha
         ]

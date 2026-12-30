@@ -747,6 +747,23 @@ def test_pr_update_branch_rebases_a_branch_behind_its_base(tmp_path, tool, fake_
     assert not tool.pr_update_branch(REPO, number).updated
 
 
+def test_the_checks_of_a_commit_the_rebase_replaced_can_still_be_read(
+    tmp_path, tool, fake_github
+):
+    number = open_pr(fake_github, tool, REPO, tmp_path / "a", "dev/p/1-a", {"a": "a"})
+    fake_github.add_check(REPO, number, "gate", "success")
+    before = _remote(tool, "dev/p/1-a")
+    _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
+    )
+
+    update = tool.pr_update_branch(REPO, number)
+
+    assert update.replaced_sha == before
+    assert [c.name for c in tool.commit_checks(REPO, before)] == ["gate"]
+    assert tool.commit_checks(REPO, update.head_sha) == []
+
+
 def test_pr_update_branch_names_the_conflict_and_pushes_nothing(
     tmp_path, tool, fake_github
 ):

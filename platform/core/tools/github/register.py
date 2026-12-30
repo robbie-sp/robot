@@ -134,16 +134,11 @@ def _latest_wait(db: Session, merge: PrMergeRequested) -> FactRow | None:
 
 
 def _checked(tool: GitHubTool, repo: str, number: int, head_sha: str) -> bool:
-    """Whether `head_sha` is the PR's head and has checks, all of them passed.
-
-    The head is read last, so the checks were not a later commit's.
-    """
-    checks = tool.pr_checks(repo, number)
-    return (
-        bool(checks)
-        and all(check.state == "pass" for check in checks)
-        and tool.pr_view(repo, number).head_sha == head_sha
-    )
+    """Whether `head_sha` is the PR's head and has checks, all of them passed."""
+    if tool.pr_view(repo, number).head_sha != head_sha:
+        return False
+    checks = tool.commit_checks(repo, head_sha)
+    return bool(checks) and all(check.state == "pass" for check in checks)
 
 
 def _merge(tool: GitHubTool, merge: PrMergeRequested, method: str) -> None:
@@ -237,7 +232,10 @@ def _apply_merge(
         )
     if update.head_sha is not None:
         return PrMergeAwaitingChecks(
-            repo=repo, pr_number=number, head_sha=update.head_sha
+            repo=repo,
+            pr_number=number,
+            head_sha=update.head_sha,
+            replaced_sha=update.replaced_sha,
         )
     _merge(tool, merge, method)
     return PrMerged(repo=repo, pr_number=number, touched_core=merge.touches_core)

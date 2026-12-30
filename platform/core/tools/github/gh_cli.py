@@ -401,12 +401,14 @@ class GhCli:
         fork_point = self._git(
             clone, "merge-base", base, f"origin/{view.head_ref}"
         ).strip()
+        tip = self._git(clone, "rev-parse", f"origin/{view.head_ref}").strip()
         result = self.rebase_branch(repo, view.head_ref, view.base_ref, fork_point)
         return BranchUpdate(
             updated=not result.conflicts,
             conflicts=result.conflicts,
             old_base_sha=fork_point,
             head_sha=result.head_sha,
+            replaced_sha="" if result.conflicts else tip,
         )
 
     def rebase_branch(
@@ -558,11 +560,14 @@ class GhCli:
         return comments
 
     def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
-        """Return the check runs on the head commit of a pull request.
+        """Return the check runs on the head commit of a pull request."""
+        return self.commit_checks(repo, self.pr_view(repo, number).head_sha)
+
+    def commit_checks(self, repo: str, sha: str) -> list[RemoteCheck]:
+        """Return the check runs on commit `sha`.
 
         Runs of a cancelled suite that another suite replaced are left out.
         """
-        sha = self.pr_view(repo, number).head_sha
         pages = _json_documents(
             self._gh("api", "--paginate", f"repos/{repo}/commits/{sha}/check-runs")
         )

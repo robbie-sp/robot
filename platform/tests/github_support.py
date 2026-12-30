@@ -123,6 +123,9 @@ class FailingPrTool:
             raise GitHubError(msg)
         return self._tool.pr_comments(repo, number)
 
+    def commit_checks(self, repo: str, sha: str) -> list[RemoteCheck]:
+        return self._tool.commit_checks(repo, sha)
+
     def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
         if number in self.failing:
             msg = f"gh api repos/{repo}/commits/HEAD/check-runs: HTTP 502"

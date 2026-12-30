@@ -355,7 +355,6 @@ def cmd_api(args):
                 "output": {k: c[k] for k in ("title", "summary", "text")},
             }
             for pr in prs
-            if head_sha(repo, pr) == sha
             for c in pr.get("checks", [])
             if c["sha"] == sha
         ]

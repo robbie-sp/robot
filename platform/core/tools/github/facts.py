@@ -51,12 +51,14 @@ class PrMerged(FactPayload):
 class PrMergeAwaitingChecks(FactPayload):
     """A merge that passed its gate waits for the checks of the commit `head_sha`.
 
-    The base had moved on, so Core rebased the branch onto it and pushed `head_sha`.
+    The base had moved on, so Core rebased the branch onto it and pushed `head_sha`
+    in place of `replaced_sha`.
     """
 
     repo: str
     pr_number: int
     head_sha: str
+    replaced_sha: str
 
 
 class MergeConflict(BaseModel):

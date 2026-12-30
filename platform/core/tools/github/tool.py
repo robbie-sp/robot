@@ -66,13 +66,15 @@ class BranchUpdate(BaseModel):
 
     `old_base_sha` is where the branch forked from its base, which is where a
     conflict is resolved from; it is empty when the branch was level.
-    `head_sha` is the commit pushed, None unless the branch was updated.
+    `head_sha` is the commit pushed, None unless the branch was updated, and
+    `replaced_sha` the branch's tip until then, empty unless it was.
     """
 
     updated: bool
     conflicts: list[str]
     old_base_sha: str
     head_sha: str | None = None
+    replaced_sha: str = ""
 
 
 class GitHubTool(Protocol):
@@ -143,7 +145,11 @@ class GitHubTool(Protocol):
         ...
 
     def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
-        """Return the check runs on the head commit of a pull request.
+        """Return the check runs on the head commit of a pull request."""
+        ...
+
+    def commit_checks(self, repo: str, sha: str) -> list[RemoteCheck]:
+        """Return the check runs on commit `sha`, even one a rebase has replaced.
 
         A run not yet completed is `pending`; the output is cut at
         `CHECK_OUTPUT_LIMIT` characters. Runs of a cancelled check suite that another

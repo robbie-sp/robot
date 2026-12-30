@@ -1,6 +1,7 @@
 """The Notes the Manager raises, one builder per row of design § Notes."""
 
 import re
+import textwrap
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -531,6 +532,20 @@ def steer_flag_note(step: StepRow, flag: Flag) -> NoteRaiseRequested:
         ),
         project_id=step.project_id,
         task_id=step.task_id,
+    )
+
+
+def answered_steer(body_md: str, reply: str) -> str:
+    """Return the owner's reply with the flag its `steer_flag_note` was about.
+
+    `body_md` is the Note's body. Its last paragraph tells the owner what a reply
+    does, so it is left out. The flag is indented and named as a Step's words, so
+    it does not read as the owner's.
+    """
+    flag, _, _ = body_md.rpartition("\n\n")
+    return (
+        f"The owner's reply: {reply}\n\n"
+        "The flag it answers, in a Step's words:\n\n" + textwrap.indent(flag, "  ")
     )
 
 

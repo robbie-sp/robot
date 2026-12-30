@@ -23,6 +23,7 @@ from development import documents
 from development.forks import done_fact_id
 from development.manager import schedule
 from development.manager.notes import (
+    answered_steer,
     empty_breakdown_note,
     info_note,
     review_unplanned_note,
@@ -384,8 +385,9 @@ def raise_unplanned_review(
 
 
 def undelivered_steer(db: Session, project_id: int) -> list[str]:
-    """Return the owner's replies to Project Steps' steer flags no Step was given.
+    """Return the owner's steer on Project Steps' flags that no Step was given.
 
+    Each is a reply with the flag it answers, which the Step sees nowhere else.
     A reply goes to the first Project design or plan Step started after it, so
     these are the ones after the latest such Step. A Step's id is that of the
     Fact that started it, which orders it against the answers.
@@ -397,8 +399,9 @@ def undelivered_steer(db: Session, project_id: int) -> list[str]:
             StepRow.kind.in_(STEERED_KINDS),
         )
     ).one()
-    replies = db.scalars(
-        select(FactRow.payload["text"].as_string())
+    answers = db.execute(
+        select(NoteRow.body_md, FactRow.payload["text"].as_string())
+        .select_from(FactRow)
         .join(NoteRow, NoteRow.id == FactRow.payload["note_id"].as_integer())
         .where(
             FactRow.type == "NoteAnswered",
@@ -409,7 +412,7 @@ def undelivered_steer(db: Session, project_id: int) -> list[str]:
         )
         .order_by(FactRow.id)
     )
-    return [text for text in replies if text]
+    return [answered_steer(body_md, reply) for body_md, reply in answers if reply]
 
 
 def start_project_plan(manager: Manager, db: Session, project_id: int) -> None:

@@ -174,6 +174,16 @@ def test_a_multi_paragraph_flag_body_stays_indented_under_the_flag(engine, route
     assert "  body:\n    first\n\n    second" in section(text, "Input")
 
 
+def test_each_multi_paragraph_owner_steer_stays_indented_under_its_bullet(
+    engine, router
+):
+    inp = StepInput(owner_steer=["first\n\n  second", "third"])
+    with transaction(engine) as db:
+        _, _, step_id = setup(db, router)
+        text = render(db, step_id, inp)
+    assert "  - first\n\n      second\n  - third" in section(text, "Input")
+
+
 def test_input_shows_no_flag_when_there_is_none(engine, router):
     with transaction(engine) as db:
         _, _, step_id = setup(db, router)

@@ -124,7 +124,7 @@ A review Step can ask the owner without waiting for the merge Note:
 |---|---|---|
 | When | The Step can still finish: an owner request that looks wrong, a design open to two readings, a tradeoff the owner may want to choose | The verdict depends on the answer |
 | What happens | The outcome carries a flag marked `steer`; the Manager raises a Steer Note and the Task goes on | The Step ends `needs_input` with its question; the Manager raises the question Note |
-| The answer returns as | `guidance` to the Task's next Step | `qa` when the Step reruns |
+| The answer returns as | `owner_steer` to the Task's later Steps; from a Project Step's flag, to the Project's next design or plan Step only, and it starts none | `qa` when the Step reruns |
 
 Steer is the default; a question is for when no verdict can be given without the answer.
 

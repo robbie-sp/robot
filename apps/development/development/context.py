@@ -286,7 +286,10 @@ def _listed(inp: StepInput) -> list[tuple[str, list[str]]]:
         ),
         (
             "owner steer (the owner's reply to a Steer Note)",
-            [f"  - {steer}" for steer in inp.owner_steer],
+            [
+                "  - " + textwrap.indent(steer, "    ").strip()
+                for steer in inp.owner_steer
+            ],
         ),
         (
             "recommendations (from the Project review)",

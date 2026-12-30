@@ -885,17 +885,17 @@ def test_a_flag_recommendation_does_not_claim_the_owner_raised_it():
     assert owner.why == "The Manager has a recommendation for what you raised."
 
 
-def test_a_project_steer_flag_promises_no_later_step():
+def test_a_project_steer_flag_promises_the_next_design_or_plan_step():
     note = notes.steer_flag_note(_step("design", None), STEER)
 
     assert note.why == (
         "The design Step found something to steer. The Project carries on either way."
     )
     assert note.body_md.endswith(
-        "The Project carries on either way; your reply is recorded, "
-        "but no Step receives it."
+        "The Project carries on either way; your reply starts nothing itself, "
+        "and reaches the Project's next design or plan Step."
     )
     assert [r.starts for r in note.responses] == [
-        "nothing; your reply is recorded, but no Step receives it",
+        "nothing; your words reach this Project's next design or plan Step",
         "nothing; the Project carries on",
     ]

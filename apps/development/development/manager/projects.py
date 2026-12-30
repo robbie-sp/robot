@@ -3,7 +3,7 @@
 from typing import TYPE_CHECKING
 
 from pydantic import JsonValue  # noqa: TC002 (annotation of a runtime signature)
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from core.history import FactRow
 from core.inbox import NoteClearRequested, NoteForwarded, NoteRaised, NoteRow
@@ -49,6 +49,8 @@ if TYPE_CHECKING:
 
 TITLE_MAX = 80
 PROJECT_COMPLETED = "Project complete"
+# The Project Steps that receive the owner's replies to steer flags.
+STEERED_KINDS = ("design", "plan")
 REVIEW_RECOMMENDED_TEXT = (
     "The Project review recommended the changes below. Plan a Task for each "
     "recommendation worth making, so that each is made by a Task; a pitfall "
@@ -379,6 +381,35 @@ def raise_unplanned_review(
     manager.note(
         db, review_unplanned_note(project, step.id, summary, declined=declined)
     )
+
+
+def undelivered_steer(db: Session, project_id: int) -> list[str]:
+    """Return the owner's replies to Project Steps' steer flags no Step was given.
+
+    A reply goes to the first Project design or plan Step started after it, so
+    these are the ones after the latest such Step. A Step's id is that of the
+    Fact that started it, which orders it against the answers.
+    """
+    latest = db.scalars(
+        select(func.max(StepRow.id)).where(
+            StepRow.project_id == project_id,
+            StepRow.task_id.is_(None),
+            StepRow.kind.in_(STEERED_KINDS),
+        )
+    ).one()
+    replies = db.scalars(
+        select(FactRow.payload["text"].as_string())
+        .join(NoteRow, NoteRow.id == FactRow.payload["note_id"].as_integer())
+        .where(
+            FactRow.type == "NoteAnswered",
+            FactRow.id > (latest or 0),
+            NoteRow.project_id == project_id,
+            NoteRow.task_id.is_(None),
+            NoteRow.provenance["steer"].as_string() == "flag",
+        )
+        .order_by(FactRow.id)
+    )
+    return [text for text in replies if text]
 
 
 def start_project_plan(manager: Manager, db: Session, project_id: int) -> None:

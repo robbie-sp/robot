@@ -164,7 +164,8 @@ class Manager:
     ) -> None:
         """Start a Step, unless its Project is not active or its Task is closed.
 
-        A done Project takes a plan Step, to answer a Note raised on it.
+        A done Project takes a plan Step, to answer a Note raised on it. A
+        Project design or plan Step also gets the owner's undelivered steer.
         """
         state = db.get_one(ProjectRow, project_id).state
         if state != "active" and not (state == "done" and kind == "plan"):
@@ -174,6 +175,9 @@ class Manager:
             and db.get_one(TaskRow, task_id).state in schedule.CLOSED_TASK_STATES
         ):
             return
+        if task_id is None and kind in projects.STEERED_KINDS:
+            steer = [*inp.owner_steer, *projects.undelivered_steer(db, project_id)]
+            inp = inp.model_copy(update={"owner_steer": steer})
         self.submit(
             db,
             StepStartRequested(

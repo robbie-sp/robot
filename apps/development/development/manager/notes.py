@@ -494,12 +494,15 @@ def steer_flag_note(step: StepRow, flag: Flag) -> NoteRaiseRequested:
     A blocking question is `steer_note`: the Step ends `needs_input` and waits.
     This one is raised as the Step ends, the Task carries on, and the owner's
     guidance reaches its later Steps as owner direction. A Project Step has no
-    Task for it to reach, so its Note promises nothing.
+    Task, so its guidance waits for the Project's next design or plan Step.
     """
     if step.task_id is None:
         owner = "Project"
-        promise = "your reply is recorded, but no Step receives it"
-        starts = f"nothing; {promise}"
+        promise = (
+            "your reply starts nothing itself, and reaches the Project's next "
+            "design or plan Step"
+        )
+        starts = "nothing; your words reach this Project's next design or plan Step"
     else:
         owner = "Task"
         promise = "your reply reaches its next Step"

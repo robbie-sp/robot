@@ -77,8 +77,9 @@ def raise_flags(
 
     A `steer` flag raises a Steer Note, any other an Info Note to acknowledge.
     A flag is a doubt the Step could finish without, so it never blocks.
-    The owner's guidance reaches the Task's later Steps as owner
-    direction (`tasks.owner_steer`).
+    The owner's guidance reaches the Task's later Steps as owner direction
+    (`tasks.owner_steer`), or, with no Task, the Project's next design or plan
+    Step (`projects.undelivered_steer`).
     """
     flags = StepFlags.model_validate(result).flags
     for flag in flags:
@@ -207,8 +208,8 @@ def _react_to_answer(
     Note and answering the restart Decide Note need no reaction from the
     Manager. Answers to Review Notes decide their held Request, and are
     handled from the Request's own decision Facts. An answer
-    to a Steer Note raised from a flag reaches the Task's later Steps as owner
-    direction, so it needs no reaction either. Accepting or replying to any
+    to a Steer Note raised from a flag is read when a later Step starts
+    (`raise_flags`), so it needs no reaction either. Accepting or replying to any
     other flag asks the Manager with the owner's words; dismissing it needs no
     reaction.
     """
@@ -219,8 +220,8 @@ def _react_to_answer(
     ):
         return
     if note.provenance.get("steer") == "flag":
-        # Its Step finished and the Task carried on, so there is nothing to
-        # rerun: `tasks.owner_steer` reads the answer off the Note.
+        # Its Step finished and the work carried on, so there is nothing to
+        # rerun: a later Step is given the answer when it starts.
         return
     match answered.response:
         case "answer":

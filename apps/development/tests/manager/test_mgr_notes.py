@@ -168,6 +168,7 @@ def test_task_plan_and_pr_notes():
         "**Validate (light)**\n\nPASS after 1 round(s)",
         "The description.",
         2,
+        passed=True,
     )
 
     assert (plan.kind, plan.title, plan.task_id) == ("review", "Task plan: B", 2)
@@ -578,6 +579,7 @@ def _pr_note(description, design_version=2, review="REVIEW"):
         review,
         description,
         design_version,
+        passed=True,
     ).body_md
 
 
@@ -681,6 +683,7 @@ def _pr():
         "review",
         "The description.",
         2,
+        passed=True,
     )
 
 
@@ -872,4 +875,27 @@ def test_a_note_raised_with_the_old_response_ids_keeps_them():
         "restart_now",
         "restart_when_idle",
         "later",
+    ]
+
+
+def test_a_flag_recommendation_does_not_claim_the_owner_raised_it():
+    flag, owner = NOTE_CASES["recommend flag"](), NOTE_CASES["recommend owner_note"]()
+
+    assert flag.why == "The Manager has a recommendation about a flag."
+    assert owner.why == "The Manager has a recommendation for what you raised."
+
+
+def test_a_project_steer_flag_promises_no_later_step():
+    note = notes.steer_flag_note(_step("design", None), STEER)
+
+    assert note.why == (
+        "The design Step found something to steer. The Project carries on either way."
+    )
+    assert note.body_md.endswith(
+        "The Project carries on either way; your reply is recorded, "
+        "but no Step receives it."
+    )
+    assert [r.starts for r in note.responses] == [
+        "nothing; your reply is recorded, but no Step receives it",
+        "nothing; the Project carries on",
     ]

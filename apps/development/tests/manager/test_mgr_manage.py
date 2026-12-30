@@ -144,8 +144,12 @@ def test_go_to_the_merge_request_raises_the_merge_note_with_the_failing_report(d
     dev.answer(decide_note(dev, task_id).id, "go_to_merge")
     dev.drive()
 
-    body = dev.open_note(kind="review", task_id=task_id).body_md
-    assert "FAIL after 3 round(s)" in body
+    note = dev.open_note(kind="review", task_id=task_id)
+    assert "FAIL after 3 round(s)" in note.body_md
+    assert note.why == (
+        "Validate did not pass and you chose to go to the merge request. Checks "
+        "are green; the PR waits for your approval to merge."
+    )
 
 
 def test_an_alternative_goes_back_to_the_manager_as_the_owners_words(dev):

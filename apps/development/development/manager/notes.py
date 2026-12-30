@@ -337,6 +337,8 @@ def pr_note(  # noqa: PLR0913, PLR0917
     review: str,
     description: str | None,
     design_version: int | None,
+    *,
+    passed: bool,
 ) -> NoteRaiseRequested:
     """Review a PR awaiting approval: the description, the review and the links.
 
@@ -344,6 +346,7 @@ def pr_note(  # noqa: PLR0913, PLR0917
     `description` is the PR's description, `None` where GitHub would not give
     it. `design_version` is the accepted Task design's version, `None` for a
     Task with none. Only screenshots published to `visual-record` stay images.
+    `passed` is the validate verdict; the owner may ask to merge a failed one.
     """
     if dev_task.pr_url is None:
         msg = f"task {task.id} has no PR url"
@@ -363,13 +366,16 @@ def pr_note(  # noqa: PLR0913, PLR0917
         if design_version is None
         else f"accepted Task design v{design_version} · #/tasks/{task.id}"
     )
+    verdict = (
+        "Validate passed and checks are green"
+        if passed
+        else "Validate did not pass and you chose to go to the merge request. "
+        "Checks are green"
+    )
     return NoteRaiseRequested(
         kind="review",
         title=f"PR #{request.pr_number} is ready to merge",
-        why=(
-            "Validate passed and checks are green; the PR waits for your "
-            "approval to merge."
-        ),
+        why=f"{verdict}; the PR waits for your approval to merge.",
         body_md=(
             f"**Summary**\n\n{request.summary}\n\n"
             f"**Description**\n\n{shown}\n\n{review}\n\n"
@@ -487,22 +493,32 @@ def steer_flag_note(step: StepRow, flag: Flag) -> NoteRaiseRequested:
 
     A blocking question is `steer_note`: the Step ends `needs_input` and waits.
     This one is raised as the Step ends, the Task carries on, and the owner's
-    guidance reaches its later Steps as owner direction.
+    guidance reaches its later Steps as owner direction. A Project Step has no
+    Task for it to reach, so its Note promises nothing.
     """
+    if step.task_id is None:
+        owner = "Project"
+        promise = "your reply is recorded, but no Step receives it"
+        starts = f"nothing; {promise}"
+    else:
+        owner = "Task"
+        promise = "your reply reaches its next Step"
+        starts = "your words reach the next Step of this Task"
     return NoteRaiseRequested(
         kind="question",
         title=_flag_headline(flag),
         why=(
             f"The {step.kind} Step found something to steer. "
-            "The Task carries on either way."
+            f"The {owner} carries on either way."
         ),
         body_md=(
-            _flag_body(step, flag)
-            + "The Task carries on either way; your reply reaches its next Step."
+            _flag_body(step, flag) + f"The {owner} carries on either way; {promise}."
         ),
         responses=[
-            guidance("your words reach the next Step of this Task"),
-            ACKNOWLEDGE.model_copy(update={"starts": "nothing; the Task carries on"}),
+            guidance(starts),
+            ACKNOWLEDGE.model_copy(
+                update={"starts": f"nothing; the {owner} carries on"}
+            ),
         ],
         provenance=_provenance(
             project_id=step.project_id,
@@ -681,7 +697,7 @@ FORK_WHY = {
     "rounds": "Review rounds on this Task did not settle.",
     "comments": "Review comments on the PR are waiting.",
     "beneath": "The Task this one was built on was abandoned.",
-    "flag": "The Manager has a recommendation for what you raised.",
+    "flag": "The Manager has a recommendation about a flag.",
     "owner_note": "The Manager has a recommendation for what you raised.",
     "idle": "Nothing is running; the Manager has a next move.",
 }

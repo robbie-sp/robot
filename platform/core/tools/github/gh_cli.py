@@ -120,30 +120,31 @@ def _without_replaced_suites(runs: list[dict[str, Any]]) -> list[dict[str, Any]]
     """Drop the check suites that were cancelled and replaced on the same commit.
 
     Two events close together start a workflow twice and one run cancels the
-    other. A suite is replaced when another suite of its app ran, uncancelled,
-    every check cancelled in it. All its runs go, including a job that failed
-    only because the others were cancelled.
+    other. A suite with a cancelled run is replaced when one other suite of its
+    app holds, uncancelled, every check name in it. All its runs go, including a
+    job that failed only because the others were cancelled.
     """
 
     def suite(run: dict[str, Any]) -> tuple[str | None, int | None]:
         app = (run.get("app") or {}).get("slug")
         return app, (run.get("check_suite") or {}).get("id")
 
-    cancelled: dict[tuple[str | None, int | None], set[str]] = {}
+    names: dict[tuple[str | None, int | None], set[str]] = {}
+    uncancelled: dict[tuple[str | None, int | None], set[str]] = {}
     for run in runs:
-        if run["conclusion"] == "cancelled":
-            cancelled.setdefault(suite(run), set()).add(run["name"])
+        names.setdefault(suite(run), set()).add(run["name"])
+        if run["conclusion"] != "cancelled":
+            uncancelled.setdefault(suite(run), set()).add(run["name"])
     replaced = {
-        key
-        for key, names in cancelled.items()
-        if names
-        <= {
-            run["name"]
-            for run in runs
-            if suite(run)[0] == key[0]
-            and suite(run) != key
-            and run["conclusion"] != "cancelled"
-        }
+        suite(run)
+        for run in runs
+        if run["conclusion"] == "cancelled"
+        and any(
+            other != suite(run)
+            and other[0] == suite(run)[0]
+            and names[suite(run)] <= ran
+            for other, ran in uncancelled.items()
+        )
     }
     return [run for run in runs if suite(run) not in replaced]
 

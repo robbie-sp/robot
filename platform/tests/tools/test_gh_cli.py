@@ -395,36 +395,73 @@ def test_pr_checks_map_conclusions_and_cut_output(tmp_path, fake_github, tool):
     assert len(lint.output) == 4000
 
 
+CANCELLED_SUITE = [
+    ("lint", "cancelled", 2),
+    ("tests", "cancelled", 2),
+    ("gate", "failure", 2),
+]
+KEPT = [("lint", "fail"), ("tests", "fail"), ("gate", "fail")]
+
+
 @pytest.mark.parametrize(
-    ("replacement", "expected"),
+    ("others", "expected"),
     [
         pytest.param(
-            ["lint", "tests"],
-            [("lint", "pass"), ("tests", "pass")],
+            [("lint", 1), ("tests", 1), ("gate", 1)],
+            [("lint", "pass"), ("tests", "pass"), ("gate", "pass")],
             id="replaced-run-is-dropped",
         ),
         pytest.param(
-            ["lint"],
-            [("lint", "fail"), ("tests", "fail"), ("gate", "fail"), ("lint", "pass")],
-            id="partly-replaced-run-is-kept",
+            [("lint", 1)], [*KEPT, ("lint", "pass")], id="partly-replaced-run-is-kept"
+        ),
+        pytest.param(
+            [("lint", 1), ("tests", 1)],
+            [*KEPT, ("lint", "pass"), ("tests", "pass")],
+            id="failed-job-the-replacement-lacks-is-kept",
+        ),
+        pytest.param(
+            [("lint", 1), ("tests", 3), ("gate", 3)],
+            [*KEPT, ("lint", "pass"), ("tests", "pass"), ("gate", "pass")],
+            id="names-split-over-two-suites-are-kept",
         ),
     ],
 )
 def test_pr_checks_drop_a_cancelled_suite_another_suite_replaced(
-    tmp_path, fake_github, tool, replacement, expected
+    tmp_path, fake_github, tool, others, expected
 ):
     number = open_pr(
         fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x\n"}
     )
-    fake_github.add_check(REPO, number, "lint", "cancelled", suite=2)
-    fake_github.add_check(REPO, number, "tests", "cancelled", suite=2)
-    fake_github.add_check(REPO, number, "gate", "failure", suite=2)
-    for name in replacement:
-        fake_github.add_check(REPO, number, name, "success", suite=1)
+    for name, conclusion, suite in CANCELLED_SUITE:
+        fake_github.add_check(REPO, number, name, conclusion, suite=suite)
+    for name, suite in others:
+        fake_github.add_check(REPO, number, name, "success", suite=suite)
 
     checks = tool.pr_checks(REPO, number)
 
     assert [(c.name, c.state) for c in checks] == expected
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "app"),
+    [
+        pytest.param("cancelled", "github-actions", id="two-cancelled-suites"),
+        pytest.param("success", "other-ci", id="same-name-from-another-app"),
+    ],
+)
+def test_pr_checks_keep_a_cancelled_suite_nothing_replaced(
+    tmp_path, fake_github, tool, conclusion, app
+):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x\n"}
+    )
+    fake_github.add_check(REPO, number, "lint", "cancelled", suite=1)
+    fake_github.add_check(REPO, number, "lint", conclusion, suite=2, app=app)
+
+    checks = tool.pr_checks(REPO, number)
+
+    assert len(checks) == 2
+    assert checks[0].state == "fail"
 
 
 def _commit_on(tool, wt, branch, base, files, *, push_to=None):  # noqa: PLR0913

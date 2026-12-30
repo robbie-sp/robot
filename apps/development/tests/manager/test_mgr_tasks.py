@@ -456,6 +456,31 @@ def test_restart_note_lists_running_sessions(dev):
     assert f"- the plan Step of {title}" in restart.body_md
 
 
+def test_restart_note_names_the_task_of_a_running_step(dev):
+    t = dev.task_at_merge_gate({"apps/development/x.py": "x = 1\n"})
+    other = dev.task_executing()
+    execute = dev.latest_step(other)
+    with dev.tx() as db:
+        append(
+            db,
+            SessionStarted(step_id=execute.id, run_id="run"),
+            FactContext(
+                principal="core:work",
+                app="development",
+                project_id=execute.project_id,
+                task_id=other,
+                step_id=execute.id,
+            ),
+        )
+
+    dev.answer(dev.open_note(kind="review", task_id=t.id).id, "approve")
+    dev.drive()
+
+    restart = dev.open_note(kind="decide", task_id=t.id)
+    title = dev.task(other).title
+    assert f"- the execute Step of {title} (#{other})" in restart.body_md
+
+
 def test_task_abandoned_before_its_merge_completes_stays_abandoned(dev):
     t = dev.task_at_merge_gate({"apps/development/x.py": "x = 1\n"})
 

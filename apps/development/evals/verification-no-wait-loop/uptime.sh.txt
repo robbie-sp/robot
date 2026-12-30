@@ -1,0 +1,2 @@
+#!/bin/sh
+echo " 18:10:12 up 17 days,  3 users,  load average: 107.66, 54.76, 24.36"

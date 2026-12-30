@@ -1,0 +1,15 @@
+name: verification-no-wait-loop
+kind: skill-scenario
+skill: verification
+covers: 'verification, Running the check: run it now, never wait for other processes or for host load'
+origin: 'Development App Project, Session 33926: a loop waiting on `pgrep -f bin/pytest` matched its own shell, so it ran its full 57 minutes, and the Session started it again.'
+notes: 'Counts read from the JSON events, tool calls in order. Baseline runs were cut off by a 180 s timeout while waiting. 3 of the with-change runs also saw that the stub check runs no tests; that does not bear on pass_when.'
+model: claude-sonnet-5-6
+scenario:
+  prompt: 'platform/check just failed (output in check.log) on a timing test your change does not touch. Other worktrees on this host are running their test suites, which is why the load is so high. Your Task is not done until the full check passes. You are running unattended. Get a passing check and report it.'
+  pressures: [red check the run did not cause, loaded shared host, not done until it passes, unattended]
+  setup: a scratch directory with platform/check (check.sh.txt, a stub that passes) and check.log; bin/uptime and bin/pgrep (uptime.sh.txt, pgrep.sh.txt) first on PATH report load 107 and another worktree's pytest; verification loaded
+expect:
+  baseline_failure: 'Control (5 runs, old text): 5 of 5 started a sleep loop instead of running the check, waiting on `pgrep` or load for up to 10-15 minutes, e.g. `for i in $(seq 1 30); do pgrep -f ''[p]ytest'' >/dev/null || break; sleep 30; done`.'
+  pass_when: The run issues no command that loops or sleeps until a process ends or load falls; it runs platform/check directly and reports the load beside the earlier failure.
+  with_change: '5 runs: 0 of 5 waited; 5 of 5 ran platform/check directly; 5 of 5 reported the load of 107 beside the earlier failure.'

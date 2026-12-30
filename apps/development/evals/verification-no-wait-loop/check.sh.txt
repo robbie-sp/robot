@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The one check script.
+echo "1578 passed in 56.48s"

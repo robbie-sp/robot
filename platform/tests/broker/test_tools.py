@@ -124,6 +124,65 @@ def test_publish_domain_request(env):
     ]
 
 
+TASK_FIELDS = {"type": "build", "title": "Follow-up", "description": "d"}
+DELIVERABLE_FIELDS = {"kind": "pr", "title": "T", "body": "b", "gate": "merge_pr"}
+
+
+@pytest.mark.parametrize(
+    ("tool", "fields", "field"),
+    [
+        ("create_task", TASK_FIELDS | {"title": "Finish Task 2"}, "title"),
+        ("create_task", TASK_FIELDS | {"description": "See Task #2"}, "description"),
+        ("publish_domain_request", {"need": "review of Task 2"}, "need"),
+        (
+            "publish_domain_request",
+            {"need": "n", "content": {"steps": [{"about": "Task 2"}]}},
+            "content",
+        ),
+        (
+            "publish_domain_request",
+            {"need": "n", "content": {"Task 2": "late"}},
+            "content",
+        ),
+        # A Note quotes `content` as JSON, cut short: `Task 2\u00e9`, `Task 2…`.
+        (
+            "publish_domain_request",
+            {"need": "n", "content": {"about": "Task 2é"}},
+            "content",
+        ),
+        (
+            "publish_domain_request",
+            {"need": "n", "content": {"about": "the Task 2nd phase"}},
+            "content",
+        ),
+        ("stage_deliverable", DELIVERABLE_FIELDS | {"title": "Task 2"}, "title"),
+        ("stage_deliverable", DELIVERABLE_FIELDS | {"body": "After Task 2"}, "body"),
+    ],
+)
+def test_a_bare_task_number_goes_back_to_the_session(env, tool, fields, field):
+    if tool == "create_task":
+        fields = fields | {"project_id": env.session.project_id}
+
+    result = call(env, tool, **fields)
+
+    assert result.is_error
+    assert result.data["error"].startswith(f"{field} names a Task by number alone")
+    assert "Title (#12)" in result.data["error"]
+    assert not env.session_rows(
+        "TaskCreateRequested",
+        "DomainRequestPublishRequested",
+        "DeliverableStageRequested",
+    )
+    (called,) = env.facts("ToolCalled")
+    assert (called.outcome, called.detail) == ("error", result.data["error"])
+
+
+def test_a_task_named_by_title_and_id_is_accepted(env):
+    result = call(env, "publish_domain_request", need="review of Finish it (#2)")
+
+    assert not result.is_error
+
+
 def test_stage_deliverable_held_at_always_ask(env):
     result = call(
         env,

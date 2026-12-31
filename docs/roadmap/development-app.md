@@ -4,15 +4,9 @@
 
 The owner states a goal and Development carries it through every layer of the target process ([Development architecture §2](../../context/development/architecture.md#2-steps-and-gates)): Project design, Project plan, then per Task design, plan, execute, validate and merge, then Project validate. Each layer stops at its own gate, and the owner reviews documents as rendered Notes. Those documents are kept by Development, versioned and read in the client, and never added to the repository being changed. A Manager agent judges what each outcome, flag, check result and pull-request item leads to. Tasks stack, so work does not wait on review. Once the branch-per-Project question is decided, the owner can review at the Project level.
 
-Today (platform architecture §24, checked against `apps/development/`):
+Today (checked against the code):
 
-- The manifest lists `project_steps: [design, plan]`, and `build` has Steps `design, plan, execute, validate`, each of the first two with a gate.
-- Working documents are kept by Development as versions in its State (the text, state and Step in one row), and shown on the Project and Task pages. The design and plan Steps write their document to their Session's output, and execute states departures in the pull request, so no pull request carries a design. The Task design and Project design Steps are built; the diffs and rendering between versions are not.
-- The Manager is fixed code in `development/manager/` and judges what outcomes lead to; Core runs a Task's Steps.
-- Outcomes carry no flags, and check results are not read.
-- Tasks do not stack.
-- Notes render plain markdown.
-- Sessions load no Skills.
+- The client shows no diff between a document's versions.
 - `apps/` merges go through `merge_pr`.
 
 ## Scope

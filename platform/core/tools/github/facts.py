@@ -102,3 +102,20 @@ class PrCloseFailed(FactPayload):
     repo: str
     pr_number: int
     error: str
+
+
+class PrApprovalDropRequested(Request):
+    """Give up the owner's approval a pull request's merge still holds: ungated.
+
+    A Manager's way to have the owner asked again.
+    """
+
+    repo: str
+    pr_number: int
+
+
+class PrApprovalDropped(FactPayload):
+    """The approval was given up: the PR's next merge is held at its gate."""
+
+    repo: str
+    pr_number: int

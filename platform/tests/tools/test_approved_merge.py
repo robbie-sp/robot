@@ -9,7 +9,12 @@ from core.db import transaction
 from core.history import FactRow
 from core.policy import AutonomyRow
 from core.route import RequestRow
-from core.tools.github import GitHubError, PrMergeRequested
+from core.tools.github import (
+    GitHubError,
+    PrApprovalDropRequested,
+    PrMergeRequested,
+    approved_head,
+)
 
 REPO = "robbie-sp/robot"
 BRANCH = "dev/p/1-one"
@@ -80,6 +85,15 @@ class Merges:
                     select(FactRow).where(FactRow.type.in_(types)).order_by(FactRow.id)
                 )
             )
+
+    def approved_head(self):
+        with transaction(self.engine) as db:
+            return approved_head(db, REPO, self.number)
+
+    def give_up_approval(self):
+        with transaction(self.engine) as db:
+            request = PrApprovalDropRequested(repo=REPO, pr_number=self.number)
+            return self.router.submit(db, request, MANAGER)
 
     @property
     def state(self):
@@ -369,3 +383,31 @@ def test_a_closed_pr_is_not_pushed_to(merges):
 
     assert [fact.type for fact in merges.facts("PrMergeFailed")] == ["PrMergeFailed"]
     assert merges.tool.pr_view(REPO, merges.number).head_sha == before
+
+
+def test_approved_head_names_the_commit_an_unused_approval_covers(merges):
+    assert merges.ask() == "held"
+    merges.commit("main", {"m.txt": "m\n"})
+    assert merges.approved_head() is None
+
+    merges.approve()
+    pushed = merges.tool.pr_view(REPO, merges.number).head_sha
+    assert merges.approved_head() == pushed
+
+    merges.checks_end("success")
+    merges.commit("main", {"m2.txt": "m2\n"})
+    assert merges.ask() == "allowed"  # uses the approval, and rebases again
+
+    assert len(merges.facts("PrMergeAwaitingChecks")) == 2
+    assert merges.approved_head() is None
+
+
+def test_an_approval_given_up_asks_again(merges):
+    merges.approve_behind_main()
+    merges.checks_end("success")
+
+    assert merges.give_up_approval() == "allowed"
+
+    assert merges.approved_head() is None
+    assert merges.ask() == "held"
+    assert merges.state == "open"

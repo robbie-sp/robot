@@ -131,21 +131,14 @@ class FakeGitHub:
 
         With no `conclusion` it is still in progress.
         """
-        branch = self.pr(repo, number)["head"]
-        bare = self.root / "remotes" / f"{repo}.git"
-        head = subprocess.run(
-            ["git", "--git-dir", str(bare), "rev-parse", f"refs/heads/{branch}"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
+        head = self._tip(repo, self.pr(repo, number)["head"])
         with self._locked() as state:
             run_id = state["next_check_id"]
             state["next_check_id"] += 1
             state["repos"][repo]["prs"][str(number)]["checks"].append(
                 {
                     "id": run_id,
-                    "sha": head.stdout.strip(),
+                    "sha": head,
                     "name": name,
                     "app": app,
                     "status": "in_progress" if conclusion is None else "completed",
@@ -157,6 +150,70 @@ class FakeGitHub:
                 }
             )
         return run_id
+
+    def add_branch_check(  # noqa: PLR0913
+        self,
+        repo: str,
+        branch: str,
+        name: str,
+        conclusion: str | None = None,
+        *,
+        app: str = "github-actions",
+        suite: int = 1,
+    ) -> None:
+        """Add a check run on the branch's latest commit.
+
+        With no `conclusion` it is still in progress.
+        """
+        sha = self._tip(repo, branch)
+        with self._locked() as state:
+            run_id = state["next_check_id"]
+            state["next_check_id"] += 1
+            state["repos"][repo].setdefault("branch_checks", []).append(
+                {
+                    "id": run_id,
+                    "sha": sha,
+                    "name": name,
+                    "app": app,
+                    "status": "in_progress" if conclusion is None else "completed",
+                    "conclusion": conclusion,
+                    "title": "",
+                    "summary": "",
+                    "text": "",
+                    "suite": suite,
+                }
+            )
+
+    def add_suite(
+        self,
+        repo: str,
+        branch: str,
+        suite: int,
+        status: str,
+        conclusion: str | None = None,
+    ) -> None:
+        """Say how a check suite of the branch's latest commit stands.
+
+        A suite not added here is as its runs are: in progress while one is,
+        with no conclusion.
+        """
+        sha = self._tip(repo, branch)
+        with self._locked() as state:
+            suites = state["repos"][repo].setdefault("suites", {})
+            suites.setdefault(sha, {})[str(suite)] = {
+                "status": status,
+                "conclusion": conclusion,
+            }
+
+    def _tip(self, repo: str, branch: str) -> str:
+        bare = self.root / "remotes" / f"{repo}.git"
+        head = subprocess.run(
+            ["git", "--git-dir", str(bare), "rev-parse", f"refs/heads/{branch}"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return head.stdout.strip()
 
     def complete_check(
         self, repo: str, number: int, run_id: int, conclusion: str

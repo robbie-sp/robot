@@ -14,6 +14,7 @@ from core.registry.runtime import (
     DocumentSource,
     NoteField,
     NoteLinkSource,
+    StepDeferrer,
 )
 
 __all__ = [
@@ -29,6 +30,7 @@ __all__ = [
     "Manifest",
     "NoteField",
     "NoteLinkSource",
+    "StepDeferrer",
     "TaskTypeSpec",
     "front_door_of",
     "import_object",

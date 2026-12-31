@@ -70,7 +70,7 @@ class SessionRunner:
         The order is `core.work.sessions.priority`'s. At most one active Step per
         Project (or per Task, for a Task with no Project), at most `max_sessions`
         active in all, only in active Projects not paused, and a Task's Steps only
-        while the Task is active.
+        while the Task is active. A Step its app defers does not start.
         """
         return self._split(db)[0]
 
@@ -81,6 +81,7 @@ class SessionRunner:
     def _split(self, db: Session) -> tuple[list[StepRow], list[StepRow]]:
         return split(
             db,
+            self._services.apps,
             self._services.config.max_sessions,
             draining=self._services.restart.draining,
         )

@@ -15,11 +15,13 @@ from core.sources import (
 )
 from core.tools.github import (
     GitHubError,
+    PrApprovalDropRequested,
     PrCloseFailed,
     PrCloseRequested,
     PrMergeRequested,
     RemoteCheck,
     Touched,
+    approved_head,
     touches,
 )
 from core.work import (
@@ -29,6 +31,7 @@ from core.work import (
     TaskCompleteRequested,
     TaskRow,
 )
+from development import base_checks
 from development.forks import (
     ANSWERABLE_KINDS,
     CHECK_KINDS,
@@ -62,6 +65,7 @@ PR_CLOSED = "PR closed on GitHub"
 AWAITING_CHECKS = "awaiting checks"
 AWAITING_BASE_MERGE = "awaiting base merge"
 CHECKS_FAILING = "checks failing"
+GITHUB_FAILED = "GitHub failed"
 
 
 def project_repo(db: Session, project_id: int | None) -> str:
@@ -103,12 +107,19 @@ def latest_step(db: Session, task: TaskRow, kind: str) -> StepRow:
 
 
 def _stop_awaiting_checks(manager: Manager, db: Session, task: TaskRow) -> None:
-    """Unblock the Task if it is blocked waiting for its PR's checks or its base."""
+    """Unblock the Task if it waits for its PR's checks, its base or a green one."""
     if task.state == "blocked" and task.blocked_reason in {
         AWAITING_CHECKS,
         AWAITING_BASE_MERGE,
+        schedule.BASE_RED,
     }:
         manager.unblock_if_blocked(db, task.id)
+
+
+def _wait_on_world(manager: Manager, db: Session, task: TaskRow, reason: str) -> None:
+    """Block the Task on the world for `reason`, unless it already is."""
+    if task.blocked_reason != reason:
+        manager.block(db, task, reason, on="world")
 
 
 def request_merge(
@@ -142,46 +153,107 @@ def request_merge(
 
     A closed PR blocks the Task: its item, read by the poll, says what follows.
 
-    A branch that is behind its base is rebased onto it first (`_updated_to_base`):
+    While the base branch is red only a merge the owner already approved is
+    requested (`_request_while_red`).
+
+    A branch that is behind its base is rebased onto it first (`_brought_to_base`):
     checks that passed on the old base say nothing of the two together.
     """
     if stack.settled_by_restack(manager, db, task):
         return
-    outcome = ValidateOutcome.model_validate(validate.result)
     repo = repo_of(db, task)
     number = pr_number(db, task)
     try:
-        if _not_mergeable_yet(manager, db, task, repo, number) or _brought_to_base(
-            manager, db, task, repo, number
-        ):
+        if _not_mergeable_yet(manager, db, task, repo, number):
+            return
+        if base_checks.base_is_red(db, task.project_id):
+            _request_while_red(manager, db, task, validate)
+            return
+        if _brought_to_base(manager, db, task, repo, number):
             return
         checks = manager.services.github.pr_checks(repo, number)
         failing = [check for check in checks if check.state == "fail"]
         if failing:
             _checks_failed(manager, db, task, failing)
             return
-        starting = not checks and task.blocked_reason == AWAITING_CHECKS
-        if starting or any(check.state == "pending" for check in checks):
-            if task.blocked_reason != AWAITING_CHECKS:
-                manager.block(db, task, AWAITING_CHECKS, on="world")
+        if _checks_outstanding(task, checks):
+            _wait_on_world(manager, db, task, AWAITING_CHECKS)
             return
-        _stop_awaiting_checks(manager, db, task)
-        manager.services.github.pr_ready(repo, number)
+        _submit_merge(manager, db, task, validate)
+    except GitHubError as error:
+        _block_on_github(manager, db, task, validate, error)
+
+
+def _block_on_github(
+    manager: Manager, db: Session, task: TaskRow, validate: StepRow, error: GitHubError
+) -> None:
+    """Block the Task on a Decide Note whose Retry reruns `validate`."""
+    manager.block(db, task, GITHUB_FAILED)
+    manager.note(db, github_failure_note(task, validate.id, str(error)))
+
+
+def _checks_outstanding(task: TaskRow, checks: list[RemoteCheck]) -> bool:
+    """Whether checks are still to end.
+
+    A commit just pushed has none until GitHub starts them, so none counts as
+    outstanding for a Task that already waits for them.
+    """
+    starting = not checks and task.blocked_reason == AWAITING_CHECKS
+    return starting or any(check.state == "pending" for check in checks)
+
+
+def _submit_merge(
+    manager: Manager, db: Session, task: TaskRow, validate: StepRow
+) -> None:
+    """Mark the PR ready and request its merge, which Core holds at its gate."""
+    outcome = ValidateOutcome.model_validate(validate.result)
+    repo = repo_of(db, task)
+    number = pr_number(db, task)
+    _stop_awaiting_checks(manager, db, task)
+    manager.services.github.pr_ready(repo, number)
+    manager.submit(
+        db,
+        PrMergeRequested(
+            repo=repo,
+            pr_number=number,
+            summary=outcome.summary,
+            findings=[finding.as_line() for finding in outcome.findings],
+        ),
+        project_id=task.project_id,
+        task_id=task.id,
+        step_id=validate.id,
+    )
+
+
+def _request_while_red(
+    manager: Manager, db: Session, task: TaskRow, validate: StepRow
+) -> None:
+    """Request only a merge the owner already approved; else wait for green.
+
+    The branch is not rebased onto the red base. An approval whose commit fails a
+    check is given up, so that the owner is asked again after green.
+    """
+    repo = repo_of(db, task)
+    number = pr_number(db, task)
+    head = approved_head(db, repo, number)
+    if head is None or head != manager.services.github.pr_view(repo, number).head_sha:
+        _wait_on_world(manager, db, task, schedule.BASE_RED)
+        return
+    checks = manager.services.github.commit_checks(repo, head)
+    if any(check.state == "fail" for check in checks):
         manager.submit(
             db,
-            PrMergeRequested(
-                repo=repo,
-                pr_number=number,
-                summary=outcome.summary,
-                findings=[finding.as_line() for finding in outcome.findings],
-            ),
+            PrApprovalDropRequested(repo=repo, pr_number=number),
             project_id=task.project_id,
             task_id=task.id,
-            step_id=validate.id,
         )
-    except GitHubError as error:
-        manager.block(db, task, "GitHub failed")
-        manager.note(db, github_failure_note(task, validate.id, str(error)))
+        _wait_on_world(manager, db, task, schedule.BASE_RED)
+    elif _checks_outstanding(task, checks):
+        _wait_on_world(manager, db, task, AWAITING_CHECKS)
+    elif checks:
+        _submit_merge(manager, db, task, validate)
+    else:
+        _wait_on_world(manager, db, task, schedule.BASE_RED)
 
 
 def _not_mergeable_yet(
@@ -197,8 +269,7 @@ def _not_mergeable_yet(
         pr.base_ref != db.get_one(DevProjectRow, task.project_id).base_branch
         or db.get_one(DevTaskRow, task.id).base_task_id is not None
     ):
-        if task.blocked_reason != AWAITING_BASE_MERGE:
-            manager.block(db, task, AWAITING_BASE_MERGE, on="world")
+        _wait_on_world(manager, db, task, AWAITING_BASE_MERGE)
         return True
     return False
 
@@ -231,8 +302,7 @@ def _brought_to_base(
         return True
     if not update.updated:
         return False
-    if task.blocked_reason != AWAITING_CHECKS:
-        manager.block(db, task, AWAITING_CHECKS, on="world")
+    _wait_on_world(manager, db, task, AWAITING_CHECKS)
     return True
 
 
@@ -275,9 +345,16 @@ def ingest_pr_comments(manager: Manager, db: Session, task: TaskRow) -> None:
 
 
 def _unhandled_items(db: Session, task: TaskRow) -> list[ItemRow]:
+    """Return the Task's unhandled items that can be acted on now.
+
+    A failing check or a conflict waits while the base branch is red, as it was
+    judged against a broken base.
+    """
+    red = base_checks.base_is_red(db, task.project_id)
+    kinds = COMMENT_KINDS if red else ANSWERABLE_KINDS
     return [
         db.get_one(ItemRow, item_id)
-        for item_id in unhandled_item_ids(db, task.id, ANSWERABLE_KINDS)
+        for item_id in unhandled_item_ids(db, task.id, kinds)
     ]
 
 
@@ -451,6 +528,45 @@ def _withdraw_held_merge(
     return bool(held)
 
 
+def _still_failing(manager: Manager, db: Session, task: TaskRow) -> bool:
+    """Whether the Task's open PR fails a check or conflicts with its base."""
+    repo = repo_of(db, task)
+    pr = manager.services.github.pr_view(repo, pr_number(db, task))
+    if pr.state != "open":
+        return False
+    return pr.mergeable == "conflicting" or any(
+        check.state == "fail"
+        for check in manager.services.github.commit_checks(repo, pr.head_sha)
+    )
+
+
+def settle_waited_failures(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Deal with the failures a Task's PR collected while its base was red.
+
+    They were judged against a broken base, so they are dropped. An open merge
+    Note is the exception: approving it reads no check of a branch level with its
+    base. If its PR still fails or conflicts, the merge is withdrawn and the
+    failures go to execute. It is withdrawn too if GitHub cannot say, and the
+    Task blocks on a Decide Note whose Retry reruns validate.
+    """
+    waited = unhandled_item_ids(db, task.id, CHECK_KINDS)
+    if not waited:
+        return
+    if task.blocked_reason in schedule.GATE_REASONS:
+        try:
+            failing = _still_failing(manager, db, task)
+        except GitHubError as error:
+            _withdraw_held_merge(manager, db, task, GITHUB_FAILED)
+            validate = latest_step(db, task, "validate")
+            _block_on_github(manager, db, task, validate, error)
+            return
+        if failing and _withdraw_held_merge(manager, db, task, CHECKS_FAILING):
+            manager.unblock_if_blocked(db, task.id)
+            handle_items(manager, db, task)
+            return
+    mark_handled(manager, db, task, waited)
+
+
 def _comment_arrived(manager: Manager, db: Session, task: TaskRow) -> None:
     """Take the PR back from its merge gate or its checks, and execute the comments.
 
@@ -590,6 +706,12 @@ def close_failed(
     )
 
 
+def _check_ended(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Ask for the merge again if the Task waits for its checks."""
+    if task.state == "blocked" and task.blocked_reason == AWAITING_CHECKS:
+        request_merge(manager, db, task, latest_step(db, task, "validate"))
+
+
 def item_arrived(
     manager: Manager, db: Session, fact: FactRow, item: ItemArrived
 ) -> None:
@@ -613,7 +735,13 @@ def item_arrived(
             # These are read only from an open PR, so it was reopened on GitHub.
             resume_merge(manager, db, task)
         case "check_passed":
-            if task.state == "blocked" and task.blocked_reason == AWAITING_CHECKS:
-                request_merge(manager, db, task, latest_step(db, task, "validate"))
+            _check_ended(manager, db, task)
+        case "check_failed" | "pr_conflict" if db.get_one(ItemRow, fact.id).handled:
+            return  # dealt with already, or dropped as the base turned green
+        case "check_failed" | "pr_conflict" if base_checks.base_is_red(
+            db, task.project_id
+        ):
+            # It stays unhandled until the base is green again.
+            _check_ended(manager, db, task)
         case _:
             _comment_arrived(manager, db, task)

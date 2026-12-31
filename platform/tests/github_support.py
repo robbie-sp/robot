@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from fakes.github_state import FakeGitHub
 
     from core.tools.github import (
+        BranchChecks,
         BranchUpdate,
         GitHubTool,
         PrState,
@@ -131,6 +132,9 @@ class FailingPrTool:
             msg = f"gh api repos/{repo}/commits/HEAD/check-runs: HTTP 502"
             raise GitHubError(msg)
         return self._tool.pr_checks(repo, number)
+
+    def branch_checks(self, repo: str, branch: str) -> BranchChecks:
+        return self._tool.branch_checks(repo, branch)
 
     def pr_set_base(self, repo: str, number: int, base: str) -> None:
         self._tool.pr_set_base(repo, number, base)

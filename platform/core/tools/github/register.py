@@ -8,6 +8,8 @@ from core.route import RequestApproved
 from core.tools.github.facts import (
     CarriedApproval,
     MergeConflict,
+    PrApprovalDropped,
+    PrApprovalDropRequested,
     PrClosed,
     PrCloseFailed,
     PrCloseRequested,
@@ -102,7 +104,28 @@ def _carried_approval(
     new checks. It covers only the commit Core pushed, once that commit's checks have
     passed, at the gate the owner was asked at.
     """
-    wait = _latest_wait(db, merge)
+    approval = _unused_approval(db, merge.repo, merge.pr_number)
+    if approval is None:
+        return None
+    asked = _expect(
+        payload_of(db.get_one(FactRow, approval.request_id)), PrMergeRequested
+    )
+    if asked.gate() != merge.gate() or not _checked(
+        tool, merge.repo, merge.pr_number, approval.head_sha
+    ):
+        return None
+    return approval
+
+
+def approved_head(db: Session, repo: str, pr_number: int) -> str | None:
+    """Return the commit an unused owner approval of the PR's merge covers, if any."""
+    approval = _unused_approval(db, repo, pr_number)
+    return None if approval is None else approval.head_sha
+
+
+def _unused_approval(db: Session, repo: str, pr_number: int) -> CarriedApproval | None:
+    """Return the owner's approval the PR's latest wait still owes a merge, if any."""
+    wait = _latest_wait(db, repo, pr_number)
     if wait is None:
         return None
     approval = db.scalars(
@@ -113,31 +136,31 @@ def _carried_approval(
     ).one_or_none()
     if approval is None:
         return None
-    approved_id = _expect(payload_of(approval), RequestApproved).request_id
-    asked = _expect(payload_of(db.get_one(FactRow, approved_id)), PrMergeRequested)
-    head_sha = _expect(payload_of(wait), PrMergeAwaitingChecks).head_sha
-    if asked.gate() != merge.gate() or not _checked(
-        tool, merge.repo, merge.pr_number, head_sha
-    ):
-        return None
-    return CarriedApproval(request_id=approved_id, head_sha=head_sha)
+    return CarriedApproval(
+        request_id=_expect(payload_of(approval), RequestApproved).request_id,
+        head_sha=_expect(payload_of(wait), PrMergeAwaitingChecks).head_sha,
+    )
 
 
-def _latest_wait(db: Session, merge: PrMergeRequested) -> FactRow | None:
+def _latest_wait(db: Session, repo: str, pr_number: int) -> FactRow | None:
     """Return the PR's last `PrMergeAwaitingChecks`, if nothing has overtaken it.
 
-    A later merge Request of the PR has used it up. A Step started for its Task since
-    is new work, or a new review, that the owner has not seen, even if it left the
-    branch as it was.
+    A later merge Request of the PR has used it up, and a Manager may have given
+    its approval up. A Step started for its Task since is new work, or a new
+    review, that the owner has not seen, even if it left the branch as it was.
     """
     latest = db.scalars(
         select(FactRow)
         .where(
             FactRow.type.in_(
-                [PrMergeAwaitingChecks.__name__, PrMergeRequested.__name__]
+                [
+                    PrMergeAwaitingChecks.__name__,
+                    PrMergeRequested.__name__,
+                    PrApprovalDropped.__name__,
+                ]
             ),
-            FactRow.payload["repo"].as_string() == merge.repo,
-            FactRow.payload["pr_number"].as_integer() == merge.pr_number,
+            FactRow.payload["repo"].as_string() == repo,
+            FactRow.payload["pr_number"].as_integer() == pr_number,
         )
         .order_by(FactRow.id.desc())
         .limit(1)
@@ -286,10 +309,20 @@ def _make_close_handler(tool: GitHubTool) -> Handler:
     return close
 
 
+def _drop_approval(db: Session, row: FactRow, request: Request) -> None:
+    """Record that the approval is given up, which overtakes the PR's wait."""
+    drop = _expect(request, PrApprovalDropRequested)
+    append(
+        db,
+        PrApprovalDropped(repo=drop.repo, pr_number=drop.pr_number),
+        ctx_of(row, GITHUB_PRINCIPAL, request_id=row.id),
+    )
+
+
 def register(
     router: Router, tool: GitHubTool, merge_method: str, core_repo: str
 ) -> None:
-    """Register the handlers that merge and close pull requests through `tool`.
+    """Register the handlers that merge and close pull requests, and drop approvals.
 
     Core derives each merge Request's gate, and any approval that already covers
     it, before Policy decides (`_make_merge_check`).
@@ -300,3 +333,4 @@ def register(
         validate=_make_merge_check(tool, core_repo),
     )
     router.register(PrCloseRequested, _make_close_handler(tool))
+    router.register(PrApprovalDropRequested, _drop_approval)

@@ -61,10 +61,14 @@ def running_sessions(db: Session) -> list[RunningSessionOut]:
 
 
 def queued_steps(
-    db: Session, max_sessions: int, *, draining: bool
+    db: Session,
+    apps: Mapping[str, InstalledApp],
+    max_sessions: int,
+    *,
+    draining: bool,
 ) -> list[QueuedStepOut]:
     """Return the Steps waiting behind the Session limit, in the order they start."""
-    _, queued = split(db, max_sessions, draining=draining)
+    _, queued = split(db, apps, max_sessions, draining=draining)
     return [
         QueuedStepOut(
             step_id=step.id,

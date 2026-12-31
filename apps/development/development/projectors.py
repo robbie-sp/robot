@@ -20,12 +20,13 @@ from core.work import (
     TaskCreated,
     TaskRow,
 )
-from development import documents
+from development import base_checks, documents
 from development.documents import DocumentStored
 from development.models import (
     DevDocumentRow,
     DevProjectRow,
     DevProjectSubject,
+    DevRepositoryRow,
     DevTaskRow,
     TaskStacked,
 )
@@ -209,8 +210,24 @@ def _pr_merge_requested(db: Session, row: FactRow, _payload: PrMergeRequested) -
         db.get_one(DevTaskRow, task_id).validate_failures = 0
 
 
+def _record_base(db: Session, row: FactRow, payload: ItemArrived) -> None:
+    """Record the base branch as red or green, as its item says."""
+    change = base_checks.parse_change(payload.external_id)
+    db.merge(
+        DevRepositoryRow(
+            repo=change.repo,
+            branch=change.branch,
+            red=change.kind == base_checks.RED_KIND,
+            item_id=row.id,
+        )
+    )
+
+
 def _item_arrived(db: Session, row: FactRow, payload: ItemArrived) -> None:
-    """Follow the PR's state on GitHub: merged or closed there."""
+    """Follow GitHub: a PR merged or closed there, a base branch red or green."""
+    if row.app == APP and payload.kind in base_checks.BASE_KINDS:
+        _record_base(db, row, payload)
+        return
     if payload.kind not in {"pr_merged", "pr_closed"}:
         return
     if (task_id := _dev_task_of(row)) is not None:

@@ -780,3 +780,76 @@ def test_pr_update_branch_names_the_conflict_and_pushes_nothing(
         tool.ensure_clone(REPO), "rev-parse", "origin/main~1"
     )
     assert _remote(tool, "dev/p/1-a") == before
+
+
+def _states(checks):
+    return [(check.name, check.state) for check in checks]
+
+
+def test_branch_checks_report_the_tip_and_its_checks(tool, fake_github):
+    fake_github.add_branch_check(REPO, "main", "tests", "success")
+    fake_github.add_branch_check(REPO, "main", "ui", "failure")
+
+    branch = tool.branch_checks(REPO, "main")
+
+    assert branch.sha == _remote(tool, "main")
+    assert _states(branch.checks) == [("tests", "pass"), ("ui", "fail")]
+    assert branch.running is False
+
+
+def test_a_check_not_passed_in_a_cancelled_suite_is_pending(tool, fake_github):
+    for name, conclusion in (
+        ("lint", "success"),
+        ("tests", "cancelled"),
+        ("gate", "failure"),
+    ):
+        fake_github.add_branch_check(REPO, "main", name, conclusion)
+    fake_github.add_suite(REPO, "main", 1, "completed", "cancelled")
+
+    checks = tool.branch_checks(REPO, "main").checks
+
+    assert _states(checks) == [
+        ("lint", "pass"),
+        ("tests", "pending"),
+        ("gate", "pending"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status", "conclusion"),
+    [
+        pytest.param("completed", "failure", id="suite-failed"),
+        pytest.param("in_progress", None, id="suite-still-running"),
+    ],
+)
+def test_a_cancelled_check_is_pending_whatever_its_suite_says(
+    tool, fake_github, status, conclusion
+):
+    fake_github.add_branch_check(REPO, "main", "tests", "cancelled")
+    fake_github.add_suite(REPO, "main", 1, status, conclusion)
+
+    assert _states(tool.branch_checks(REPO, "main").checks) == [("tests", "pending")]
+
+
+@pytest.mark.parametrize(
+    ("status", "with_run", "running"),
+    [
+        pytest.param("in_progress", True, True, id="suite-still-running"),
+        pytest.param("queued", False, False, id="queued-suite-with-no-run"),
+    ],
+)
+def test_a_suite_still_running_marks_the_branch_running(
+    tool, fake_github, status, with_run, running
+):
+    fake_github.add_branch_check(REPO, "main", "lint", "success")
+    suite = 1 if with_run else 2
+    fake_github.add_suite(REPO, "main", suite, status)
+
+    assert tool.branch_checks(REPO, "main").running is running
+
+
+def test_branch_checks_drop_a_replaced_cancelled_suite(tool, fake_github):
+    fake_github.add_branch_check(REPO, "main", "lint", "cancelled", suite=1)
+    fake_github.add_branch_check(REPO, "main", "lint", "success", suite=2)
+
+    assert _states(tool.branch_checks(REPO, "main").checks) == [("lint", "pass")]

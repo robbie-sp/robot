@@ -14,13 +14,12 @@ if TYPE_CHECKING:
 
 AWAITING_ANSWER_KINDS = ("question", "decide")
 CLOSED_TASK_STATES = ("done", "abandoned")
-# Where a Task waits at its merge: for its checks, or at a merge gate.
+# Where a Task waits at its merge: for its checks, for its base branch to turn
+# green, or at a merge gate.
 AWAITING_CHECKS = "awaiting checks"
-MERGE_REASONS = (
-    AWAITING_CHECKS,
-    "awaiting approval: merge_pr",
-    "awaiting approval: merge_platform_pr",
-)
+BASE_RED = "base branch red"
+GATE_REASONS = ("awaiting approval: merge_pr", "awaiting approval: merge_platform_pr")
+MERGE_REASONS = (AWAITING_CHECKS, BASE_RED, *GATE_REASONS)
 
 
 def project_busy(db: Session, project_id: int) -> bool:
@@ -76,10 +75,10 @@ def stack_base(db: Session, project_id: int, depth: int) -> TaskRow | None:
     """Return the Task a new Task may stack on, or None.
 
     That is the Project's one open Task while it waits at its merge: blocked
-    for its checks or at a merge gate, with an open pull request, itself
-    unstacked. Nothing else may run or await the owner, so no Session or
-    answer can change the branch the new Task is built on. Depth two means
-    one Task beneath and one above, so `depth` must be above 1.
+    for one of `MERGE_REASONS`, with an open pull request, itself unstacked.
+    Nothing else may run or await the owner, so no Session or answer can change
+    the branch the new Task is built on. Depth two means one Task beneath and
+    one above, so `depth` must be above 1.
     """
     if depth <= 1:
         return None

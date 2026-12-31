@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from core.registry.manifest import Manifest
     from core.services import Services
     from core.sources import Reader
-    from core.work import SequencedManager
+    from core.work import SequencedManager, StepRow
     from core.work.sessions.app import SessionApp
 
 
@@ -71,6 +71,19 @@ class NoteLinkSource(Protocol):
         self, db: Session, project_id: int | None, task_id: int | None
     ) -> list[NoteLink]:
         """List the links for a Note about this Project or Task; absent ones omitted."""
+        ...
+
+
+@runtime_checkable
+class StepDeferrer(Protocol):
+    """An app that may hold back a pending Step of its own.
+
+    Optional: an app without it defers none. A deferred Step stays pending, takes
+    no Session slot, is not listed as queued and holds back no other Step.
+    """
+
+    def defers(self, db: Session, step: StepRow) -> bool:
+        """Whether the pending `step` is not to start yet."""
         ...
 
 

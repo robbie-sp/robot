@@ -1,5 +1,5 @@
 from github_support import open_pr
-from manager_support import OWNER, REPO, execute_done
+from manager_support import OWNER, REPO
 from reader_support import assert_meets_reader_contract
 
 from core.broker import BrokerSession, dispatch
@@ -14,6 +14,7 @@ from core.sources import (
     run_sweep,
 )
 from core.tools.github import GitHubError
+from core.work import ProjectAbandonRequested
 from development.github_reader import GitHubReader, read_pr
 
 
@@ -111,19 +112,19 @@ def test_read_pr_open_without_comments(dev):
     assert read_pr(dev.services.github, REPO, opened(dev)) == []
 
 
-def test_due_while_an_open_task_has_an_open_pr(dev):
+def test_due_while_a_development_project_is_active(dev):
     reader = GitHubReader()
-    task_id = dev.task_executing()
     with dev.tx() as db:
         assert reader.channel == "github"
         assert not reader.due(db)
 
-    number = dev.open_pr(task_id, {"docs/one.md": "one\n"})
-    dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
-    dev.drive()
-
+    project_id = dev.new_project()
     with dev.tx() as db:
         assert reader.due(db)
+
+    dev.owner(ProjectAbandonRequested(project_id=project_id, reason="Not needed"))
+    with dev.tx() as db:
+        assert not reader.due(db)
 
 
 def test_read_returns_a_batch_per_open_pr(dev):

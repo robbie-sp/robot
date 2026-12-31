@@ -1,6 +1,8 @@
 """tools.github: the GitHub Tool over `gh` and `git`; merging and closing PRs."""
 
 from core.tools.github.facts import (
+    PrApprovalDropped,
+    PrApprovalDropRequested,
     PrClosed,
     PrCloseFailed,
     PrCloseRequested,
@@ -10,9 +12,10 @@ from core.tools.github.facts import (
     PrMergeRequested,
 )
 from core.tools.github.gh_cli import GhCli
-from core.tools.github.register import Touched, register, touches
+from core.tools.github.register import Touched, approved_head, register, touches
 from core.tools.github.tool import (
     CHECK_OUTPUT_LIMIT,
+    BranchChecks,
     BranchUpdate,
     GitHubError,
     GitHubTool,
@@ -24,10 +27,13 @@ from core.tools.github.tool import (
 
 __all__ = [
     "CHECK_OUTPUT_LIMIT",
+    "BranchChecks",
     "BranchUpdate",
     "GhCli",
     "GitHubError",
     "GitHubTool",
+    "PrApprovalDropRequested",
+    "PrApprovalDropped",
     "PrCloseFailed",
     "PrCloseRequested",
     "PrClosed",
@@ -40,6 +46,7 @@ __all__ = [
     "RemoteCheck",
     "RemoteComment",
     "Touched",
+    "approved_head",
     "register",
     "touches",
 ]

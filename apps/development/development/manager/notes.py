@@ -19,6 +19,7 @@ if TYPE_CHECKING:
         StepRow,
         TaskRow,
     )
+    from development.base_checks import BaseChange
     from development.models import DevTaskRow
     from development.outcomes import Flag, Move, ProjectReviewOutcome
 
@@ -956,4 +957,42 @@ def info_note(
         provenance=_provenance(project_id=project_id, task_id=task_id),
         project_id=project_id,
         task_id=task_id,
+    )
+
+
+def base_red_note(
+    change: BaseChange, failed: str, projects: list[ProjectRow]
+) -> NoteRaiseRequested:
+    """Say why a repository paused; high priority, as the owner has to act.
+
+    `failed` links each check that failed on the base branch.
+    """
+    titles = ", ".join(project.title for project in projects)
+    note = info_note(
+        f"Main is red: {change.repo}",
+        f"`{change.branch}` at `{change.sha[:7]}` fails: {failed}\n\n"
+        f"No execute Step starts and no merge is requested for: {titles}.\n\n"
+        f"Fix {change.branch}, or rerun the failed check, on GitHub.",
+    )
+    return note.model_copy(update={"priority": "high"})
+
+
+def base_green_note(
+    repo: str,
+    executing: list[TaskRow],
+    merging: list[TaskRow],
+    paused: list[ProjectRow],
+) -> NoteRaiseRequested:
+    """List what resumed on a repository, and what the owner's pause still holds."""
+    lines = [
+        f"{label}: {', '.join(names)}"
+        for label, names in (
+            ("Execute Steps resumed", [task_name(t.title, t.id) for t in executing]),
+            ("Merges resumed", [task_name(t.title, t.id) for t in merging]),
+            ("Still paused by you", [project.title for project in paused]),
+        )
+        if names
+    ]
+    return info_note(
+        f"Main is green: {repo}", "\n\n".join(lines) or "Nothing was waiting."
     )

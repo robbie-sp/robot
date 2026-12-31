@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from core.tools.github import (
     CHECK_OUTPUT_LIMIT,
+    BranchChecks,
     BranchUpdate,
     GitHubError,
     PrState,
@@ -62,6 +63,8 @@ class MemoryGitHub:
         self._next_check_id = 1
         self._refuse_next_merge: str | None = None
         self._tips: dict[str, str] = {}
+        self._branch_checks: dict[tuple[str, str], list[RemoteCheck]] = {}
+        self._running: set[tuple[str, str]] = set()
         self._conflicts: dict[str, list[str]] = {}
         self._rebase_error: str | None = None
         self.rebases: list[tuple[str, str, str, str]] = []
@@ -212,8 +215,51 @@ class MemoryGitHub:
         self._refuse_next_merge = error
 
     def set_branch_tip(self, branch: str, sha: str) -> None:
-        """Set the tip a rebase onto `branch` reports (default `tip-<branch>`)."""
+        """Set the tip of `branch` (default `tip-<branch>`)."""
         self._tips[branch] = sha
+
+    def _tip(self, branch: str) -> str:
+        return self._tips.get(branch, f"tip-{branch}")
+
+    def set_branch_checks(
+        self,
+        repo: str,
+        branch: str,
+        checks: dict[str, str | None],
+        *,
+        running: bool = False,
+    ) -> None:
+        """Replace the checks of the branch's tip, each a name and its conclusion.
+
+        So a second call is a rerun. No conclusion leaves a check running, and it
+        or a cancelled one is pending. `running` says a run is still going though
+        every check listed has ended, as while a job that `needs:` them waits.
+        """
+        runs = []
+        for name, conclusion in checks.items():
+            run_id = self._next_check_id
+            self._next_check_id += 1
+            state = (
+                "pending"
+                if conclusion in {None, "cancelled"}
+                else _CHECK_STATE[conclusion]
+            )
+            runs.append(
+                RemoteCheck(
+                    run_id=run_id,
+                    name=name,
+                    app="github-actions",
+                    state=state,
+                    url=f"https://github.com/{repo}/actions/runs/{run_id}",
+                    output="",
+                )
+            )
+        key = repo, self._tip(branch)
+        self._branch_checks[key] = runs
+        if running or None in checks.values():
+            self._running.add(key)
+        else:
+            self._running.discard(key)
 
     def set_rebase_conflicts(self, branch: str, files: list[str]) -> None:
         """Make rebases of `branch` conflict in `files` until set to `[]`."""
@@ -362,7 +408,7 @@ class MemoryGitHub:
         if refusal is not None:
             raise GitHubError(refusal)
         self.rebases.append((repo, branch, onto, old_base_sha))
-        new_base = self._tips.get(onto, f"tip-{onto}")
+        new_base = self._tip(onto)
         conflicts = self._conflicts.get(branch, [])
         if conflicts:
             return RebaseResult(conflicts=list(conflicts), base_sha=new_base)
@@ -386,6 +432,14 @@ class MemoryGitHub:
             for c in self._get(repo, number)["comments"]
             if c["kind"] != "review" or c["body"]
         ]
+
+    def branch_checks(self, repo: str, branch: str) -> BranchChecks:
+        key = repo, self._tip(branch)
+        return BranchChecks(
+            sha=self._tip(branch),
+            checks=self._branch_checks.get(key, []),
+            running=key in self._running,
+        )
 
     def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
         return self.commit_checks(repo, self._get(repo, number)["head_sha"])

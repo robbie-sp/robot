@@ -290,6 +290,25 @@ def cmd_pr_comment(args):
     print(f"{url_of(repo, number)}#issuecomment-{comment_id}")
 
 
+def check_runs(repo_state, sha):
+    """The check runs on `sha`, those of PRs and of branches alike."""
+    runs = [c for pr in repo_state["prs"].values() for c in pr.get("checks", [])]
+    return [c for c in runs + repo_state.get("branch_checks", []) if c["sha"] == sha]
+
+
+def check_suites(repo_state, sha):
+    """The suites of `sha`: those its runs name, and those set outright."""
+    suites = {}
+    for run in check_runs(repo_state, sha):
+        suite = suites.setdefault(
+            str(run["suite"]), {"status": "completed", "conclusion": None}
+        )
+        if run["status"] != "completed":
+            suite["status"] = run["status"]
+    suites |= repo_state.get("suites", {}).get(sha, {})
+    return [{"id": int(number), **suite} for number, suite in suites.items()]
+
+
 def cmd_api(args):
     endpoint = next(arg for arg in args if arg.startswith("repos/"))
     pull = re.fullmatch(r"repos/(.+/[^/]+)/pulls/(\d+)", endpoint)
@@ -338,11 +357,24 @@ def cmd_api(args):
             pr = dict(get_pr(state, repo, int(number)))
         print(json.dumps(pr_files(pr, repo)))
         return
+    ref = re.fullmatch(r"repos/(.+/[^/]+)/git/ref/heads/(.+)", endpoint)
+    if ref is not None:
+        repo, branch = ref.groups()
+        sha = git("--git-dir", bare_of(repo), "rev-parse", f"refs/heads/{branch}")
+        print(json.dumps({"ref": f"refs/heads/{branch}", "object": {"sha": sha}}))
+        return
+    suites = re.fullmatch(r"repos/(.+/[^/]+)/commits/([^/]+)/check-suites", endpoint)
+    if suites is not None:
+        repo, sha = suites.groups()
+        with locked_state() as state:
+            found = check_suites(state["repos"][repo], sha)
+        print(json.dumps({"total_count": len(found), "check_suites": found}))
+        return
     checks = re.fullmatch(r"repos/(.+/[^/]+)/commits/([^/]+)/check-runs", endpoint)
     if checks is not None:
         repo, sha = checks.groups()
         with locked_state() as state:
-            prs = list(state["repos"][repo]["prs"].values())
+            found = check_runs(state["repos"][repo], sha)
         runs = [
             {
                 "id": c["id"],
@@ -354,9 +386,7 @@ def cmd_api(args):
                 "check_suite": {"id": c["suite"]},
                 "output": {k: c[k] for k in ("title", "summary", "text")},
             }
-            for pr in prs
-            for c in pr.get("checks", [])
-            if c["sha"] == sha
+            for c in found
         ]
         print(json.dumps({"total_count": len(runs), "check_runs": runs}))
         return

@@ -74,6 +74,20 @@ class DevTaskRow(Base):
     base_sha: Mapped[str | None] = mapped_column(String)
 
 
+class DevRepositoryRow(Base):
+    """Whether a repository's base branch is red; one with no row is green.
+
+    `item_id` is the item of the change that recorded this.
+    """
+
+    __tablename__ = "dev_repositories"
+
+    repo: Mapped[str] = mapped_column(String, primary_key=True)
+    branch: Mapped[str] = mapped_column(String, primary_key=True)
+    red: Mapped[bool]
+    item_id: Mapped[int]
+
+
 type DocumentState = Literal["staged", "accepted", "superseded"]
 
 

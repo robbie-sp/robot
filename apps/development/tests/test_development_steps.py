@@ -1,6 +1,8 @@
 # Named `test_development_steps.py`, not `test_steps.py`: test directories have no
 # `__init__.py`, so `platform/tests/work/test_steps.py` would share the basename
 # and pytest would fail collection with "import file mismatch".
+import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -19,8 +21,9 @@ from work_support import add_tasks, create_project, start_step
 from core.db import transaction, writing_as
 from core.tools.github import GitHubError
 from core.work import StepRow, TaskRow
-from core.work.sessions.app import OutcomeInvalid, WorkdirFailed
+from core.work.sessions.app import OutcomeInvalid, SessionSpec, WorkdirFailed
 from core.work.sessions.harness.profile import ExtensionNotFound, check_extensions
+from core.work.sessions.setup import run_setup
 from development import steps
 from development.config import DevelopmentConfig
 from development.models import DevProjectRow, DevTaskRow
@@ -193,6 +196,111 @@ def test_spec_for_a_task_step_includes_input(dev, tmp_path):
     assert spec.system_prompt_files[1] == PROMPTS_DIR / "execute.md"
     assert "please tighten the tests" in spec.prompt
     assert spec.cwd == tmp_path
+
+
+AGENTS_DIR = Path(__file__).resolve().parents[1] / "agents"
+LENS_NAMES = sorted(path.stem for path in AGENTS_DIR.glob("*.md"))
+
+
+def assert_given_the_lens_agents(spec, workdir):
+    agents = Path(spec.env["PI_SUBAGENT_EXTRA_AGENT_DIRS"])
+    # The package's copy, which the branch under review cannot change.
+    assert agents == AGENTS_DIR
+    assert not agents.is_relative_to(workdir)
+    assert "`async: false`" in spec.prompt
+
+
+def test_a_reviewing_step_is_given_the_lens_agents(dev, tmp_path):
+    task_id, _number = dev.task_validating()
+    validate = dev.latest_step(task_id)
+    assert validate.kind == "validate"
+    with dev.tx() as db:
+        spec = sessions_of(dev).spec(db, validate, tmp_path, tmp_path / "out.json")
+
+    assert_given_the_lens_agents(spec, tmp_path)
+
+
+def test_a_project_review_step_is_given_the_lens_agents(dev, tmp_path):
+    step = dev.latest_project_step(dev.project_at_review())
+    assert step.kind == "review"
+    with dev.tx() as db:
+        spec = sessions_of(dev).spec(db, step, tmp_path, tmp_path / "out.json")
+
+    assert_given_the_lens_agents(spec, tmp_path)
+
+
+def validate_spec_with_setup(engine, router, setup: list[str]) -> SessionSpec:
+    """The spec of a validate Step in a repository set up by `setup`."""
+    config = DevelopmentConfig(repos=[REPO], setup={REPO: setup} if setup else {})
+    with transaction(engine) as db:
+        project_id = create_project(db, router, repo=REPO)
+        (task_id,) = add_tasks(db, router, project_id, "One")
+        with writing_as(db, "development"):
+            db.get_one(DevTaskRow, task_id).branch = "task/one"
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind="validate")
+        )
+        return DevelopmentSessions(config).spec(db, step, WORKTREE, OUTCOME)
+
+
+def set_up(spec: SessionSpec, tmp_path: Path) -> str | None:
+    """Run the spec's setup as Core does, in a worktree of its own."""
+    worktree = tmp_path / "worktree"
+    (worktree / ".git").mkdir(parents=True)
+    home = tmp_path / "home"
+    home.mkdir()
+    env = {"PATH": os.environ["PATH"], "HOME": str(home)} | spec.env
+    return asyncio.run(
+        run_setup(spec.setup, worktree, env, tmp_path / "setup.log", timeout_s=60)
+    )
+
+
+# Output longer than the tail of a failed setup that Core keeps.
+NOISE = "printf '%03000d\\n' 0"
+BRANCH_LENS = (
+    "mkdir -p .pi/agents && "
+    "printf -- '---\\nname: security\\ndescription: x\\n---\\nx\\n' "
+    "> .pi/agents/security.md"
+)
+
+
+@pytest.mark.parametrize("setup", [[], ["sh", "-c", f"{NOISE}; touch marker"]])
+def test_a_reviewing_setup_passes_after_the_repos_setup(
+    engine, router, tmp_path, setup
+):
+    spec = validate_spec_with_setup(engine, router, setup)
+
+    assert set_up(spec, tmp_path) is None
+    assert (tmp_path / "worktree" / "marker").exists() == bool(setup)
+
+
+@pytest.mark.parametrize(
+    ("command", "failed"),
+    [
+        (f"{NOISE}; {BRANCH_LENS}", ["security"]),
+        ("mkdir .pi && echo nonsense > .pi/settings.json", LENS_NAMES),
+    ],
+)
+def test_a_reviewing_setup_checks_the_lenses_after_the_repos_setup(
+    engine, router, tmp_path, command, failed
+):
+    spec = validate_spec_with_setup(engine, router, ["sh", "-c", command])
+
+    error = set_up(spec, tmp_path)
+
+    assert error is not None
+    for lens in failed:
+        assert f"\nlens {lens}:" in error
+
+
+def test_a_failed_repo_setup_runs_no_lens_check(engine, router, tmp_path):
+    spec = validate_spec_with_setup(engine, router, ["false"])
+
+    error = set_up(spec, tmp_path)
+
+    assert error is not None
+    assert "exited with code 1" in error
+    assert "\nlens " not in error
 
 
 def test_the_project_review_step_runs_deep_with_the_subagent_extension(dev, tmp_path):
@@ -706,6 +814,9 @@ def test_a_step_runs_on_the_model_its_kind_names(engine, router):
     # An unnamed kind falls to Core's own `pi_model`, and names no extension.
     assert execute_spec.model is None
     assert execute_spec.extensions == []
+    # Only a reviewing Step is given the lens agents and the check of them.
+    assert execute_spec.setup == ["platform/setup"]
+    assert "PI_SUBAGENT_EXTRA_AGENT_DIRS" not in execute_spec.env
 
 
 def test_a_step_runs_the_setup_its_projects_repo_names(engine, router):

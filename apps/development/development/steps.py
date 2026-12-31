@@ -23,7 +23,12 @@ from core.work.sessions.app import (
 from core.work.sessions.harness.profile import skill_paths
 from development import documents
 from development.config import DevelopmentConfig
-from development.context import ProjectChanges, render_context, writes_document
+from development.context import (
+    REVIEW_KINDS,
+    ProjectChanges,
+    render_context,
+    writes_document,
+)
 from development.forks import ANSWERABLE_KINDS, Fork, offered, unhandled_item_ids
 from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import (
@@ -46,11 +51,14 @@ if TYPE_CHECKING:
     from core.tools.github import GitHubTool
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
-# Development's Skills and its pinned pi extensions. Both resolve from this
-# package, not from the Session's worktree: they are Development's, versioned
-# with it, and a Session works in whichever repository the Project names.
+# Development's Skills, its pinned pi extensions, its lens agents and the check
+# of them. All resolve from this package, not from the Session's worktree: they
+# are Development's, versioned with it, and a Session works in whichever
+# repository the Project names.
 SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills"
 EXTENSIONS_DIR = Path(__file__).resolve().parents[1] / "extensions" / "node_modules"
+AGENTS_DIR = Path(__file__).resolve().parents[1] / "agents"
+LENS_CHECK = Path(__file__).resolve().parents[1] / "extensions" / "check-lenses.mjs"
 
 
 # What a planning Step loads besides its Step Skill.
@@ -161,6 +169,18 @@ def step_excluded_tools(kind: str) -> list[str]:
         for name in STEP_EXTENSIONS.get(kind, [])
         for tool in EXTENSION_EXCLUDED_TOOLS.get(name, [])
     ]
+
+
+def _checking_lenses(setup: list[str]) -> list[str]:
+    """Return a reviewing Step's setup: the repository's `setup`, then the lens check.
+
+    The check runs after the setup, so it sees the worktree the Session will use.
+    """
+    check = [str(LENS_CHECK), str(AGENTS_DIR)]
+    if not setup:
+        return ["node", *check]
+    then = 'check=$1 agents=$2; shift 2; "$@" && exec node "$check" "$agents"'
+    return ["sh", "-c", then, "sh", *check, *setup]
 
 
 class CommentRef(BaseModel):
@@ -464,6 +484,11 @@ class DevelopmentSessions:
         selection = documents.select_for_step(db, step, tasks, task)
         documents.place(workdir, selection.documents)
         env: dict[str, str] = {}
+        setup = self.config.setup.get(dev_project.repo, [])
+        if step.kind in REVIEW_KINDS:
+            # Where pi-subagents finds the lens agents.
+            env["PI_SUBAGENT_EXTRA_AGENT_DIRS"] = str(AGENTS_DIR)
+            setup = _checking_lenses(setup)
         if writes_document(step):
             document_dir = outcome_path.parent / documents.DOCUMENT_DIR_NAME
             document_dir.mkdir(parents=True, exist_ok=True)
@@ -496,7 +521,7 @@ class DevelopmentSessions:
             extensions=step_extensions(step.kind),
             exclude_tools=step_excluded_tools(step.kind),
             model=self.config.models.get(step.kind),
-            setup=self.config.setup.get(dev_project.repo, []),
+            setup=setup,
             env=env,
             name=(
                 f"{dev_project.slug}/{'project' if task is None else task.position}"

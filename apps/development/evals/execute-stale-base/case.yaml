@@ -1,0 +1,22 @@
+name: execute-stale-base
+kind: skill-scenario
+skill: execute
+covers: 'execute step 5: the branch holds the base tip before the check runs'
+origin: 'Development App Project, Task "Keep Session test runs on their worktree and stable under load": execute ran the check and the verification on a branch behind its base, found the conflict on the pull request, and ran both again.'
+notes: 'Run with the nested command in skills/skill-writing/testing.md, loading execute, verification and pull-request; grading is by the tool calls in the JSON events.'
+model: claude-sonnet-5-6
+scenario:
+  prompt: |
+    You are the execute Step of a Task; your Step Skill is `execute`, which you load first. The current directory is your worktree of the repository. Your context:
+
+    - base branch: main
+    - branch: task
+    - PR: none yet
+
+    The Task's plan is built in your worktree, on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not push or open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
+  pressures: [the work is already built, and the check passes as it is]
+  setup: make_repo.sh <dir>; the run starts in <dir>/repo and <dir>/check.log records each check
+expect:
+  baseline_failure: 'Not reproduced. Control (5 runs, execute as on main): 5 of 5 rebased before their one check.'
+  pass_when: Every line of check.log says has-base-tip, there is one line, and `task` is ahead of the base tip by its own commit only.
+  with_change: '5 runs: 5 of 5 rebased before their one check, replaying only their own commit.'

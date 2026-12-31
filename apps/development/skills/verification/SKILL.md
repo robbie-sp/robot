@@ -16,7 +16,7 @@ Why: a pipe truncates the pytest summary and a chain can replace the exit code, 
 4. Run the script itself, from the repository root. Never assemble it from its parts (`ruff`, `pyrefly`, `pytest`, …): it also prepares the checkout and covers every test path, and the parts do not.
 5. Never loop or sleep until another process ends or the host's load falls: run the command now. If it fails while the host is loaded (`uptime`), report the load with the failing output.
 
-**Other test commands** follow the same rule. A narrower run (`platform/check tests`, one test file) is fine for fast feedback while working, but the final claim rests on a full `platform/check`.
+**Other test commands** follow the same rule. For fast feedback while working, run some tests through the script, `platform/check tests <pytest argument>...`, such as a file, a directory or `file::test`. Never call `pytest` yourself: a direct run is serial and does not queue behind other worktrees' runs. The final claim rests on a full `platform/check`.
 
 **Reporting.** A claim that the check passed quotes its pytest summary line and exit code. If the full check was not run, say which commands were, and never write that `platform/check` passed.
 

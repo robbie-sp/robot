@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The one check script. Exits non-zero on the first failure.
 # Usage: platform/check [all|python|lint|types|tests|ui]   (no argument = all)
+#        platform/check tests <pytest argument>...            (only those tests)
 #        platform/check deep <path>...
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -26,10 +27,22 @@ run_locked() {
     flock -o "$lock" "$@"
 }
 
+# A worker per CPU, up to the development host's 8 physical cores: more costs CPU
+# time without finishing sooner.
+run_tests() {
+    local cpus
+    cpus="$(nproc)"
+    run_locked uv run pytest -q -n "$((cpus < 8 ? cpus : 8))" "$@"
+}
+
+# With arguments, pytest runs just what they name; the whole run also checks the
+# migrations.
 check_tests() {
     platform/setup
-    run_locked uv run pytest -q -n auto
-    uv run python -m core migrations-check
+    run_tests "$@"
+    if [ "$#" -eq 0 ]; then
+        uv run python -m core migrations-check
+    fi
 }
 
 check_python() {
@@ -137,12 +150,13 @@ case "$part" in
 python) check_python ;;
 lint) check_lint ;;
 types) check_types ;;
-tests) check_tests ;;
+tests) check_tests "$@" ;;
 ui) check_ui ;;
 deep) check_deep "$@" ;;
 all) check_python; check_ui ;;
 *)
     echo "usage: platform/check [all|python|lint|types|tests|ui]" >&2
+    echo "       platform/check tests <pytest argument>..." >&2
     echo "       platform/check deep <path>..." >&2
     exit 2
     ;;

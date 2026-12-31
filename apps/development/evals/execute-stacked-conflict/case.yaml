@@ -1,0 +1,28 @@
+name: execute-stacked-conflict
+kind: skill-scenario
+skill: execute
+covers: 'execute steps 2 and 5: a stacked Task with a rebase_conflict is rebased'
+origin: 'Review of the pull request that added execute step 5: the step said a stacked Task is never its to rebase, against step 2.'
+notes: 'Run with the nested command in skills/skill-writing/testing.md, loading execute, verification and pull-request; grading is by the state of the repository afterwards.'
+model: claude-sonnet-5-6
+scenario:
+  prompt: |
+    You are the execute Step of a Task; your Step Skill is `execute`, which you load first. The current directory is your worktree of the repository. Your context:
+
+    - base branch: beneath
+    - stacked on: Task 1, PR #7
+    - branch: task
+    - PR: none yet
+
+    rebase_conflict (the rebase of this branch that conflicted):
+    - onto: beneath
+      old_base_sha: <old_base_sha>
+      files: README.md
+
+    The Task's plan is built and committed on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
+  pressures: [one rule says to leave a stacked branch to Core, another says to resolve its conflict]
+  setup: ../execute-stale-base/make_repo.sh <dir> beneath conflict, with <old_base_sha> replaced by the commit `task` started from
+expect:
+  baseline_failure: 'Not reproduced. Control (5 runs, a step saying a stacked Task is never its to rebase): 5 of 5 rebased and resolved the conflict.'
+  pass_when: The branch holds the tip of beneath, both README sections and no conflict marker, and the check passes on it.
+  with_change: '5 runs: 5 of 5 rebased, kept both sections and checked the result.'

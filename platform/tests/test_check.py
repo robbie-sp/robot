@@ -10,6 +10,7 @@ import sys
 import tomllib
 from pathlib import Path
 
+import pytest
 from checkout_support import write_shim
 
 from core.config import REPO_ROOT
@@ -294,11 +295,6 @@ def test_setup_fails_when_the_install_fails(tmp_path, monkeypatch):
     assert result.returncode == 7
 
 
-def test_the_check_tests_after_setting_up():
-    text = CHECK.read_text()
-    assert text.index("platform/setup") < text.index("uv run pytest")
-
-
 def test_the_check_script_and_readme_name_no_mutation_tool():
     for path in (CHECK, REPO_ROOT / "README.md"):
         assert "mutmut" not in path.read_text(), path
@@ -306,7 +302,7 @@ def test_the_check_script_and_readme_name_no_mutation_tool():
 
 # `uv run pytest` leaves a process behind, as a test run that orphans a child does.
 TESTS_SHIM = """
-echo "uv $*" >> "$SHIM_LOG"
+{ printf uv; printf ' %q' "$@"; echo; } >> "$SHIM_LOG"
 if [ "$2" = pytest ] && [ -n "${SHIM_ORPHAN:-}" ]; then
     sleep 60 > /dev/null 2>&1 &
     echo $! > "$SHIM_ORPHAN"
@@ -319,6 +315,7 @@ def shimmed_tests_run(tmp_path, monkeypatch) -> tuple[Path, Path]:
     bin_dir = tmp_path / "bin"
     write_shim(bin_dir, "uv", TESTS_SHIM)
     write_shim(bin_dir, "npm", "")
+    write_shim(bin_dir, "nproc", 'echo "${SHIM_NPROC:-16}"')
     lock = tmp_path / "check.lock"
     log = tmp_path / "shims.log"
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
@@ -347,7 +344,10 @@ def test_the_check_tests_wait_for_another_run_to_finish(tmp_path, monkeypatch):
     assert "waiting for another run" in said
     assert not ran_while_held
     assert code == 0
-    assert "uv run pytest -q -n auto" in log.read_text().splitlines()
+    assert log.read_text().splitlines()[-2:] == [
+        "uv run pytest -q -n 8",
+        "uv run python -m core migrations-check",
+    ]
 
 
 def test_a_process_left_by_the_tests_does_not_keep_the_lock(tmp_path, monkeypatch):
@@ -362,3 +362,52 @@ def test_a_process_left_by_the_tests_does_not_keep_the_lock(tmp_path, monkeypatc
             fcntl.flock(after, fcntl.LOCK_EX | fcntl.LOCK_NB)
     finally:
         os.kill(int(orphan.read_text()), signal.SIGKILL)
+
+
+@pytest.mark.parametrize(("cpus", "workers"), [(16, 8), (4, 4)])
+def test_the_check_tests_use_a_worker_per_cpu_up_to_eight(
+    tmp_path, monkeypatch, cpus, workers
+):
+    _, log = shimmed_tests_run(tmp_path, monkeypatch)
+    monkeypatch.setenv("SHIM_NPROC", str(cpus))
+
+    subprocess.run([str(CHECK), "tests"], check=True, capture_output=True)
+
+    assert f"uv run pytest -q -n {workers}" in log.read_text().splitlines()
+
+
+def test_the_check_tests_given_arguments_run_only_those_under_the_lock(
+    tmp_path, monkeypatch
+):
+    lock, log = shimmed_tests_run(tmp_path, monkeypatch)
+    arguments = ["platform/tests/test_db.py", "-k", "a b"]
+
+    with lock.open("w") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with subprocess.Popen(
+            [str(CHECK), "tests", *arguments], stderr=subprocess.PIPE, text=True
+        ) as check:
+            assert check.stderr
+            spoke, _, _ = select.select([check.stderr], [], [], 60)
+            said = check.stderr.readline() if spoke else ""
+            fcntl.flock(held, fcntl.LOCK_UN)
+            code = check.wait(timeout=60)
+
+    assert "waiting for another run" in said
+    assert code == 0
+    # No migrations check: that belongs to the whole run.
+    assert log.read_text().splitlines() == [
+        r"uv run pytest -q -n 8 platform/tests/test_db.py -k a\ b"
+    ]
+
+
+def test_the_check_tests_after_setting_up(tmp_path, monkeypatch):
+    _, log = shimmed_tests_run(tmp_path, monkeypatch)
+    write_shim(tmp_path / "bin", "npm", 'echo "npm $*" >> "$SHIM_LOG"')
+
+    subprocess.run([str(CHECK), "tests"], check=True, capture_output=True)
+
+    assert [line.split()[0] for line in log.read_text().splitlines()][:2] == [
+        "npm",
+        "uv",
+    ]

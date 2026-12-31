@@ -633,11 +633,6 @@ async def test_a_slot_waits_for_the_next_step_of_the_project_that_freed_it(runne
     subscribers = subscriber_runner(env.services, reacting)
     runner = SessionRunner(env.services, {"development": env.app}, subscribers)
 
-    def started():
-        with env.services.transaction() as db:
-            facts = select(FactRow).where(FactRow.type == "SessionStarted")
-            return [f.project_id for f in db.scalars(facts.order_by(FactRow.id))]
-
     def done():
         with env.services.transaction() as db:
             return len(facts_of(db, "StepDone"))
@@ -656,7 +651,63 @@ async def test_a_slot_waits_for_the_next_step_of_the_project_that_freed_it(runne
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-    assert await asyncio.to_thread(started) == [top, top, low]
+    assert await asyncio.to_thread(session_order, env) == [top, top, low]
+
+
+def session_order(env):
+    """The Projects of the Sessions started, in the order they started."""
+    with env.services.transaction() as db:
+        facts = select(FactRow).where(FactRow.type == "SessionStarted")
+        return [fact.project_id for fact in db.scalars(facts.order_by(FactRow.id))]
+
+
+def test_a_step_that_ends_while_the_runner_looks_frees_no_slot_yet(runner_env):
+    """The check of the subscribers and the choice of Steps read one state."""
+    env = runner_env
+    env.services.config.max_sessions = 1
+    router = env.services.router
+    with env.services.transaction() as db:
+        top, low = (create_project(db, router, slug=s) for s in ("top", "low"))
+        running = start_step(db, router, top)
+        start_step(db, router, low)
+        append_fact(db, StepActivated(step_id=running), top, step_id=running)
+    looked = env.runner._subscribers.caught_up
+
+    def then_the_step_ends(db):
+        answer = looked(db)
+        with env.services.transaction() as other:
+            done = StepDone(step_id=running, result={})
+            append_fact(other, done, top, step_id=running)
+        return answer
+
+    env.monkeypatch.setattr(env.runner._subscribers, "caught_up", then_the_step_ends)
+
+    assert env.runner._startable_in_transaction() == []
+
+
+async def test_a_higher_step_readied_while_a_workdir_is_prepared_goes_first(
+    runner_env,
+):
+    env = runner_env
+    router = env.services.router
+    with env.services.transaction() as db:
+        top, b, c = (create_project(db, router, slug=s) for s in ("top", "b", "c"))
+        start_step(db, router, b)
+        start_step(db, router, c)
+    env.scenario({"project-plan": [{"behaviour": "normal"}] * 3})
+    prepare_workdir, readied = env.app.prepare_workdir, []
+
+    def ready_top_then_prepare(services, step_id):
+        if not readied:
+            with services.transaction() as db:
+                readied.append(start_step(db, router, top))
+        return prepare_workdir(services, step_id)
+
+    env.monkeypatch.setattr(env.app, "prepare_workdir", ready_top_then_prepare)
+
+    await env.run_until(lambda db: len(facts_of(db, "SessionStarted")) == 3)
+
+    assert session_order(env) == [b, top, c]
 
 
 class RaisingEchoApp(EchoApp):
@@ -800,16 +851,9 @@ def test_a_start_takes_the_write_lock_to_recheck_and_record(runner_env):
     workdir = runner_env.app.prepare_workdir(runner_env.services, step_id)
     interloper = Interloper(runner_env.services.engine)
     runner = runner_env.runner
-    original = runner._still_startable
-    calls = []
-
-    def second_check_only(db, step):
-        calls.append(1)
-        if len(calls) == 2:
-            interloper.try_write()
-        return original(db, step)
-
-    runner_env.monkeypatch.setattr(runner, "_still_startable", second_check_only)
+    runner_env.monkeypatch.setattr(
+        runner, "startable", interloper.wrap(runner.startable)
+    )
 
     assert runner._record_start(step_id, workdir) is not None
     interloper.dispose()

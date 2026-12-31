@@ -146,7 +146,12 @@ def project_note(
         )
         return
     manager.ask(db, project_id, None, "owner_note", fact.id)
-    _clear_note(manager, db, raised.note_id, project_id, "The Manager is judging it")
+    reason = (
+        "The Manager will judge it once the Project is unpaused"
+        if db.get_one(ProjectRow, project_id).paused
+        else "The Manager is judging it"
+    )
+    _clear_note(manager, db, raised.note_id, project_id, reason)
 
 
 def flag_response(manager: Manager, db: Session, note: NoteRow, text: str) -> None:

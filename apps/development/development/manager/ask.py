@@ -138,6 +138,12 @@ def cannot_judge(
     )
 
 
+# What the owner does to say when a Project's work runs, not what it should be.
+SCHEDULING_ACTS = (
+    "ProjectRankRequested",
+    "ProjectPauseRequested",
+    "ProjectUnpauseRequested",
+)
 # A response that settles nothing: the owner read a Note, or put a decision off.
 NOT_A_DIRECTION = ("acknowledge", "dismiss", "later")
 QUESTION_KINDS = ("review", "decide", "question")
@@ -146,12 +152,15 @@ QUESTION_KINDS = ("review", "decide", "question")
 def _owner_act_id(db: Session, project_id: int) -> int:
     """Return the id of the owner's latest act on the Project, or 0.
 
-    An act is a Fact the owner caused on the Project, or an answer to one of
-    its Notes that says what to do (reading a Note is not one).
+    An act is a Fact the owner caused on the Project other than by scheduling
+    it, or an answer to one of its Notes that says what to do (reading a Note is
+    not one).
     """
     direct = db.scalars(
         select(func.max(FactRow.id)).where(
-            FactRow.principal == "owner", FactRow.project_id == project_id
+            FactRow.principal == "owner",
+            FactRow.project_id == project_id,
+            FactRow.type.not_in(SCHEDULING_ACTS),
         )
     ).one()
     note_ids = list(

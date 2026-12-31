@@ -114,7 +114,7 @@ Task-level hard edges:
 Two constraints bind, and both are working assumptions for the owner to correct.
 
 - **Owner review.** Every platform PR is always-ask (Invariant 2), so review time is the real limit. Assumption: **at most two projects in build at once, and at most one of them touching `platform/core/` heavily.** A project's own lanes are serialised by the review rate, not by file conflicts.
-- **rob-mini.** Sessions run on the host, held to a limit by the concurrency limit (built; architecture §9). Sessions, CI and Playwright share the one machine, and later Session isolation's containers or sandboxes. Assumption: **two Sessions at a time (`max_sessions`), the limit later revisited from measured load**, with owner-initiated work first.
+- **rob-mini.** Sessions run on the host, held to a limit by the concurrency limit (built; architecture §9). Sessions, CI and Playwright share the one machine, and later Session isolation's containers or sandboxes. Assumption: **two Sessions at a time (`max_sessions`), the limit later revisited from measured load**, the order they start in as architecture §9 says.
 
 Phases are sequence, not calendar. Within a phase, "lane" means work that can proceed together if capacity allows.
 

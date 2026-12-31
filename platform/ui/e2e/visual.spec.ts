@@ -82,6 +82,15 @@ test("projects with the finished ones", async ({ page }) => {
   await page.screenshot({ path: `visual-record/${label()}/projects-finished.png` });
 });
 
+test("pausing a project", async ({ page }) => {
+  test.skip(label() === "before", "The base has no pause.");
+  await page.route("**/api/projects/1/pause", (route) => route.fulfill({ json: {} }));
+  await page.goto("/#/projects/1");
+  const paused = page.waitForRequest("**/api/projects/1/pause");
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  expect((await paused).method()).toBe("POST");
+});
+
 test("a paused project", async ({ page }) => {
   test.skip(label() === "before", "The base has no pause.");
   await page.goto("/#/projects/3");
@@ -134,10 +143,11 @@ test("ranking projects", async ({ page }) => {
 });
 
 test.describe("a refused move", () => {
+  // Skipped here, not in the test: a skipped test still checks the errors it expects.
+  test.skip(label() === "before", "The base has no ranking.");
   test.use({ expectedErrors: ["Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"] });
 
   test("shows why and keeps the order", async ({ page }) => {
-    test.skip(label() === "before", "The base has no ranking.");
     await page.route("**/api/projects/*/rank", (route) =>
       route.fulfill({ status: 422, json: { detail: "project 2 is done, not active" } }),
     );
@@ -145,6 +155,7 @@ test.describe("a refused move", () => {
     await page.getByRole("button", { name: `Move ${AUTONOMOUS} up` }).click();
     await expect(page.getByRole("alert")).toHaveText("project 2 is done, not active");
     await expect(page.locator(".card.project .t")).toHaveText([STANDARDS, AUTONOMOUS, FIXES]);
+    await expect(page.getByRole("button", { name: `Move ${AUTONOMOUS} up` })).toBeEnabled();
     await page.screenshot({ path: `visual-record/${label()}/projects-move-refused.png` });
   });
 });

@@ -798,12 +798,12 @@ async def test_rank_project_reorders_the_list(api, core):
 async def test_projects_lists_finished_ones_last_by_activity(api, core):
     with core.services.transaction() as db:
         a, b, c = (create_project(db, core.services.router, slug=s) for s in "abc")
-        for project_id in (b, a):
+        for project_id in (a, b):
             core.services.router.submit(
                 db, ProjectCompleteRequested(project_id=project_id), MANAGER
             )
     listed = (await api.get("/api/projects")).json()
-    assert [(p["id"], p["rank"]) for p in listed] == [(c, 1), (a, None), (b, None)]
+    assert [(p["id"], p["rank"]) for p in listed] == [(c, 1), (b, None), (a, None)]
 
 
 async def test_pause_and_unpause_a_project(api, dev_state):

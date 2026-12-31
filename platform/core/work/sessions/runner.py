@@ -107,7 +107,9 @@ class SessionRunner:
                 generation = await bus.wait(generation)
 
     def _startable_in_transaction(self) -> list[StepRow]:
-        with transaction(self._services.engine) as db:
+        # One state: a Step ending between the two reads would free a slot
+        # before the subscribers had reacted to it.
+        with transaction(self._services.engine, snapshot=True) as db:
             return self.startable(db) if self._subscribers.caught_up(db) else []
 
     def _any_running(self) -> bool:
@@ -123,7 +125,7 @@ class SessionRunner:
         """Have the app prepare the workdir, record the start, then run the Session.
 
         The Step is checked again once the workdir is ready, and not started if
-        it, its Project or its Task changed state meanwhile.
+        it is no longer among the startable ones.
         """
         try:
             workdir = await asyncio.to_thread(
@@ -172,11 +174,12 @@ class SessionRunner:
     def _record_start(
         self, step_id: int, workdir: Path
     ) -> tuple[int, SessionSpec, Path, Path] | None:
-        """Record the Session's start if the Step is still startable.
+        """Record the Session's start if the Step is still among the startable ones.
 
-        Return the Session id, its spec, artifacts directory and outcome path,
-        or None when the Step is no longer startable, or the app's `spec`
-        raised, which fails the Step.
+        Preparing the workdir takes time, in which another Step may have come
+        ahead of this one. Return the Session id, its spec, artifacts directory
+        and outcome path, or None when the Step is not to start now, or the app's
+        `spec` raised, which fails the Step.
         """
         # The app's `spec` reads GitHub, so it runs with no write lock held; the
         # re-check under the lock below is what keeps a stale spec from starting.
@@ -203,7 +206,7 @@ class SessionRunner:
             return None
         with self._services.transaction(immediate=True) as db:
             step = db.get_one(StepRow, step_id)
-            if not self._still_startable(db, step):
+            if step not in self.startable(db):
                 shutil.rmtree(artifacts_dir, ignore_errors=True)
                 return None
             ctx = self._context(step)

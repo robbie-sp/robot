@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "./api";
+import { responseOrder } from "./lib/responseOrder";
 
 type Schemas = components["schemas"];
 export type Detail = Schemas["Detail"];
@@ -104,21 +105,21 @@ export interface LiveQuery<T> {
 /** GET `path` and refetch on every WebSocket message, including Hello. */
 export function useLiveQuery<T>(path: string): LiveQuery<T> {
   const [state, setState] = useState<Omit<LiveQuery<T>, "reload">>({ data: undefined, error: undefined });
-  const latest = useRef(0);
-  /** The newest request whose response is shown; older responses arriving later are dropped. */
-  const shown = useRef(0);
+  const order = useRef(responseOrder());
 
   const reload = useCallback(async () => {
-    const request = ++latest.current;
-    const show = (update: (previous: Omit<LiveQuery<T>, "reload">) => Omit<LiveQuery<T>, "reload">) => {
-      if (request > shown.current) {
-        shown.current = request;
-        setState(update);
-      }
-    };
+    const request = order.current.issue();
     await api<T>(path).then(
-      (data) => show(() => ({ data, error: undefined })),
-      (error: unknown) => show((previous) => ({ ...previous, error: String(error) })),
+      (data) => {
+        if (order.current.succeeded(request)) {
+          setState({ data, error: undefined });
+        }
+      },
+      (error: unknown) => {
+        if (order.current.failed(request)) {
+          setState((previous) => ({ ...previous, error: String(error) }));
+        }
+      },
     );
   }, [path]);
 
@@ -128,7 +129,7 @@ export function useLiveQuery<T>(path: string): LiveQuery<T> {
     const unsubscribe = subscribe(() => void reload());
     return () => {
       // Responses to requests for the old path are not for the new one.
-      shown.current = latest.current;
+      order.current.forget();
       unsubscribe();
     };
   }, [reload]);

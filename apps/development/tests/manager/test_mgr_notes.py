@@ -8,6 +8,7 @@ from core.inbox.templates import check_template
 from core.tools.github import PrMergeRequested, RemoteCheck
 from core.work import (
     PlanChange,
+    ProjectPauseRequested,
     ProjectPlanChangeRequested,
     ProjectRow,
     StepAcceptRequested,
@@ -899,3 +900,21 @@ def test_a_project_steer_flag_promises_the_next_design_or_plan_step():
         "nothing; your words reach this Project's next design or plan Step",
         "nothing; the Project carries on",
     ]
+
+
+@pytest.mark.parametrize(
+    ("paused", "reason"),
+    [
+        (False, "The Manager is judging it"),
+        (True, "The Manager will judge it once the Project is unpaused"),
+    ],
+)
+def test_a_note_on_a_project_is_cleared_saying_when_it_is_judged(dev, paused, reason):
+    project_id = dev.project_with_tasks("One")
+    if paused:
+        dev.owner(ProjectPauseRequested(project_id=project_id))
+    note_id = dev.raise_note("Change it", project_id=project_id)
+    dev.drive()
+
+    (cleared,) = [p for p in dev.payloads("NoteCleared") if p.note_id == note_id]
+    assert cleared.reason == reason

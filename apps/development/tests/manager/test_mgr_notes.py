@@ -564,7 +564,14 @@ def test_the_steer_window_closes_on_the_step_that_judged_it(dev):
     assert closed_by_an_earlier_step == ["Keep it."]
 
 
-def _pr_note(description, design_version=2, review="REVIEW"):
+def _pr_note(
+    description,
+    design_version=2,
+    review="REVIEW",
+    *,
+    touches_platform=False,
+    touches_manifest=False,
+):
     return notes.pr_note(
         TASKS[1],
         DevTaskRow(task_id=2, pr_url="https://github.com/o/r/pull/2"),
@@ -572,7 +579,8 @@ def _pr_note(description, design_version=2, review="REVIEW"):
         PrMergeRequested(
             repo="o/r",
             pr_number=2,
-            touches_platform=False,
+            touches_platform=touches_platform,
+            touches_manifest=touches_manifest,
             touches_core=False,
             summary="SUMMARY",
             findings=[],
@@ -589,6 +597,50 @@ def test_the_merge_note_sections_come_in_a_fixed_order():
     marks = ["**Summary**", "**Description**", "REVIEW", "Design:", "Diff:"]
     positions = [body.index(mark) for mark in marks]
     assert positions == sorted(positions)
+
+
+@pytest.mark.parametrize(
+    ("touches_platform", "touches_manifest", "sentence"),
+    [
+        (
+            True,
+            False,
+            (
+                "This PR changes Core itself, so it waits for you even if you have "
+                "trusted merges."
+            ),
+        ),
+        (
+            False,
+            True,
+            (
+                "This PR changes an app's manifest, where its Policy, capabilities "
+                "and Manager are declared, so it waits for you even if you have "
+                "trusted merges."
+            ),
+        ),
+        (
+            True,
+            True,
+            (
+                "This PR changes Core itself and an app's manifest, so it waits for "
+                "you even if you have trusted merges."
+            ),
+        ),
+    ],
+)
+def test_the_merge_note_says_why_it_is_pinned(
+    touches_platform, touches_manifest, sentence
+):
+    body = _pr_note(
+        "D", touches_platform=touches_platform, touches_manifest=touches_manifest
+    )
+
+    assert body.endswith(f"/files\n\n{sentence}")
+
+
+def test_an_unpinned_merge_note_gives_no_reason_to_wait():
+    assert "waits for you even if" not in _pr_note("D")
 
 
 def test_the_merge_note_description_keeps_only_visual_record_images():

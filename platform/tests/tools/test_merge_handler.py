@@ -22,7 +22,9 @@ REPO = "robbie-sp/robot"
 ABOUT_TASK = FactContext(principal="manager:stub", app="stub", project_id=5, task_id=6)
 
 
-def request(number, *, touches_platform=False, touches_manifest=False, touches_core=False):
+def request(
+    number, *, touches_platform=False, touches_manifest=False, touches_core=False
+):
     return PrMergeRequested(
         repo=REPO,
         pr_number=number,
@@ -61,32 +63,38 @@ def test_a_merge_logged_without_the_manifest_flag_loads():
 
 
 CORE = "robbie-sp/robot"
+NOTHING = Touched(platform=False, manifest=False, core=False)
+APP = Touched(platform=False, manifest=False, core=True)
+PLATFORM = Touched(platform=True, manifest=False, core=True)
+MANIFEST = Touched(platform=False, manifest=True, core=True)
+BOTH = Touched(platform=True, manifest=True, core=True)
 
 
 @pytest.mark.parametrize(
     ("repo", "core_repo", "files", "touched"),
     [
-        ("o/other", CORE, ["platform/a.py"], Touched(False, False, False)),
-        ("o/other", CORE, ["apps/development/manifest.yaml"], Touched(False, False, False)),
-        (CORE, CORE, [], Touched(False, False, False)),
-        (CORE, CORE, ["docs/a.md"], Touched(False, False, False)),
-        (CORE, CORE, ["platformx/a.py"], Touched(False, False, False)),
-        (CORE, CORE, ["docs/a.md", "platform/core/a.py"], Touched(True, False, True)),
-        ("Robbie-SP/Robot", CORE, ["platform/a.py"], Touched(True, False, True)),
-        (CORE, "Robbie-SP/Robot", ["apps/a.py"], Touched(False, False, True)),
-        (CORE, CORE, ["apps/development/a.py"], Touched(False, False, True)),
-        (CORE, CORE, ["apps/development/manifest.yaml"], Touched(False, True, True)),
+        ("o/other", CORE, ["platform/a.py"], NOTHING),
+        ("o/other", CORE, ["apps/development/manifest.yaml"], NOTHING),
+        (CORE, CORE, [], NOTHING),
+        (CORE, CORE, ["docs/a.md"], NOTHING),
+        (CORE, CORE, ["platformx/a.py"], NOTHING),
+        (CORE, CORE, ["docs/a.md", "platform/core/a.py"], PLATFORM),
+        ("Robbie-SP/Robot", CORE, ["platform/a.py"], PLATFORM),
+        (CORE, "Robbie-SP/Robot", ["apps/a.py"], APP),
+        (CORE, CORE, ["apps/development/a.py"], APP),
+        (CORE, CORE, ["apps/development/manifest.yaml"], MANIFEST),
         (
             "Robbie-SP/Robot",
             CORE,
             ["apps/new/manifest.yaml", "platform/a.py"],
-            Touched(True, True, True),
+            BOTH,
         ),
-        (CORE, CORE, ["manifest.yaml"], Touched(False, False, False)),
-        (CORE, CORE, ["docs/apps/x/manifest.yaml"], Touched(False, False, False)),
-        (CORE, CORE, ["apps/manifest.yaml"], Touched(False, False, True)),
-        (CORE, CORE, ["apps/x/tests/manifest.yaml"], Touched(False, False, True)),
-        (CORE, CORE, ["apps/x/manifest.yaml.bak"], Touched(False, False, True)),
+        (CORE, CORE, ["manifest.yaml"], NOTHING),
+        (CORE, CORE, ["docs/apps/x/manifest.yaml"], NOTHING),
+        (CORE, CORE, ["docs/x/manifest.yaml"], NOTHING),
+        (CORE, CORE, ["apps/manifest.yaml"], APP),
+        (CORE, CORE, ["apps/x/tests/manifest.yaml"], APP),
+        (CORE, CORE, ["apps/x/manifest.yaml.bak"], APP),
     ],
 )
 def test_touches(repo, core_repo, files, touched):

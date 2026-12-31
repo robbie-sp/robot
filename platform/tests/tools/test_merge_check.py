@@ -32,7 +32,9 @@ def pr(tmp_path, engine, tool, fake_github):
     )
 
 
-def merge(number, *, touches_platform=False, touches_manifest=False, touches_core=False):
+def merge(
+    number, *, touches_platform=False, touches_manifest=False, touches_core=False
+):
     return PrMergeRequested(
         repo=REPO,
         pr_number=number,

@@ -414,7 +414,7 @@ def resume_merge(manager: Manager, db: Session, task: TaskRow) -> None:
 
     A restack still owed comes before both: execute may rebase the branch itself,
     and the recorded base could not be found in its history after that. A Task with
-    a Step to run goes on with that Step instead.
+    a Step to run, as after a re-plan, goes on with that Step instead.
 
     Any other Task blocked on its closed PR was at its merge, so its latest validate
     already led there, whatever the verdict: the owner may have chosen to merge.

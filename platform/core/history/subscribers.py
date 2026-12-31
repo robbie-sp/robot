@@ -3,6 +3,8 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from sqlalchemy import func, select
+
 from core.db import transaction
 from core.history.log import facts_after
 from core.history.models import CursorRow, FactRow
@@ -43,8 +45,8 @@ class SubscriberRunner:
     log: a Fact committed elsewhere cannot appear between two of its reads.
 
     A subscriber that raises stops at that Fact: it is recorded in `stopped`,
-    `on_stop` is called (from the thread that handled the Fact) and Core runs
-    on without it until it is resumed or Core restarts.
+    the Bus is woken, `on_stop` is called (from the thread that handled the Fact)
+    and Core runs on without it until it is resumed or Core restarts.
     """
 
     def __init__(
@@ -75,6 +77,18 @@ class SubscriberRunner:
         for sub in self.subscribers:
             self._catch_up_or_stop(sub)
 
+    def caught_up(self, db: Session) -> bool:
+        """Whether every subscriber not stopped has handled the newest Fact."""
+        newest = db.scalars(select(func.max(FactRow.id))).one()
+        if newest is None:
+            return True
+        cursors = {row.subscriber: row.fact_id for row in db.scalars(select(CursorRow))}
+        return all(
+            cursors.get(sub.name) == newest
+            for sub in self.subscribers
+            if sub.name not in self.stopped
+        )
+
     def _catch_up_or_stop(self, sub: Subscriber) -> bool:
         """Catch `sub` up; on failure record it stopped and return False."""
         try:
@@ -84,6 +98,7 @@ class SubscriberRunner:
             self.stopped[sub.name] = Stopped(
                 error=str(exc), fact_id=self._next_fact_id(sub)
             )
+            self._bus.wake()
             if self._on_stop is not None:
                 self._on_stop()
             return False

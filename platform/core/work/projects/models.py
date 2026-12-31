@@ -8,7 +8,12 @@ from core.history.models import UtcDateTime
 
 
 class ProjectRow(Base):
-    """A Project: active until completed or abandoned."""
+    """A Project: active until completed or abandoned.
+
+    `rank` is its place among the active Projects, 1 being the highest; it is
+    None unless the Project is active. While `paused`, which only an active
+    Project can be, none of its Steps or Tasks starts.
+    """
 
     __tablename__ = "projects"
 
@@ -17,6 +22,8 @@ class ProjectRow(Base):
     title: Mapped[str] = mapped_column(String)
     goal: Mapped[str] = mapped_column(String)
     state: Mapped[str] = mapped_column(String)
+    rank: Mapped[int | None]
+    paused: Mapped[bool]
     last_activity_at: Mapped[datetime] = mapped_column(UtcDateTime)
     consecutive_failures: Mapped[int]
 

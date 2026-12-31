@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from core.broker import Broker
+    from core.history import SubscriberRunner
     from core.services import Services
     from core.work.sessions.app import SessionApp, SessionSpec
 
@@ -55,10 +56,12 @@ class SessionRunner:
         self,
         services: Services,
         apps: dict[str, SessionApp],
+        subscribers: SubscriberRunner,
         broker: Broker | None = None,
     ) -> None:
         self._services = services
         self._apps = apps
+        self._subscribers = subscribers
         self._broker = broker
 
     def startable(self, db: Session) -> list[StepRow]:
@@ -66,8 +69,8 @@ class SessionRunner:
 
         The order is `core.work.sessions.priority`'s. At most one active Step per
         Project (or per Task, for a Task with no Project), at most `max_sessions`
-        active in all, only in active Projects, and a Task's Steps only while the
-        Task is active.
+        active in all, only in active Projects not paused, and a Task's Steps only
+        while the Task is active.
         """
         return self._split(db)[0]
 
@@ -85,6 +88,8 @@ class SessionRunner:
     async def run(self) -> None:
         """On each Bus wake, start every startable Step; run until cancelled.
 
+        None starts while a subscriber is behind: it may be about to start the
+        next Step of a higher-ranked Project. It wakes the Bus as it catches up.
         While a restart drains and no Session runs, tell it Core is idle.
         Database work runs on worker threads, so waiting for SQLite's write
         lock never blocks the event loop.
@@ -102,8 +107,10 @@ class SessionRunner:
                 generation = await bus.wait(generation)
 
     def _startable_in_transaction(self) -> list[StepRow]:
-        with transaction(self._services.engine) as db:
-            return self.startable(db)
+        # One state: a Step ending between the two reads would free a slot
+        # before the subscribers had reacted to it.
+        with transaction(self._services.engine, snapshot=True) as db:
+            return self.startable(db) if self._subscribers.caught_up(db) else []
 
     def _any_running(self) -> bool:
         with transaction(self._services.engine) as db:
@@ -117,8 +124,8 @@ class SessionRunner:
     async def _start(self, sessions: asyncio.TaskGroup, step: StepRow) -> None:
         """Have the app prepare the workdir, record the start, then run the Session.
 
-        The Step is checked again once the workdir is ready, and not started if
-        it, its Project or its Task changed state meanwhile.
+        Once the workdir is ready, the Step is not started if it is no longer among
+        the startable ones, or a subscriber is behind.
         """
         try:
             workdir = await asyncio.to_thread(
@@ -167,11 +174,13 @@ class SessionRunner:
     def _record_start(
         self, step_id: int, workdir: Path
     ) -> tuple[int, SessionSpec, Path, Path] | None:
-        """Record the Session's start if the Step is still startable.
+        """Record the Session's start if the Step is still among the startable ones.
 
-        Return the Session id, its spec, artifacts directory and outcome path,
-        or None when the Step is no longer startable, or the app's `spec`
-        raised, which fails the Step.
+        Preparing the workdir takes time, in which another Step may have come
+        ahead of this one, or a subscriber may have fallen behind. Return the
+        Session id, its spec, artifacts directory and outcome path, or None when
+        the Step is not to start now, or the app's `spec` raised, which fails the
+        Step.
         """
         # The app's `spec` reads GitHub, so it runs with no write lock held; the
         # re-check under the lock below is what keeps a stale spec from starting.
@@ -198,7 +207,7 @@ class SessionRunner:
             return None
         with self._services.transaction(immediate=True) as db:
             step = db.get_one(StepRow, step_id)
-            if not self._still_startable(db, step):
+            if not self._subscribers.caught_up(db) or step not in self.startable(db):
                 shutil.rmtree(artifacts_dir, ignore_errors=True)
                 return None
             ctx = self._context(step)
@@ -239,14 +248,17 @@ class SessionRunner:
     def _still_startable(self, db: Session, step: StepRow) -> bool:
         """Whether `step` is pending and may start.
 
-        Its Project is active (a Project Step's may be done), and its Task active.
+        Its Project is active (a Project Step's may be done) and not paused, and
+        its Task active.
         """
         if step.state != "pending":
             return False
         if step.project_id is not None:
-            project_state = db.get_one(ProjectRow, step.project_id).state
-            if project_state != "active" and not (
-                project_state == "done" and step.task_id is None
+            project = db.get_one(ProjectRow, step.project_id)
+            if project.paused:
+                return False
+            if project.state != "active" and not (
+                project.state == "done" and step.task_id is None
             ):
                 return False
         if step.task_id is None:

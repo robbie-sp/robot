@@ -4,7 +4,7 @@ from core.policy import NOTE_CARRIED_REQUESTS, SCOPE, in_scope
 
 
 def test_scope_has_every_request_type():
-    assert len(SCOPE) == 30
+    assert len(SCOPE) == 33
 
 
 def test_manager_wildcard_matches_any_manager():
@@ -48,5 +48,7 @@ def test_note_carried_requests_are_owner_scoped():
 
 
 def test_only_the_owner_revises_a_project():
+    assert in_scope("owner", "ProjectRankRequested")
+    assert not in_scope("manager:development", "ProjectRankRequested")
     assert in_scope("owner", "ProjectReviseRequested")
     assert not in_scope("manager:development", "ProjectReviseRequested")

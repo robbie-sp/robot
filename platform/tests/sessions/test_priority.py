@@ -12,6 +12,11 @@ from work_support import (
 from core.work import (
     ProjectAbandonRequested,
     ProjectCompleteRequested,
+    ProjectCreateRequested,
+    ProjectPauseRequested,
+    ProjectRankRequested,
+    ProjectRow,
+    ProjectUnpauseRequested,
     StepRow,
     StepStartRequested,
     TaskCreateRequested,
@@ -60,6 +65,103 @@ def test_equal_class_orders_by_id(runner_env):
         startable, queued = split(db, 2, draining=False)
         assert [s.id for s in startable] == ids[:2]
         assert [s.id for s in queued] == ids[2:]
+
+
+def test_the_highest_ranked_project_starts_first(runner_env):
+    router = runner_env.services.router
+    with runner_env.services.transaction() as db:
+        a, b, c = (create_project(db, router, slug=s) for s in "abc")
+        steps = {p: start_step(db, router, p) for p in (a, b, c)}
+        router.submit(db, ProjectRankRequested(project_id=c, rank=1), OWNER)
+        startable, queued = split(db, 1, draining=False)
+        assert [s.id for s in startable] == [steps[c]]
+        assert [s.id for s in queued] == [steps[a], steps[b]]
+
+
+def test_rank_outranks_an_owner_created_task(runner_env):
+    router = runner_env.services.router
+    with runner_env.services.transaction() as db:
+        top, low = (create_project(db, router, slug=s) for s in ("top", "low"))
+        router.submit(
+            db,
+            TaskCreateRequested(
+                project_id=low, task_type="build", title="Mine", description="x."
+            ),
+            OWNER.model_copy(update={"project_id": low}),
+        )
+        task_id = db.scalars(select(TaskRow.id).order_by(TaskRow.id.desc())).first()
+        owned = start_step(db, router, low, task_id, kind="execute")
+        background = start_step(db, router, top)
+        assert owner_initiated(db, db.get_one(StepRow, owned))
+        assert [s.id for s in split(db, 2, draining=False)[0]] == [background, owned]
+
+
+def test_a_paused_project_starts_and_queues_nothing_until_unpaused(runner_env):
+    router = runner_env.services.router
+    runner_env.services.config.max_sessions = 1
+    runner = runner_env.runner
+    with runner_env.services.transaction() as db:
+        top, low = (create_project(db, router, slug=s) for s in ("top", "low"))
+        top_step, low_step = (start_step(db, router, p) for p in (top, low))
+        router.submit(db, ProjectPauseRequested(project_id=top), OWNER)
+        assert [s.id for s in runner.startable(db)] == [low_step]
+        assert runner.queued(db) == []
+        router.submit(db, ProjectUnpauseRequested(project_id=top), OWNER)
+        assert [s.id for s in runner.startable(db)] == [top_step]
+        assert [s.id for s in runner.queued(db)] == [low_step]
+
+
+def test_a_step_does_not_start_if_its_project_was_paused_meanwhile(runner_env):
+    """The runner checks again once the workdir is ready."""
+    router = runner_env.services.router
+    with runner_env.services.transaction() as db:
+        project_id = create_project(db, router)
+        step = db.get_one(StepRow, start_step(db, router, project_id))
+        assert runner_env.runner._still_startable(db, step)
+        router.submit(db, ProjectPauseRequested(project_id=project_id), OWNER)
+        assert not runner_env.runner._still_startable(db, step)
+
+
+def test_a_step_of_no_ranked_project_starts_first(runner_env):
+    router = runner_env.services.router
+    with runner_env.services.transaction() as db:
+        active, done = (create_project(db, router, slug=s) for s in ("a", "b"))
+        ranked = start_step(db, router, active)
+        finish_project(db, router, done)
+        unranked = start_step(db, router, done)
+        assert [s.id for s in split(db, 2, draining=False)[0]] == [unranked, ranked]
+
+
+def test_a_task_with_no_project_starts_before_a_ranked_project(echo_runner_env):
+    router = echo_runner_env.services.router
+    with echo_runner_env.services.transaction() as db:
+        router.submit(
+            db,
+            ProjectCreateRequested(title="E", goal="e", subject={}, owner_note_id=None),
+            ECHO,
+        )
+        project_id = db.scalars(select(ProjectRow.id)).one()
+        router.submit(
+            db,
+            TaskCreateRequested(
+                project_id=project_id, task_type="chore", title="In", description="x."
+            ),
+            ECHO.model_copy(update={"project_id": project_id}),
+        )
+        task_id = db.scalars(select(TaskRow.id)).one()
+        router.submit(
+            db,
+            StepStartRequested(
+                kind="work", project_id=project_id, task_id=task_id, input={}
+            ),
+            ECHO,
+        )
+        ranked = last_step(db)
+        projectless = start_task_step(db, router, create_projectless_task(db, router))
+        assert [s.id for s in split(db, 2, draining=False)[0]] == [
+            projectless.id,
+            ranked.id,
+        ]
 
 
 def test_saturated_limit_starts_the_owner_step_and_queues_the_rest(echo_runner_env):

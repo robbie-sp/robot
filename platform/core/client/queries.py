@@ -188,8 +188,12 @@ def _project(
 
 
 def projects(db: Session, apps: Mapping[str, InstalledApp]) -> list[ProjectOut]:
-    """Projects, most recently active first."""
-    rows = db.scalars(select(ProjectRow).order_by(ProjectRow.last_activity_at.desc()))
+    """Active Projects by rank, then the finished ones, most recently active first."""
+    rows = db.scalars(
+        select(ProjectRow).order_by(
+            ProjectRow.rank.asc().nulls_last(), ProjectRow.last_activity_at.desc()
+        )
+    )
     return [_project(db, apps, row) for row in rows]
 
 

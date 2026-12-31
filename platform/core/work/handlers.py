@@ -19,12 +19,19 @@ from core.work.projects.facts import (
     ProjectCompleteRequested,
     ProjectCreated,
     ProjectCreateRequested,
+    ProjectPaused,
+    ProjectPauseRequested,
     ProjectPlanChanged,
+    ProjectRanked,
+    ProjectRankRequested,
     ProjectReopened,
     ProjectRevised,
     ProjectReviseRequested,
+    ProjectUnpaused,
+    ProjectUnpauseRequested,
 )
 from core.work.projects.models import ProjectRow
+from core.work.projects.ranking import last_rank
 from core.work.steps.facts import (
     StepAccepted,
     StepAcceptRequested,
@@ -91,6 +98,10 @@ class ClosingTaskWithoutProject(ValueError):  # noqa: N818
 
 class ProjectReviseInvalid(ValueError):  # noqa: N818
     """The revision is empty, or its Project is missing or not active."""
+
+
+class ProjectNotActive(ValueError):  # noqa: N818
+    """The owner ranks, pauses or unpauses a Project that is missing or not active."""
 
 
 class TaskNotBlocked(Exception):  # noqa: N818
@@ -560,6 +571,50 @@ def revise_project(db: Session, row: FactRow, request: Request) -> None:
         ProjectRevised(project_id=project.id, title=title, goal=goal),
         _ctx(row, project_id=project.id),
     )
+
+
+def _active_project(db: Session, project_id: int) -> ProjectRow:
+    """Return the active Project with this id, or raise `ProjectNotActive`."""
+    project = db.get(ProjectRow, project_id)
+    if project is None:
+        msg = f"project {project_id} does not exist"
+        raise ProjectNotActive(msg)
+    if project.state != "active":
+        msg = f"project {project_id} is {project.state}, not active"
+        raise ProjectNotActive(msg)
+    return project
+
+
+def rank_project(db: Session, row: FactRow, request: Request) -> None:
+    """Move an active Project in the ranking; emit nothing if it stays in place."""
+    ranked = _expect(request, ProjectRankRequested)
+    project = _active_project(db, ranked.project_id)
+    rank = min(ranked.rank, last_rank(db))
+    if rank == project.rank:
+        return
+    append(
+        db,
+        ProjectRanked(project_id=project.id, rank=rank),
+        _ctx(row, project_id=project.id),
+    )
+
+
+def pause_project(db: Session, row: FactRow, request: Request) -> None:
+    """Pause an active Project; emit nothing if it is paused already."""
+    project = _active_project(db, _expect(request, ProjectPauseRequested).project_id)
+    if not project.paused:
+        append(
+            db, ProjectPaused(project_id=project.id), _ctx(row, project_id=project.id)
+        )
+
+
+def unpause_project(db: Session, row: FactRow, request: Request) -> None:
+    """End an active Project's pause; emit nothing if it is not paused."""
+    project = _active_project(db, _expect(request, ProjectUnpauseRequested).project_id)
+    if project.paused:
+        append(
+            db, ProjectUnpaused(project_id=project.id), _ctx(row, project_id=project.id)
+        )
 
 
 def complete_project(db: Session, row: FactRow, request: Request) -> None:

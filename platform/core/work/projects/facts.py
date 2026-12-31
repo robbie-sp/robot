@@ -1,4 +1,4 @@
-from pydantic import JsonValue  # noqa: TC002
+from pydantic import JsonValue, PositiveInt  # noqa: TC002
 
 from core.history import FactPayload
 from core.route import Request
@@ -32,6 +32,28 @@ class ProjectReviseRequested(Request):
     goal: str
 
 
+class ProjectRankRequested(Request):
+    """The owner moves an active Project to a place in the ranking.
+
+    A rank beyond the last place means the last place.
+    """
+
+    project_id: int
+    rank: PositiveInt
+
+
+class ProjectPauseRequested(Request):
+    """The owner pauses an active Project: no Step or Task of it starts."""
+
+    project_id: int
+
+
+class ProjectUnpauseRequested(Request):
+    """The owner ends a Project's pause."""
+
+    project_id: int
+
+
 class ProjectCompleteRequested(Request):
     """Complete a Project."""
 
@@ -53,6 +75,25 @@ class ProjectRevised(FactPayload):
     project_id: int
     title: str
     goal: str
+
+
+class ProjectRanked(FactPayload):
+    """The Project took this rank; those between its old and new places shifted."""
+
+    project_id: int
+    rank: int
+
+
+class ProjectPaused(FactPayload):
+    """The owner paused the Project."""
+
+    project_id: int
+
+
+class ProjectUnpaused(FactPayload):
+    """The owner ended the Project's pause."""
+
+    project_id: int
 
 
 class ProjectReopened(FactPayload):

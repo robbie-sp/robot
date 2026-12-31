@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from reader_support import StubReader, batch, raw
-from session_support import EchoApp, RunnerEnv, facts_of
+from session_support import EchoApp, RunnerEnv, facts_of, subscriber_runner
 from sqlalchemy import select
 from trust_support import arrive, note_for, set_threshold
 from work_support import add_tasks, create_project, start_step
@@ -40,7 +40,12 @@ def project_id_of(services):
 
 def make_env(make_services, tmp_path, monkeypatch, broker, **config):
     services = make_services(**config)
-    runner = SessionRunner(services, {"development": EchoApp()}, broker(services))
+    runner = SessionRunner(
+        services,
+        {"development": EchoApp()},
+        subscriber_runner(services),
+        broker(services),
+    )
     return RunnerEnv(services, runner, EchoApp(), tmp_path, monkeypatch)
 
 

@@ -1,8 +1,8 @@
 """Which pending Steps start first when Sessions are limited.
 
-The rule is recorded in `context/platform-architecture.md` (Tasks): owner-initiated
-Steps first, then oldest first. It is pure ordering; nothing here stops a running
-Session.
+The rule is recorded in `context/platform-architecture.md` (Tasks): by the rank of
+the Step's Project, then owner-initiated first, then oldest first. It is pure
+ordering; nothing here stops a running Session.
 """
 
 from typing import TYPE_CHECKING, cast
@@ -51,17 +51,32 @@ def owner_initiated(db: Session, step: StepRow) -> bool:
     )
 
 
+def _rank(db: Session, step: StepRow) -> int:
+    """Return the rank of the Step's Project, or 0 if it is of no ranked Project.
+
+    A Step of a done Project or of a Task with no Project so starts first:
+    placed after every ranked Project, it could wait forever.
+    """
+    if step.project_id is None:
+        return 0
+    rank = db.get_one(ProjectRow, step.project_id).rank
+    return 0 if rank is None else rank
+
+
 def ordered(db: Session, steps: Iterable[StepRow]) -> list[StepRow]:
-    """Return `steps` in start order: owner-initiated first, then by id."""
-    return sorted(steps, key=lambda step: (not owner_initiated(db, step), step.id))
+    """Return `steps` in start order: by rank, owner-initiated first, then by id."""
+    return sorted(
+        steps,
+        key=lambda step: (_rank(db, step), not owner_initiated(db, step), step.id),
+    )
 
 
 def eligible(db: Session) -> list[StepRow]:
     """Return the pending Steps that could start but for the Session limit, in order.
 
-    Only Steps of active Projects (a Project Step also of a done one) and active
-    Tasks, at most one per Project (or per Task with no Project), and none for a
-    Project or Task already running a Step.
+    Only Steps of active Projects not paused (a Project Step also of a done one)
+    and active Tasks, at most one per Project (or per Task with no Project), and
+    none for a Project or Task already running a Step.
     """
     busy = {
         _serial_key(step)
@@ -78,6 +93,7 @@ def eligible(db: Session) -> list[StepRow]:
                 ProjectRow.state == "active",
                 and_(StepRow.task_id.is_(None), ProjectRow.state == "done"),
             ),
+            ProjectRow.paused.is_not(True),  # NULL for a Step of no Project
             or_(StepRow.task_id.is_(None), TaskRow.state == "active"),
         )
     )

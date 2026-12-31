@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 
-from core.history import FactRow, payload_of
+from core.history import FactRow, SubscriberRunner, payload_of
 from core.work.sessions.app import (
     BaseOutcome,
     OutcomeInvalid,
@@ -58,6 +58,11 @@ class EchoApp:
             return BaseOutcome.model_validate(data)
         except ValidationError as exc:
             raise OutcomeInvalid(str(exc)) from exc
+
+
+def subscriber_runner(services, *subscribers):
+    """A SubscriberRunner over `subscribers`; with none it is always caught up."""
+    return SubscriberRunner(services.engine, services.bus, subscribers)
 
 
 def write_scenario(path, monkeypatch, scenario):

@@ -1,7 +1,7 @@
 import sys
 
 import pytest
-from session_support import FAKE_PI, EchoApp, RunnerEnv
+from session_support import FAKE_PI, EchoApp, RunnerEnv, subscriber_runner
 from work_support import FIXTURE_APPS
 
 from core.config import Config
@@ -22,7 +22,7 @@ def runner_env(tmp_path, fake_github, monkeypatch):
     )
     services = build_services(config, github=fake_github.tool(runtime))
     app = EchoApp()
-    runner = SessionRunner(services, {"development": app})
+    runner = SessionRunner(services, {"development": app}, subscriber_runner(services))
     yield RunnerEnv(services, runner, app, tmp_path, monkeypatch)
     services.engine.dispose()
 
@@ -38,6 +38,6 @@ def echo_runner_env(tmp_path, monkeypatch):
     )
     services = build_services(config)
     app = EchoApp()
-    runner = SessionRunner(services, {"echo": app})
+    runner = SessionRunner(services, {"echo": app}, subscriber_runner(services))
     yield RunnerEnv(services, runner, app, tmp_path, monkeypatch)
     services.engine.dispose()

@@ -377,12 +377,13 @@ class Manager:
         return True
 
     def pump(self, db: Session, project_id: int) -> None:
-        """Start the Project's next Task if the Project is active and not busy.
+        """Start the Project's next Task if it is active, not paused and not busy.
 
         With no Task left to start, review the Project if it is ready; a
         Project left with nothing to do is asked about once per owner act.
         """
-        if db.get_one(ProjectRow, project_id).state != "active":
+        project = db.get_one(ProjectRow, project_id)
+        if project.state != "active" or project.paused:
             return
         busy = schedule.project_busy(db, project_id)
         beneath = (

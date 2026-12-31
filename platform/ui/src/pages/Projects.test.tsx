@@ -32,8 +32,8 @@ test("an unchanged or whitespace-only edit is no revision, so cancel-like saves 
   expect(revisionOf(project, "  Small fixes ", project.goal)).toEqual({});
 });
 
-test("a done Project can be edited and raised on but not abandoned; an abandoned one takes nothing", () => {
-  expect(actionsOf("active")).toEqual({ edit: true, abandon: true });
-  expect(actionsOf("done")).toEqual({ edit: true, abandon: false });
-  expect(actionsOf("abandoned")).toEqual({ edit: false, abandon: false });
+test("a done Project can be edited and raised on but not paused or abandoned; an abandoned one takes nothing", () => {
+  expect(actionsOf("active")).toEqual({ edit: true, pause: true, abandon: true });
+  expect(actionsOf("done")).toEqual({ edit: true, pause: false, abandon: false });
+  expect(actionsOf("abandoned")).toEqual({ edit: false, pause: false, abandon: false });
 });

@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import type { ProjectOut } from "../src/client";
 import { test } from "./console-errors";
 import { fixtures } from "./fixtures";
 import { label } from "./label";
@@ -70,6 +71,93 @@ test("projects", async ({ page }) => {
   await page.goto("/#/projects");
   await expect(page.getByText("Standards and Skills foundation").first()).toBeVisible();
   await page.screenshot({ path: `visual-record/${label()}/projects.png` });
+});
+
+test("projects with the finished ones", async ({ page }) => {
+  test.skip(label() === "before", "The base lists every Project together.");
+  await page.goto("/#/projects/1");
+  await page.getByRole("button", { name: "Show done and abandoned" }).click();
+  await expect(page.getByRole("link", { name: "Skill testing" })).toBeVisible();
+  await expect(page.getByText("Rank 1")).toBeVisible();
+  await page.screenshot({ path: `visual-record/${label()}/projects-finished.png` });
+});
+
+test("pausing a project", async ({ page }) => {
+  test.skip(label() === "before", "The base has no pause.");
+  await page.route("**/api/projects/1/pause", (route) => route.fulfill({ json: {} }));
+  await page.goto("/#/projects/1");
+  const paused = page.waitForRequest("**/api/projects/1/pause");
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  expect((await paused).method()).toBe("POST");
+});
+
+test("a paused project", async ({ page }) => {
+  test.skip(label() === "before", "The base has no pause.");
+  await page.goto("/#/projects/3");
+  await expect(page.getByText("No Step or Task starts until you unpause this Project.")).toBeVisible();
+  const unpaused = page.waitForRequest("**/api/projects/3/unpause");
+  await page.route("**/api/projects/3/unpause", (route) => route.fulfill({ json: {} }));
+  await page.screenshot({ path: `visual-record/${label()}/project-paused.png` });
+  await page.getByRole("button", { name: "Unpause" }).click();
+  expect((await unpaused).method()).toBe("POST");
+});
+
+/** Serve the first three Projects in an order that ranking one changes, as Core does. */
+async function serveRanking(page: Page) {
+  const projects = fixtures["/api/projects"] as ProjectOut[];
+  let ranked = projects.slice(0, 3);
+  await page.route("**/api/projects", (route) =>
+    route.fulfill({ json: ranked.map((project, index) => ({ ...project, rank: index + 1 })) }),
+  );
+  await page.route("**/api/projects/*/rank", (route) => {
+    const id = Number(new URL(route.request().url()).pathname.split("/")[3]);
+    const { rank } = route.request().postDataJSON() as { rank: number };
+    const others = ranked.filter((project) => project.id !== id);
+    ranked = others.toSpliced(rank - 1, 0, ...ranked.filter((project) => project.id === id));
+    return route.fulfill({ json: {} });
+  });
+}
+
+const FIXES = "Random fixes";
+const AUTONOMOUS = "Autonomous Development between the design and the pull request";
+const STANDARDS = "Standards and Skills foundation";
+
+test("ranking projects", async ({ page }) => {
+  test.skip(label() === "before", "The base has no ranking.");
+  await serveRanking(page);
+  await page.goto("/#/projects");
+  const titles = page.locator(".card.project .t");
+  await expect(titles).toHaveText([STANDARDS, AUTONOMOUS, FIXES]);
+
+  await page.getByRole("button", { name: `Move ${FIXES} up` }).click();
+  await expect(titles).toHaveText([STANDARDS, FIXES, AUTONOMOUS]);
+  await expect(page.getByRole("button", { name: `Move ${FIXES} up` })).toBeFocused();
+  expect(page.url()).toMatch(/#\/projects$/);
+
+  await page.keyboard.press("Enter");
+  await expect(titles).toHaveText([FIXES, STANDARDS, AUTONOMOUS]);
+  await expect(page.getByRole("button", { name: `Move ${FIXES} down` })).toBeFocused();
+
+  await titles.first().click();
+  await expect(page).toHaveURL(/#\/projects\/3$/);
+});
+
+test.describe("a refused move", () => {
+  // Skipped here, not in the test: a skipped test still checks the errors it expects.
+  test.skip(label() === "before", "The base has no ranking.");
+  test.use({ expectedErrors: ["Failed to load resource: the server responded with a status of 422 (Unprocessable Entity)"] });
+
+  test("shows why and keeps the order", async ({ page }) => {
+    await page.route("**/api/projects/*/rank", (route) =>
+      route.fulfill({ status: 422, json: { detail: "project 2 is done, not active" } }),
+    );
+    await page.goto("/#/projects");
+    await page.getByRole("button", { name: `Move ${AUTONOMOUS} up` }).click();
+    await expect(page.getByRole("alert")).toHaveText("project 2 is done, not active");
+    await expect(page.locator(".card.project .t")).toHaveText([STANDARDS, AUTONOMOUS, FIXES]);
+    await expect(page.getByRole("button", { name: `Move ${AUTONOMOUS} up` })).toBeEnabled();
+    await page.screenshot({ path: `visual-record/${label()}/projects-move-refused.png` });
+  });
 });
 
 test("documents", async ({ page }) => {

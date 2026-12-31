@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "./api";
+import { responseOrder } from "./lib/responseOrder";
 
 type Schemas = components["schemas"];
 export type Detail = Schemas["Detail"];
@@ -97,30 +98,43 @@ function subscribe(refetch: () => void): () => void {
 export interface LiveQuery<T> {
   data: T | undefined;
   error: string | undefined;
+  /** Refetch now; resolves once `data` is at least that recent, or the request failed. */
+  reload: () => Promise<void>;
 }
 
 /** GET `path` and refetch on every WebSocket message, including Hello. */
 export function useLiveQuery<T>(path: string): LiveQuery<T> {
-  const [state, setState] = useState<LiveQuery<T>>({ data: undefined, error: undefined });
-  const latest = useRef(0);
+  const [state, setState] = useState<Omit<LiveQuery<T>, "reload">>({ data: undefined, error: undefined });
+  const order = useRef(responseOrder());
 
-  const load = useCallback(() => {
-    const request = ++latest.current;
-    api<T>(path).then(
-      (data) => request === latest.current && setState({ data, error: undefined }),
-      (error: unknown) =>
-        request === latest.current &&
-        setState((previous) => ({ ...previous, error: String(error) })),
+  const reload = useCallback(async () => {
+    const request = order.current.issue();
+    await api<T>(path).then(
+      (data) => {
+        if (order.current.succeeded(request)) {
+          setState({ data, error: undefined });
+        }
+      },
+      (error: unknown) => {
+        if (order.current.failed(request)) {
+          setState((previous) => ({ ...previous, error: String(error) }));
+        }
+      },
     );
   }, [path]);
 
   useEffect(() => {
     setState({ data: undefined, error: undefined });
-    load();
-    return subscribe(load);
-  }, [load]);
+    void reload();
+    const unsubscribe = subscribe(() => void reload());
+    return () => {
+      // Responses to requests for the old path are not for the new one.
+      order.current.forget();
+      unsubscribe();
+    };
+  }, [reload]);
 
-  return state;
+  return { ...state, reload };
 }
 
 /** The repository that holds Core, and the ref its files are read at; `undefined` when unknown. */

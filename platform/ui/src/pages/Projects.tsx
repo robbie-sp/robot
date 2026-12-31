@@ -3,18 +3,20 @@ import { Details } from "../components/Details";
 import { Documents } from "../components/Documents";
 import { Markdown } from "../components/Markdown";
 import { Pill } from "../components/Pill";
+import { ProjectList, statusOf } from "../components/ProjectList";
 import { RaiseNote } from "../components/RaiseNote";
 import { StepResult } from "../components/StepResult";
-import { type ProjectDetailOut, type ProjectOut, post, useLiveQuery, useRepository } from "../client";
+import { type ProjectDetailOut, post, useLiveQuery, useRepository } from "../client";
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString();
 }
 
 /** The fields of a revision that differ from the Project; empty when nothing changed. */
-/** What the owner may do on a Project: edit and raise a Note while active or done; abandon only while active. */
-export function actionsOf(state: string): { edit: boolean; abandon: boolean } {
-  return { edit: state === "active" || state === "done", abandon: state === "active" };
+/** What the owner may do on a Project: edit and raise a Note while active or done; the rest only while active. */
+export function actionsOf(state: string): { edit: boolean; pause: boolean; abandon: boolean } {
+  const active = state === "active";
+  return { edit: active || state === "done", pause: active, abandon: active };
 }
 
 export function revisionOf(
@@ -74,7 +76,7 @@ function ProjectDetail({ id }: { id: number }) {
   const { data: project, error } = useLiveQuery<ProjectDetailOut>(`/api/projects/${id}`);
   const repository = useRepository();
   const [raising, setRaising] = useState(false);
-  const [abandonError, setAbandonError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ title: string; goal: string } | null>(null);
 
   if (project === undefined) {
@@ -88,7 +90,16 @@ function ProjectDetail({ id }: { id: number }) {
     try {
       await post(`/api/projects/${id}/abandon`, {});
     } catch (caught) {
-      setAbandonError(caught instanceof Error ? caught.message : String(caught));
+      setActionError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }
+
+  async function setPaused(paused: boolean) {
+    try {
+      await post(`/api/projects/${id}/${paused ? "pause" : "unpause"}`);
+      setActionError(null);
+    } catch (caught) {
+      setActionError(caught instanceof Error ? caught.message : String(caught));
     }
   }
 
@@ -102,19 +113,21 @@ function ProjectDetail({ id }: { id: number }) {
         await post(`/api/projects/${id}/revise`, revision);
       }
       setDraft(null);
-      setAbandonError(null);
+      setActionError(null);
     } catch (caught) {
-      setAbandonError(caught instanceof Error ? caught.message : String(caught));
+      setActionError(caught instanceof Error ? caught.message : String(caught));
     }
   }
 
   return (
     <div className="det">
       <div className="meta">
-        <Pill value={project.state} />
+        <Pill value={statusOf(project)} />
+        {project.rank !== null && <span>Rank {project.rank}</span>}
         <Details details={project.details} />
         <span>last activity {when(project.last_activity_at)}</span>
       </div>
+      {project.paused && <div className="notice">No Step or Task starts until you unpause this Project.</div>}
       {draft === null ? (
         <>
           <h1>{project.title}</h1>
@@ -135,7 +148,7 @@ function ProjectDetail({ id }: { id: number }) {
           onSave={() => void save()}
           onCancel={() => {
             setDraft(null);
-            setAbandonError(null);
+            setActionError(null);
           }}
         />
       )}
@@ -190,6 +203,11 @@ function ProjectDetail({ id }: { id: number }) {
           <button className="btn" onClick={() => setRaising(true)}>
             Raise a note about this Project
           </button>
+          {actionsOf(project.state).pause && (
+            <button className="btn" onClick={() => void setPaused(!project.paused)}>
+              {project.paused ? "Unpause" : "Pause"}
+            </button>
+          )}
           {actionsOf(project.state).abandon && (
             <button className="btn danger" onClick={() => void abandon()}>
               Abandon
@@ -197,34 +215,16 @@ function ProjectDetail({ id }: { id: number }) {
           )}
         </div>
       )}
-      {abandonError !== null && <div className="err">{abandonError}</div>}
+      {actionError !== null && <div className="err">{actionError}</div>}
       {raising && <RaiseNote projectId={id} onClose={() => setRaising(false)} />}
     </div>
   );
 }
 
 export function Projects({ id }: { id: number | undefined }) {
-  const { data: projects, error } = useLiveQuery<ProjectOut[]>("/api/projects");
   return (
     <div className="view">
-      <div className="list">
-        <div className="lh">
-          <h2>Projects</h2>
-        </div>
-        <div className="ls">
-          {projects === undefined && <div className="empty">{error ?? "Loading…"}</div>}
-          {projects?.length === 0 && <div className="empty">No Projects yet</div>}
-          {projects?.map((project) => (
-            <a key={project.id} className={`card ${project.id === id ? "on" : ""}`} href={`#/projects/${project.id}`}>
-              <div className="t">{project.title}</div>
-              <div className="s">
-                <Pill value={project.state} />
-                <span>{when(project.last_activity_at)}</span>
-              </div>
-            </a>
-          ))}
-        </div>
-      </div>
+      <ProjectList selected={id} />
       {id === undefined ? <div className="det empty">Select a Project</div> : <ProjectDetail key={id} id={id} />}
     </div>
   );

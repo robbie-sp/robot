@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from race_support import Interloper
-from session_support import EchoApp, facts_of
+from session_support import EchoApp, facts_of, subscriber_runner
 from sqlalchemy import event, select
 from work_support import (
     MANAGER,
@@ -602,6 +602,134 @@ def test_one_active_step_per_projectless_task(echo_runner_env):
         assert [step.id for step in env.runner.startable(db)] == [a2, b1]
 
 
+class StartsStepsWhenAsked:
+    """Starts another Step of `project_id` on its first `StepDone`, once released."""
+
+    name = "starts-steps"
+
+    def __init__(self, router, project_id):
+        self.router = router
+        self.project_id = project_id
+        self.released = threading.Event()
+
+    def handle(self, db, fact):
+        if fact.type == "StepDone" and fact.project_id == self.project_id:
+            self.released.wait(10)
+            if len(facts_of(db, "StepDone")) == 1:
+                start_step(db, self.router, self.project_id)
+
+
+async def test_a_slot_waits_for_the_next_step_of_the_project_that_freed_it(runner_env):
+    """A lower-ranked Project does not take the slot before the reaction is in."""
+    env = runner_env
+    env.services.config.max_sessions = 1
+    router = env.services.router
+    with env.services.transaction() as db:
+        top, low = (create_project(db, router, slug=s) for s in ("top", "low"))
+        start_step(db, router, top)
+        start_step(db, router, low)
+    env.scenario({"project-plan": [{"behaviour": "normal"}] * 3})
+    reacting = StartsStepsWhenAsked(router, top)
+    subscribers = subscriber_runner(env.services, reacting)
+    runner = SessionRunner(env.services, {"development": env.app}, subscribers)
+
+    def done():
+        with env.services.transaction() as db:
+            return len(facts_of(db, "StepDone"))
+
+    tasks = [asyncio.create_task(loop) for loop in (runner.run(), subscribers.run())]
+    try:
+        async with asyncio.timeout(20):
+            while await asyncio.to_thread(done) < 1:  # noqa: ASYNC110
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(0.3)
+            reacting.released.set()
+            while await asyncio.to_thread(done) < 3:  # noqa: ASYNC110
+                await asyncio.sleep(0.05)
+    finally:
+        reacting.released.set()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    assert await asyncio.to_thread(session_order, env) == [top, top, low]
+
+
+def session_order(env):
+    """The Projects of the Sessions started, in the order they started."""
+    with env.services.transaction() as db:
+        facts = select(FactRow).where(FactRow.type == "SessionStarted")
+        return [fact.project_id for fact in db.scalars(facts.order_by(FactRow.id))]
+
+
+def test_a_step_that_ends_while_the_runner_looks_frees_no_slot_yet(runner_env):
+    """The check of the subscribers and the choice of Steps read one state."""
+    env = runner_env
+    env.services.config.max_sessions = 1
+    router = env.services.router
+    with env.services.transaction() as db:
+        top, low = (create_project(db, router, slug=s) for s in ("top", "low"))
+        running = start_step(db, router, top)
+        start_step(db, router, low)
+        append_fact(db, StepActivated(step_id=running), top, step_id=running)
+    looked = env.runner._subscribers.caught_up
+
+    def then_the_step_ends(db):
+        answer = looked(db)
+        with env.services.transaction() as other:
+            done = StepDone(step_id=running, result={})
+            append_fact(other, done, top, step_id=running)
+        return answer
+
+    env.monkeypatch.setattr(env.runner._subscribers, "caught_up", then_the_step_ends)
+
+    assert env.runner._startable_in_transaction() == []
+
+
+async def test_a_higher_step_readied_while_a_workdir_is_prepared_goes_first(
+    runner_env,
+):
+    env = runner_env
+    router = env.services.router
+    with env.services.transaction() as db:
+        top, b, c = (create_project(db, router, slug=s) for s in ("top", "b", "c"))
+        start_step(db, router, b)
+        start_step(db, router, c)
+    env.scenario({"project-plan": [{"behaviour": "normal"}] * 3})
+    prepare_workdir, readied = env.app.prepare_workdir, []
+
+    def ready_top_then_prepare(services, step_id):
+        if not readied:
+            with services.transaction() as db:
+                readied.append(start_step(db, router, top))
+        return prepare_workdir(services, step_id)
+
+    env.monkeypatch.setattr(env.app, "prepare_workdir", ready_top_then_prepare)
+
+    await env.run_until(lambda db: len(facts_of(db, "SessionStarted")) == 3)
+
+    assert session_order(env) == [b, top, c]
+
+
+class Idle:
+    name = "idle"
+
+    def handle(self, db, fact):
+        pass
+
+
+def test_a_step_does_not_start_while_a_subscriber_is_behind(runner_env):
+    """A Fact left unhandled as the workdir was prepared may ready a higher Step."""
+    env = runner_env
+    with env.services.transaction() as db:
+        project_id = create_project(db, env.services.router)
+        step_id = start_step(db, env.services.router, project_id)
+    workdir = env.app.prepare_workdir(env.services, step_id)
+    behind = subscriber_runner(env.services, Idle())  # never run
+    runner = SessionRunner(env.services, {"development": env.app}, behind)
+
+    assert runner._record_start(step_id, workdir) is None
+
+
 class RaisingEchoApp(EchoApp):
     """An echo app whose `raising_in` method raises a RuntimeError."""
 
@@ -632,7 +760,11 @@ async def test_an_app_method_raising_fails_the_step_and_the_runner_runs_on(
     echo_runner_env, raising_in, caplog
 ):
     env = echo_runner_env
-    runner = SessionRunner(env.services, {"echo": RaisingEchoApp(raising_in)})
+    runner = SessionRunner(
+        env.services,
+        {"echo": RaisingEchoApp(raising_in)},
+        subscriber_runner(env.services),
+    )
     with env.services.transaction() as db:
         task_id = create_projectless_task(db, env.services.router)
         first = start_step(db, env.services.router, None, task_id, kind="work")
@@ -739,16 +871,9 @@ def test_a_start_takes_the_write_lock_to_recheck_and_record(runner_env):
     workdir = runner_env.app.prepare_workdir(runner_env.services, step_id)
     interloper = Interloper(runner_env.services.engine)
     runner = runner_env.runner
-    original = runner._still_startable
-    calls = []
-
-    def second_check_only(db, step):
-        calls.append(1)
-        if len(calls) == 2:
-            interloper.try_write()
-        return original(db, step)
-
-    runner_env.monkeypatch.setattr(runner, "_still_startable", second_check_only)
+    runner_env.monkeypatch.setattr(
+        runner, "startable", interloper.wrap(runner.startable)
+    )
 
     assert runner._record_start(step_id, workdir) is not None
     interloper.dispose()

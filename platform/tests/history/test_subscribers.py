@@ -198,6 +198,41 @@ async def test_run_skips_a_subscriber_stopped_at_catch_up(engine):
     assert failing.calls == calls
 
 
+def caught_up(engine, runner):
+    with transaction(engine) as db:
+        return runner.caught_up(db)
+
+
+def test_caught_up_only_once_every_subscriber_handled_the_newest_fact(engine):
+    echoer, poisoned = Echoer(), Poisoned(poison_id=None)
+    runner = SubscriberRunner(engine, Bus(), [echoer, poisoned])
+    assert caught_up(engine, runner)
+
+    add_things(engine, 1)
+    assert not caught_up(engine, runner)
+    runner.catch_up(echoer)
+    assert not caught_up(engine, runner)
+    runner.catch_up(poisoned)
+    assert caught_up(engine, runner)
+
+
+def test_a_stopped_subscriber_does_not_count_as_behind(engine):
+    (poison,) = add_things(engine, 1)
+    runner = SubscriberRunner(engine, Bus(), [Poisoned(poison)])
+    assert not caught_up(engine, runner)
+    runner.catch_up_all()
+    assert "poisoned" in runner.stopped
+    assert caught_up(engine, runner)
+
+
+def test_a_subscriber_that_stops_wakes_the_bus(engine):
+    """Whoever waits for the subscribers to catch up need no longer wait for it."""
+    (poison,) = add_things(engine, 1)
+    bus = Bus()
+    SubscriberRunner(engine, bus, [Poisoned(poison)]).catch_up_all()
+    assert bus.generation > 0
+
+
 class Poisoned:
     """Raises on one Fact, the poisoned one; records every other Fact it handles."""
 

@@ -203,6 +203,10 @@ A Blocked Task always names what it waits on, which is what lets a Manager tell 
 
 An optional grouping of Tasks sharing a goal. The goal is the stable element; the set of Tasks is expected to evolve, and a changed breakdown is the normal case rather than an event requiring ceremony.
 
+Active Projects compete for the same capacity to work, so each has a **rank**: its place in one order across all apps, which only the owner sets. Work on a higher-ranked Project starts before work on a lower-ranked one. Rank decides what starts next; it stops nothing under way, and a Project that is waiting holds up none below it.
+
+The owner may **pause** an active Project. Work under way finishes and its result is kept, but no Step or Task of the Project starts until the owner unpauses it. It keeps its rank and its plan, and may still be edited, ranked or abandoned.
+
 Most apps never have a Project. Where work is recurring with occasional exceptions, imposing one produces empty containers.
 
 A Project's characteristic failure is not collapse but **silence**. One that has gone quiet should be raised for a decision: continue, or abandon.

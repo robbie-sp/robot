@@ -195,10 +195,20 @@ const project: ProjectOut = {
     "Typed on separate lines,\nso it reads as typed.",
   id: 1,
   last_activity_at: "2025-01-01T09:00:00Z",
+  paused: false,
+  rank: 1,
   state: "active",
   title: "Standards and Skills foundation",
 };
-const projects: ProjectOut[] = [project];
+const projects: ProjectOut[] = [
+  project,
+  { ...project, id: 2, rank: 2, title: "Autonomous Development between the design and the pull request" },
+  { ...project, id: 3, rank: 3, paused: true, title: "Random fixes" },
+  { ...project, id: 4, rank: null, state: "done", title: "Skill testing" },
+  { ...project, id: 5, rank: null, state: "abandoned", title: "Development app to target state" },
+];
+
+const pausedProject = projects[2] as ProjectOut;
 
 const documents: DocumentOut[] = [
   { id: 10, task_id: null, kind: "project_design", version: 1, state: "accepted" },
@@ -298,6 +308,8 @@ export const fixtures: Record<string, unknown> = {
   "/api/health": health,
   "/api/projects": projects,
   "/api/projects/1": projectDetail,
+  "/api/projects/3": { ...projectDetail, ...pausedProject },
+  "/api/projects/3/documents": [],
   "/api/tasks/2": taskDetail,
   "/api/projects/1/documents": documents,
   "/api/projects/1/documents/10": design,

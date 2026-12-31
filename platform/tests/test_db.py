@@ -118,7 +118,7 @@ def test_migrate_copies_with_sqlite_backup_before_upgrading(tmp_path):
     keep.close()
 
     (copy,) = tmp_path.glob("core.db.pre-*")
-    assert copy.name == "core.db.pre-0004_note_templates"
+    assert copy.name == "core.db.pre-0006_project_paused"
     backup = sqlite3.connect(copy)
     assert backup.execute("select name from apps").fetchall() == [("x",)]
     tables = {name for (name,) in backup.execute("select name from sqlite_master")}

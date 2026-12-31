@@ -1,8 +1,16 @@
 """A stalled Project: nothing running, nothing sequenced. The Manager is asked once."""
 
+import pytest
 from manager_support import create_ops, plan_done, review_done
 
-from core.work import StepRow, TaskAbandonRequested
+from core.history import FactContext
+from core.work import (
+    ProjectPauseRequested,
+    ProjectRankRequested,
+    ProjectUnpauseRequested,
+    StepRow,
+    TaskAbandonRequested,
+)
 from development.steps import StepInput
 
 
@@ -99,6 +107,61 @@ def test_an_owner_act_allows_another_ask(dev):
         "owner_note"
     )
     assert dev.note(note).state == "cleared"
+
+
+def owner_on_project(dev, request):
+    """Submit as the client does: the owner, with the Project in the context."""
+    context = FactContext(
+        principal="owner", app="development", project_id=request.project_id
+    )
+    with dev.tx() as db:
+        dev.services.router.submit(db, request, context)
+    dev.drive()
+
+
+@pytest.mark.parametrize(
+    "requests",
+    [
+        [lambda project_id: ProjectRankRequested(project_id=project_id, rank=1)],
+        [
+            lambda project_id: ProjectPauseRequested(project_id=project_id),
+            lambda project_id: ProjectUnpauseRequested(project_id=project_id),
+        ],
+    ],
+    ids=["rank", "pause"],
+)
+def test_scheduling_a_stalled_project_does_not_ask_again(dev, requests):
+    project_id = stalled_by_decline(dev)
+    dev.manage(project_id, "none", "Nothing is left.")
+
+    for request in requests:
+        owner_on_project(dev, request(project_id))
+
+    assert len(idle_asks(dev, project_id)) == 1
+
+
+def test_a_project_that_stalls_while_paused_is_asked_about_once_unpaused(dev):
+    project_id = dev.project_at_review()
+    dev.finish_step(dev.latest_project_step(project_id).id, review_done(["Gap"]))
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
+    dev.drive()
+    dev.finish_step(
+        dev.latest_project_step(project_id).id, plan_done(create_ops("Fix"))
+    )
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", project_id=project_id).id, "decline")
+    dev.drive()
+    owner_on_project(dev, ProjectPauseRequested(project_id=project_id))
+    decide = dev.open_note(kind="decide", project_id=project_id)
+    with dev.tx() as db:
+        dev.manager.clear_note(db, decide.id, "The owner dismissed it")
+    dev.drive()
+    assert idle_asks(dev, project_id) == []
+
+    owner_on_project(dev, ProjectUnpauseRequested(project_id=project_id))
+
+    assert len(idle_asks(dev, project_id)) == 1
 
 
 def test_none_is_seen_once_in_an_info_note_and_not_asked_again(dev):

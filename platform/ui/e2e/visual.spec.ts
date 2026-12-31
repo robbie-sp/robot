@@ -44,6 +44,12 @@ test("flag note", async ({ page }) => {
   await page.screenshot({ path: `visual-record/${label()}/flag-note.png` });
 });
 
+test("note of a request held for trust", async ({ page }) => {
+  await page.goto("/#/inbox/6");
+  await expect(page.getByRole("heading", { name: /^Held for trust:/ })).toBeVisible();
+  await page.screenshot({ path: `visual-record/${label()}/held-for-trust.png` });
+});
+
 test("make a task from a flag note", async ({ page }) => {
   await page.goto("/#/inbox/4");
   await page.getByRole("button", { name: "Make a Task" }).click();

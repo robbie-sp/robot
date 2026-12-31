@@ -19,7 +19,7 @@ class CarriedApproval(BaseModel):
 class PrMergeRequested(Request):
     """Ask to merge a pull request, held at the gate its files call for.
 
-    The route's validator sets both `touches_*` flags from the PR's files, and
+    The route's validator sets the `touches_*` flags from the PR's files, and
     `approval` from the log, whatever the requester sent.
     """
 
@@ -28,12 +28,14 @@ class PrMergeRequested(Request):
     summary: str
     findings: list[str]
     touches_platform: bool = False
+    touches_manifest: bool = False
     touches_core: bool = False
     approval: CarriedApproval | None = None
 
     def gate(self) -> str:
         """Return the gate this Request is held at."""
-        return "merge_platform_pr" if self.touches_platform else "merge_pr"
+        pinned = self.touches_platform or self.touches_manifest
+        return "merge_platform_pr" if pinned else "merge_pr"
 
     def approved_request_id(self) -> int | None:
         """Return the earlier merge Request whose approval covers this one."""

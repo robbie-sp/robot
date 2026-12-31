@@ -294,6 +294,19 @@ def test_platform_pr_uses_platform_gate(dev):
     assert note.title == f"PR #{t.pr_number} is ready to merge"
 
 
+def test_manifest_pr_uses_platform_gate(dev):
+    t = dev.task_at_merge_gate(
+        {"apps/development/manifest.yaml": "name: development\n"}
+    )
+
+    _, request, request_row = dev.last_request("PrMergeRequested")
+    assert isinstance(request, PrMergeRequested)
+    assert (request.touches_platform, request.touches_manifest) == (False, True)
+    assert (request_row.state, request_row.gate) == ("held", "merge_platform_pr")
+    note = dev.open_note(kind="review", task_id=t.id)
+    assert "This PR changes an app's manifest" in note.body_md
+
+
 def test_request_changes_on_pr_reruns_execute(dev):
     t = dev.task_at_merge_gate()
 

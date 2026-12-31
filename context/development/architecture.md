@@ -40,7 +40,7 @@ flowchart TD
 | Execute | build Task | `execute` | A pull request, staged | — |
 | Validate | build Task | `validate` | A verdict and findings, for the Manager, resting on a full run of the repository's check; a pass needs that run to succeed | — |
 | Spike | build Task, on request | `spike` | `answered`, `conclusion`, `evidence`; no pull request | — |
-| Merge | build Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform changes |
+| Merge | build Task | — | The pull request applied | `merge_pr`; `merge_platform_pr` for platform and app manifest changes |
 | Project review | Project | `validate` | A verdict on the Project design, observations and recommendations (including proposed pitfall entries), read from the whole implementation and the long-lived documents; it changes no file and opens no pull request | `accept_project` |
 
 - Every gate's Policy default is always ask.
@@ -159,7 +159,7 @@ flowchart LR
 - **Written as a Step's result.** A design or plan Step writes its document to its Session's output, outside the workspace. When the Step ends, Development stores them as a new version, staged at the Step's gate. Nothing is committed to a branch.
 - **Fixed once accepted.** Passing the gate marks the version accepted, and it is never edited. Feedback produces a new version; earlier versions are kept.
 - **Read by later Steps.** A Session gets the accepted versions its Step needs, read-only beside its workspace. A Step revising a document also gets the version under revision and the feedback on it.
-- **Read by the owner** on the Project's and each Task's page in the client, rendered, with earlier versions and what changed between them, and in the Review Note at each gate (§7).
+- **Read by the owner** on the Project's and each Task's page in the client, rendered, with earlier versions, and in the Review Note at each gate (§7).
 - **Shared with the owner's own Sessions** through Core, so an Open Session that settles a design captures it as the new Project's first Project design version (specification §3).
 - **Kept after the Project.** When the Project is Done or Abandoned its working documents stay as its read-only record, backed up with the database.
 
@@ -205,6 +205,5 @@ The outcome and flag schemas; how a Session is limited to Development's Skills a
 
 ## 10. Open questions
 
-- **A branch per Project.** At the goal, the owner reviews a Project's implementation as a whole, yet each Task's pull request is merged as it completes, and merges to `platform/` are pinned at always ask. One answer: Task pull requests merge into a Project branch under a gate that can ratchet, and one Project pull request reaches the base branch at the pinned gate. It trades a long-lived branch and a large final review for the owner's attention.
-- **Invariant 2's reach** bears on the same goal; see platform architecture §23.
+- **Invariant 2's reach** bears on the owner reviewing a Project's implementation as a whole; see platform architecture §23.
 - **A branch under review can rewrite its own lens agents.** A Session's working directory is the branch's worktree, and `.pi/settings.json` there points `agentScanDirs` at `apps/development/agents`, so a change to those agents or their Skills takes effect for the review of that change. The fix is a Session-private pi agent directory that scans only the package's agents; it needs pi tried first, because it also moves pi's credentials. Today the only guard is the merge Note, which names the touched files.

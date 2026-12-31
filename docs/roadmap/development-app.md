@@ -2,16 +2,11 @@
 
 ## Outcome
 
-The owner states a goal and Development carries it through every layer of the target process ([Development architecture §2](../../context/development/architecture.md#2-steps-and-gates)): Project design, Project plan, then per Task design, plan, execute, validate and merge, then Project validate. Each layer stops at its own gate, and the owner reviews documents as rendered Notes. Those documents are kept by Development, versioned and read in the client, and never added to the repository being changed. A Manager agent judges what each outcome, flag, check result and pull-request item leads to. Tasks stack, so work does not wait on review. Once the branch-per-Project question is decided, the owner can review at the Project level.
-
-Today (checked against the code):
-
-- The client shows no diff between a document's versions.
-- `apps/` merges go through `merge_pr`.
+The owner states a goal and Development carries it through every layer of the target process ([Development architecture §2](../../context/development/architecture.md#2-steps-and-gates)): Project design, Project plan, then per Task design, plan, execute, validate and merge, then Project validate. Each layer stops at its own gate, and the owner reviews documents as rendered Notes. Those documents are kept by Development, versioned and read in the client, and never added to the repository being changed. A Manager agent judges what each outcome, flag, check result and pull-request item leads to. Tasks stack, so work does not wait on review.
 
 ## Scope
 
-**In:** the §24 "Development short of its architecture" items, plus manifest-driven sequencing and the `apps/` merge pin.
+**In:** the items below, which close the [shortcuts listed](#shortcut-coverage).
 - The Steps Project design, Task design and Project validate, and their gates `accept_project_design`, `accept_task_design` and `accept_project`.
 - The manifest declaring the Step sequence and gates, with Core running it.
 - The outcome schema with flags, the stop, and the verdict.
@@ -22,7 +17,7 @@ Today (checked against the code):
 - A merge Note that carries the validate report.
 - The agent Manager: its instructions, its Triggers on Facts, and fixed-code Note raising.
 - Sessions loading Development's Skills, with the thin prompts.
-- The decision on a branch per Project (architecture §10).
+- The decision on a branch per Project ([roadmap overview](README.md#decisions-for-the-owner)).
 - The decision on `apps/` merges.
 - The shared domain-request vocabulary in `apps/shared/` (Task 14).
 
@@ -73,8 +68,8 @@ Each one pull request, in order. **[Core]** marks work that needs Core changes f
 9. **Stacked Tasks.** The next build Task starts on a branch built on the previous one. When the base merges, the Task above is rebased; a conflict goes to execute. When a Task beneath is abandoned, the Manager decides for each Task above: rebase, re-plan or abandon. Uses the pull-request management Skill from Standards (its Task 8).
 10. **Agent Manager.** Replace fixed-code judgement with a Manager Session started by Triggers on Facts: Step ended, verdict, flag, gate answered, pull-request item arrived, Project quiet. Its instructions live in `apps/development/`. Note raising for a held Request stays fixed code. It uses the Core Session profile and comes after Tasks 1–9 so that it learns the full set of outcomes. There is no fixed-code fallback: a Manager that cannot judge asks the owner. Needs Triggers as data from the Core brief **[Core]**, or declares them in the manifest as today.
 11. **[Core] Sessions load Development's Skills; prompts go thin.** This is the one place the thin prompts are built (Standards Task 11 moved here). The Session profile (built in Core completion) is the Session profile (Skills plus the repository's `AGENTS.md`, nothing else from the machine). This Task names the Skills each Step loads and cuts each prompt to unattended rules, Step context, the outcome contract and the Step Skill's name. This closes the Skills item of §24. It builds on the Session profile. [Agentic review](../../context/development/architecture.md#4-sessions-and-skills) does this for validate and execute; this Task covers the planning Steps.
-12. **[Core] `apps/` merge pin.** Decide whether an app's manifest Policy, capabilities and Manager changes are pinned always-ask, as architecture §19 (Invariant 2) and §11 require, and implement it. Core derives the gate from the changed files, so the change is small. The decision is the owner's; see the risks and the [roadmap overview](README.md#decisions-for-the-owner).
-13. **Branch per Project (decision, then build).** An owner decision first, recorded in the design (architecture §10). If accepted: Task pull requests merge into a Project branch under a gate that can ratchet, and one Project pull request reaches the base at the pinned gate. Execute and stacked Tasks then target the Project branch. It changes where everything merges, so it follows the others, apart from Task 14, which has no dependencies and can go first. If declined, the Task is removed and Invariant 2's reach (platform architecture §23) is left to Core.
+12. **[Core] `apps/` merge pin.** Decide whether an app's manifest Policy, capabilities and Manager changes are pinned always-ask, as architecture §19 (Invariant 2) and §11 require, and implement it. Core derives the gate from the changed files, so the change is small. The decision is the owner's; see the [roadmap overview](README.md#decisions-for-the-owner).
+13. **Branch per Project (decision, then build).** An owner decision first, recorded in the [roadmap overview](README.md#decisions-for-the-owner). If accepted: Task pull requests merge into a Project branch under a gate that can ratchet, and one Project pull request reaches the base at the pinned gate. Execute and stacked Tasks then target the Project branch. It changes where everything merges, so it follows the others, apart from Task 14, which has no dependencies and can go first. If declined, the Task is removed and Invariant 2's reach (platform architecture §23) is left to Core.
 14. **Shared domain-request vocabulary.** Create `apps/shared/` with the vocabulary file for domain requests (specification: apps' offered requests), seeded with the entries the domains need first (*a dated commitment exists*, *a week of sessions is proposed*), and the rule for adding one. No dependencies, so it goes early; Platform app Task 2 and Migration Task 1 build on it. It is numbered 14 so earlier numbers hold.
 
 ### Shortcut coverage
@@ -93,7 +88,7 @@ Each one pull request, in order. **[Core]** marks work that needs Core changes f
 | `apps/` merges go through `merge_pr` | 12 |
 | Tasks may exist without a Project | 5 |
 
-Development architecture §2 is covered by Tasks 4–7, §5 by 3, §3 by 10, §6 by 2 and 9, §7 by 8, and §10 by 13 (branch per Project) and 12 (`apps/` pin).
+Development architecture §2 is covered by Tasks 4–7, §5 by 3, §3 by 10, §6 by 2 and 9, and §7 by 8. The [decisions](README.md#decisions-for-the-owner) on a branch per Project and the `apps/` pin are covered by 13 and 12.
 
 ## Done when
 
@@ -115,8 +110,6 @@ Development architecture §2 is covered by Tasks 4–7, §5 by 3, §3 by 10, §6
 - **The owner's sessions.** The owner's pi sessions run outside Core. If reaching Core from them is awkward, the owner's own design work loses its home. Task 3 settles this before removing the folders.
 - **Agent Manager risk.** Judgement by an agent can loop (execute, fail, execute) or drop a flag. Mitigation: keep the retry limits and `on_failure` in the manifest as code, route every Manager move through a Decide Note the owner approves, never loop unseen, and cover its decisions with eval cases from the Evals brief.
 - **Cost and latency.** Two more Steps per Task and a Manager Session per Fact raise spend. Monitoring and the Ledger from Operations should measure this. The Manager should start only on Facts that need judgement.
-- **Branch per Project.** It trades a long-lived branch and a large final review for owner attention. It may be better to defer until Projects show the Task-by-Task review is the bottleneck. The owner decides before Task 13.
-- **`apps/` pin.** Pinning every `apps/` change would make Skill and prompt tweaks always-ask and block the ratchet for Development itself (§19, §23). Narrow it to manifest Policy, capabilities and Manager changes. The owner decides in Task 12.
 - **Stacked rebases.** Conflicts across stacked Tasks may need more than an execute Step. Mitigation: start with a depth of two.
 - **Screenshots.** Where they are stored and how Notes link to them depends on the Standards Playwright convention and the Client UI.
 - **Test isolation (follow-up, outside this roadmap).** `test_harness_normal_session` fails when `ROBOT_SESSION_ID` and `ROBOT_STEP_ID` are set in the environment, as in a Development Session, because they leak into the test. The owner asked for a Task in a new Project `robot-fixes-nov`. It is not part of this brief's Tasks.

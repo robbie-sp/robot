@@ -13,6 +13,7 @@ from core.tools.github import (
     PrMerged,
     PrMergeFailed,
     PrMergeRequested,
+    Touched,
     touches,
 )
 
@@ -21,11 +22,14 @@ REPO = "robbie-sp/robot"
 ABOUT_TASK = FactContext(principal="manager:stub", app="stub", project_id=5, task_id=6)
 
 
-def request(number, *, touches_platform=False, touches_core=False):
+def request(
+    number, *, touches_platform=False, touches_manifest=False, touches_core=False
+):
     return PrMergeRequested(
         repo=REPO,
         pr_number=number,
         touches_platform=touches_platform,
+        touches_manifest=touches_manifest,
         touches_core=touches_core,
         summary="s",
         findings=["f"],
@@ -45,20 +49,56 @@ def facts_of(db, *types):
 
 def test_merge_gate_selection():
     assert request(1, touches_platform=True).gate() == "merge_platform_pr"
+    assert request(1, touches_manifest=True).gate() == "merge_platform_pr"
     assert request(1, touches_core=True).gate() == "merge_pr"
     assert request(1).gate() == "merge_pr"
 
 
-def test_touches():
-    core = "robbie-sp/robot"
-    assert touches("o/other", core, ["platform/a.py"]) == (False, False)
-    assert touches(core, core, ["docs/a.md"]) == (False, False)
-    assert touches(core, core, ["docs/a.md", "platform/core/a.py"]) == (True, True)
-    assert touches(core, core, ["apps/development/a.py"]) == (False, True)
-    assert touches("Robbie-SP/Robot", core, ["platform/a.py"]) == (True, True)
-    assert touches(core, "Robbie-SP/Robot", ["apps/a.py"]) == (False, True)
-    assert touches(core, core, []) == (False, False)
-    assert touches(core, core, ["platformx/a.py"]) == (False, False)
+def test_a_merge_logged_without_the_manifest_flag_loads():
+    logged = {"repo": REPO, "pr_number": 1, "summary": "s", "findings": []}
+
+    old = PrMergeRequested.model_validate(logged)
+
+    assert (old.touches_manifest, old.gate()) == (False, "merge_pr")
+
+
+CORE = "robbie-sp/robot"
+NOTHING = Touched(platform=False, manifest=False, core=False)
+APP = Touched(platform=False, manifest=False, core=True)
+PLATFORM = Touched(platform=True, manifest=False, core=True)
+MANIFEST = Touched(platform=False, manifest=True, core=True)
+BOTH = Touched(platform=True, manifest=True, core=True)
+
+
+@pytest.mark.parametrize(
+    ("repo", "core_repo", "files", "touched"),
+    [
+        ("o/other", CORE, ["platform/a.py"], NOTHING),
+        ("o/other", CORE, ["apps/development/manifest.yaml"], NOTHING),
+        (CORE, CORE, [], NOTHING),
+        (CORE, CORE, ["docs/a.md"], NOTHING),
+        (CORE, CORE, ["platformx/a.py"], NOTHING),
+        (CORE, CORE, ["docs/a.md", "platform/core/a.py"], PLATFORM),
+        ("Robbie-SP/Robot", CORE, ["platform/a.py"], PLATFORM),
+        (CORE, "Robbie-SP/Robot", ["apps/a.py"], APP),
+        (CORE, CORE, ["apps/development/a.py"], APP),
+        (CORE, CORE, ["apps/development/manifest.yaml"], MANIFEST),
+        (
+            "Robbie-SP/Robot",
+            CORE,
+            ["apps/new/manifest.yaml", "platform/a.py"],
+            BOTH,
+        ),
+        (CORE, CORE, ["manifest.yaml"], NOTHING),
+        (CORE, CORE, ["docs/apps/x/manifest.yaml"], NOTHING),
+        (CORE, CORE, ["docs/x/manifest.yaml"], NOTHING),
+        (CORE, CORE, ["apps/manifest.yaml"], APP),
+        (CORE, CORE, ["apps/x/tests/manifest.yaml"], APP),
+        (CORE, CORE, ["apps/x/manifest.yaml.bak"], APP),
+    ],
+)
+def test_touches(repo, core_repo, files, touched):
+    assert touches(repo, core_repo, files) == touched
 
 
 def test_merge_handler_success(tmp_path, engine, router, tool, fake_github):

@@ -100,19 +100,19 @@ def test_a_rerun_flips_the_same_commit_each_time(dev):
     assert is_red(dev)
 
 
-@pytest.mark.real_git
 def test_a_run_still_going_keeps_a_red_main_red(dev):
     """A job that `needs:` others has no check run until they finish."""
     dev.new_project()
-    dev.github.add_branch_check(REPO, "main", "tests", "failure")
+    main_checks(dev, tests="failure")
     dev.sweep()
 
-    dev.github.add_branch_check(REPO, "main", "lint", "success", suite=2)
-    dev.github.add_suite(REPO, "main", 1, "completed", "cancelled")
-    dev.github.add_suite(REPO, "main", 2, "in_progress")
+    dev.github.set_branch_checks(REPO, "main", {"tests": "success"}, running=True)
     dev.sweep()
-
     assert is_red(dev)
+
+    main_checks(dev, tests="success")
+    dev.sweep()
+    assert not is_red(dev)
 
 
 def test_the_base_is_read_before_the_pull_requests(dev):

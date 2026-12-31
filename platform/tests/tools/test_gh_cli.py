@@ -816,6 +816,22 @@ def test_a_check_not_passed_in_a_cancelled_suite_is_pending(tool, fake_github):
 
 
 @pytest.mark.parametrize(
+    ("status", "conclusion"),
+    [
+        pytest.param("completed", "failure", id="suite-failed"),
+        pytest.param("in_progress", None, id="suite-still-running"),
+    ],
+)
+def test_a_cancelled_check_is_pending_whatever_its_suite_says(
+    tool, fake_github, status, conclusion
+):
+    fake_github.add_branch_check(REPO, "main", "tests", "cancelled")
+    fake_github.add_suite(REPO, "main", 1, status, conclusion)
+
+    assert _states(tool.branch_checks(REPO, "main").checks) == [("tests", "pending")]
+
+
+@pytest.mark.parametrize(
     ("status", "with_run", "running"),
     [
         pytest.param("in_progress", True, True, id="suite-still-running"),

@@ -64,7 +64,7 @@ class MemoryGitHub:
         self._refuse_next_merge: str | None = None
         self._tips: dict[str, str] = {}
         self._branch_checks: dict[tuple[str, str], list[RemoteCheck]] = {}
-        self._running: set[int] = set()
+        self._running: set[tuple[str, str]] = set()
         self._conflicts: dict[str, list[str]] = {}
         self._rebase_error: str | None = None
         self.rebases: list[tuple[str, str, str, str]] = []
@@ -222,19 +222,23 @@ class MemoryGitHub:
         return self._tips.get(branch, f"tip-{branch}")
 
     def set_branch_checks(
-        self, repo: str, branch: str, checks: dict[str, str | None]
+        self,
+        repo: str,
+        branch: str,
+        checks: dict[str, str | None],
+        *,
+        running: bool = False,
     ) -> None:
         """Replace the checks of the branch's tip, each a name and its conclusion.
 
         So a second call is a rerun. No conclusion leaves a check running, and it
-        or a cancelled one is pending.
+        or a cancelled one is pending. `running` says a run is still going though
+        every check listed has ended, as while a job that `needs:` them waits.
         """
         runs = []
         for name, conclusion in checks.items():
             run_id = self._next_check_id
             self._next_check_id += 1
-            if conclusion is None:
-                self._running.add(run_id)
             state = (
                 "pending"
                 if conclusion in {None, "cancelled"}
@@ -250,7 +254,12 @@ class MemoryGitHub:
                     output="",
                 )
             )
-        self._branch_checks[repo, self._tip(branch)] = runs
+        key = repo, self._tip(branch)
+        self._branch_checks[key] = runs
+        if running or None in checks.values():
+            self._running.add(key)
+        else:
+            self._running.discard(key)
 
     def set_rebase_conflicts(self, branch: str, files: list[str]) -> None:
         """Make rebases of `branch` conflict in `files` until set to `[]`."""
@@ -425,9 +434,12 @@ class MemoryGitHub:
         ]
 
     def branch_checks(self, repo: str, branch: str) -> BranchChecks:
-        checks = self._branch_checks.get((repo, self._tip(branch)), [])
-        running = any(c.run_id in self._running for c in checks)
-        return BranchChecks(sha=self._tip(branch), checks=checks, running=running)
+        key = repo, self._tip(branch)
+        return BranchChecks(
+            sha=self._tip(branch),
+            checks=self._branch_checks.get(key, []),
+            running=key in self._running,
+        )
 
     def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
         return self.commit_checks(repo, self._get(repo, number)["head_sha"])

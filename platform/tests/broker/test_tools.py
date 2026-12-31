@@ -144,6 +144,17 @@ DELIVERABLE_FIELDS = {"kind": "pr", "title": "T", "body": "b", "gate": "merge_pr
             {"need": "n", "content": {"Task 2": "late"}},
             "content",
         ),
+        # A Note quotes `content` as JSON, cut short: `Task 2\u00e9`, `Task 2…`.
+        (
+            "publish_domain_request",
+            {"need": "n", "content": {"about": "Task 2é"}},
+            "content",
+        ),
+        (
+            "publish_domain_request",
+            {"need": "n", "content": {"about": "the Task 2nd phase"}},
+            "content",
+        ),
         ("stage_deliverable", DELIVERABLE_FIELDS | {"title": "Task 2"}, "title"),
         ("stage_deliverable", DELIVERABLE_FIELDS | {"body": "After Task 2"}, "body"),
     ],

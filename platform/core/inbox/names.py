@@ -6,7 +6,8 @@ title with its id: `Plan it (#12)`.
 
 import re
 
-_BARE_TASK_NUMBER = re.compile(r"\bTask\s+#?\d+\b", re.IGNORECASE)
+# No `\b` ends it: a Note may cut or escape a quoted text just after the number.
+_BARE_TASK_NUMBER = re.compile(r"\bTask\s+#?\d+", re.IGNORECASE)
 
 
 class BareTaskNumber(ValueError):  # noqa: N818

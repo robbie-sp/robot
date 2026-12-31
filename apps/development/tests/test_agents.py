@@ -1,7 +1,8 @@
 """Layout check for the lens agent definitions pi-subagents loads.
 
 pi-subagents skips an agent whose frontmatter it cannot read, so a lens would
-silently not run. Each definition's frontmatter is checked here instead.
+silently not run. Each definition's frontmatter is checked here, and so is the
+lens check that a reviewing Session runs, against pi-subagents' own discovery.
 """
 
 import json

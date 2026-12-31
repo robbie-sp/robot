@@ -19,6 +19,7 @@ from core.tools.github import (
     PrCloseRequested,
     PrMergeRequested,
     RemoteCheck,
+    Touched,
     touches,
 )
 from core.work import (
@@ -82,8 +83,8 @@ def pr_number(db: Session, task: TaskRow) -> int:
     return number
 
 
-def _touches(manager: Manager, repo: str, number: int) -> tuple[bool, bool]:
-    """Whether the PR touches `platform/`, and whether it touches Core."""
+def _touches(manager: Manager, repo: str, number: int) -> Touched:
+    """Return what the PR's files touch."""
     files = manager.services.github.pr_files(repo, number)
     return touches(repo, manager.services.config.core_repo, files)
 
@@ -525,7 +526,7 @@ def _pr_merged(manager: Manager, db: Session, task: TaskRow) -> None:
     repo = repo_of(db, task)
     number = pr_number(db, task)
     try:
-        _, touched_core = _touches(manager, repo, number)
+        touched_core = _touches(manager, repo, number).core
     except GitHubError:
         logger.exception("reading the files of %s#%d failed", repo, number)
         touched_core = repo == manager.services.config.core_repo

@@ -330,6 +330,28 @@ def review_unplanned_note(
     )
 
 
+# What a pinned PR changes, by whether it touches `platform/` and an app's manifest.
+_PINNED_CHANGES: dict[tuple[bool, bool], str | None] = {
+    (False, False): None,
+    (True, False): "Core itself",
+    (False, True): (
+        "an app's manifest, where its Policy, capabilities and Manager are declared"
+    ),
+    (True, True): "Core itself and an app's manifest",
+}
+
+
+def _pinned_reason(request: PrMergeRequested) -> str:
+    """Return the merge Note's last paragraph for a pinned PR, else nothing."""
+    changes = _PINNED_CHANGES[request.touches_platform, request.touches_manifest]
+    if changes is None:
+        return ""
+    return (
+        f"\n\nThis PR changes {changes}, so it waits for you even if you have "
+        "trusted merges."
+    )
+
+
 def pr_note(  # noqa: PLR0913, PLR0917
     task: TaskRow,
     dev_task: DevTaskRow,
@@ -352,12 +374,6 @@ def pr_note(  # noqa: PLR0913, PLR0917
     if dev_task.pr_url is None:
         msg = f"task {task.id} has no PR url"
         raise ValueError(msg)
-    platform = (
-        "\n\nThis PR changes Core itself, so it waits for you even if you have "
-        "trusted merges."
-        if request.touches_platform
-        else ""
-    )
     if description is None:
         shown = "Unknown: GitHub would not say."
     else:
@@ -381,7 +397,7 @@ def pr_note(  # noqa: PLR0913, PLR0917
             f"**Summary**\n\n{request.summary}\n\n"
             f"**Description**\n\n{shown}\n\n{review}\n\n"
             f"**Links**\n\n- Design: {design}\n"
-            f"- Diff: {dev_task.pr_url}/files{platform}"
+            f"- Diff: {dev_task.pr_url}/files{_pinned_reason(request)}"
         ),
         responses=[
             approve_merge(request.pr_number),

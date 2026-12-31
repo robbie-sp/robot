@@ -1,5 +1,10 @@
 from core.registry.apps import InstalledApp, front_door_of, load_apps
-from core.registry.loader import import_object, install, load_manifests
+from core.registry.loader import (
+    MANIFEST_FILE,
+    import_object,
+    install,
+    load_manifests,
+)
 from core.registry.manifest import Capabilities, Consumed, Manifest, TaskTypeSpec
 from core.registry.models import AppRow
 from core.registry.runtime import (
@@ -12,6 +17,7 @@ from core.registry.runtime import (
 )
 
 __all__ = [
+    "MANIFEST_FILE",
     "AppRow",
     "AppRuntime",
     "Capabilities",

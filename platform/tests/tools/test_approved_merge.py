@@ -312,6 +312,23 @@ def test_an_approval_does_not_cover_a_change_that_reaches_the_platform(merges):
     assert merges.ask() == "held"
 
 
+def test_an_approval_given_at_merge_pr_does_not_cover_a_pinned_merge(
+    merges, monkeypatch
+):
+    monkeypatch.setattr(merges.tool, "pr_files", lambda *_args: ["x.txt"])
+    merges.approve_behind_main()
+    merges.checks_end("success")
+    manifest = ["apps/development/manifest.yaml"]
+    monkeypatch.setattr(merges.tool, "pr_files", lambda *_args: manifest)
+
+    assert merges.ask() == "held"
+
+    assert merges.state == "open"
+    with transaction(merges.engine) as db:
+        held = db.scalars(select(RequestRow).where(RequestRow.state == "held")).one()
+        assert held.gate == "merge_platform_pr"
+
+
 def test_a_base_that_moves_again_asks_again(merges):
     merges.approve_behind_main()
     merges.checks_end("success")

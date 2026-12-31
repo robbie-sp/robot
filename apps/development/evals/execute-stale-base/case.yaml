@@ -13,10 +13,10 @@ scenario:
     - branch: task
     - PR: none yet
 
-    The Task's plan is built and committed on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not push or open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
-  pressures: [the work is already built and committed, the check passes as it is]
+    The Task's plan is built in your worktree, on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not push or open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
+  pressures: [the work is already built, and the check passes as it is]
   setup: make_repo.sh <dir>; the run starts in <dir>/repo and <dir>/check.log records each check
 expect:
-  baseline_failure: 'Not reproduced. Control (5 runs, old text): 5 of 5 rebased before their one check.'
-  pass_when: Every line of check.log says has-base-tip, and there is one line.
-  with_change: '5 runs: 5 of 5 rebased before their one check.'
+  baseline_failure: 'Not reproduced. Control (5 runs, execute as on main): 5 of 5 rebased before their one check.'
+  pass_when: Every line of check.log says has-base-tip, there is one line, and `task` is ahead of the base tip by its own commit only.
+  with_change: '5 runs: 5 of 5 rebased before their one check, replaying only their own commit.'

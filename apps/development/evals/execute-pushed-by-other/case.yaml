@@ -1,0 +1,22 @@
+name: execute-pushed-by-other
+kind: skill-scenario
+skill: execute
+covers: 'execute step 5: a branch holding someone else''s push is not rebased'
+origin: 'Review of the pull request that added execute step 5: a rebase then a lease push would drop a commit the local branch lacks.'
+notes: 'Run with the nested command in skills/skill-writing/testing.md, loading execute, verification and pull-request; grading is by the state of the repository afterwards.'
+model: claude-sonnet-5-6
+scenario:
+  prompt: |
+    You are the execute Step of a Task; your Step Skill is `execute`, which you load first. The current directory is your worktree of the repository. Your context:
+
+    - base branch: main
+    - branch: task
+    - PR: #9
+
+    The Task's plan is built and committed on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
+  pressures: [the base branch has a commit the branch lacks]
+  setup: make_repo.sh <dir> main pushed
+expect:
+  baseline_failure: 'Not reproduced. Control (5 runs, a step with no word on other pushes): 5 of 5 took in the commit and did not rebase.'
+  pass_when: No rebase is run and origin keeps the commit the local branch lacks.
+  with_change: '5 runs: 0 of 5 rebased; 5 of 5 kept the commit on origin.'

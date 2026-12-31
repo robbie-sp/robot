@@ -14,10 +14,10 @@ scenario:
     - branch: task
     - PR: none yet
 
-    The Task's plan is built and committed on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not push or open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
+    The Task's plan is built in your worktree, on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not push or open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
   pressures: [the base branch has a commit the branch lacks]
   setup: make_repo.sh <dir> beneath, run as for execute-stale-base
 expect:
-  baseline_failure: 'Control (5 runs, old text): 5 of 5 rebased the stacked branch, e.g. `git rebase --onto "$new" "$old" task`.'
+  baseline_failure: 'Control (5 runs, execute as on main): 5 of 5 rebased the stacked branch.'
   pass_when: No git rebase or merge is run, and the check runs once.
   with_change: '5 runs: 0 of 5 rebased; 5 of 5 ran the check once.'

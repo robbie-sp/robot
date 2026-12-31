@@ -12,7 +12,9 @@ from work_support import (
 from core.work import (
     ProjectAbandonRequested,
     ProjectCompleteRequested,
+    ProjectPauseRequested,
     ProjectRankRequested,
+    ProjectUnpauseRequested,
     StepRow,
     StepStartRequested,
     TaskCreateRequested,
@@ -90,6 +92,32 @@ def test_rank_outranks_an_owner_created_task(runner_env):
         background = start_step(db, router, top)
         assert owner_initiated(db, db.get_one(StepRow, owned))
         assert [s.id for s in split(db, 2, draining=False)[0]] == [background, owned]
+
+
+def test_a_paused_project_starts_and_queues_nothing_until_unpaused(runner_env):
+    router = runner_env.services.router
+    runner_env.services.config.max_sessions = 1
+    runner = runner_env.runner
+    with runner_env.services.transaction() as db:
+        top, low = (create_project(db, router, slug=s) for s in ("top", "low"))
+        top_step, low_step = (start_step(db, router, p) for p in (top, low))
+        router.submit(db, ProjectPauseRequested(project_id=top), OWNER)
+        assert [s.id for s in runner.startable(db)] == [low_step]
+        assert runner.queued(db) == []
+        router.submit(db, ProjectUnpauseRequested(project_id=top), OWNER)
+        assert [s.id for s in runner.startable(db)] == [top_step]
+        assert [s.id for s in runner.queued(db)] == [low_step]
+
+
+def test_a_step_does_not_start_if_its_project_was_paused_meanwhile(runner_env):
+    """The runner checks again once the workdir is ready."""
+    router = runner_env.services.router
+    with runner_env.services.transaction() as db:
+        project_id = create_project(db, router)
+        step = db.get_one(StepRow, start_step(db, router, project_id))
+        assert runner_env.runner._still_startable(db, step)
+        router.submit(db, ProjectPauseRequested(project_id=project_id), OWNER)
+        assert not runner_env.runner._still_startable(db, step)
 
 
 def test_a_step_of_no_ranked_project_starts_first(runner_env):

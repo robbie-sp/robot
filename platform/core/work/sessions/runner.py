@@ -69,8 +69,8 @@ class SessionRunner:
 
         The order is `core.work.sessions.priority`'s. At most one active Step per
         Project (or per Task, for a Task with no Project), at most `max_sessions`
-        active in all, only in active Projects, and a Task's Steps only while the
-        Task is active.
+        active in all, only in active Projects not paused, and a Task's Steps only
+        while the Task is active.
         """
         return self._split(db)[0]
 
@@ -244,14 +244,17 @@ class SessionRunner:
     def _still_startable(self, db: Session, step: StepRow) -> bool:
         """Whether `step` is pending and may start.
 
-        Its Project is active (a Project Step's may be done), and its Task active.
+        Its Project is active (a Project Step's may be done) and not paused, and
+        its Task active.
         """
         if step.state != "pending":
             return False
         if step.project_id is not None:
-            project_state = db.get_one(ProjectRow, step.project_id).state
-            if project_state != "active" and not (
-                project_state == "done" and step.task_id is None
+            project = db.get_one(ProjectRow, step.project_id)
+            if project.paused:
+                return False
+            if project.state != "active" and not (
+                project.state == "done" and step.task_id is None
             ):
                 return False
         if step.task_id is None:

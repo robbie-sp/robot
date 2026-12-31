@@ -74,9 +74,9 @@ def ordered(db: Session, steps: Iterable[StepRow]) -> list[StepRow]:
 def eligible(db: Session) -> list[StepRow]:
     """Return the pending Steps that could start but for the Session limit, in order.
 
-    Only Steps of active Projects (a Project Step also of a done one) and active
-    Tasks, at most one per Project (or per Task with no Project), and none for a
-    Project or Task already running a Step.
+    Only Steps of active Projects not paused (a Project Step also of a done one)
+    and active Tasks, at most one per Project (or per Task with no Project), and
+    none for a Project or Task already running a Step.
     """
     busy = {
         _serial_key(step)
@@ -93,6 +93,7 @@ def eligible(db: Session) -> list[StepRow]:
                 ProjectRow.state == "active",
                 and_(StepRow.task_id.is_(None), ProjectRow.state == "done"),
             ),
+            ProjectRow.paused.is_not(True),  # NULL for a Step of no Project
             or_(StepRow.task_id.is_(None), TaskRow.state == "active"),
         )
     )

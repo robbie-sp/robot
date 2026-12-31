@@ -15,6 +15,11 @@ export function rankAfter(move: Move, rank: number): number {
   return { top: 1, up: rank - 1, down: rank + 1 }[move];
 }
 
+/** What a Project's pill says: its state, or that it is paused. */
+export function statusOf(project: Pick<ProjectOut, "state" | "paused">): string {
+  return project.paused ? "paused" : project.state;
+}
+
 function when(iso: string): string {
   return new Date(iso).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
 }
@@ -41,7 +46,7 @@ function ProjectCard({
           {title}
         </a>
         <div className="s">
-          <Pill value={project.state} />
+          <Pill value={statusOf(project)} />
           <span>{when(project.last_activity_at)}</span>
           {rank !== null && (
             <span className="moves">

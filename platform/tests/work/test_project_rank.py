@@ -9,7 +9,7 @@ from core.policy import ScopeDenied
 from core.work import (
     ProjectAbandonRequested,
     ProjectCompleteRequested,
-    ProjectRankInvalid,
+    ProjectNotActive,
     ProjectRankRequested,
     ProjectRow,
 )
@@ -108,12 +108,12 @@ def test_a_reopened_project_takes_the_bottom_rank(db, router, projects):
 @pytest.mark.parametrize("finish", [complete, abandon])
 def test_a_finished_project_cannot_be_ranked(db, router, projects, finish):
     finish(db, router, projects[0])
-    with pytest.raises(ProjectRankInvalid, match="not active"):
+    with pytest.raises(ProjectNotActive, match="not active"):
         rank(db, router, projects[0], 1)
 
 
 def test_a_missing_project_cannot_be_ranked(db, router):
-    with pytest.raises(ProjectRankInvalid, match="does not exist"):
+    with pytest.raises(ProjectNotActive, match="does not exist"):
         rank(db, router, 9999, 1)
 
 

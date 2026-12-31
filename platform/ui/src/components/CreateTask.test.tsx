@@ -22,6 +22,7 @@ const project = (id: number, app: string, state = "active"): ProjectOut => ({
   title: `Project ${id}`,
   goal: "",
   last_activity_at: "2025-01-01T09:00:00Z",
+  paused: false,
   rank: null,
   details: [],
 });

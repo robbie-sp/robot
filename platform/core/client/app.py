@@ -56,11 +56,13 @@ from core.tools.github import GitHubError
 from core.work import (
     PlanChangeInvalid,
     ProjectAbandonRequested,
-    ProjectRankInvalid,
+    ProjectNotActive,
+    ProjectPauseRequested,
     ProjectRankRequested,
     ProjectReviseInvalid,
     ProjectReviseRequested,
     ProjectRow,
+    ProjectUnpauseRequested,
     SessionRow,
     TaskAbandonRequested,
     TaskCreateRequested,
@@ -100,7 +102,7 @@ ERROR_STATUS: dict[type[Exception], int] = {
     NoteNotOpen: 409,
     TaskNotOpen: 409,
     PlanChangeInvalid: 409,
-    ProjectRankInvalid: 422,
+    ProjectNotActive: 422,
     ProjectReviseInvalid: 422,
     RequestNotHeld: 409,
     SubscriberNotStoppedAt: 409,
@@ -333,6 +335,31 @@ def _project_change_routes(app: FastAPI, services: Services) -> None:
                 FactContext(principal=OWNER, app=project.app, project_id=project_id),
             )
             return _project(db, services.apps, project_id)
+
+
+def _project_pause_routes(app: FastAPI, services: Services) -> None:
+    def submit(
+        project_id: int,
+        request_type: type[ProjectPauseRequested | ProjectUnpauseRequested],
+    ) -> ProjectDetailOut:
+        with services.transaction(immediate=True) as db:
+            project = db.get(ProjectRow, project_id)
+            if project is None:
+                _not_found("Project", project_id)
+            services.router.submit(
+                db,
+                request_type(project_id=project_id),
+                FactContext(principal=OWNER, app=project.app, project_id=project_id),
+            )
+            return _project(db, services.apps, project_id)
+
+    @app.post("/api/projects/{project_id}/pause")
+    def pause_project(project_id: int) -> ProjectDetailOut:
+        return submit(project_id, ProjectPauseRequested)
+
+    @app.post("/api/projects/{project_id}/unpause")
+    def unpause_project(project_id: int) -> ProjectDetailOut:
+        return submit(project_id, ProjectUnpauseRequested)
 
 
 def _checked_new_task(apps: Mapping[str, InstalledApp], body: CreateTaskIn) -> str:
@@ -572,6 +599,7 @@ def create_app(
     _note_routes(app, services)
     _project_routes(app, services)
     _project_change_routes(app, services)
+    _project_pause_routes(app, services)
     _task_routes(app, services)
     if ui_dist.is_dir():
         app.mount("/", UiFiles(directory=ui_dist, html=True), name="ui")

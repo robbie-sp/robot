@@ -82,6 +82,17 @@ test("projects with the finished ones", async ({ page }) => {
   await page.screenshot({ path: `visual-record/${label()}/projects-finished.png` });
 });
 
+test("a paused project", async ({ page }) => {
+  test.skip(label() === "before", "The base has no pause.");
+  await page.goto("/#/projects/3");
+  await expect(page.getByText("No Step or Task starts until you unpause this Project.")).toBeVisible();
+  const unpaused = page.waitForRequest("**/api/projects/3/unpause");
+  await page.route("**/api/projects/3/unpause", (route) => route.fulfill({ json: {} }));
+  await page.screenshot({ path: `visual-record/${label()}/project-paused.png` });
+  await page.getByRole("button", { name: "Unpause" }).click();
+  expect((await unpaused).method()).toBe("POST");
+});
+
 /** Serve the first three Projects in an order that ranking one changes, as Core does. */
 async function serveRanking(page: Page) {
   const projects = fixtures["/api/projects"] as ProjectOut[];

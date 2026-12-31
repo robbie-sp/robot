@@ -42,6 +42,18 @@ class ProjectRankRequested(Request):
     rank: PositiveInt
 
 
+class ProjectPauseRequested(Request):
+    """The owner pauses an active Project: no Step or Task of it starts."""
+
+    project_id: int
+
+
+class ProjectUnpauseRequested(Request):
+    """The owner ends a Project's pause."""
+
+    project_id: int
+
+
 class ProjectCompleteRequested(Request):
     """Complete a Project."""
 
@@ -70,6 +82,18 @@ class ProjectRanked(FactPayload):
 
     project_id: int
     rank: int
+
+
+class ProjectPaused(FactPayload):
+    """The owner paused the Project."""
+
+    project_id: int
+
+
+class ProjectUnpaused(FactPayload):
+    """The owner ended the Project's pause."""
+
+    project_id: int
 
 
 class ProjectReopened(FactPayload):

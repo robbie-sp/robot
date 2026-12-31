@@ -9,7 +9,11 @@ from session_support import subscriber_runner
 
 from core.history import FactContext, FactRow, append
 from core.inbox import NoteRaised
-from core.work import TaskAbandonRequested
+from core.work import (
+    ProjectPauseRequested,
+    ProjectUnpauseRequested,
+    TaskAbandonRequested,
+)
 from core.work.sessions.runner import SessionRunner
 from development.manager import schedule
 from development.manager.notes import (
@@ -46,6 +50,39 @@ def test_one_session_per_project(dev):
             dev.services, {}, subscriber_runner(dev.services)
         ).startable(db)
     assert {s.project_id for s in startable} == {project_id, other_id}
+
+
+def test_a_paused_project_starts_no_task_until_unpaused(dev):
+    project_id = dev.project_with_tasks("One", "Two")
+    one, two = dev.build_tasks(project_id)
+    dev.complete_task(one.id)
+    replan = dev.latest_project_step(project_id)
+    dev.owner(ProjectPauseRequested(project_id=project_id))
+    dev.finish_step(replan.id, plan_done())
+    dev.drive()
+    assert dev.task(two.id).state == "ready"
+    assert dev.steps(task_id=two.id) == []
+
+    dev.owner(ProjectUnpauseRequested(project_id=project_id))
+    dev.drive()
+    assert dev.task(two.id).state == "active"
+    assert [step.state for step in dev.steps(task_id=two.id)] == ["pending"]
+
+
+def test_a_paused_project_keeps_what_its_running_session_did(dev):
+    """The next Step is recorded, and waits."""
+    project_id = dev.project_with_tasks("One")
+    (one,) = dev.build_tasks(project_id)
+    running = dev.latest_step(one.id)
+    dev.activate_step(running.id)
+    dev.owner(ProjectPauseRequested(project_id=project_id))
+    dev.finish_step(running.id, task_plan_done())
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", task_id=one.id).id, "approve")
+    dev.drive()
+
+    following = dev.latest_step(one.id)
+    assert (following.id > running.id, following.state) == (True, "pending")
 
 
 def test_plan_step_runs_while_task_held(dev):

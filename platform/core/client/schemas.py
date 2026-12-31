@@ -176,7 +176,7 @@ class TaskOut(Out):
 
 
 class ProjectOut(Out):
-    """A Project; `rank` is None unless it is active."""
+    """A Project; `rank` is None unless it is active, and only then can it be paused."""
 
     id: int
     app: str
@@ -184,6 +184,7 @@ class ProjectOut(Out):
     goal: str
     state: str
     rank: int | None
+    paused: bool
     last_activity_at: datetime
     details: list[Detail] = []
 

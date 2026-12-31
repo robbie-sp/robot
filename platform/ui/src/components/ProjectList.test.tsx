@@ -9,6 +9,7 @@ const project = (id: number, title: string, rank: number | null, state = "active
   goal: "g",
   id,
   last_activity_at: "2025-01-01T09:00:00Z",
+  paused: false,
   rank,
   state,
   title,
@@ -51,6 +52,12 @@ test("the first Project cannot go up and the last cannot go down", () => {
 
 test("no Project can be moved while a move is under way", () => {
   expect(enabled(render(ranked, false, true))).toEqual([]);
+});
+
+test("a paused Project says so and can still be ranked", () => {
+  const html = render([{ ...project(7, "First", 1), paused: true }, project(5, "Second", 2)]);
+  expect(html).toContain(">Paused<");
+  expect(enabled(html)).toContain("Move First down");
 });
 
 test("finished Projects appear only when asked for, below and without move buttons", () => {

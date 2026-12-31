@@ -806,6 +806,23 @@ async def test_projects_lists_finished_ones_last_by_activity(api, core):
     assert [(p["id"], p["rank"]) for p in listed] == [(c, 1), (a, None), (b, None)]
 
 
+async def test_pause_and_unpause_a_project(api, dev_state):
+    url = f"/api/projects/{dev_state['project_id']}"
+    assert (await api.get(url)).json()["paused"] is False
+    paused = await api.post(f"{url}/pause")
+    assert (paused.status_code, paused.json()["paused"]) == (200, True)
+    unpaused = await api.post(f"{url}/unpause")
+    assert (unpaused.status_code, unpaused.json()["paused"]) == (200, False)
+
+
+@pytest.mark.parametrize("change", ["pause", "unpause"])
+async def test_pause_and_unpause_rejections(api, dev_state, change):
+    assert (await api.post(f"/api/projects/9999/{change}")).status_code == 404
+    url = f"/api/projects/{dev_state['project_id']}"
+    await api.post(f"{url}/abandon", json={})
+    assert (await api.post(f"{url}/{change}")).status_code == 422
+
+
 async def test_rank_project_rejections(api, dev_state):
     url = f"/api/projects/{dev_state['project_id']}/rank"
     assert (

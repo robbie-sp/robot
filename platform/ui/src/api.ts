@@ -192,6 +192,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/rank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rank Project */
+        post: operations["rank_project_api_projects__project_id__rank_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/revise": {
         parameters: {
             query?: never;
@@ -671,6 +688,8 @@ export interface components {
             last_activity_at: string;
             /** Plan Steps */
             plan_steps: components["schemas"]["StepOut"][];
+            /** Rank */
+            rank: number | null;
             /** State */
             state: string;
             /** Tasks */
@@ -680,7 +699,7 @@ export interface components {
         };
         /**
          * ProjectOut
-         * @description A Project.
+         * @description A Project; `rank` is None unless it is active.
          */
         ProjectOut: {
             /** App */
@@ -699,10 +718,20 @@ export interface components {
              * Format: date-time
              */
             last_activity_at: string;
+            /** Rank */
+            rank: number | null;
             /** State */
             state: string;
             /** Title */
             title: string;
+        };
+        /**
+         * ProjectRankIn
+         * @description The owner moves a Project to this place in the ranking, 1 being the highest.
+         */
+        ProjectRankIn: {
+            /** Rank */
+            rank: number;
         };
         /**
          * ProjectReviseIn
@@ -1372,6 +1401,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rank_project_api_projects__project_id__rank_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectRankIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetailOut"];
                 };
             };
             /** @description Validation Error */

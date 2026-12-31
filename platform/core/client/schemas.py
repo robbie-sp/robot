@@ -1,7 +1,7 @@
 from datetime import datetime  # noqa: TC003 (pydantic evaluates field types)
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict, JsonValue, PositiveInt
 
 from core.inbox import Envelope, Kind, NoteResponse  # noqa: TC001
 from core.policy import TrustLevel  # noqa: TC001
@@ -176,13 +176,14 @@ class TaskOut(Out):
 
 
 class ProjectOut(Out):
-    """A Project."""
+    """A Project; `rank` is None unless it is active."""
 
     id: int
     app: str
     title: str
     goal: str
     state: str
+    rank: int | None
     last_activity_at: datetime
     details: list[Detail] = []
 
@@ -293,6 +294,12 @@ class ProjectReviseIn(BaseModel):
 
     title: str | None = None
     goal: str | None = None
+
+
+class ProjectRankIn(BaseModel):
+    """The owner moves a Project to this place in the ranking, 1 being the highest."""
+
+    rank: PositiveInt
 
 
 class AbandonIn(BaseModel):

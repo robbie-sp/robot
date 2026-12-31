@@ -1,8 +1,8 @@
 """Which pending Steps start first when Sessions are limited.
 
-The rule is recorded in `context/platform-architecture.md` (Tasks): owner-initiated
-Steps first, then oldest first. It is pure ordering; nothing here stops a running
-Session.
+The rule is recorded in `context/platform-architecture.md` (Tasks): by the rank of
+the Step's Project, then owner-initiated first, then oldest first. It is pure
+ordering; nothing here stops a running Session.
 """
 
 from typing import TYPE_CHECKING, cast
@@ -51,9 +51,24 @@ def owner_initiated(db: Session, step: StepRow) -> bool:
     )
 
 
+def _rank(db: Session, step: StepRow) -> int:
+    """Return the rank of the Step's Project, or 0 if it is of no ranked Project.
+
+    A Step of a done Project or of a Task with no Project so starts first:
+    placed after every ranked Project, it could wait forever.
+    """
+    if step.project_id is None:
+        return 0
+    rank = db.get_one(ProjectRow, step.project_id).rank
+    return 0 if rank is None else rank
+
+
 def ordered(db: Session, steps: Iterable[StepRow]) -> list[StepRow]:
-    """Return `steps` in start order: owner-initiated first, then by id."""
-    return sorted(steps, key=lambda step: (not owner_initiated(db, step), step.id))
+    """Return `steps` in start order: by rank, owner-initiated first, then by id."""
+    return sorted(
+        steps,
+        key=lambda step: (_rank(db, step), not owner_initiated(db, step), step.id),
+    )
 
 
 def eligible(db: Session) -> list[StepRow]:

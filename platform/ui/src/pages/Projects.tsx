@@ -3,9 +3,10 @@ import { Details } from "../components/Details";
 import { Documents } from "../components/Documents";
 import { Markdown } from "../components/Markdown";
 import { Pill } from "../components/Pill";
+import { ProjectList } from "../components/ProjectList";
 import { RaiseNote } from "../components/RaiseNote";
 import { StepResult } from "../components/StepResult";
-import { type ProjectDetailOut, type ProjectOut, post, useLiveQuery, useRepository } from "../client";
+import { type ProjectDetailOut, post, useLiveQuery, useRepository } from "../client";
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString();
@@ -112,6 +113,7 @@ function ProjectDetail({ id }: { id: number }) {
     <div className="det">
       <div className="meta">
         <Pill value={project.state} />
+        {project.rank !== null && <span>Rank {project.rank}</span>}
         <Details details={project.details} />
         <span>last activity {when(project.last_activity_at)}</span>
       </div>
@@ -204,27 +206,9 @@ function ProjectDetail({ id }: { id: number }) {
 }
 
 export function Projects({ id }: { id: number | undefined }) {
-  const { data: projects, error } = useLiveQuery<ProjectOut[]>("/api/projects");
   return (
     <div className="view">
-      <div className="list">
-        <div className="lh">
-          <h2>Projects</h2>
-        </div>
-        <div className="ls">
-          {projects === undefined && <div className="empty">{error ?? "Loading…"}</div>}
-          {projects?.length === 0 && <div className="empty">No Projects yet</div>}
-          {projects?.map((project) => (
-            <a key={project.id} className={`card ${project.id === id ? "on" : ""}`} href={`#/projects/${project.id}`}>
-              <div className="t">{project.title}</div>
-              <div className="s">
-                <Pill value={project.state} />
-                <span>{when(project.last_activity_at)}</span>
-              </div>
-            </a>
-          ))}
-        </div>
-      </div>
+      <ProjectList selected={id} />
       {id === undefined ? <div className="det empty">Select a Project</div> : <ProjectDetail key={id} id={id} />}
     </div>
   );

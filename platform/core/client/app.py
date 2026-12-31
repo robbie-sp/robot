@@ -24,6 +24,7 @@ from core.client.schemas import (
     NoteOut,
     ProjectDetailOut,
     ProjectOut,
+    ProjectRankIn,
     ProjectReviseIn,
     RaiseNoteIn,
     RepositoryOut,
@@ -55,6 +56,8 @@ from core.tools.github import GitHubError
 from core.work import (
     PlanChangeInvalid,
     ProjectAbandonRequested,
+    ProjectRankInvalid,
+    ProjectRankRequested,
     ProjectReviseInvalid,
     ProjectReviseRequested,
     ProjectRow,
@@ -97,6 +100,7 @@ ERROR_STATUS: dict[type[Exception], int] = {
     NoteNotOpen: 409,
     TaskNotOpen: 409,
     PlanChangeInvalid: 409,
+    ProjectRankInvalid: 422,
     ProjectReviseInvalid: 422,
     RequestNotHeld: 409,
     SubscriberNotStoppedAt: 409,
@@ -256,8 +260,6 @@ def _note_routes(app: FastAPI, services: Services) -> None:
 
 
 def _project_routes(app: FastAPI, services: Services) -> None:
-    router = services.router
-
     @app.get("/api/projects")
     def list_projects() -> list[ProjectOut]:
         with services.transaction() as db:
@@ -282,6 +284,10 @@ def _project_routes(app: FastAPI, services: Services) -> None:
         if text is None:
             _not_found("Document", doc_id)
         return Response(text, media_type="text/markdown; charset=utf-8")
+
+
+def _project_change_routes(app: FastAPI, services: Services) -> None:
+    router = services.router
 
     @app.post("/api/projects/{project_id}/abandon")
     def abandon_project(project_id: int, body: AbandonIn) -> ProjectDetailOut:
@@ -311,6 +317,19 @@ def _project_routes(app: FastAPI, services: Services) -> None:
                     title=project.title if body.title is None else body.title,
                     goal=project.goal if body.goal is None else body.goal,
                 ),
+                FactContext(principal=OWNER, app=project.app, project_id=project_id),
+            )
+            return _project(db, services.apps, project_id)
+
+    @app.post("/api/projects/{project_id}/rank")
+    def rank_project(project_id: int, body: ProjectRankIn) -> ProjectDetailOut:
+        with services.transaction(immediate=True) as db:
+            project = db.get(ProjectRow, project_id)
+            if project is None:
+                _not_found("Project", project_id)
+            router.submit(
+                db,
+                ProjectRankRequested(project_id=project_id, rank=body.rank),
                 FactContext(principal=OWNER, app=project.app, project_id=project_id),
             )
             return _project(db, services.apps, project_id)
@@ -552,6 +571,7 @@ def create_app(
     _repository_route(app, services)
     _note_routes(app, services)
     _project_routes(app, services)
+    _project_change_routes(app, services)
     _task_routes(app, services)
     if ui_dist.is_dir():
         app.mount("/", UiFiles(directory=ui_dist, html=True), name="ui")

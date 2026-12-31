@@ -20,11 +20,14 @@ from core.work.projects.facts import (
     ProjectCreated,
     ProjectCreateRequested,
     ProjectPlanChanged,
+    ProjectRanked,
+    ProjectRankRequested,
     ProjectReopened,
     ProjectRevised,
     ProjectReviseRequested,
 )
 from core.work.projects.models import ProjectRow
+from core.work.projects.ranking import last_rank
 from core.work.steps.facts import (
     StepAccepted,
     StepAcceptRequested,
@@ -91,6 +94,10 @@ class ClosingTaskWithoutProject(ValueError):  # noqa: N818
 
 class ProjectReviseInvalid(ValueError):  # noqa: N818
     """The revision is empty, or its Project is missing or not active."""
+
+
+class ProjectRankInvalid(ValueError):  # noqa: N818
+    """A ranking names a Project that is missing or not active."""
 
 
 class TaskNotBlocked(Exception):  # noqa: N818
@@ -558,6 +565,26 @@ def revise_project(db: Session, row: FactRow, request: Request) -> None:
     append(
         db,
         ProjectRevised(project_id=project.id, title=title, goal=goal),
+        _ctx(row, project_id=project.id),
+    )
+
+
+def rank_project(db: Session, row: FactRow, request: Request) -> None:
+    """Move an active Project in the ranking; emit nothing if it stays in place."""
+    ranked = _expect(request, ProjectRankRequested)
+    project = db.get(ProjectRow, ranked.project_id)
+    if project is None:
+        msg = f"project {ranked.project_id} does not exist"
+        raise ProjectRankInvalid(msg)
+    if project.state != "active":
+        msg = f"project {project.id} is {project.state}, not active"
+        raise ProjectRankInvalid(msg)
+    rank = min(ranked.rank, last_rank(db))
+    if rank == project.rank:
+        return
+    append(
+        db,
+        ProjectRanked(project_id=project.id, rank=rank),
         _ctx(row, project_id=project.id),
     )
 

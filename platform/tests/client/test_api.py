@@ -786,6 +786,38 @@ async def test_revise_project_rejections(api, dev_state):
     assert done.status_code == 422
 
 
+async def test_rank_project_reorders_the_list(api, core):
+    with core.services.transaction() as db:
+        a, b, c = (create_project(db, core.services.router, slug=s) for s in "abc")
+    r = await api.post(f"/api/projects/{c}/rank", json={"rank": 1})
+    assert (r.status_code, r.json()["rank"]) == (200, 1)
+    listed = (await api.get("/api/projects")).json()
+    assert [(p["id"], p["rank"]) for p in listed] == [(c, 1), (a, 2), (b, 3)]
+
+
+async def test_projects_lists_finished_ones_last_by_activity(api, core):
+    with core.services.transaction() as db:
+        a, b, c = (create_project(db, core.services.router, slug=s) for s in "abc")
+        for project_id in (b, a):
+            core.services.router.submit(
+                db, ProjectCompleteRequested(project_id=project_id), MANAGER
+            )
+    listed = (await api.get("/api/projects")).json()
+    assert [(p["id"], p["rank"]) for p in listed] == [(c, 1), (a, None), (b, None)]
+
+
+async def test_rank_project_rejections(api, dev_state):
+    url = f"/api/projects/{dev_state['project_id']}/rank"
+    assert (
+        await api.post("/api/projects/9999/rank", json={"rank": 1})
+    ).status_code == (404)
+    assert (await api.post(url, json={"rank": 0})).status_code == 422
+    await api.post(f"/api/projects/{dev_state['project_id']}/abandon", json={})
+    refused = await api.post(url, json={"rank": 1})
+    assert refused.status_code == 422
+    assert "not active" in refused.json()["detail"]
+
+
 async def test_revise_a_done_project_keeps_it_done(api, core):
     with core.services.transaction() as db:
         project_id = create_project(db, core.services.router)

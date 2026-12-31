@@ -14,6 +14,7 @@ from core.work.handlers import (
     make_step_accept_check,
     make_step_start_check,
     make_task_create_check,
+    rank_project,
     revise_project,
     start_step,
     unblock_task,
@@ -23,6 +24,7 @@ from core.work.projects.facts import (
     ProjectAbandonRequested,
     ProjectCompleteRequested,
     ProjectCreateRequested,
+    ProjectRankRequested,
     ProjectReviseRequested,
 )
 from core.work.steps.facts import StepAcceptRequested, StepStartRequested
@@ -66,4 +68,5 @@ def register(router: Router, apps: Mapping[str, InstalledApp]) -> None:
     router.register(TaskCompleteRequested, complete_task)
     router.register(ProjectAbandonRequested, abandon_project)
     router.register(ProjectReviseRequested, revise_project)
+    router.register(ProjectRankRequested, rank_project)
     router.register(ProjectCompleteRequested, complete_project)

@@ -195,10 +195,17 @@ const project: ProjectOut = {
     "Typed on separate lines,\nso it reads as typed.",
   id: 1,
   last_activity_at: "2025-01-01T09:00:00Z",
+  rank: 1,
   state: "active",
   title: "Standards and Skills foundation",
 };
-const projects: ProjectOut[] = [project];
+const projects: ProjectOut[] = [
+  project,
+  { ...project, id: 2, rank: 2, title: "Autonomous Development between the design and the pull request" },
+  { ...project, id: 3, rank: 3, title: "Random fixes" },
+  { ...project, id: 4, rank: null, state: "done", title: "Skill testing" },
+  { ...project, id: 5, rank: null, state: "abandoned", title: "Development app to target state" },
+];
 
 const documents: DocumentOut[] = [
   { id: 10, task_id: null, kind: "project_design", version: 1, state: "accepted" },

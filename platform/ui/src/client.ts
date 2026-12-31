@@ -97,30 +97,43 @@ function subscribe(refetch: () => void): () => void {
 export interface LiveQuery<T> {
   data: T | undefined;
   error: string | undefined;
+  /** Refetch now; resolves once `data` is at least that recent, or the request failed. */
+  reload: () => Promise<void>;
 }
 
 /** GET `path` and refetch on every WebSocket message, including Hello. */
 export function useLiveQuery<T>(path: string): LiveQuery<T> {
-  const [state, setState] = useState<LiveQuery<T>>({ data: undefined, error: undefined });
+  const [state, setState] = useState<Omit<LiveQuery<T>, "reload">>({ data: undefined, error: undefined });
   const latest = useRef(0);
+  /** The newest request whose response is shown; older responses arriving later are dropped. */
+  const shown = useRef(0);
 
-  const load = useCallback(() => {
+  const reload = useCallback(async () => {
     const request = ++latest.current;
-    api<T>(path).then(
-      (data) => request === latest.current && setState({ data, error: undefined }),
-      (error: unknown) =>
-        request === latest.current &&
-        setState((previous) => ({ ...previous, error: String(error) })),
+    const show = (update: (previous: Omit<LiveQuery<T>, "reload">) => Omit<LiveQuery<T>, "reload">) => {
+      if (request > shown.current) {
+        shown.current = request;
+        setState(update);
+      }
+    };
+    await api<T>(path).then(
+      (data) => show(() => ({ data, error: undefined })),
+      (error: unknown) => show((previous) => ({ ...previous, error: String(error) })),
     );
   }, [path]);
 
   useEffect(() => {
     setState({ data: undefined, error: undefined });
-    load();
-    return subscribe(load);
-  }, [load]);
+    void reload();
+    const unsubscribe = subscribe(() => void reload());
+    return () => {
+      // Responses to requests for the old path are not for the new one.
+      shown.current = latest.current;
+      unsubscribe();
+    };
+  }, [reload]);
 
-  return state;
+  return { ...state, reload };
 }
 
 /** The repository that holds Core, and the ref its files are read at; `undefined` when unknown. */

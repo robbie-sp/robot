@@ -198,12 +198,12 @@ Ordered by when each is first needed. Each has a proposed answer. Briefs link to
 
 | # | Decision | Proposed answer | First needed |
 |---|---|---|---|
-| 1 | Invariant 2's reach: is the `apps/` pin narrow (manifest Policy, capabilities, Manager only) or does it cover Skills and prompts? | Narrow, so Skill and prompt changes can ratchet. Decide before Core's phase starts; it also constrains Platform 4 and 9 and Knowledge 16. | [Development 12](development-app.md) |
+| 1 | Invariant 2's reach: is the `apps/` pin narrow (manifest Policy, capabilities, Manager only) or does it cover Skills and prompts? | Narrow: any change to an app's manifest is pinned; Skills and prompts can ratchet. | Answered in [architecture §11](../../context/platform-architecture.md) |
 | 2 | CI host, and Playwright's home. | GitHub Actions, unless Core's tests need the host. Playwright under `platform/ui`. | [Standards 3 and 12](standards-and-skills-foundation.md) |
 | 3 | The `AGENTS.md` and `CLAUDE.md` symlink. | Keep the symlink until the Routines are retired. | [Standards 1](standards-and-skills-foundation.md) |
 | 4 | Concurrency limit and priority. | Owner-initiated first, then oldest Ready; limit from measured load, starting at two. | Answered in [architecture §9](../../context/platform-architecture.md) |
 | 6 | Off-site store, backup key location and the check-in service. | An encrypted private remote, the key stored off the host, healthchecks.io or similar to an email that reaches the owner. | [Operations 7, 10](operations.md) |
-| 7 | Branch per Project. | Defer until Task-by-Task review is shown to be the bottleneck. | [Development 13](development-app.md) |
+| 7 | Branch per Project. | Declined: Task pull requests keep merging as they do today. | Answered |
 | 8 | Passkey recovery route for a lost device. | A second enrolled authenticator, with a documented offline recovery code. | [PWA 5](client-ui-pwa-views-linux.md) |
 | 9 | Platform: the trial length for the front door, and one matter versus several Notes. | Two weeks; defer one-matter until evidence from two or more domains. | [Platform 7, 10](platform-app-and-front-door.md) |
 | 10 | Migration: whether it waits for Android, trial lengths, Telegram and WhatsApp removal, and the Hevy and Garmin APIs. | Do not wait; two weeks for the scheduler and one Sunday cycle for fitness; drop Telegram and delete WhatsApp; keep the APIs behind Tool servers. | [Migration 4, 9, 11](migrating-existing-domains.md) |

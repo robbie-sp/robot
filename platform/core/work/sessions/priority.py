@@ -1,8 +1,8 @@
 """Which pending Steps start first when Sessions are limited.
 
 The rule is recorded in `context/platform-architecture.md` (Tasks): by the rank of
-the Step's Project, then owner-initiated first, then oldest first. It is pure
-ordering; nothing here stops a running Session.
+the Step's Project, then owner-initiated first, then oldest first, leaving out the
+Steps their app defers. Nothing here stops a running Session.
 """
 
 from typing import TYPE_CHECKING, cast
@@ -10,14 +10,17 @@ from typing import TYPE_CHECKING, cast
 from sqlalchemy import and_, or_, select
 
 from core.history import FactRow
+from core.registry import StepDeferrer
 from core.work.projects.models import ProjectRow
 from core.work.steps.models import StepRow
 from core.work.tasks.models import TaskRow
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from sqlalchemy.orm import Session
+
+    from core.registry import InstalledApp
 
 OWNER_PRINCIPAL = "owner"
 
@@ -71,12 +74,25 @@ def ordered(db: Session, steps: Iterable[StepRow]) -> list[StepRow]:
     )
 
 
-def eligible(db: Session) -> list[StepRow]:
+def _deferred(db: Session, apps: Mapping[str, InstalledApp], step: StepRow) -> bool:
+    """Whether the Step's app holds it back.
+
+    A Step of an app no longer installed is not held: the runner fails it.
+    """
+    installed = apps.get(step.app)
+    return (
+        installed is not None
+        and isinstance(installed.runtime, StepDeferrer)
+        and installed.runtime.defers(db, step)
+    )
+
+
+def eligible(db: Session, apps: Mapping[str, InstalledApp]) -> list[StepRow]:
     """Return the pending Steps that could start but for the Session limit, in order.
 
     Only Steps of active Projects not paused (a Project Step also of a done one)
-    and active Tasks, at most one per Project (or per Task with no Project), and
-    none for a Project or Task already running a Step.
+    and active Tasks, none its app defers, at most one per Project (or per Task
+    with no Project), and none for a Project or Task already running a Step.
     """
     busy = {
         _serial_key(step)
@@ -99,7 +115,7 @@ def eligible(db: Session) -> list[StepRow]:
     )
     result: list[StepRow] = []
     for step in ordered(db, pending):
-        if _serial_key(step) in busy:
+        if _serial_key(step) in busy or _deferred(db, apps, step):
             continue
         busy.add(_serial_key(step))
         result.append(step)
@@ -107,13 +123,17 @@ def eligible(db: Session) -> list[StepRow]:
 
 
 def split(
-    db: Session, max_sessions: int, *, draining: bool
+    db: Session,
+    apps: Mapping[str, InstalledApp],
+    max_sessions: int,
+    *,
+    draining: bool,
 ) -> tuple[list[StepRow], list[StepRow]]:
     """Return the Steps to start now and the Steps queued behind the limit.
 
     While draining, none start and all eligible Steps are queued.
     """
-    waiting = eligible(db)
+    waiting = eligible(db, apps)
     if draining:
         return [], waiting
     active = db.scalars(select(StepRow.id).where(StepRow.state == "active")).all()

@@ -38,6 +38,19 @@ class RemoteCheck(BaseModel):
     output: str
 
 
+class BranchChecks(BaseModel):
+    """The checks of a branch's latest commit, as GitHub holds them.
+
+    A check of a cancelled run that did not pass says nothing of the commit, so
+    it is `pending`, as a cancelled check is. `running` while a run holding one of
+    `checks` has not completed, and so may still add to them.
+    """
+
+    sha: str
+    checks: list[RemoteCheck]
+    running: bool
+
+
 class RemoteComment(BaseModel):
     """A comment or review on a pull request, as GitHub holds it."""
 
@@ -154,6 +167,13 @@ class GitHubTool(Protocol):
         A run not yet completed is `pending`; the output is cut at
         `CHECK_OUTPUT_LIMIT` characters. Runs of a cancelled check suite that another
         suite replaced are left out.
+        """
+        ...
+
+    def branch_checks(self, repo: str, branch: str) -> BranchChecks:
+        """Return the latest commit of `branch` and its checks.
+
+        Runs of a cancelled check suite that another suite replaced are left out.
         """
         ...
 

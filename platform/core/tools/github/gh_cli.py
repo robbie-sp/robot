@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from core.tools.github.tool import (
     CHECK_OUTPUT_LIMIT,
+    BranchChecks,
     BranchUpdate,
     GitHubError,
     PrState,
@@ -568,11 +569,37 @@ class GhCli:
 
         Runs of a cancelled suite that another suite replaced are left out.
         """
-        pages = _json_documents(
-            self._gh("api", "--paginate", f"repos/{repo}/commits/{sha}/check-runs")
-        )
-        runs = [run for page in pages for run in page["check_runs"]]
-        return [_remote_check(run) for run in _without_replaced_suites(runs)]
+        return [_remote_check(run) for run in self._check_runs(repo, sha)]
+
+    def branch_checks(self, repo: str, branch: str) -> BranchChecks:
+        """Return the latest commit of `branch` and its checks, in three reads."""
+        ref = self._gh_json("api", f"repos/{repo}/git/ref/heads/{quote(branch)}")
+        sha = ref["object"]["sha"]
+        runs = self._check_runs(repo, sha)
+        suites = {
+            suite["id"]: suite
+            for suite in self._api_pages(
+                f"repos/{repo}/commits/{sha}/check-suites", "check_suites"
+            )
+        }
+        checks = []
+        running = False
+        for run in runs:
+            suite = suites[run["check_suite"]["id"]]
+            running = running or suite["status"] != "completed"
+            check = _remote_check(run)
+            # `_remote_check` calls a cancelled run a failure, as a PR's is.
+            if run["conclusion"] == "cancelled" or (
+                suite["conclusion"] == "cancelled" and check.state != "pass"
+            ):
+                check = check.model_copy(update={"state": "pending"})
+            checks.append(check)
+        return BranchChecks(sha=sha, checks=checks, running=running)
+
+    def _check_runs(self, repo: str, sha: str) -> list[dict[str, Any]]:
+        """Return the check-runs entries of `sha`, replaced suites left out."""
+        runs = self._api_pages(f"repos/{repo}/commits/{sha}/check-runs", "check_runs")
+        return _without_replaced_suites(runs)
 
     def _checkout_branch(self, path: Path, clone: Path, branch: str, base: str) -> None:
         """Check `branch` out in the existing worktree, keeping local commits."""
@@ -631,6 +658,11 @@ class GhCli:
 
     def _gh_json(self, *args: str) -> dict[str, Any]:
         return json.loads(self._gh(*args))
+
+    def _api_pages(self, endpoint: str, key: str) -> list[dict[str, Any]]:
+        """Read every page of an endpoint that wraps each page's list under `key`."""
+        pages = _json_documents(self._gh("api", "--paginate", endpoint))
+        return [item for page in pages for item in page[key]]
 
     def _api_list(self, endpoint: str) -> list[dict[str, Any]]:
         pages = _json_documents(self._gh("api", "--paginate", endpoint))

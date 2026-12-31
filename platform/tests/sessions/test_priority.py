@@ -1,3 +1,6 @@
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
+
 from sqlalchemy import select
 from work_support import (
     ECHO,
@@ -24,6 +27,9 @@ from core.work import (
     split,
 )
 from core.work.sessions.priority import ordered, owner_initiated
+
+if TYPE_CHECKING:
+    from core.registry import InstalledApp
 
 
 def last_step(db):
@@ -62,7 +68,7 @@ def test_equal_class_orders_by_id(runner_env):
     with runner_env.services.transaction() as db:
         projects = [create_project(db, router, slug=s) for s in "abc"]
         ids = [start_step(db, router, p) for p in projects]
-        startable, queued = split(db, 2, draining=False)
+        startable, queued = split(db, {}, 2, draining=False)
         assert [s.id for s in startable] == ids[:2]
         assert [s.id for s in queued] == ids[2:]
 
@@ -73,7 +79,7 @@ def test_the_highest_ranked_project_starts_first(runner_env):
         a, b, c = (create_project(db, router, slug=s) for s in "abc")
         steps = {p: start_step(db, router, p) for p in (a, b, c)}
         router.submit(db, ProjectRankRequested(project_id=c, rank=1), OWNER)
-        startable, queued = split(db, 1, draining=False)
+        startable, queued = split(db, {}, 1, draining=False)
         assert [s.id for s in startable] == [steps[c]]
         assert [s.id for s in queued] == [steps[a], steps[b]]
 
@@ -93,7 +99,10 @@ def test_rank_outranks_an_owner_created_task(runner_env):
         owned = start_step(db, router, low, task_id, kind="execute")
         background = start_step(db, router, top)
         assert owner_initiated(db, db.get_one(StepRow, owned))
-        assert [s.id for s in split(db, 2, draining=False)[0]] == [background, owned]
+        assert [s.id for s in split(db, {}, 2, draining=False)[0]] == [
+            background,
+            owned,
+        ]
 
 
 def test_a_paused_project_starts_and_queues_nothing_until_unpaused(runner_env):
@@ -129,7 +138,7 @@ def test_a_step_of_no_ranked_project_starts_first(runner_env):
         ranked = start_step(db, router, active)
         finish_project(db, router, done)
         unranked = start_step(db, router, done)
-        assert [s.id for s in split(db, 2, draining=False)[0]] == [unranked, ranked]
+        assert [s.id for s in split(db, {}, 2, draining=False)[0]] == [unranked, ranked]
 
 
 def test_a_task_with_no_project_starts_before_a_ranked_project(echo_runner_env):
@@ -158,7 +167,7 @@ def test_a_task_with_no_project_starts_before_a_ranked_project(echo_runner_env):
         )
         ranked = last_step(db)
         projectless = start_task_step(db, router, create_projectless_task(db, router))
-        assert [s.id for s in split(db, 2, draining=False)[0]] == [
+        assert [s.id for s in split(db, {}, 2, draining=False)[0]] == [
             projectless.id,
             ranked.id,
         ]
@@ -194,6 +203,37 @@ def test_draining_queues_everything(runner_env):
         runner_env.services.restart.draining = True
         assert runner_env.runner.startable(db) == []
         assert [s.id for s in runner_env.runner.queued(db)] == [first]
+
+
+class Deferring:
+    """A runtime that defers the Steps named in `held`."""
+
+    def __init__(self, held):
+        self.held = held
+
+    def defers(self, db, step):
+        return step.id in self.held
+
+
+def test_a_deferred_step_takes_no_slot_and_holds_back_no_other(runner_env):
+    router = runner_env.services.router
+    with runner_env.services.transaction() as db:
+        project_id = create_project(db, router)
+        task_id = create_task(db, router, project_id, "Build")
+        held = start_step(db, router, project_id, task_id, kind="execute")
+        later = start_step(db, router, project_id)
+        deferring = Deferring({held})
+        installed = cast("InstalledApp", SimpleNamespace(runtime=deferring))
+        apps = {"development": installed}
+
+        startable, queued = split(db, apps, 1, draining=False)
+        assert [s.id for s in startable] == [later]
+        assert queued == []
+
+        deferring.held = set()
+        startable, queued = split(db, apps, 1, draining=False)
+        assert [s.id for s in startable] == [held]
+        assert queued == []
 
 
 def start_task_step(db, router, task_id):

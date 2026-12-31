@@ -14,6 +14,7 @@ SCOPE: dict[str, frozenset[str]] = {
     "StepAcceptRequested": frozenset({"manager:*", "core:sequencer"}),
     "PrMergeRequested": frozenset({"manager:*"}),
     "PrCloseRequested": frozenset({"manager:*"}),
+    "PrApprovalDropRequested": frozenset({"manager:*"}),
     "RequestWithdrawRequested": frozenset({"manager:*"}),
     "TaskBlockRequested": frozenset({"manager:*"}),
     "TaskUnblockRequested": frozenset({"manager:*"}),

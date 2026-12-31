@@ -493,7 +493,10 @@ def _core_routes(
         with services.transaction() as db:
             sessions = queries.running_sessions(db)
             queued = queries.queued_steps(
-                db, services.config.max_sessions, draining=services.restart.draining
+                db,
+                services.apps,
+                services.config.max_sessions,
+                draining=services.restart.draining,
             )
         sweep_health = services.sweep_health
         return HealthOut(

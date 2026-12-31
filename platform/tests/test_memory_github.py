@@ -96,3 +96,28 @@ def test_update_branch_rebases_only_a_branch_that_is_behind():
     assert fake.pr_view(REPO, number).head_sha != before
     assert fake.pr_checks(REPO, number) == []
     assert not fake.pr_update_branch(REPO, number).updated
+
+
+def test_branch_checks():
+    fake, _number = make()
+    fake.set_branch_tip("main", "m1")
+    fake.set_branch_checks(
+        REPO,
+        "main",
+        {"lint": "success", "ui": "failure", "tests": "cancelled", "slow": None},
+    )
+    branch = fake.branch_checks(REPO, "main")
+    assert (branch.sha, branch.running) == ("m1", True)
+    assert [(c.name, c.state) for c in branch.checks] == [
+        ("lint", "pass"),
+        ("ui", "fail"),
+        ("tests", "pending"),
+        ("slow", "pending"),
+    ]
+
+    fake.set_branch_checks(REPO, "main", {"ui": "success"})
+    rerun = fake.branch_checks(REPO, "main")
+    assert [(c.name, c.state) for c in rerun.checks] == [("ui", "pass")]
+    assert not rerun.running
+    fake.set_branch_tip("main", "m2")
+    assert fake.branch_checks(REPO, "main").checks == []

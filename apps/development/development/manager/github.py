@@ -65,6 +65,7 @@ PR_CLOSED = "PR closed on GitHub"
 AWAITING_CHECKS = "awaiting checks"
 AWAITING_BASE_MERGE = "awaiting base merge"
 CHECKS_FAILING = "checks failing"
+GITHUB_FAILED = "GitHub failed"
 
 
 def project_repo(db: Session, project_id: int | None) -> str:
@@ -180,8 +181,15 @@ def request_merge(
             return
         _submit_merge(manager, db, task, validate)
     except GitHubError as error:
-        manager.block(db, task, "GitHub failed")
-        manager.note(db, github_failure_note(task, validate.id, str(error)))
+        _block_on_github(manager, db, task, validate, error)
+
+
+def _block_on_github(
+    manager: Manager, db: Session, task: TaskRow, validate: StepRow, error: GitHubError
+) -> None:
+    """Block the Task on a Decide Note whose Retry reruns `validate`."""
+    manager.block(db, task, GITHUB_FAILED)
+    manager.note(db, github_failure_note(task, validate.id, str(error)))
 
 
 def _checks_outstanding(task: TaskRow, checks: list[RemoteCheck]) -> bool:
@@ -518,6 +526,45 @@ def _withdraw_held_merge(
         if request.note_id is not None:
             manager.clear_note(db, request.note_id, reason)
     return bool(held)
+
+
+def _still_failing(manager: Manager, db: Session, task: TaskRow) -> bool:
+    """Whether the Task's open PR fails a check or conflicts with its base."""
+    repo = repo_of(db, task)
+    pr = manager.services.github.pr_view(repo, pr_number(db, task))
+    if pr.state != "open":
+        return False
+    return pr.mergeable == "conflicting" or any(
+        check.state == "fail"
+        for check in manager.services.github.commit_checks(repo, pr.head_sha)
+    )
+
+
+def settle_waited_failures(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Deal with the failures a Task's PR collected while its base was red.
+
+    They were judged against a broken base, so they are dropped. An open merge
+    Note is the exception: approving it reads no check of a branch level with its
+    base. If its PR still fails or conflicts, the merge is withdrawn and the
+    failures go to execute. It is withdrawn too if GitHub cannot say, and the
+    Task blocks on a Decide Note whose Retry reruns validate.
+    """
+    waited = unhandled_item_ids(db, task.id, CHECK_KINDS)
+    if not waited:
+        return
+    if task.blocked_reason in schedule.GATE_REASONS:
+        try:
+            failing = _still_failing(manager, db, task)
+        except GitHubError as error:
+            _withdraw_held_merge(manager, db, task, GITHUB_FAILED)
+            validate = latest_step(db, task, "validate")
+            _block_on_github(manager, db, task, validate, error)
+            return
+        if failing and _withdraw_held_merge(manager, db, task, CHECKS_FAILING):
+            manager.unblock_if_blocked(db, task.id)
+            handle_items(manager, db, task)
+            return
+    mark_handled(manager, db, task, waited)
 
 
 def _comment_arrived(manager: Manager, db: Session, task: TaskRow) -> None:

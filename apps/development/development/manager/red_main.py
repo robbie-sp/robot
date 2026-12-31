@@ -11,7 +11,6 @@ from sqlalchemy import select
 
 from core.work import StepRow, TaskRow
 from development import base_checks
-from development.forks import CHECK_KINDS, unhandled_item_ids
 from development.manager import github, schedule
 from development.manager.notes import base_green_note, base_red_note
 
@@ -39,7 +38,7 @@ def base_changed(manager: Manager, db: Session, item: ItemArrived) -> None:
 def _resume(
     manager: Manager, db: Session, repo: str, projects: list[ProjectRow]
 ) -> None:
-    """Ask for the merges that waited, drop the failures that did, and say so.
+    """Ask for the merges that waited, settle the failures that did, and say so.
 
     The waiting execute Steps need nothing: the app no longer defers them. A
     Task that awaits its checks is asked for too, since this sweep may have read
@@ -52,8 +51,7 @@ def _resume(
         validate = github.latest_step(db, task, "validate")
         github.request_merge(manager, db, task, validate)
     for task in tasks:
-        if waited := unhandled_item_ids(db, task.id, CHECK_KINDS):
-            github.mark_handled(manager, db, task, waited)
+        github.settle_waited_failures(manager, db, task)
     manager.note(
         db,
         base_green_note(

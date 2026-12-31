@@ -2,7 +2,7 @@
 
 from manager_support import REPO, validate_done
 
-from core.tools.github import approved_head
+from core.tools.github import GitHubError, approved_head
 from core.work import ProjectPauseRequested
 from development.steps import StepInput
 
@@ -368,3 +368,83 @@ def test_an_abandoned_tasks_execute_step_is_not_listed_as_resumed(dev):
     green(dev)
 
     assert green_note(dev) == ["Nothing was waiting."]
+
+
+def failed_at_the_gate_while_red(dev):
+    """A merge Note opened before `main` turned red, and then its PR failed a check."""
+    t = dev.task_at_merge_gate()
+    note = dev.open_note(kind="review", task_id=t.id)
+    red(dev)
+    run = pr_check(dev, t.pr_number, "ui", "failure")
+    return t, note, run
+
+
+def test_green_withdraws_an_open_merge_note_whose_pr_still_fails(dev):
+    t, note, _ = failed_at_the_gate_while_red(dev)
+
+    green(dev)
+
+    assert dev.note(note.id).state == "cleared"
+    assert dev.request(note.request_id).state == "withdrawn"
+    step = dev.latest_step(t.id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    assert [c.name for c in StepInput.from_json(step.input).checks] == ["ui"]
+    assert dev.task(t.id).state == "active"
+
+
+def test_green_withdraws_an_open_merge_note_whose_pr_conflicts(dev):
+    t = dev.task_at_merge_gate()
+    note = dev.open_note(kind="review", task_id=t.id)
+    red(dev)
+    dev.github.set_mergeable(REPO, t.pr_number, "conflicting")
+    dev.sweep()
+    dev.drive()
+
+    green(dev)
+
+    assert dev.request(note.request_id).state == "withdrawn"
+    step = dev.latest_step(t.id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    checks = StepInput.from_json(step.input).checks
+    assert [c.kind for c in checks] == ["pr_conflict"]
+
+
+def test_green_keeps_an_open_merge_note_whose_pr_passes_again(dev):
+    t, note, run = failed_at_the_gate_while_red(dev)
+    dev.github.complete_check(REPO, t.pr_number, run, "success")
+
+    green(dev)
+
+    assert dev.request(note.request_id).state == "held"
+    assert dev.latest_step(t.id).kind == "validate"
+    assert dev.unhandled_item_ids(t.id) == []
+
+
+def test_green_starts_no_execute_for_a_failing_pr_merged_on_github(dev):
+    t, _, _ = failed_at_the_gate_while_red(dev)
+    dev.github.merge_on_github(REPO, t.pr_number, "robbie-sp")
+
+    green(dev)
+
+    assert dev.latest_step(t.id).kind == "validate"
+    assert dev.task(t.id).state == "done"
+
+
+def test_a_merge_note_is_withdrawn_when_github_cannot_say_if_the_pr_passes(
+    dev, monkeypatch
+):
+    t, note, _ = failed_at_the_gate_while_red(dev)
+    dev.github.set_branch_checks(REPO, "main", {"tests": "success"})
+    dev.sweep()
+
+    def github_down(*_args):
+        msg = "gh: HTTP 502"
+        raise GitHubError(msg)
+
+    monkeypatch.setattr(dev.services.github, "commit_checks", github_down)
+    dev.drive()
+
+    assert dev.request(note.request_id).state == "withdrawn"
+    assert waiting(dev, t.id) == ("blocked", "owner", "GitHub failed")
+    retry = dev.open_note(kind="decide", task_id=t.id)
+    assert "gh: HTTP 502" in retry.body_md

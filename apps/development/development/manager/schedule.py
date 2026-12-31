@@ -18,12 +18,8 @@ CLOSED_TASK_STATES = ("done", "abandoned")
 # green, or at a merge gate.
 AWAITING_CHECKS = "awaiting checks"
 BASE_RED = "base branch red"
-MERGE_REASONS = (
-    AWAITING_CHECKS,
-    BASE_RED,
-    "awaiting approval: merge_pr",
-    "awaiting approval: merge_platform_pr",
-)
+GATE_REASONS = ("awaiting approval: merge_pr", "awaiting approval: merge_platform_pr")
+MERGE_REASONS = (AWAITING_CHECKS, BASE_RED, *GATE_REASONS)
 
 
 def project_busy(db: Session, project_id: int) -> bool:

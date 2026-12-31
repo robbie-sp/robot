@@ -1,11 +1,12 @@
 """The Note that holds a Request held for trust: what to build, and what it offers.
 
 Core builds it and the app's Manager raises it (only the owner or a Manager may
-raise a Note). Text that came from a Session is quoted and cut short, never run;
+raise a Note). Text that came from a Session is quoted whole, never run;
 the body of the item that lowered the Session's trust is not repeated.
 """
 
 import json
+import re
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -32,23 +33,53 @@ APPROVE_ONCE = NoteResponse(
 DECLINE = NoteResponse(
     id="decline", label="Decline", starts="refuses it; the Session is told"
 )
-QUOTE_LIMIT = 300
+
+
+# Characters that `str.isprintable` accepts and a browser draws as nothing: joiners,
+# fillers, blanks and variation selectors.
+_DRAWN_AS_NOTHING = re.compile(
+    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2800\u3164"
+    r"\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
+)
+
+
+def _visible(line: str) -> str:
+    """Show each character the owner could not see, or that reorders text, escaped.
+
+    Half of a surrogate pair is one of them; it could not be stored as it is.
+    """
+    return "".join(
+        char
+        if char == "\t" or (char.isprintable() and not _DRAWN_AS_NOTHING.match(char))
+        else char.encode("unicode_escape").decode()
+        for char in line
+    )
 
 
 def _quoted(text: str) -> str:
-    """Return `text` cut short and quoted, one line per `>`."""
-    cut = text if len(text) <= QUOTE_LIMIT else f"{text[:QUOTE_LIMIT]}…"
-    return "\n".join(f"> {line}" for line in cut.splitlines() or [""])
+    """Return `text` whole and quoted, one line per `>`."""
+    return "\n".join(f"> {_visible(line)}" for line in text.splitlines() or [""])
 
 
 def _asked(request: Request) -> str:
-    fields = request.model_dump(mode="json", exclude={"source_trust"})
-    heading = str(fields.get("title") or fields.get("need") or "")
-    lines = [f"**{type(request).__name__}**" + (f": {heading}" if heading else "")]
-    content = fields.get("content")
-    if content is not None:
-        lines.append(_quoted(json.dumps(content)))
-    return "\n\n".join(lines)
+    """Show every field of the Request, whole: approving it runs all of them.
+
+    Texts are quoted, so that none can pass for a line of the Note itself; the client
+    draws the lines that start with `> ` apart from the rest.
+    """
+    parts = [type(request).__name__]
+    for name, value in request.model_dump(mode="json").items():
+        if name == "source_trust":
+            continue
+        if isinstance(value, dict | list):
+            shown = json.dumps(value, indent=2, ensure_ascii=False)
+        elif isinstance(value, str):
+            shown = value
+        else:
+            parts.append(f"{name}: {json.dumps(value)}")
+            continue
+        parts.append(f"{name}:\n{_quoted(shown)}")
+    return "\n\n".join(parts)
 
 
 def _asked_by(db: Session, row: FactRow) -> str:
@@ -141,7 +172,7 @@ def trust_note(db: Session, held: RequestHeld) -> NoteRaiseRequested:
         title=f"Held for trust: {type(request).__name__}",
         why=why,
         exact_action=f"{_asked(request)}\n\n{_asked_by(db, row)}",
-        body_md="Approving runs the held request exactly as shown above.",
+        body_md="Approving runs the held request exactly as shown under Exact action.",
         responses=[*responses, DECLINE],
         provenance=provenance,
         project_id=row.project_id,

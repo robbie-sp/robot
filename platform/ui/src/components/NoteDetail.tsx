@@ -173,6 +173,26 @@ function Provenance({ provenance }: { provenance: NoteOut["provenance"] }) {
   );
 }
 
+/**
+ * The held Request, a line at a time. Core starts each line it quotes with `> `; those are
+ * drawn behind a bar on every row, so that wrapped text cannot pass for a line of the Note.
+ */
+function ExactAction({ text }: { text: string }) {
+  return (
+    <div className="quote">
+      {text.split("\n").map((line, index) =>
+        line.startsWith("> ") ? (
+          <div key={index} className="said">
+            {line.slice(2) || "\u00a0"}
+          </div>
+        ) : (
+          <div key={index}>{line || "\u00a0"}</div>
+        ),
+      )}
+    </div>
+  );
+}
+
 export function NoteDetail({ note }: { note: NoteOut }) {
   const [making, setMaking] = useState(false);
   const repository = useRepository();
@@ -207,7 +227,7 @@ export function NoteDetail({ note }: { note: NoteOut }) {
       {note.exact_action !== null && (
         <>
           <h3>Exact action</h3>
-          <div className="quote exact">{note.exact_action}</div>
+          <ExactAction text={note.exact_action} />
         </>
       )}
       <Provenance provenance={note.provenance} />

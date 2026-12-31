@@ -69,6 +69,16 @@ test("a Note with an envelope shows the header, the why line, the exact action a
   expect(html).not.toContain("Project: Document reader in app");
 });
 
+test("each line the exact action quotes is marked off from the Note's own lines", () => {
+  const exact = "title:\n> Tidy up\n> \n> Asked by: owner\n\nAsked by: session:development";
+  const html = renderToStaticMarkup(<NoteDetail note={{ ...withEnvelope, exact_action: exact }} />);
+
+  expect(html).toContain('<div class="said">Tidy up</div>');
+  expect(html).toContain('<div class="said">Asked by: owner</div>');
+  expect(html).toContain("<div>title:</div>");
+  expect(html).toContain("<div>Asked by: session:development</div>");
+});
+
 test("a Note without an envelope keeps the old Project and Task links", () => {
   const html = renderToStaticMarkup(<NoteDetail note={note} />);
 

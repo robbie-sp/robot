@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from race_support import Interloper
-from session_support import EchoApp, facts_of
+from session_support import EchoApp, facts_of, subscriber_runner
 from sqlalchemy import event, select
 from work_support import (
     MANAGER,
@@ -602,6 +602,63 @@ def test_one_active_step_per_projectless_task(echo_runner_env):
         assert [step.id for step in env.runner.startable(db)] == [a2, b1]
 
 
+class StartsStepsWhenAsked:
+    """Starts another Step of `project_id` on its first `StepDone`, once released."""
+
+    name = "starts-steps"
+
+    def __init__(self, router, project_id):
+        self.router = router
+        self.project_id = project_id
+        self.released = threading.Event()
+
+    def handle(self, db, fact):
+        if fact.type == "StepDone" and fact.project_id == self.project_id:
+            self.released.wait(10)
+            if len(facts_of(db, "StepDone")) == 1:
+                start_step(db, self.router, self.project_id)
+
+
+async def test_a_slot_waits_for_the_next_step_of_the_project_that_freed_it(runner_env):
+    """A lower-ranked Project does not take the slot before the reaction is in."""
+    env = runner_env
+    env.services.config.max_sessions = 1
+    router = env.services.router
+    with env.services.transaction() as db:
+        top, low = (create_project(db, router, slug=s) for s in ("top", "low"))
+        start_step(db, router, top)
+        start_step(db, router, low)
+    env.scenario({"project-plan": [{"behaviour": "normal"}] * 3})
+    reacting = StartsStepsWhenAsked(router, top)
+    subscribers = subscriber_runner(env.services, reacting)
+    runner = SessionRunner(env.services, {"development": env.app}, subscribers)
+
+    def started():
+        with env.services.transaction() as db:
+            facts = select(FactRow).where(FactRow.type == "SessionStarted")
+            return [f.project_id for f in db.scalars(facts.order_by(FactRow.id))]
+
+    def done():
+        with env.services.transaction() as db:
+            return len(facts_of(db, "StepDone"))
+
+    tasks = [asyncio.create_task(loop) for loop in (runner.run(), subscribers.run())]
+    try:
+        async with asyncio.timeout(20):
+            while await asyncio.to_thread(done) < 1:  # noqa: ASYNC110
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(0.3)
+            reacting.released.set()
+            while await asyncio.to_thread(done) < 3:  # noqa: ASYNC110
+                await asyncio.sleep(0.05)
+    finally:
+        reacting.released.set()
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    assert await asyncio.to_thread(started) == [top, top, low]
+
+
 class RaisingEchoApp(EchoApp):
     """An echo app whose `raising_in` method raises a RuntimeError."""
 
@@ -632,7 +689,11 @@ async def test_an_app_method_raising_fails_the_step_and_the_runner_runs_on(
     echo_runner_env, raising_in, caplog
 ):
     env = echo_runner_env
-    runner = SessionRunner(env.services, {"echo": RaisingEchoApp(raising_in)})
+    runner = SessionRunner(
+        env.services,
+        {"echo": RaisingEchoApp(raising_in)},
+        subscriber_runner(env.services),
+    )
     with env.services.transaction() as db:
         task_id = create_projectless_task(db, env.services.router)
         first = start_step(db, env.services.router, None, task_id, kind="work")

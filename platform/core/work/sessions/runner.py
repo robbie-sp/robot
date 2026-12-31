@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from core.broker import Broker
+    from core.history import SubscriberRunner
     from core.services import Services
     from core.work.sessions.app import SessionApp, SessionSpec
 
@@ -55,10 +56,12 @@ class SessionRunner:
         self,
         services: Services,
         apps: dict[str, SessionApp],
+        subscribers: SubscriberRunner,
         broker: Broker | None = None,
     ) -> None:
         self._services = services
         self._apps = apps
+        self._subscribers = subscribers
         self._broker = broker
 
     def startable(self, db: Session) -> list[StepRow]:
@@ -85,6 +88,8 @@ class SessionRunner:
     async def run(self) -> None:
         """On each Bus wake, start every startable Step; run until cancelled.
 
+        None starts while a subscriber is behind: it may be about to start the
+        next Step of a higher-ranked Project. It wakes the Bus as it catches up.
         While a restart drains and no Session runs, tell it Core is idle.
         Database work runs on worker threads, so waiting for SQLite's write
         lock never blocks the event loop.
@@ -103,7 +108,7 @@ class SessionRunner:
 
     def _startable_in_transaction(self) -> list[StepRow]:
         with transaction(self._services.engine) as db:
-            return self.startable(db)
+            return self.startable(db) if self._subscribers.caught_up(db) else []
 
     def _any_running(self) -> bool:
         with transaction(self._services.engine) as db:

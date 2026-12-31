@@ -4,6 +4,7 @@ import json
 
 import pytest
 from manager_support import create_ops, manage_done, plan_done
+from session_support import subscriber_runner
 from work_support import append_fact
 
 from core.work import SessionStarted, StepRow
@@ -30,7 +31,9 @@ def run_session(dev, step, outcome):
         model_error=None,
     )
     sessions = dev.services.apps["development"].runtime.sessions
-    runner = SessionRunner(dev.services, {"development": sessions})
+    runner = SessionRunner(
+        dev.services, {"development": sessions}, subscriber_runner(dev.services)
+    )
     with dev.tx() as db:
         started = append_fact(
             db,

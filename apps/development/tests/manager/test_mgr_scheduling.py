@@ -5,6 +5,7 @@ from manager_support import (
     review_done,
     task_plan_done,
 )
+from session_support import subscriber_runner
 
 from core.history import FactContext, FactRow, append
 from core.inbox import NoteRaised
@@ -41,7 +42,9 @@ def test_one_session_per_project(dev):
 
     other_id = dev.project_with_tasks("Elsewhere")
     with dev.tx() as db:
-        startable = SessionRunner(dev.services, {}).startable(db)
+        startable = SessionRunner(
+            dev.services, {}, subscriber_runner(dev.services)
+        ).startable(db)
     assert {s.project_id for s in startable} == {project_id, other_id}
 
 
@@ -55,7 +58,9 @@ def test_plan_step_runs_while_task_held(dev):
     plan = dev.latest_project_step(t.project_id)
     assert plan.state == "pending"
     with dev.tx() as db:
-        startable = SessionRunner(dev.services, {}).startable(db)
+        startable = SessionRunner(
+            dev.services, {}, subscriber_runner(dev.services)
+        ).startable(db)
     assert [s.id for s in startable] == [plan.id]
 
 

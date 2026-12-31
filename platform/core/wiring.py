@@ -215,6 +215,7 @@ def build_core(config: Config, github: GitHubTool | None = None) -> Core:
                 name: installed.runtime.sessions
                 for name, installed in services.apps.items()
             },
+            subscribers,
             session_broker,
         ),
         sweeps=SweepSchedule(

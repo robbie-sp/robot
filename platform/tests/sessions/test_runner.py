@@ -710,6 +710,26 @@ async def test_a_higher_step_readied_while_a_workdir_is_prepared_goes_first(
     assert session_order(env) == [b, top, c]
 
 
+class Idle:
+    name = "idle"
+
+    def handle(self, db, fact):
+        pass
+
+
+def test_a_step_does_not_start_while_a_subscriber_is_behind(runner_env):
+    """A Fact left unhandled as the workdir was prepared may ready a higher Step."""
+    env = runner_env
+    with env.services.transaction() as db:
+        project_id = create_project(db, env.services.router)
+        step_id = start_step(db, env.services.router, project_id)
+    workdir = env.app.prepare_workdir(env.services, step_id)
+    behind = subscriber_runner(env.services, Idle())  # never run
+    runner = SessionRunner(env.services, {"development": env.app}, behind)
+
+    assert runner._record_start(step_id, workdir) is None
+
+
 class RaisingEchoApp(EchoApp):
     """An echo app whose `raising_in` method raises a RuntimeError."""
 

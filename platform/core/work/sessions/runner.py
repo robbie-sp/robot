@@ -124,8 +124,8 @@ class SessionRunner:
     async def _start(self, sessions: asyncio.TaskGroup, step: StepRow) -> None:
         """Have the app prepare the workdir, record the start, then run the Session.
 
-        The Step is checked again once the workdir is ready, and not started if
-        it is no longer among the startable ones.
+        Once the workdir is ready, the Step is not started if it is no longer among
+        the startable ones, or a subscriber is behind.
         """
         try:
             workdir = await asyncio.to_thread(
@@ -177,9 +177,10 @@ class SessionRunner:
         """Record the Session's start if the Step is still among the startable ones.
 
         Preparing the workdir takes time, in which another Step may have come
-        ahead of this one. Return the Session id, its spec, artifacts directory
-        and outcome path, or None when the Step is not to start now, or the app's
-        `spec` raised, which fails the Step.
+        ahead of this one, or a subscriber may have fallen behind. Return the
+        Session id, its spec, artifacts directory and outcome path, or None when
+        the Step is not to start now, or the app's `spec` raised, which fails the
+        Step.
         """
         # The app's `spec` reads GitHub, so it runs with no write lock held; the
         # re-check under the lock below is what keeps a stale spec from starting.
@@ -206,7 +207,7 @@ class SessionRunner:
             return None
         with self._services.transaction(immediate=True) as db:
             step = db.get_one(StepRow, step_id)
-            if step not in self.startable(db):
+            if not self._subscribers.caught_up(db) or step not in self.startable(db):
                 shutil.rmtree(artifacts_dir, ignore_errors=True)
                 return None
             ctx = self._context(step)

@@ -253,3 +253,52 @@ test("no diagram, no Mermaid request on the project page", async ({ page }) => {
   await page.waitForLoadState("networkidle");
   expect(urls.filter((url) => /node_modules|\.vite\/deps/.test(url) && /mermaid/i.test(url))).toEqual([]);
 });
+
+test("feedback button on every screen", async ({ page }) => {
+  test.skip(label() === "before", "The base has no Feedback button.");
+  for (const hash of ["#/inbox", "#/projects", "#/tasks", "#/tasks/2"]) {
+    await page.goto(`/${hash}`);
+    await expect(page.getByRole("button", { name: "Feedback" })).toBeVisible();
+  }
+});
+
+test("feedback from a Task page is sent with its context", async ({ page }) => {
+  test.skip(label() === "before", "The base has no Feedback button.");
+  let sent: { text: string } | undefined;
+  await page.route("**/api/notes", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { id: 99 } });
+  });
+  await page.goto("/#/tasks/2");
+  await page.getByRole("button", { name: "Feedback" }).click();
+  const dialog = page.locator(".modal");
+  await expect(dialog).toContainText("Screen: `#/tasks/2`");
+  await expect(dialog).toContainText("Markdown for Task descriptions");
+  await expect(dialog.locator("select").first()).toHaveValue("new");
+  await page.getByPlaceholder("What should change?").fill("The title is cut off");
+  await page.screenshot({ path: `visual-record/${label()}/feedback.png` });
+  await dialog.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page).toHaveURL(/#\/inbox\/99$/);
+  expect(sent?.text).toMatch(/^The title is cut off\n\n---\nFeedback context \(sent from the client\)\n- Screen: `#\/tasks\/2`/);
+});
+
+test.describe("a refused feedback", () => {
+  test.use({ expectedErrors: ["status of 400"] });
+  test("feedback from a Project page is about that Project, and a refusal keeps the text", async ({ page }) => {
+  test.skip(label() === "before", "The base has no Feedback button.");
+  let body: { project_id?: number } | undefined;
+  await page.route("**/api/notes", (route) => {
+    body = route.request().postDataJSON();
+    return route.fulfill({ status: 400, json: { detail: "Project is abandoned" } });
+  });
+  await page.goto("/#/projects/1");
+  await page.getByRole("button", { name: "Feedback" }).click();
+  const dialog = page.locator(".modal");
+  await expect(dialog.locator("select").first()).toHaveValue("1");
+  await page.getByPlaceholder("What should change?").fill("Keep me");
+  await dialog.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(dialog.locator(".err")).toContainText("abandoned");
+  await expect(page.getByPlaceholder("What should change?")).toHaveValue("Keep me");
+  expect(body?.project_id).toBe(1);
+});
+});

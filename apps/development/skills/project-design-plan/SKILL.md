@@ -14,6 +14,7 @@ This is a Step Skill: it gives the order of work for one kind of Step and is loa
    - Split by capability, not by technical layer; two parts that can ship separately are two Tasks.
    - Put the riskiest Task first, and any Task that would be harder to reverse later.
    - Mark the Tasks that can stack, in their descriptions.
+   - When the owner's Note ends in a *Feedback context (sent from the client)* block, copy the block unchanged to the end of the description of each Task you create from it.
 
    Load `document-standards` for the text.
 4. **Respect the rules for change.**

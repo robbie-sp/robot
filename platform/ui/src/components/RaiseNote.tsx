@@ -1,7 +1,19 @@
 import { useState } from "react";
+import { type FeedbackContext, formatContext } from "../lib/feedback";
 import { type AppOut, type NoteField, type NoteOut, type ProjectOut, post, useLiveQuery } from "../client";
 
 const NEW_PROJECT = "new";
+
+/** The Note text for feedback: the owner's words, then the context block. */
+export function feedbackText(text: string, context: FeedbackContext): string {
+  return `${text}\n\n${formatContext(context)}`;
+}
+
+/** The target a feedback dialog starts on: the Project in view if a Note can be about it, else a new Project. */
+export function defaultTarget(context: FeedbackContext, noteable: ProjectOut[]): string {
+  const id = context.project?.id;
+  return id !== undefined && noteable.some((p) => p.id === id) ? String(id) : NEW_PROJECT;
+}
 
 /** The value of each note field: what the owner chose, else its first choice, else empty. */
 export function subjectOf(fields: NoteField[], chosen: Record<string, string>): Record<string, string> {
@@ -53,10 +65,18 @@ export function NoteFields({
 }
 
 /** Raise a Note about an active or done Project, or to the front-door app with its note fields. */
-export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose: () => void }) {
+export function RaiseNote({
+  projectId,
+  context,
+  onClose,
+}: {
+  projectId?: number;
+  context?: FeedbackContext;
+  onClose: () => void;
+}) {
   const apps = useLiveQuery<AppOut[]>("/api/apps");
   const projects = useLiveQuery<ProjectOut[]>("/api/projects");
-  const [target, setTarget] = useState(projectId === undefined ? NEW_PROJECT : String(projectId));
+  const [picked, setTarget] = useState<string | null>(projectId === undefined ? null : String(projectId));
   const [chosen, setChosen] = useState<Record<string, string>>({});
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -65,11 +85,13 @@ export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose:
   const fields = apps.data?.find((app) => app.front_door)?.note_fields ?? [];
   const subject = subjectOf(fields, chosen);
   const noteable = noteableProjects(projects.data ?? []);
+  const target = picked ?? (context ? defaultTarget(context, noteable) : NEW_PROJECT);
+  const sent = context ? feedbackText(text, context) : text;
 
   async function submit() {
     setBusy(true);
     setError(null);
-    const body = target === NEW_PROJECT ? { text, subject } : { text, project_id: Number(target) };
+    const body = target === NEW_PROJECT ? { text: sent, subject } : { text: sent, project_id: Number(target) };
     try {
       const note = await post<NoteOut>("/api/notes", body);
       onClose();
@@ -83,13 +105,13 @@ export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose:
   return (
     <div className="ov" onClick={(event) => event.target === event.currentTarget && onClose()}>
       <div className="modal">
-        <div className="mh">Raise a note</div>
+        <div className="mh">{context ? "Send feedback" : "Raise a note"}</div>
         <div className="mb">
           <textarea
             className="input"
             rows={6}
             autoFocus
-            placeholder="What do you want done?"
+            placeholder={context ? "What should change?" : "What do you want done?"}
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
@@ -119,10 +141,20 @@ export function RaiseNote({ projectId, onClose }: { projectId?: number; onClose:
                 Cancel
               </button>
               <button className="btn p" disabled={busy || text.trim() === ""} onClick={() => void submit()}>
-                Raise
+                {context ? "Send" : "Raise"}
               </button>
             </div>
           </div>
+          {context && (
+            <>
+              <div className="rl" style={{ marginTop: 12 }}>
+                Context sent with it
+              </div>
+              <pre className="input" style={{ whiteSpace: "pre-wrap", margin: 0 }}>
+                {formatContext(context)}
+              </pre>
+            </>
+          )}
           {error !== null && <div className="err">{error}</div>}
         </div>
       </div>

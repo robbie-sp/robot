@@ -288,8 +288,9 @@ def request_approved(
 ) -> None:
     """Unblock a Task held at its plan gate; a Project gate has none to unblock.
 
-    An approved merge leaves its Task blocked: `PrMerged` completes it, and
-    `PrMergeFailed` unblocks it to execute again.
+    An approved merge leaves its Task blocked: `PrMerged` completes it,
+    `PrMergeFailed` unblocks it to execute again, and `PrMergeAwaitingChecks`
+    changes what it waits for.
     """
     row, request = _request(db, approved.request_id)
     if _held_for_trust(db, approved.request_id):

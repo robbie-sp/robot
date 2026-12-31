@@ -31,12 +31,14 @@ class Policy:
         *,
         source_trust: TrustLevel | None = None,
         task_type: str | None = None,
+        approved: bool = False,
     ) -> Decision:
         """Decide a Request; raises `ScopeDenied` when `principal` may not make it.
 
         A Request resting on material below the app's threshold (the Task type's,
         if it has one) is held for trust. The owner and a Request with no
-        `source_trust` are never held for trust.
+        `source_trust` are never held for trust. With `approved`, the owner has
+        approved this already at `gate`, so the gate does not hold it again.
         """
         if not in_scope(principal, request_type):
             msg = f"{principal} may not make {request_type}"
@@ -53,7 +55,9 @@ class Policy:
             and not meets(source_trust, threshold(db, app, task_type))
         )
         return Decision(
-            outcome="hold" if current == "always_ask" or below_trust else "allow",
+            outcome="hold"
+            if (current == "always_ask" and not approved) or below_trust
+            else "allow",
             level=current,
             below_trust=below_trust,
         )

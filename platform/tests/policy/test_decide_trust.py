@@ -50,6 +50,28 @@ def test_no_source_trust_is_never_held(engine):
         assert decide(db, source_trust=None).outcome == "allow"
 
 
+@pytest.mark.parametrize(
+    ("source_trust", "outcome"), [(None, "allow"), ("unknown", "hold")]
+)
+def test_an_approval_passes_the_gate_but_not_a_hold_for_trust(
+    engine, source_trust, outcome
+):
+    with transaction(engine) as db:
+        seed(db, "development", {"merge_pr": "always_ask"})
+
+        decision = Policy().decide(
+            db,
+            "manager:development",
+            "development",
+            "PrMergeRequested",
+            "merge_pr",
+            source_trust=source_trust,
+            approved=True,
+        )
+
+        assert (decision.outcome, decision.level) == (outcome, "always_ask")
+
+
 def test_default_threshold_is_internal(engine):
     with transaction(engine) as db:
         assert decide(db, source_trust="trusted").outcome == "hold"

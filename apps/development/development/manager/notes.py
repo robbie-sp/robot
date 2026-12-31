@@ -685,6 +685,19 @@ def stack_failure_note(task: TaskRow, error: str, stack: str) -> NoteRaiseReques
     )
 
 
+def rebased_unchecked_note(task: TaskRow, pr_number: int) -> NoteRaiseRequested:
+    """Tell the owner a PR was rebased on its way to merging, and nothing checked it."""
+    return info_note(
+        f"PR #{pr_number} was rebased and has no checks",
+        "The base branch had moved on when the PR was to be merged, so Core rebased "
+        "the PR onto it. GitHub had no check of the PR before that, so none is awaited "
+        "and nothing says that the two work together. An approval from before the "
+        "rebase does not cover it.",
+        project_id=task.project_id,
+        task_id=task.id,
+    )
+
+
 def closed_with_base_note(task: TaskRow, pr_number: int) -> NoteRaiseRequested:
     """Decide what to do about a PR that GitHub closed with its base branch."""
     return _reopen_note(

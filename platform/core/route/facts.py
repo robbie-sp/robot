@@ -2,11 +2,16 @@ from core.history import FactPayload
 
 
 class RequestAllowed(FactPayload):
-    """Policy let a Request go ahead, at the level that decided it."""
+    """Policy let a Request go ahead: its gate's level did, or an approval.
+
+    `approved_request_id` is the earlier Request whose approval by the owner covers
+    this one; the level then did not decide.
+    """
 
     request_id: int
     gate: str | None
     level: str | None
+    approved_request_id: int | None = None
 
 
 class RequestHeld(FactPayload):

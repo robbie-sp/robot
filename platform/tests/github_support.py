@@ -94,8 +94,10 @@ class FailingPrTool:
     def pr_files(self, repo: str, number: int) -> list[str]:
         return self._tool.pr_files(repo, number)
 
-    def pr_merge(self, repo: str, number: int, method: str) -> None:
-        self._tool.pr_merge(repo, number, method)
+    def pr_merge(
+        self, repo: str, number: int, method: str, *, head_sha: str | None = None
+    ) -> None:
+        self._tool.pr_merge(repo, number, method, head_sha=head_sha)
 
     def pr_close(self, repo: str, number: int) -> None:
         self._tool.pr_close(repo, number)
@@ -120,6 +122,9 @@ class FailingPrTool:
             msg = f"gh api repos/{repo}/issues/{number}/comments: HTTP 502"
             raise GitHubError(msg)
         return self._tool.pr_comments(repo, number)
+
+    def commit_checks(self, repo: str, sha: str) -> list[RemoteCheck]:
+        return self._tool.commit_checks(repo, sha)
 
     def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
         if number in self.failing:

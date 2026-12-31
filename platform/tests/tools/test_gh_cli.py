@@ -139,6 +139,18 @@ def test_pr_roundtrip(tmp_path, fake_github, tool):
     assert branches == ""
 
 
+def test_pr_merge_refuses_a_head_other_than_the_one_given(tmp_path, fake_github, tool):
+    number = open_pr(
+        fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
+    )
+    with pytest.raises(GitHubError, match="Head branch was modified"):
+        tool.pr_merge(REPO, number, "squash", head_sha="0" * 40)
+
+    head = tool.pr_view(REPO, number).head_sha
+    tool.pr_merge(REPO, number, "squash", head_sha=head)
+    assert tool.pr_view(REPO, number).state == "merged"
+
+
 def test_pr_close(tmp_path, fake_github, tool):
     number = open_pr(
         fake_github, tool, REPO, tmp_path / "wt", "dev/p/1-one", {"x": "x"}
@@ -727,11 +739,29 @@ def test_pr_update_branch_rebases_a_branch_behind_its_base(tmp_path, tool, fake_
         tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
     )
 
-    assert tool.pr_update_branch(REPO, number).updated
+    update = tool.pr_update_branch(REPO, number)
 
+    assert (update.updated, update.head_sha) == (True, _remote(tool, "dev/p/1-a"))
     assert _remote(tool, "dev/p/1-a", "m.txt") == "m"
     assert _remote(tool, "dev/p/1-a", "a") == "a"
     assert not tool.pr_update_branch(REPO, number).updated
+
+
+def test_the_checks_of_a_commit_the_rebase_replaced_can_still_be_read(
+    tmp_path, tool, fake_github
+):
+    number = open_pr(fake_github, tool, REPO, tmp_path / "a", "dev/p/1-a", {"a": "a"})
+    fake_github.add_check(REPO, number, "gate", "success")
+    before = _remote(tool, "dev/p/1-a")
+    _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
+    )
+
+    update = tool.pr_update_branch(REPO, number)
+
+    assert update.replaced_sha == before
+    assert [c.name for c in tool.commit_checks(REPO, before)] == ["gate"]
+    assert tool.commit_checks(REPO, update.head_sha) == []
 
 
 def test_pr_update_branch_names_the_conflict_and_pushes_nothing(

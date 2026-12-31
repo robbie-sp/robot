@@ -312,10 +312,20 @@ class GhCli:
                 paths.append(file["previous_filename"])
         return paths
 
-    def pr_merge(self, repo: str, number: int, method: str) -> None:
+    def pr_merge(
+        self, repo: str, number: int, method: str, *, head_sha: str | None = None
+    ) -> None:
         """Merge pull request `number` by `method` and delete its branch."""
+        match = [] if head_sha is None else ["--match-head-commit", head_sha]
         self._gh(
-            "pr", "merge", str(number), "-R", repo, f"--{method}", "--delete-branch"
+            "pr",
+            "merge",
+            str(number),
+            "-R",
+            repo,
+            f"--{method}",
+            "--delete-branch",
+            *match,
         )
 
     def open_prs_onto(self, repo: str, branch: str) -> list[int]:
@@ -363,6 +373,9 @@ class GhCli:
         point is the old base for `rebase_branch`.
         """
         view = self.pr_view(repo, number)
+        if view.state != "open":
+            msg = f"{repo}#{number} is {view.state}, so its branch is left as it is"
+            raise GitHubError(msg)
         clone = self.ensure_clone(repo)
         self.fetch(repo)
         base = f"origin/{view.base_ref}"
@@ -388,11 +401,14 @@ class GhCli:
         fork_point = self._git(
             clone, "merge-base", base, f"origin/{view.head_ref}"
         ).strip()
+        tip = self._git(clone, "rev-parse", f"origin/{view.head_ref}").strip()
         result = self.rebase_branch(repo, view.head_ref, view.base_ref, fork_point)
         return BranchUpdate(
             updated=not result.conflicts,
             conflicts=result.conflicts,
             old_base_sha=fork_point,
+            head_sha=result.head_sha,
+            replaced_sha="" if result.conflicts else tip,
         )
 
     def rebase_branch(
@@ -431,7 +447,9 @@ class GhCli:
             finally:
                 self._git(clone, "worktree", "remove", "--force", str(path))
         self._move_local_branch(clone, branch, tip, head)
-        return RebaseResult(conflicts=[], base_sha=new_base)
+        return RebaseResult(
+            conflicts=[], base_sha=new_base, head_sha=head if remote else None
+        )
 
     def _rebase(
         self, path: Path, branch: str, onto: str, old_base_sha: str
@@ -542,11 +560,14 @@ class GhCli:
         return comments
 
     def pr_checks(self, repo: str, number: int) -> list[RemoteCheck]:
-        """Return the check runs on the head commit of a pull request.
+        """Return the check runs on the head commit of a pull request."""
+        return self.commit_checks(repo, self.pr_view(repo, number).head_sha)
+
+    def commit_checks(self, repo: str, sha: str) -> list[RemoteCheck]:
+        """Return the check runs on commit `sha`.
 
         Runs of a cancelled suite that another suite replaced are left out.
         """
-        sha = self.pr_view(repo, number).head_sha
         pages = _json_documents(
             self._gh("api", "--paginate", f"repos/{repo}/commits/{sha}/check-runs")
         )

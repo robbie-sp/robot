@@ -15,6 +15,13 @@ class Request(FactPayload, abstract=True):
         """Return the gate this Request is held at, or None when it names none."""
         return None
 
+    def approved_request_id(self) -> int | None:
+        """Return the earlier Request whose approval covers this one, or None.
+
+        Only what Core's own validator derived may answer it.
+        """
+        return None
+
     def reaction_task_type(self) -> str | None:
         """Return the Task type whose trust threshold applies, or None for the app's."""
         return None

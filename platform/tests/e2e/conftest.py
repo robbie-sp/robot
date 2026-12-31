@@ -6,7 +6,7 @@ from e2e.harness import REPO, CoreUnderTest, e2e_config, missing_extensions
 
 
 @pytest.fixture
-def start_core(tmp_path, fake_github, monkeypatch):
+def start_core(tmp_path, fake_github):
     """Return `start(scenario=None)`, which builds a `CoreUnderTest` to enter.
 
     Every call builds Core on the same runtime directory and fake GitHub, so a
@@ -25,7 +25,6 @@ def start_core(tmp_path, fake_github, monkeypatch):
     fake_github.create_repo(REPO, {"README.md": "demo\n"})
     config = e2e_config(tmp_path, fake_github)
     scenario_path = tmp_path / "scenario.json"
-    monkeypatch.setenv("FAKE_PI_SCENARIO", str(scenario_path))
 
     def start(scenario=None):
         if scenario is not None:

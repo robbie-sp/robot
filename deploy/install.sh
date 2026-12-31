@@ -28,7 +28,7 @@ cd "$CHECKOUT"
 
 if [ ! -f "$CONFIG_FILE" ]; then
     mkdir -p "$CONFIG_DIR"
-    cat > "$CONFIG_FILE" <<'CONFIG_EOF'
+    (umask 077 && cat > "$CONFIG_FILE") <<'CONFIG_EOF'
 # Robot Core's configuration. Every setting is commented out at its default:
 # uncomment a line and change its value to override it.
 
@@ -48,6 +48,11 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # core_repo = "robbie-sp/robot"
 # core_ref = "main"
 # pi_command = ["pi"]
+# Variables for Sessions, which get none of Core's own environment: each one
+# adds to or replaces those Core builds (HOME, USER, LOGNAME, SHELL, PATH, LANG).
+# A value is used as written (no ~ or $ expansion). A GH_TOKEN or provider API
+# key that Sessions need goes here; this file must then be private (chmod 600).
+# session_env = {}
 # gh_bin = "gh"
 # gh_timeout_s = 120
 # git_timeout_s = 600
@@ -79,6 +84,7 @@ CONFIG_EOF
 fi
 
 # Optional environment for the service (GH_TOKEN, provider API keys); keep it private.
+# It reaches Core only: what Sessions need goes in session_env in the config file.
 if [ ! -f "$ENV_FILE" ]; then
     mkdir -p "$CONFIG_DIR"
     (umask 077 && : > "$ENV_FILE")
@@ -102,7 +108,9 @@ systemctl --user enable --now robot-core-backup.timer
 
 if ! systemd-run --user --wait --pipe --quiet gh auth status >/dev/null 2>&1; then
     echo "WARNING: gh cannot read its keyring token from a systemd user service." >&2
-    echo "Put GH_TOKEN=<token> in $ENV_FILE and run: systemctl --user restart robot-core" >&2
+    echo "Put GH_TOKEN=<token> in $ENV_FILE, which reaches Core only, and for Sessions" >&2
+    echo "add GH_TOKEN to session_env in $CONFIG_FILE (chmod 600 it)." >&2
+    echo "Then run: systemctl --user restart robot-core" >&2
 fi
 
 echo "Core installed and started."

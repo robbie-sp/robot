@@ -1,7 +1,6 @@
 import asyncio
 import json
 import logging
-import os
 import shutil
 from dataclasses import replace
 from typing import TYPE_CHECKING, cast
@@ -15,6 +14,7 @@ from core.inbox import BareTaskNumber
 from core.work.handlers import WORK_PRINCIPAL
 from core.work.projects.models import ProjectRow
 from core.work.sessions.app import BaseOutcome, OutcomeInvalid, WorkdirFailed
+from core.work.sessions.environment import session_environment
 from core.work.sessions.facts import (
     SessionEnded,
     SessionFailed,
@@ -295,7 +295,7 @@ class SessionRunner:
         error = await run_setup(
             spec.setup,
             spec.cwd,
-            os.environ | spec.env,
+            session_environment(self._services.config, spec.env),
             artifacts_dir / "setup.log",
             timeout_s,
         )

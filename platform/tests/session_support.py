@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -65,10 +66,23 @@ def subscriber_runner(services, *subscribers):
     return SubscriberRunner(services.engine, services.bus, subscribers)
 
 
-def write_scenario(path, monkeypatch, scenario):
-    """Write a fake pi scenario and point `FAKE_PI_SCENARIO` at it."""
+def fake_session_env(tmp_path) -> dict[str, str]:
+    """The `session_env` a Session running the fakes needs.
+
+    The fake pi reads its scenario from `<tmp_path>/scenario.json`. `PATH` and
+    the fake `gh`'s state are the test process's, where set.
+    """
+    carried = {
+        name: value
+        for name, value in os.environ.items()
+        if name in ("PATH", "FAKE_GH_ROOT")
+    }
+    return {"FAKE_PI_SCENARIO": str(tmp_path / "scenario.json")} | carried
+
+
+def write_scenario(path, scenario):
+    """Write a fake pi scenario."""
     path.write_text(json.dumps(scenario))
-    monkeypatch.setenv("FAKE_PI_SCENARIO", str(path))
     return path
 
 
@@ -88,9 +102,7 @@ class RunnerEnv:
     monkeypatch: pytest.MonkeyPatch
 
     def scenario(self, scenario):
-        return write_scenario(
-            self.tmp_path / "scenario.json", self.monkeypatch, scenario
-        )
+        return write_scenario(self.tmp_path / "scenario.json", scenario)
 
     async def run_until(self, predicate, within_s=20):
         """Run the runner until `predicate(db)` holds, then cancel it."""

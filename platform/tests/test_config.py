@@ -40,6 +40,7 @@ def test_implementation_defaults(tmp_path):
     assert c.core_repo == "robbie-sp/robot"
     assert c.core_ref == "main"
     assert c.pi_command == ["pi"]
+    assert c.session_env == {}
     assert c.gh_bin == "gh"
     assert c.gh_timeout_s == 120
     assert c.git_timeout_s == 600
@@ -64,3 +65,8 @@ def test_tilde_expanded_in_file(tmp_path):
 def test_config_rejects_unknown_key():
     with pytest.raises(ValidationError, match="pi_arg"):
         Config.model_validate({"pi_arg": []})
+
+
+def test_config_rejects_a_session_env_value_that_is_not_a_string():
+    with pytest.raises(ValidationError, match="valid string"):
+        Config.model_validate({"session_env": {"A": 1}})

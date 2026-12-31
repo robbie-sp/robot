@@ -48,6 +48,7 @@ from core.work import (
     first_step,
 )
 from core.work.sessions.app import BaseOutcome
+from development import base_checks
 from development.manager import (
     ask,
     failures,
@@ -55,6 +56,7 @@ from development.manager import (
     github,
     moves,
     projects,
+    red_main,
     schedule,
     stack,
     tasks,
@@ -133,6 +135,9 @@ class Manager:
             case NoteAnswered():
                 note = db.get_one(NoteRow, payload.note_id)
                 return note.app == self.manifest.name and note.raised_by == self.name
+            case ItemArrived() if payload.kind in base_checks.BASE_KINDS:
+                # A base branch's item names no Project.
+                return fact.app == self.manifest.name
             case _:
                 return fact.project_id is not None and self._owns_project(
                     db, fact.project_id
@@ -456,6 +461,15 @@ def _manage_done(
     )
 
 
+def _item_arrived(
+    manager: Manager, db: Session, fact: FactRow, item: ItemArrived
+) -> None:
+    if item.kind in base_checks.BASE_KINDS:
+        red_main.base_changed(manager, db, item)
+    else:
+        github.item_arrived(manager, db, fact, item)
+
+
 type Reaction = Callable[[Manager, Session, FactRow, Any], None]
 
 REACTIONS: dict[type[FactPayload], Reaction] = {
@@ -478,5 +492,5 @@ REACTIONS: dict[type[FactPayload], Reaction] = {
     PrCloseFailed: github.close_failed,
     ProjectAbandoned: projects.project_abandoned,
     ProjectCompleted: projects.project_completed,
-    ItemArrived: github.item_arrived,
+    ItemArrived: _item_arrived,
 }

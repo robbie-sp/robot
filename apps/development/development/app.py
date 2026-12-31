@@ -12,7 +12,7 @@ import development.projectors  # noqa: F401
 from core.inbox import InvalidOwnerNote, NoteLink
 from core.registry import Detail, DocumentOut, NoteField
 from core.work import TaskRow
-from development import documents, imports
+from development import base_checks, documents, imports
 from development.config import DevelopmentConfig
 from development.github_reader import GitHubReader
 from development.manager import Manager
@@ -33,10 +33,14 @@ if TYPE_CHECKING:
     from core.registry import InstalledApp, Manifest
     from core.services import Services
     from core.sources import Reader
+    from core.work import StepRow
 
 
 class Development:
-    """The Development app's runtime: its Manager, Sessions, reader and owner Notes."""
+    """The Development app's runtime: its Manager, Sessions, reader and owner Notes.
+
+    It defers execute Steps while their repository's base branch is red.
+    """
 
     config_model: ClassVar[type[BaseModel]] = DevelopmentConfig
 
@@ -57,6 +61,10 @@ class Development:
         self.sessions.artifacts = manager.artifacts
         imports.import_designs(services, manager)
         return manager
+
+    def defers(self, db: Session, step: StepRow) -> bool:
+        """Hold back an execute Step while its Project's base branch is red."""
+        return step.kind == "execute" and base_checks.base_is_red(db, step.project_id)
 
     def owner_note_fields(
         self,

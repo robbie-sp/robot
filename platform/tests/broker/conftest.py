@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import pytest
-from session_support import FAKE_PI
+from session_support import FAKE_PI, fake_session_env
 from sqlalchemy import select
 from work_support import add_tasks, append_fact, create_project, start_step
 
@@ -78,6 +78,7 @@ def make_services(tmp_path, fake_github):
                 runtime_dir=runtime,
                 apps={"development": {"repos": [REPO]}},
                 pi_command=[sys.executable, str(FAKE_PI)],
+                session_env=fake_session_env(tmp_path),
                 **config,
             ),
             github=fake_github.tool(runtime),

@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, Self
 
 import httpx
-from session_support import FAKE_PI
+from session_support import FAKE_PI, fake_session_env
 from sqlalchemy import select
 
 from core.client.schemas import NoteOut
@@ -48,6 +48,7 @@ def e2e_config(tmp_path: Path, github: FakeGitHub) -> Config:
         apps={"development": {"repos": [REPO]}},
         core_repo=REPO,
         pi_command=[sys.executable, str(FAKE_PI)],
+        session_env=fake_session_env(tmp_path),
         gh_bin=str(github.bin_dir / "gh"),
         git_remote_template=github.remote_template,
         session_timeout_minutes=1,

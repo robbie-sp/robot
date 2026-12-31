@@ -21,6 +21,8 @@ class Config(BaseModel):
 
     `backup_dir` of `None` means `<runtime_dir>/backups`.
     `apps` holds each app's `[apps.<name>]` table, validated by that app's runtime.
+    `session_env` adds to or replaces variables of a Session's environment
+    (`core.work.sessions.environment`); each value is used as written.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -47,6 +49,7 @@ class Config(BaseModel):
     core_repo: str = "robbie-sp/robot"
     core_ref: str = "main"
     pi_command: list[str] = ["pi"]
+    session_env: dict[str, str] = {}
     gh_bin: str = "gh"
     gh_timeout_s: int = 120
     git_timeout_s: int = 600

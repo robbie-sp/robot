@@ -1,7 +1,10 @@
 import configparser
 import json
 import os
+import pwd
 import re
+import shutil
+import stat
 import subprocess
 import tomllib
 from pathlib import Path
@@ -11,6 +14,7 @@ from checkout_support import commit, git, isolate_git, write_shim
 from core.client import restart
 from core.config import DEFAULT_APPS_DIR, REPO_ROOT, Config, load_config
 from core.registry import load_apps
+from core.work.sessions.environment import session_environment
 
 DEPLOY_DIR = REPO_ROOT / "deploy"
 UNIT_PATH = DEPLOY_DIR / "robot-core.service"
@@ -40,6 +44,12 @@ def test_unit_restarts_always_and_runs_core() -> None:
     assert service["Environment"] == (
         "PATH=%h/.local/bin:%h/.npm-global/bin:/usr/local/bin:/usr/bin:/bin"
     )
+
+
+def test_sessions_get_the_units_path() -> None:
+    home = pwd.getpwuid(os.getuid()).pw_dir
+    unit_path = _parse_unit(UNIT_PATH)["Service"]["Environment"].replace("%h", home)
+    assert f"PATH={session_environment(Config(), {})['PATH']}" == unit_path
 
 
 def test_unit_reads_optional_env_file() -> None:
@@ -103,6 +113,53 @@ def test_install_config_is_all_comments_and_loads(tmp_path) -> None:
         model = installed.runtime.config_model
         assert set(uncommented["apps"][name]) == set(model.model_fields), name
         assert model.model_validate(uncommented["apps"][name]) == model(), name
+
+
+def test_install_creates_config_readable_by_its_owner_only(
+    tmp_path, monkeypatch
+) -> None:
+    home = tmp_path / "home"
+    (home / ".pi").mkdir(parents=True)
+    checkout = home / "robot-core"
+    (checkout / ".git").mkdir(parents=True)
+    write_shim(checkout / "deploy", "update.sh", "true")
+    for unit in (
+        UNIT_PATH,
+        BACKUP_SERVICE_PATH,
+        BACKUP_TIMER_PATH,
+        ROLLBACK_SERVICE_PATH,
+    ):
+        shutil.copy(unit, checkout / "deploy")
+    # So nothing reaches GitHub or the real user manager.
+    bin_dir = tmp_path / "bin"
+    for tool in ("gh", "uv", "systemctl", "systemd-run"):
+        write_shim(bin_dir, tool, "true")
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USER", "owner")
+    config = home / ".config" / "robot" / "config.toml"
+
+    def install() -> None:
+        result = subprocess.run(
+            [str(INSTALL_SCRIPT)],
+            capture_output=True,
+            text=True,
+            check=False,
+            umask=0o022,
+        )
+        assert result.returncode == 0, result.stderr
+
+    install()
+
+    assert stat.S_IMODE(config.stat().st_mode) == 0o600
+    assert load_config(config) == Config()
+    config.write_text("port = 9000\n")
+    config.chmod(0o644)
+
+    install()
+
+    assert config.read_text() == "port = 9000\n"
+    assert stat.S_IMODE(config.stat().st_mode) == 0o644
 
 
 def test_install_and_restart_share_update_script() -> None:

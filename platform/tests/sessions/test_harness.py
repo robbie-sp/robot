@@ -8,7 +8,12 @@ import time
 from typing import Any, cast
 
 import pytest
-from session_support import FAKE_PI, process_is_gone, write_scenario
+from session_support import (
+    FAKE_PI,
+    fake_session_env,
+    process_is_gone,
+    write_scenario,
+)
 
 from core.config import Config
 from core.work.sessions.app import SessionSpec
@@ -16,7 +21,18 @@ from core.work.sessions.harness import pi as pi_harness
 from core.work.sessions.harness import run_pi
 
 PI_COMMAND = [sys.executable, str(FAKE_PI)]
-PI_CONFIG = Config(pi_command=PI_COMMAND, pi_args=[])
+
+
+def fake_config(tmp_path, **settings):
+    """A Config that runs the fake pi."""
+    return Config(
+        pi_command=PI_COMMAND, session_env=fake_session_env(tmp_path), **settings
+    )
+
+
+def pi_config(tmp_path):
+    """The fake pi with no profile arguments."""
+    return fake_config(tmp_path, pi_args=[])
 
 
 def make_spec(  # noqa: PLR0913
@@ -53,10 +69,9 @@ def records(artifacts):
     return [json.loads(line) for line in lines if line]
 
 
-async def test_harness_normal_session(tmp_path, monkeypatch):
+async def test_harness_normal_session(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
     )
     common = tmp_path / "common.md"
@@ -64,7 +79,7 @@ async def test_harness_normal_session(tmp_path, monkeypatch):
     spec = make_spec(tmp_path, system_prompt_files=[common, kind])
     artifacts = tmp_path / "artifacts"
 
-    result = await run_pi(spec, artifacts, 20, PI_CONFIG)
+    result = await run_pi(spec, artifacts, 20, pi_config(tmp_path))
 
     assert result.settled
     assert not result.aborted
@@ -106,15 +121,14 @@ async def test_harness_normal_session(tmp_path, monkeypatch):
     assert (artifacts / "stderr.log").exists()
 
 
-async def test_command_line_has_profile_flags_and_model(tmp_path, monkeypatch):
+async def test_command_line_has_profile_flags_and_model(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
     )
     artifacts = tmp_path / "artifacts"
     profile = ["--no-extensions", "--no-skills", "--no-prompt-templates"]
-    config = Config(pi_command=PI_COMMAND, pi_args=profile, pi_model="some-model")
+    config = fake_config(tmp_path, pi_args=profile, pi_model="some-model")
 
     result = await run_pi(make_spec(tmp_path), artifacts, 20, config)
 
@@ -141,30 +155,28 @@ async def test_missing_pi_is_an_error_result(tmp_path):
     assert result.exit_code is None
 
 
-async def test_framing_unicode_separator(tmp_path, monkeypatch):
+async def test_framing_unicode_separator(tmp_path):
     hostile = '{"type":"message_update","x":"a\u2028b\u2029c"}'
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"emit": [hostile], "outcome": {"status": "done"}}]},
     )
     artifacts = tmp_path / "artifacts"
 
-    result = await run_pi(make_spec(tmp_path), artifacts, 20, PI_CONFIG)
+    result = await run_pi(make_spec(tmp_path), artifacts, 20, pi_config(tmp_path))
 
     assert result.settled
     assert {"type": "message_update", "x": "a\u2028b\u2029c"} in records(artifacts)
 
 
-async def test_non_json_record_fails_session(tmp_path, monkeypatch):
+async def test_non_json_record_fails_session(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"emit": ["not json"], "outcome": {"status": "done"}}]},
     )
     artifacts = tmp_path / "artifacts"
 
-    result = await run_pi(make_spec(tmp_path), artifacts, 20, PI_CONFIG)
+    result = await run_pi(make_spec(tmp_path), artifacts, 20, pi_config(tmp_path))
 
     assert not result.settled
     assert result.error is not None
@@ -172,14 +184,13 @@ async def test_non_json_record_fails_session(tmp_path, monkeypatch):
     assert b"\nnot json\n" in (artifacts / "events.jsonl").read_bytes()
 
 
-async def test_crash_is_not_settled(tmp_path, monkeypatch):
+async def test_crash_is_not_settled(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"behaviour": "crash"}]},
     )
 
-    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
+    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, pi_config(tmp_path))
 
     assert not result.settled
     assert result.exit_code == 1
@@ -203,31 +214,29 @@ def message_end(stop_reason, **fields):
     ],
 )
 async def test_model_error_is_that_of_the_last_model_call(
-    tmp_path, monkeypatch, emitted, model_error
+    tmp_path, emitted, model_error
 ):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"behaviour": "no_outcome", "emit": emitted}]},
     )
 
-    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
+    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, pi_config(tmp_path))
 
     assert result.settled
     assert result.error is None
     assert result.model_error == model_error
 
 
-async def test_timeout_aborts(tmp_path, monkeypatch):
+async def test_timeout_aborts(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"behaviour": "hang"}]},
     )
     artifacts = tmp_path / "artifacts"
     started = time.monotonic()
 
-    result = await run_pi(make_spec(tmp_path), artifacts, 1, PI_CONFIG)
+    result = await run_pi(make_spec(tmp_path), artifacts, 1, pi_config(tmp_path))
 
     assert time.monotonic() - started < 15
     assert result.timed_out
@@ -236,7 +245,7 @@ async def test_timeout_aborts(tmp_path, monkeypatch):
     assert {"type": "agent_settled", "aborted": True} in records(artifacts)
 
 
-async def test_extension_ui_cancelled(tmp_path, monkeypatch):
+async def test_extension_ui_cancelled(tmp_path):
     notify = {
         "type": "extension_ui_request",
         "id": "ui-notify",
@@ -252,7 +261,6 @@ async def test_extension_ui_cancelled(tmp_path, monkeypatch):
     }
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {
             "execute": [
                 {
@@ -263,7 +271,7 @@ async def test_extension_ui_cancelled(tmp_path, monkeypatch):
         },
     )
 
-    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
+    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, pi_config(tmp_path))
 
     # The fake pi exits without settling unless the confirm, and only the
     # confirm, is answered with a cancellation.
@@ -271,15 +279,14 @@ async def test_extension_ui_cancelled(tmp_path, monkeypatch):
     assert result.error is None
 
 
-async def test_handled_prompt_ends_session(tmp_path, monkeypatch):
+async def test_handled_prompt_ends_session(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"behaviour": "handled"}]},
     )
     started = time.monotonic()
 
-    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
+    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, pi_config(tmp_path))
 
     assert time.monotonic() - started < 10
     assert not result.settled
@@ -290,7 +297,6 @@ async def test_handled_prompt_ends_session(tmp_path, monkeypatch):
 async def test_shutdown_bounds_reader(tmp_path, monkeypatch):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
     )
     monkeypatch.setattr(pi_harness, "SHUTDOWN_GRACE_S", 0.5)
@@ -303,7 +309,9 @@ async def test_shutdown_bounds_reader(tmp_path, monkeypatch):
     monkeypatch.setattr(pi_harness._Protocol, "read", read_then_hang)
 
     async with asyncio.timeout(10):
-        result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
+        result = await run_pi(
+            make_spec(tmp_path), tmp_path / "a", 20, pi_config(tmp_path)
+        )
 
     assert result.settled
     assert result.error is None
@@ -321,7 +329,6 @@ async def test_shutdown_kills_grandchild_holding_stdout(tmp_path, monkeypatch):
     pid_file = tmp_path / "grandchild.pid"
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {
             "execute": [
                 {
@@ -335,7 +342,9 @@ async def test_shutdown_kills_grandchild_holding_stdout(tmp_path, monkeypatch):
 
     try:
         async with asyncio.timeout(10):
-            result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
+            result = await run_pi(
+                make_spec(tmp_path), tmp_path / "a", 20, pi_config(tmp_path)
+            )
     finally:
         grandchild = int(pid_file.read_text())
         # Whatever the harness did, don't leave the sleep behind.
@@ -395,10 +404,9 @@ def make_skill(root, name):
     return root / name
 
 
-async def test_profile_flags_name_exactly_the_skills(tmp_path, monkeypatch):
+async def test_profile_flags_name_exactly_the_skills(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
     )
     skills = tmp_path / "skills"
@@ -406,7 +414,7 @@ async def test_profile_flags_name_exactly_the_skills(tmp_path, monkeypatch):
     make_skill(skills, "unnamed")
     spec = make_spec(tmp_path, skills=named)
     artifacts = tmp_path / "artifacts"
-    config = Config(pi_command=PI_COMMAND)
+    config = fake_config(tmp_path)
 
     result = await run_pi(spec, artifacts, 20, config)
 
@@ -421,15 +429,14 @@ async def test_profile_flags_name_exactly_the_skills(tmp_path, monkeypatch):
     assert argv[argv.index("--append-system-prompt") + 1] == str(spec.cwd / "AGENTS.md")
 
 
-async def test_no_skills_named_gives_no_skill_flag(tmp_path, monkeypatch):
+async def test_no_skills_named_gives_no_skill_flag(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
     )
     artifacts = tmp_path / "artifacts"
 
-    await run_pi(make_spec(tmp_path), artifacts, 20, PI_CONFIG)
+    await run_pi(make_spec(tmp_path), artifacts, 20, pi_config(tmp_path))
 
     assert "--skill" not in records(artifacts)[0]["argv"]
 
@@ -438,7 +445,7 @@ async def test_unknown_skill_is_an_error_and_pi_never_starts(tmp_path):
     spec = make_spec(tmp_path, skills=[tmp_path / "skills" / "ghost"])
     artifacts = tmp_path / "artifacts"
 
-    result = await run_pi(spec, artifacts, 20, PI_CONFIG)
+    result = await run_pi(spec, artifacts, 20, pi_config(tmp_path))
 
     assert result.error is not None
     assert "ghost" in result.error
@@ -450,19 +457,16 @@ async def test_missing_agents_md_is_an_error(tmp_path):
     spec = make_spec(tmp_path)
     (spec.cwd / "AGENTS.md").unlink()
 
-    result = await run_pi(spec, tmp_path / "artifacts", 20, PI_CONFIG)
+    result = await run_pi(spec, tmp_path / "artifacts", 20, pi_config(tmp_path))
 
     assert result.error is not None
     assert "AGENTS.md" in result.error
     assert not result.settled
 
 
-async def test_named_extensions_come_after_the_discovery_off_flags(
-    tmp_path, monkeypatch
-):
+async def test_named_extensions_come_after_the_discovery_off_flags(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
     )
     extension = tmp_path / "pi-subagents"
@@ -470,7 +474,7 @@ async def test_named_extensions_come_after_the_discovery_off_flags(
     spec = make_spec(tmp_path, extensions=[extension])
     artifacts = tmp_path / "artifacts"
     profile = ["--no-extensions", "--no-skills"]
-    config = Config(pi_command=PI_COMMAND, pi_args=profile)
+    config = fake_config(tmp_path, pi_args=profile)
 
     result = await run_pi(spec, artifacts, 20, config)
 
@@ -483,12 +487,9 @@ async def test_named_extensions_come_after_the_discovery_off_flags(
     ]
 
 
-async def test_excluded_tools_reach_pi_after_the_named_extensions(
-    tmp_path, monkeypatch
-):
+async def test_excluded_tools_reach_pi_after_the_named_extensions(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
     )
     extension = tmp_path / "pi-subagents"
@@ -498,7 +499,7 @@ async def test_excluded_tools_reach_pi_after_the_named_extensions(
     )
     artifacts = tmp_path / "artifacts"
 
-    result = await run_pi(spec, artifacts, 20, PI_CONFIG)
+    result = await run_pi(spec, artifacts, 20, pi_config(tmp_path))
 
     assert result.error is None
     argv = records(artifacts)[0]["argv"]
@@ -510,15 +511,14 @@ async def test_excluded_tools_reach_pi_after_the_named_extensions(
     ]
 
 
-async def test_the_specs_model_beats_the_configured_one(tmp_path, monkeypatch):
+async def test_the_specs_model_beats_the_configured_one(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
     )
     spec = make_spec(tmp_path, model="lens-model")
     artifacts = tmp_path / "artifacts"
-    config = Config(pi_command=PI_COMMAND, pi_args=[], pi_model="session-model")
+    config = fake_config(tmp_path, pi_args=[], pi_model="session-model")
 
     result = await run_pi(spec, artifacts, 20, config)
 
@@ -527,17 +527,14 @@ async def test_the_specs_model_beats_the_configured_one(tmp_path, monkeypatch):
     assert [argv[i + 1] for i, a in enumerate(argv) if a == "--model"] == ["lens-model"]
 
 
-async def test_no_model_and_no_extension_leaves_the_command_line_as_it_was(
-    tmp_path, monkeypatch
-):
+async def test_no_model_and_no_extension_leaves_the_command_line_as_it_was(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
-        monkeypatch,
         {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
     )
     artifacts = tmp_path / "artifacts"
 
-    result = await run_pi(make_spec(tmp_path), artifacts, 20, PI_CONFIG)
+    result = await run_pi(make_spec(tmp_path), artifacts, 20, pi_config(tmp_path))
 
     assert result.error is None
     argv = records(artifacts)[0]["argv"]
@@ -551,7 +548,7 @@ async def test_a_missing_extension_is_an_error_result_before_pi_starts(tmp_path)
     spec = make_spec(tmp_path, extensions=[missing])
     artifacts = tmp_path / "artifacts"
 
-    result = await run_pi(spec, artifacts, 20, PI_CONFIG)
+    result = await run_pi(spec, artifacts, 20, pi_config(tmp_path))
 
     assert result.error == (
         "could not build the Session profile: "

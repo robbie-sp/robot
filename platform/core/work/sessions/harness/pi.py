@@ -8,6 +8,7 @@ import signal
 from dataclasses import dataclass
 from typing import IO, TYPE_CHECKING, Any
 
+from core.work.sessions.environment import session_environment
 from core.work.sessions.harness.profile import (
     ProfileError,
     agents_file,
@@ -286,7 +287,7 @@ async def run_pi(
             process = await asyncio.create_subprocess_exec(
                 *command,
                 cwd=spec.cwd,
-                env=os.environ | spec.env,
+                env=session_environment(config, spec.env),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=stderr,

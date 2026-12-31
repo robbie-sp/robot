@@ -29,7 +29,11 @@ DIALOG_METHODS = frozenset({"select", "confirm", "input", "editor"})
 
 @dataclass(frozen=True)
 class HarnessResult:
-    """How a pi Session ended; `error` is None only for a clean settle."""
+    """How a pi Session ended.
+
+    `error` is None only for a clean settle. A run can settle cleanly after its
+    last model call failed; `model_error` is that call's error, else None.
+    """
 
     settled: bool
     aborted: bool
@@ -38,6 +42,7 @@ class HarnessResult:
     tokens: int | None
     cost_usd: float | None
     error: str | None
+    model_error: str | None
 
 
 class _Protocol:
@@ -103,6 +108,7 @@ class _Progress:
     tokens: int | None = None
     cost_usd: float | None = None
     error: str | None = None
+    model_error: str | None = None
 
 
 def _session_stats(data: object) -> tuple[int | None, float | None]:
@@ -135,6 +141,18 @@ async def _converse(pi: _Protocol, prompt: str, progress: _Progress) -> None:
                 await pi.send(
                     {"type": "extension_ui_response", "id": ui_id, "cancelled": True}
                 )
+            case {
+                "type": "message_end",
+                "message": {
+                    "role": "assistant",
+                    "stopReason": "error",
+                    "errorMessage": error,
+                },
+            }:
+                progress.model_error = error
+            case {"type": "message_end", "message": {"role": "assistant"}}:
+                # A later call that did not fail: pi's retry got through.
+                progress.model_error = None
             case {"type": "agent_settled", "aborted": aborted}:
                 progress.settled = True
                 progress.aborted = aborted
@@ -228,6 +246,7 @@ async def run_pi(
             tokens=None,
             cost_usd=None,
             error=f"could not build the Session profile: {exc}",
+            model_error=None,
         )
     command = [
         *config.pi_command,
@@ -282,6 +301,7 @@ async def run_pi(
                 tokens=None,
                 cost_usd=None,
                 error=f"could not start pi: {exc}",
+                model_error=None,
             )
         pi = _Protocol(process, events)
         reader = asyncio.create_task(pi.read())
@@ -316,4 +336,5 @@ async def run_pi(
         error=_error(
             progress, timed_out=timed_out, timeout_s=timeout_s, code=process.returncode
         ),
+        model_error=progress.model_error,
     )

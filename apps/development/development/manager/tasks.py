@@ -48,11 +48,6 @@ TASK_COMPLETED = "Task completed"
 TASK_ABANDONED = "Task abandoned"
 
 
-def _task_plan_done() -> Judgement:
-    """Go on to the gate: the Step's document was staged when it finished."""
-    return Advance(StepInput().to_json())
-
-
 def owner_steer(db: Session, task: TaskRow, *, after_step_id: int | None) -> list[str]:
     """Return the owner's replies to the Task's Steer Notes after that Step.
 
@@ -218,7 +213,8 @@ def judge(
     if step.kind == "validate":
         return _validate_done(manager, db, step, task, result)
     if step.kind in {"design", "plan"}:
-        return _task_plan_done()
+        # Go on to the gate: the document was staged when the Step finished.
+        return Advance(StepInput().to_json())
     if step.kind == "spike":
         return _spike_done(db, step)
     if step.kind == "execute":

@@ -55,7 +55,7 @@ flowchart TD
 
 ## 3. Manager
 
-Development's Manager is the role of platform architecture §7. Where the way forward is plain, it is fixed code: manifest sequencing, the retry limits and `on_failure`, a failed validate sending execute again with the findings up to `validate_max_rounds`, a pass going to the merge request, a failing check or a conflict going to execute, and raising the Note for a held Request. Where it is not plain, the code asks an agent Session, a `manage` Step, to judge, and the Step recommends one move.
+Development's Manager is the role of platform architecture §7. Where the way forward is plain, it is fixed code: which Project Step comes next, the retry limits and `on_failure`, a failed validate sending execute again with the findings up to `validate_max_rounds`, a pass going to the merge request, a failing check or a conflict going to execute, and raising the Note for a held Request. Core runs the Steps and gates of a Task as the manifest declares them (platform architecture §7); the Manager says what a done Task Step leads to and supplies the next Step's input. Where it is not plain, the code asks an agent Session, a `manage` Step, to judge, and the Step recommends one move.
 
 The forks it judges:
 

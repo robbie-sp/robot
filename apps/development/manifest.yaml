@@ -2,7 +2,7 @@ name: development
 subject: >
   Changes to the owner's GitHub repositories: planning, implementation, validation and merge.
   Not deployment; nothing outside a repository.
-runtime: development.app:Development       # its Manager is code that asks a `manage` Step at each fork
+runtime: development.app:Development       # its Manager judges what outcomes lead to; Core runs a Task's Steps
 project_steps: [design, plan, review, manage]
 project_gates:                                   # a Project Step is accepted at its gate
   design: accept_project_design

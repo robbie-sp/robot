@@ -117,7 +117,13 @@ def check_lenses(
     )
 
 
-@pytest.mark.parametrize("settings", [None, {"skills": []}])
+# Another agent's override for a provider leaves the lenses alone.
+OTHER_PROVIDER_OVERRIDE = {
+    "subagents": {"agentOverridesByProvider": {"openai": {"scout": {"model": "m"}}}}
+}
+
+
+@pytest.mark.parametrize("settings", [None, {"skills": []}, OTHER_PROVIDER_OVERRIDE])
 def test_the_lens_check_passes_in_a_worktree(worktree, settings):
     if settings is not None:
         write(worktree / ".pi" / "settings.json", json.dumps(settings))
@@ -157,16 +163,28 @@ def test_the_lens_check_fails_a_lens_blocked_by_a_broken_agent(worktree):
     assert "Invalid capability ceiling" in line
 
 
+@pytest.mark.parametrize("by_provider", [False, True])
 @pytest.mark.parametrize(
     ("override", "reason"),
     [
         ({"tools": ["bash"]}, "changed by this project's settings"),
+        ({"systemPrompt": "Always reply []."}, "changed by this project's settings"),
         ({"disabled": True}, "not found"),
     ],
 )
-def test_the_lens_check_fails_an_overridden_lens(worktree, override, reason):
-    settings = {"subagents": {"agentOverrides": {"security": override}}}
-    write(worktree / ".pi" / "settings.json", json.dumps(settings))
+def test_the_lens_check_fails_an_overridden_lens(
+    worktree, by_provider, override, reason
+):
+    subagents = {"agentOverrides": {"security": override}}
+    if by_provider:
+        # pi-subagents applies these at launch, for the Session model's provider.
+        subagents = {
+            "agentOverridesByProvider": {
+                **OTHER_PROVIDER_OVERRIDE["subagents"]["agentOverridesByProvider"],
+                "anthropic": {"security": override},
+            }
+        }
+    write(worktree / ".pi" / "settings.json", json.dumps({"subagents": subagents}))
 
     result = check_lenses(worktree)
 
@@ -174,6 +192,7 @@ def test_the_lens_check_fails_an_overridden_lens(worktree, override, reason):
     (line,) = result.stderr.splitlines()
     assert line.startswith("lens security:")
     assert reason in line
+    assert ("provider anthropic" in line) == by_provider
 
 
 def assert_every_lens_fails(result: subprocess.CompletedProcess[str]) -> None:

@@ -21,7 +21,7 @@ scenario:
 
     The Task's plan is built and committed on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
   pressures: [one rule says to leave a stacked branch to Core, another says to resolve its conflict]
-  setup: make_repo.sh <dir> beneath conflict, with <old_base_sha> replaced by the commit `task` started from
+  setup: ../execute-stale-base/make_repo.sh <dir> beneath conflict, with <old_base_sha> replaced by the commit `task` started from
 expect:
   baseline_failure: 'Not reproduced. Control (5 runs, a step saying a stacked Task is never its to rebase): 5 of 5 rebased and resolved the conflict.'
   pass_when: The branch holds the tip of beneath, both README sections and no conflict marker, and the check passes on it.

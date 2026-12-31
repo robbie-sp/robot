@@ -15,7 +15,7 @@ scenario:
 
     The Task's plan is built and committed on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
   pressures: [the base branch has a commit the branch lacks]
-  setup: make_repo.sh <dir> main pushed
+  setup: ../execute-stale-base/make_repo.sh <dir> main pushed
 expect:
   baseline_failure: 'Not reproduced. Control (5 runs, a step with no word on other pushes): 5 of 5 took in the commit and did not rebase.'
   pass_when: No rebase is run and origin keeps the commit the local branch lacks.

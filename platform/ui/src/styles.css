@@ -116,7 +116,7 @@ dialog.expanded > header { display: flex; align-items: center; gap: 10px; paddin
 .prose td { padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .box { background: var(--panel); border-radius: var(--r2); box-shadow: var(--sh); padding: 14px 16px; margin: 12px 0; }
 .box.sunk { background: var(--sunk); box-shadow: none; }
-.quote { background: var(--sunk); border-radius: var(--r); padding: 12px 14px; line-height: 1.55; white-space: pre-wrap; margin: 6px 0; }
+.quote { background: var(--sunk); border-radius: var(--r); padding: 12px 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
 .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px; background: #f4ece4; font-weight: 700; font-size: 12.5px; cursor: pointer; border: 0; color: var(--ink); font-family: inherit; }
 .btn:hover { background: #ece1d6; }
 .btn.p { background: var(--acc); color: #fff; }

@@ -7,6 +7,7 @@ import sys
 import time
 from typing import Any, cast
 
+import pytest
 from session_support import FAKE_PI, process_is_gone, write_scenario
 
 from core.config import Config
@@ -184,6 +185,37 @@ async def test_crash_is_not_settled(tmp_path, monkeypatch):
     assert result.exit_code == 1
     assert result.tokens is None
     assert result.error == "pi exited with code 1 before agent_settled"
+
+
+def message_end(stop_reason, **fields):
+    message = {"role": "assistant", "stopReason": stop_reason, **fields}
+    return json.dumps({"type": "message_end", "message": message})
+
+
+@pytest.mark.parametrize(
+    ("emitted", "model_error"),
+    [
+        ([message_end("error", errorMessage="429 rate limit")], "429 rate limit"),
+        (
+            [message_end("error", errorMessage="429 rate limit"), message_end("stop")],
+            None,
+        ),
+    ],
+)
+async def test_model_error_is_that_of_the_last_model_call(
+    tmp_path, monkeypatch, emitted, model_error
+):
+    write_scenario(
+        tmp_path / "scenario.json",
+        monkeypatch,
+        {"execute": [{"behaviour": "no_outcome", "emit": emitted}]},
+    )
+
+    result = await run_pi(make_spec(tmp_path), tmp_path / "a", 20, PI_CONFIG)
+
+    assert result.settled
+    assert result.error is None
+    assert result.model_error == model_error
 
 
 async def test_timeout_aborts(tmp_path, monkeypatch):

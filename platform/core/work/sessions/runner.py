@@ -297,6 +297,7 @@ class SessionRunner:
             tokens=None,
             cost_usd=None,
             error=f"setup failed: {error}",
+            model_error=None,
         )
 
     def _finish_in_transaction(
@@ -361,7 +362,9 @@ class SessionRunner:
         if result.error is not None:
             return result.error
         if not outcome_path.exists():
-            return f"no outcome written to {outcome_path}"
+            failed = result.model_error
+            cause = "" if failed is None else f"model call failed: {failed}; "
+            return f"{cause}no outcome written to {outcome_path}"
         try:
             data = json.loads(outcome_path.read_text())
         except ValueError as exc:  # JSONDecodeError or UnicodeDecodeError

@@ -64,6 +64,7 @@ def settled(**changes):
         tokens=100,
         cost_usd=0.25,
         error=None,
+        model_error=None,
     )
     return replace(result, **changes)
 
@@ -234,6 +235,11 @@ def test_an_outcome_naming_a_task_by_number_alone_fails_step(runner_env):
     ("outcome", "result_changes", "error"),
     [
         (None, {}, "no outcome written to {path}"),
+        (
+            None,
+            {"model_error": "429 rate limit"},
+            "model call failed: 429 rate limit; no outcome written to {path}",
+        ),
         ("{not json", {}, "outcome is not valid JSON: "),
         (b'{"status": "\xff"}', {}, "outcome is not valid JSON: "),
         (
@@ -259,6 +265,18 @@ def test_failed_session_fails_step(runner_env, outcome, result_changes, error):
         assert session_failed.error.startswith(error.format(path=path))
         assert step_failed == StepFailed(step_id=step_id, error=session_failed.error)
         assert db.get_one(SessionRow, session_id).state == "failed"
+
+
+def test_an_outcome_written_before_a_model_error_still_counts(runner_env):
+    step_id, session_id = project_step(runner_env)
+    outcome = {"status": "done", "summary": "s"}
+
+    finish(
+        runner_env, step_id, session_id, outcome, settled(model_error="429 rate limit")
+    )
+
+    with runner_env.services.transaction() as db:
+        assert db.get_one(StepRow, step_id).state == "done"
 
 
 def test_failed_outcome_ends_session_and_fails_step(runner_env):

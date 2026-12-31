@@ -27,6 +27,7 @@ def run_session(dev, step, outcome):
         tokens=None,
         cost_usd=None,
         error=None,
+        model_error=None,
     )
     sessions = dev.services.apps["development"].runtime.sessions
     runner = SessionRunner(dev.services, {"development": sessions})

@@ -211,7 +211,8 @@ async def test_run_core_records_last_good_once_serving(
 
     async def behaviour():
         async with asyncio.timeout(5):
-            while not last_good.exists():  # noqa: ASYNC110
+            # The previous UI is removed after the file is written.
+            while not last_good.exists() or previous_ui.exists():  # noqa: ASYNC110
                 await asyncio.sleep(0.01)
 
     serve(behaviour, started=True)

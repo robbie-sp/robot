@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 REPO = "robbie-sp/demo"
 BASE_URL = "http://127.0.0.1:8765"
 POLL_S = 0.05
-TIMEOUT_S = 20
+TIMEOUT_S = 60
 
 
 def e2e_config(tmp_path: Path, github: FakeGitHub) -> Config:

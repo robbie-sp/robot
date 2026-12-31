@@ -2,7 +2,14 @@
 
 import pytest
 from github_support import git
-from manager_support import REPO, execute_done, task_plan_done, validate_done
+from manager_support import (
+    REPO,
+    execute_done,
+    recommended,
+    rounds_spent,
+    task_plan_done,
+    validate_done,
+)
 
 from core.db import writing_as
 from core.history import FactContext, append
@@ -386,24 +393,6 @@ def test_dismissing_a_comment_after_the_base_merged_restacks_and_asks_once(dev):
     assert len(dev.github.rebases) == 1
     assert dev.task(two_id).blocked_reason == "awaiting approval: merge_pr"
     assert merges_asked(dev, number) == 1
-
-
-def rounds_spent(dev, task_id):
-    """The Task's validate Steps fail until the Manager is asked what follows."""
-    number = dev.get(DevTaskRow, task_id).pr_number
-    rounds = dev.manager.config.validate_max_rounds
-    for left in range(rounds, -1, -1):
-        dev.finish_step(dev.latest_step(task_id).id, validate_done("fail", ["Gap"]))
-        dev.drive()
-        if left:
-            dev.finish_step(dev.latest_step(task_id).id, execute_done(number))
-            dev.drive()
-
-
-def recommended(dev, task_id):
-    """The open Note of the Manager's recommendation about the Task."""
-    dev.manage(dev.task(task_id).project_id, "none", "It is good enough.")
-    return dev.open_note(kind="decide", task_id=task_id)
 
 
 def test_going_to_the_merge_after_the_base_merged_restacks_and_asks_once(dev):

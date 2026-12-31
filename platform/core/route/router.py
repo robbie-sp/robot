@@ -88,6 +88,7 @@ class Router:
             request = validate(db, request)
         request_type = type(request).__name__
         gate = request.gate()
+        approved_request_id = request.approved_request_id()
         decision = self._policy.decide(
             db,
             ctx.principal,
@@ -96,6 +97,7 @@ class Router:
             gate,
             source_trust=request.source_trust,
             task_type=request.reaction_task_type(),
+            approved=approved_request_id is not None,
         )
         self._handler(request)
         row = append(db, request, ctx)
@@ -114,7 +116,12 @@ class Router:
             return "held"
         append(
             db,
-            RequestAllowed(request_id=row.id, gate=gate, level=decision.level),
+            RequestAllowed(
+                request_id=row.id,
+                gate=gate,
+                level=decision.level,
+                approved_request_id=approved_request_id,
+            ),
             decided_ctx,
         )
         self._dispatch(db, row, request)

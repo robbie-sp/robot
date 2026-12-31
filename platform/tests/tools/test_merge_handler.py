@@ -187,8 +187,8 @@ def test_a_merge_that_reached_github_is_merged_though_gh_failed(  # noqa: PLR091
     lower, upper = stacked
     real = tool.pr_merge
 
-    def times_out(repo, number, method):
-        real(repo, number, method)
+    def times_out(repo, number, method, *, head_sha):
+        real(repo, number, method, head_sha=head_sha)
         msg = "gh pr merge timed out after 120s"
         raise GitHubError(msg)
 
@@ -208,7 +208,7 @@ def test_a_failed_merge_is_put_back_when_github_will_not_say_more(  # noqa: PLR0
     real = tool.pr_view
     failed = []
 
-    def merge_fails(*_args):
+    def merge_fails(*_args, **_kwargs):
         failed.append(True)
         msg = "gh pr merge: HTTP 502"
         raise GitHubError(msg)

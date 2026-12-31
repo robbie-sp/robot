@@ -116,9 +116,10 @@ def request_merge(
     """Request the PR's merge once its checks pass; Core holds it at its gate.
 
     Every check run on the PR's head commit must have passed; a PR with none
-    has nothing to wait for. While a check is pending the Task is blocked on
-    the world, `AWAITING_CHECKS`, and each check result the poll reads asks
-    again (`item_arrived`). A failing check goes back to execute
+    has nothing to wait for, unless the Task already waits for them: a commit just
+    pushed has none until GitHub starts them. While a check is pending the Task is
+    blocked on the world, `AWAITING_CHECKS`, and each check result the poll reads
+    asks again (`item_arrived`). A failing check goes back to execute
     (`_checks_failed`), so a red PR never reaches the owner's merge Note.
 
     Execute opens the PR as a draft, so "under machine review" is visible on
@@ -158,7 +159,8 @@ def request_merge(
         if failing:
             _checks_failed(manager, db, task, failing)
             return
-        if any(check.state == "pending" for check in checks):
+        starting = not checks and task.blocked_reason == AWAITING_CHECKS
+        if starting or any(check.state == "pending" for check in checks):
             if task.blocked_reason != AWAITING_CHECKS:
                 manager.block(db, task, AWAITING_CHECKS, on="world")
             return

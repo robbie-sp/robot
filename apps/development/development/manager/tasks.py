@@ -7,6 +7,7 @@ from sqlalchemy import select
 
 from core.history import FactRow
 from core.inbox import NoteRow
+from core.tools.github import GitHubError
 from core.work import (
     Advance,
     Judgement,
@@ -20,6 +21,7 @@ from core.work import (
 )
 from development.forks import done_fact_id
 from development.manager import ask, github, schedule, stack
+from development.manager.notes import github_failure_note, rebased_unchecked_note
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
@@ -28,12 +30,18 @@ from development.outcomes import (
     StepSpikes,
     ValidateOutcome,
 )
-from development.steps import CommentRef, SpikeAsk, SpikeResult, StepInput
+from development.steps import (
+    CommentRef,
+    RebaseConflict,
+    SpikeAsk,
+    SpikeResult,
+    StepInput,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from core.tools.github import PrMerged, PrMergeFailed
+    from core.tools.github import PrMergeAwaitingChecks, PrMerged, PrMergeFailed
     from development.manager.manager import Manager
 
 TASK_COMPLETED = "Task completed"
@@ -258,12 +266,50 @@ def task_completed(
 def merge_failed(
     manager: Manager, db: Session, fact: FactRow, failed: PrMergeFailed
 ) -> None:
-    """Execute again, with the error, after a failed merge."""
+    """Execute again after a failed merge, with the error or the conflicting files."""
     task = db.get_one(TaskRow, fact.task_id)
     manager.unblock_if_blocked(db, task.id)
-    manager.start_step(
-        db, "execute", project_id_of(task), task.id, StepInput(merge_error=failed.error)
+    inp = (
+        StepInput(merge_error=failed.error)
+        if failed.conflict is None
+        else StepInput(
+            rebase_conflict=RebaseConflict.model_validate(failed.conflict.model_dump())
+        )
     )
+    manager.start_step(db, "execute", project_id_of(task), task.id, inp)
+
+
+def merge_awaiting_checks(
+    manager: Manager, db: Session, fact: FactRow, waiting: PrMergeAwaitingChecks
+) -> None:
+    """Wait for the checks of a branch Core rebased on its way to merging it.
+
+    Their results ask for the merge again (`github.item_arrived`); Core knows it as
+    approved. The push moved the branch under any Task above, which follows it.
+
+    If GitHub has no check of the commit the rebase replaced, none is expected of the
+    new one and nothing would end the wait. The merge is then asked for at once: no
+    approval covers the new commit, so the owner sees it again. If GitHub will not
+    say, the Task waits and a Decide Note says so, whose Retry reruns validate.
+    """
+    task = db.get_one(TaskRow, fact.task_id)
+    if task.state in schedule.CLOSED_TASK_STATES:
+        return
+    stack.restack_above(manager, db, task)
+    validate = github.latest_step(db, task, "validate")
+    try:
+        checks = manager.services.github.commit_checks(
+            waiting.repo, waiting.replaced_sha
+        )
+    except GitHubError as error:
+        manager.block(db, task, github.AWAITING_CHECKS, on="world")
+        manager.note(db, github_failure_note(task, validate.id, str(error)))
+        return
+    if checks:
+        manager.block(db, task, github.AWAITING_CHECKS, on="world")
+        return
+    manager.note(db, rebased_unchecked_note(task, waiting.pr_number))
+    github.request_merge(manager, db, task, validate)
 
 
 def task_abandoned(

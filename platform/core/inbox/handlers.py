@@ -78,7 +78,8 @@ def _reject_bare_task_numbers(db: Session, request: NoteRaiseRequested) -> None:
     for field, text in texts.items():
         wording = text
         for title in titles:
-            wording = wording.replace(title, '""')
+            # A word character, so that what stood beside the title stays joined.
+            wording = wording.replace(title, "_")
         reject_bare_task_number(wording, field)
 
 

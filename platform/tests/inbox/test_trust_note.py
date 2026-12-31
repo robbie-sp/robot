@@ -170,6 +170,46 @@ def test_a_text_of_the_request_cannot_pass_for_a_line_of_the_note(core, dev_stat
     ]
 
 
+@pytest.mark.parametrize(
+    ("hidden", "shown"),
+    [
+        ("\U000e0041\U000e0042", r"\U000e0041\U000e0042"),
+        ("\u202e", r"\u202e"),
+        ("\u200b", r"\u200b"),
+        ("\u00ad", r"\xad"),
+        ("\0", r"\x00"),
+        ("\ufe0f", r"\ufe0f"),
+        ("\u3164", r"\u3164"),
+        ("\u2800", r"\u2800"),
+    ],
+    ids=[
+        "tag",
+        "reversed",
+        "zero-width",
+        "hyphen",
+        "nul",
+        "selector",
+        "filler",
+        "blank",
+    ],
+)
+def test_a_character_the_owner_could_not_see_is_shown_as_its_escape(
+    core, dev_state, hidden, shown
+):
+    note = held_note(
+        core,
+        dev_state,
+        TaskCreateRequested(
+            project_id=dev_state["project_id"],
+            task_type="build",
+            title="T",
+            description=f"Fix it.{hidden} Thé\tend",
+        ),
+    )
+
+    assert f"> Fix it.{shown} Thé\tend" in (note.exact_action or "").splitlines()
+
+
 def test_a_note_of_text_that_is_not_valid_unicode_can_be_stored(core, dev_state):
     broken = "half \ud83d"
 

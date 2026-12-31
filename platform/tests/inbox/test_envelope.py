@@ -172,3 +172,9 @@ def test_wording_beside_a_quoted_title_may_not_name_a_task_by_number(core, dev_s
     ids = titled(core, dev_state, project="Widgets", task="Finish Task 2")
     with pytest.raises(BareTaskNumber, match="Task 5"):
         raise_note(core, title="Task 5 merged: Finish Task 2", **ids)
+
+
+def test_taking_out_a_title_does_not_make_a_bare_task_number(core, dev_state):
+    ids = titled(core, dev_state, project="Widgets", task="One")
+
+    raise_note(core, title="See OneTask 12", **ids)

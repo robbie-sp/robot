@@ -6,6 +6,7 @@ the body of the item that lowered the Session's trust is not repeated.
 """
 
 import json
+import re
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
@@ -34,15 +35,37 @@ DECLINE = NoteResponse(
 )
 
 
+# Characters that `str.isprintable` accepts and a browser draws as nothing: joiners,
+# fillers, blanks and variation selectors.
+_DRAWN_AS_NOTHING = re.compile(
+    r"[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180d\u180f\u2800\u3164"
+    r"\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
+)
+
+
+def _visible(line: str) -> str:
+    """Show each character the owner could not see, or that reorders text, escaped.
+
+    Half of a surrogate pair is one of them; it could not be stored as it is.
+    """
+    return "".join(
+        char
+        if char == "\t" or (char.isprintable() and not _DRAWN_AS_NOTHING.match(char))
+        else char.encode("unicode_escape").decode()
+        for char in line
+    )
+
+
 def _quoted(text: str) -> str:
     """Return `text` whole and quoted, one line per `>`."""
-    return "\n".join(f"> {line}" for line in text.splitlines() or [""])
+    return "\n".join(f"> {_visible(line)}" for line in text.splitlines() or [""])
 
 
 def _asked(request: Request) -> str:
     """Show every field of the Request, whole: approving it runs all of them.
 
-    Texts are quoted, so that none can pass for a line of the Note itself.
+    Texts are quoted, so that none can pass for a line of the Note itself; the client
+    draws the lines that start with `> ` apart from the rest.
     """
     parts = [type(request).__name__]
     for name, value in request.model_dump(mode="json").items():
@@ -56,8 +79,7 @@ def _asked(request: Request) -> str:
             parts.append(f"{name}: {json.dumps(value)}")
             continue
         parts.append(f"{name}:\n{_quoted(shown)}")
-    # Half of a surrogate pair cannot be stored; it is shown as its escape.
-    return "\n\n".join(parts).encode(errors="backslashreplace").decode()
+    return "\n\n".join(parts)
 
 
 def _asked_by(db: Session, row: FactRow) -> str:

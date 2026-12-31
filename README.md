@@ -41,11 +41,11 @@ To run Core as a systemd user unit, use `deploy/install.sh`.
 platform/check
 ```
 
-It runs, in order, and stops at the first failure: `ruff check`, `ruff format --check`, `pyrefly check`, `platform/setup` (so `platform/check tests` gets it too), `pytest` (in parallel, `-n auto`), `python -m core migrations-check`, and the UI check (`npm ci` then `npm run check` in `platform/ui`: API types, `tsc`, `vitest`, `vite build`).
+It runs, in order, and stops at the first failure: `ruff check`, `ruff format --check`, `pyrefly check`, `platform/setup` (so `platform/check tests` gets it too), `pytest` (in parallel, a worker per CPU up to 8), `python -m core migrations-check`, and the UI check (`npm ci` then `npm run check` in `platform/ui`: API types, `tsc`, `vitest`, `vite build`).
 
 The check's `pytest` run takes a per-user lock (`flock`), so runs from several worktrees queue instead of overloading the machine; a waiting run says so.
 
-To debug a test, run it serially with `uv run pytest -n 0 path::test`; plain `uv run pytest` is also serial.
+To run only some tests, use `platform/check tests <pytest argument>...` (files, directories, `file::test`, any pytest option): it takes the same lock and workers. Add `-n 0` to run them serially when debugging. A direct `uv run pytest` is serial and takes no lock.
 
 `lint` includes `lint-imports`, which enforces the import contracts in `pyproject.toml`: Core imports no app, and the apps do not import each other.
 

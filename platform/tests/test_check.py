@@ -302,7 +302,7 @@ def test_the_check_script_and_readme_name_no_mutation_tool():
 
 # `uv run pytest` leaves a process behind, as a test run that orphans a child does.
 TESTS_SHIM = """
-echo "uv $*" >> "$SHIM_LOG"
+{ printf uv; printf ' %q' "$@"; echo; } >> "$SHIM_LOG"
 if [ "$2" = pytest ] && [ -n "${SHIM_ORPHAN:-}" ]; then
     sleep 60 > /dev/null 2>&1 &
     echo $! > "$SHIM_ORPHAN"
@@ -344,7 +344,10 @@ def test_the_check_tests_wait_for_another_run_to_finish(tmp_path, monkeypatch):
     assert "waiting for another run" in said
     assert not ran_while_held
     assert code == 0
-    assert "uv run pytest -q -n 8" in log.read_text().splitlines()
+    assert log.read_text().splitlines()[-2:] == [
+        "uv run pytest -q -n 8",
+        "uv run python -m core migrations-check",
+    ]
 
 
 def test_a_process_left_by_the_tests_does_not_keep_the_lock(tmp_path, monkeypatch):
@@ -394,7 +397,7 @@ def test_the_check_tests_given_arguments_run_only_those_under_the_lock(
     assert code == 0
     # No migrations check: that belongs to the whole run.
     assert log.read_text().splitlines() == [
-        "uv run pytest -q -n 8 platform/tests/test_db.py -k a b"
+        r"uv run pytest -q -n 8 platform/tests/test_db.py -k a\ b"
     ]
 
 

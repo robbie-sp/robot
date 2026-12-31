@@ -35,3 +35,13 @@ def test_an_existing_database_is_upgraded_not_replaced(tmp_path, migrated_db):
 
     assert contents(db_path)[1] == contents(migrated_db)[1]
     assert (tmp_path / "core.db.pre-0004_note_templates").exists()
+
+
+def test_another_apps_directory_is_migrated_without_the_copy(tmp_path, migrated_db):
+    no_apps = tmp_path / "no-apps"
+    no_apps.mkdir()
+    migrate(tmp_path / "migrated.db", no_apps)
+
+    migrate_or_copy(migrated_db, tmp_path / "core.db", no_apps)
+
+    assert contents(tmp_path / "core.db") == contents(tmp_path / "migrated.db")

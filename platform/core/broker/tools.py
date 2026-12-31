@@ -9,13 +9,14 @@ from core.broker.facts import DeliverableStageRequested, DomainRequestPublishReq
 from core.broker.session import BrokerSession  # noqa: TC001
 from core.broker.trust import level_of, note_read, session_trust
 from core.history import FactRow
+from core.inbox.names import BareTaskNumber, reject_bare_task_number
 from core.policy import may_read_history
 from core.sources import installed_readers, run_sweep
 from core.work.projects.models import ProjectRow
 from core.work.tasks.facts import TaskCreateRequested
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from sqlalchemy.orm import Session
 
@@ -24,6 +25,10 @@ if TYPE_CHECKING:
     from core.services import Services
 
 MAX_HISTORY_FACTS = 200
+TASK_NAMES = (
+    " Text that names a Task by number alone, such as `Task 2`, is refused: "
+    "write `Title (#id)`."
+)
 
 
 class ToolError(Exception):
@@ -147,8 +152,32 @@ def _stamp(env: ToolEnv) -> TrustLevel:
     return session_trust(env.db, env.session.session_id)
 
 
+def _texts(value: JsonValue) -> Iterator[str]:
+    """Yield every text in `value`, the keys of its objects included."""
+    match value:
+        case str():
+            yield value
+        case dict():
+            for key, item in value.items():
+                yield key
+                yield from _texts(item)
+        case list():
+            for item in value:
+                yield from _texts(item)
+
+
 def _submit(env: ToolEnv, request: Request) -> bool:
-    """Submit as the Session on the ordinary route; return whether it was held."""
+    """Submit as the Session on the ordinary route; return whether it was held.
+
+    A text that names a Task by number alone is refused, so the Session can write
+    it again: a Note may quote it to the owner, and no Note names a Task that way.
+    """
+    try:
+        for field, value in request.model_dump(mode="json").items():
+            for text in _texts(value):
+                reject_bare_task_number(text, field)
+    except BareTaskNumber as error:
+        raise ToolError(str(error)) from error
     outcome = env.services.router.submit(env.db, request, env.session.context())
     return outcome == "held"
 
@@ -276,19 +305,21 @@ TOOLS: dict[str, Tool] = {
         ),
         Tool(
             "publish_domain_request",
-            "Publish a need, in the domain's own terms, for an app to answer.",
+            "Publish a need, in the domain's own terms, for an app to answer."
+            + TASK_NAMES,
             PublishDomainRequestArgs,
             publish_domain_request,
         ),
         Tool(
             "create_task",
-            "Create a Task of one of your app's task types.",
+            "Create a Task of one of your app's task types." + TASK_NAMES,
             CreateTaskArgs,
             create_task,
         ),
         Tool(
             "stage_deliverable",
-            "Stage a Deliverable for the owner at one of your app's gates.",
+            "Stage a Deliverable for the owner at one of your app's gates."
+            + TASK_NAMES,
             StageDeliverableArgs,
             stage_deliverable,
         ),

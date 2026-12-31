@@ -1,8 +1,9 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from sqlalchemy import select
 
 from core.history import FactRow, append, ctx_of, payload_of
+from core.registry import MANIFEST_FILE
 from core.route import RequestApproved
 from core.tools.github.facts import (
     CarriedApproval,
@@ -27,16 +28,37 @@ if TYPE_CHECKING:
 GITHUB_PRINCIPAL = "core:tools"
 
 
-def touches(repo: str, core_repo: str, files: list[str]) -> tuple[bool, bool]:
-    """Return whether the files touch `platform/`, and whether they touch Core.
+class Touched(NamedTuple):
+    """What a pull request's files touch in Core's repository."""
 
-    Only `core_repo` holds Core, so any other repo touches neither. GitHub repo
+    platform: bool
+    manifest: bool
+    core: bool
+
+
+def _is_manifest(file: str) -> bool:
+    """Whether the path is `apps/<name>/manifest.yaml`, which Core loads apps from."""
+    match file.split("/"):
+        case ["apps", _, name]:
+            return name == MANIFEST_FILE
+        case _:
+            return False
+
+
+def touches(repo: str, core_repo: str, files: list[str]) -> Touched:
+    """Return whether the files touch `platform/`, an app's manifest, and Core.
+
+    Only `core_repo` holds Core, so any other repo touches none. GitHub repo
     names are case-insensitive, and so is the comparison.
     """
     if repo.lower() != core_repo.lower():
-        return (False, False)
+        return Touched(platform=False, manifest=False, core=False)
     platform = any(file.startswith("platform/") for file in files)
-    return (platform, platform or any(file.startswith("apps/") for file in files))
+    return Touched(
+        platform=platform,
+        manifest=any(_is_manifest(file) for file in files),
+        core=platform or any(file.startswith("apps/") for file in files),
+    )
 
 
 def _expect[P: FactPayload](payload: FactPayload, payload_type: type[P]) -> P:
@@ -56,22 +78,23 @@ def _make_merge_check(tool: GitHubTool, core_repo: str) -> Validator:
     def check(db: Session, request: Request) -> Request:
         merge = _expect(request, PrMergeRequested)
         files = tool.pr_files(merge.repo, merge.pr_number)
-        touches_platform, touches_core = touches(merge.repo, core_repo, files)
-        return merge.model_copy(
+        touched = touches(merge.repo, core_repo, files)
+        derived = merge.model_copy(
             update={
-                "touches_platform": touches_platform,
-                "touches_core": touches_core,
-                "approval": _carried_approval(
-                    db, tool, merge, touches_platform=touches_platform
-                ),
+                "touches_platform": touched.platform,
+                "touches_manifest": touched.manifest,
+                "touches_core": touched.core,
             }
+        )
+        return derived.model_copy(
+            update={"approval": _carried_approval(db, tool, derived)}
         )
 
     return check
 
 
 def _carried_approval(
-    db: Session, tool: GitHubTool, merge: PrMergeRequested, *, touches_platform: bool
+    db: Session, tool: GitHubTool, merge: PrMergeRequested
 ) -> CarriedApproval | None:
     """Return the owner's approval that this merge of the PR still carries out.
 
@@ -93,7 +116,7 @@ def _carried_approval(
     approved_id = _expect(payload_of(approval), RequestApproved).request_id
     asked = _expect(payload_of(db.get_one(FactRow, approved_id)), PrMergeRequested)
     head_sha = _expect(payload_of(wait), PrMergeAwaitingChecks).head_sha
-    if asked.touches_platform != touches_platform or not _checked(
+    if asked.gate() != merge.gate() or not _checked(
         tool, merge.repo, merge.pr_number, head_sha
     ):
         return None

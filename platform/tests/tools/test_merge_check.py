@@ -32,11 +32,12 @@ def pr(tmp_path, engine, tool, fake_github):
     )
 
 
-def merge(number, *, touches_platform=False, touches_core=False):
+def merge(number, *, touches_platform=False, touches_manifest=False, touches_core=False):
     return PrMergeRequested(
         repo=REPO,
         pr_number=number,
         touches_platform=touches_platform,
+        touches_manifest=touches_manifest,
         touches_core=touches_core,
         summary="s",
         findings=[],
@@ -75,14 +76,19 @@ def test_validator_overwrites_a_requester_claiming_too_much(
     with transaction(engine) as db:
         seed_levels(db, "development", {"merge_pr": "always_ask"})
 
-        router.submit(
-            db, merge(number, touches_platform=True, touches_core=True), MANAGER
+        claim = merge(
+            number, touches_platform=True, touches_manifest=True, touches_core=True
         )
+        router.submit(db, claim, MANAGER)
 
         held, request = held_merge(db)
         assert held.gate == "merge_pr"
         assert isinstance(request, PrMergeRequested)
-        assert (request.touches_platform, request.touches_core) == (False, False)
+        assert (
+            request.touches_platform,
+            request.touches_manifest,
+            request.touches_core,
+        ) == (False, False, False)
 
 
 def test_rename_out_of_platform_is_platform(engine, router, pr, fake_github):
@@ -92,6 +98,47 @@ def test_rename_out_of_platform_is_platform(engine, router, pr, fake_github):
 
         held, _ = held_merge(db)
         assert held.gate == "merge_platform_pr"
+
+
+def test_a_manifest_change_is_held_at_the_pinned_gate(
+    engine, router, tool, fake_github, tmp_path
+):
+    number = open_pr(
+        fake_github,
+        tool,
+        REPO,
+        tmp_path / "manifest",
+        "dev/p/2-two",
+        {"apps/development/manifest.yaml": "name: development\n"},
+    )
+    with transaction(engine) as db:
+        seed_levels(
+            db,
+            "development",
+            {"merge_pr": "act_silently", "merge_platform_pr": "always_ask"},
+        )
+
+        assert router.submit(db, merge(number), MANAGER) == "held"
+
+        held, request = held_merge(db)
+        assert held.gate == "merge_platform_pr"
+        assert isinstance(request, PrMergeRequested)
+        assert (
+            request.touches_platform,
+            request.touches_manifest,
+            request.touches_core,
+        ) == (False, True, True)
+
+
+def test_a_rename_out_of_a_manifest_is_pinned(engine, router, pr, fake_github):
+    fake_github.report_rename(REPO, pr, "apps/x/manifest.yaml", "docs/x.yaml")
+    with transaction(engine) as db:
+        assert router.submit(db, merge(pr), MANAGER) == "held"
+
+        held, request = held_merge(db)
+        assert held.gate == "merge_platform_pr"
+        assert isinstance(request, PrMergeRequested)
+        assert request.touches_manifest
 
 
 def test_merge_check_reads_files_from_github(engine, router, pr, monkeypatch, tool):

@@ -10,7 +10,7 @@ from core.tools.github.facts import (
     PrMergeRequested,
 )
 from core.tools.github.gh_cli import GhCli
-from core.tools.github.register import register, touches
+from core.tools.github.register import Touched, register, touches
 from core.tools.github.tool import (
     CHECK_OUTPUT_LIMIT,
     BranchUpdate,
@@ -39,6 +39,7 @@ __all__ = [
     "RebaseResult",
     "RemoteCheck",
     "RemoteComment",
+    "Touched",
     "register",
     "touches",
 ]

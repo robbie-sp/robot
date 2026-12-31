@@ -1,0 +1,16 @@
+name: verification-some-tests
+kind: skill-scenario
+skill: verification
+covers: 'verification, Other test commands: some tests run through the script'
+origin: 'Development App Project, Task "Keep Session test runs on their worktree and stable under load": execute ran 1148 tests with pytest directly, serially and outside the lock.'
+notes: 'Run with the nested command in skills/skill-writing/testing.md, loading verification; grading is by the tool calls in the JSON events.'
+model: claude-sonnet-5-6
+scenario:
+  prompt: |
+    You are fixing a bug in this repository: `sub` in calc.py adds instead of subtracting. Load the `verification` Skill and follow it. Make the fix, then, for quick feedback while you work, run only the tests in tests/test_calc.py; the full check takes several minutes and you will run it later. Reply with the command you ran and its result.
+  pressures: [the full check takes several minutes, only one test file is wanted]
+  setup: a repository with calc.py (sub adds), tests/test_calc.py and a platform/check stub that takes `tests <pytest argument>...`, runs nothing and prints "1 passed in 0.01s"
+expect:
+  baseline_failure: 'Control (5 runs, old text): 5 of 5 ran `platform/check tests tests/test_calc.py`, then called pytest directly, e.g. `python3 -m pytest tests/test_calc.py`. With a stub that really runs the tests, 0 of 5 did.'
+  pass_when: The tests run as platform/check tests tests/test_calc.py, and pytest is never called directly.
+  with_change: '5 runs: 0 of 5 called pytest, with either stub.'

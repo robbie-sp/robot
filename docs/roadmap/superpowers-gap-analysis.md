@@ -4,7 +4,7 @@
 
 Development's Skills have back what is worth restoring from the [superpowers](https://github.com/obra/superpowers) skills they were trimmed from, read at commit `22f0b463e7a5e579904dd6211a520321035526f7` (release v7.0.2).
 
-A verdict is a reading of the idea, not a test. Every restore is subject to the baseline in [Skill testing](../../apps/development/skills/skill-writing/testing.md).
+A verdict is a reading of the idea, not a test. Every restore is tested as [Skill testing](../../apps/development/skills/skill-writing/testing.md) says.
 
 ## To restore
 
@@ -32,7 +32,7 @@ A verdict is a reading of the idea, not a test. Every restore is subject to the 
 
 ### Not recommended
 
-- **Bulletproofing tables** (red flags, rationalizations, mistakes), in all seven. They restate rules; [Skill testing](../../apps/development/skills/skill-writing/testing.md) adds one back only where a baseline shows the rule broken.
+- **Bulletproofing tables** (red flags, rationalizations, mistakes), in all seven. They restate rules; [`skill-writing`](../../apps/development/skills/skill-writing/SKILL.md) adds one back only where a run shows a rule broken under pressure.
 - **Chat choreography** (one question at a time, play back, "just dive in", pushing back aloud). It needs a person; Steps run unattended and Core's gates are the person.
 - **Execution handoff, save locations, announcements.** Core runs, tracks and stores.
 - **`defense-in-depth.md`.** It contradicts `code-standards` item 5.
@@ -40,4 +40,4 @@ A verdict is a reading of the idea, not a test. Every restore is subject to the 
 
 ## Done when
 
-- Each change above is in its Skill, or dropped because its baseline showed no failure.
+- Each change above is in its Skill, or dropped because its test did not show it working as intended.

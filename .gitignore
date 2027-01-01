@@ -18,6 +18,3 @@ platform/ui/visual-record/
 # Tool caches
 .pytest_cache/
 .ruff_cache/
-
-# Retired; superpowers workflow output must not return
-docs/superpowers/

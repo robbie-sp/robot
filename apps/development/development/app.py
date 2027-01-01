@@ -12,7 +12,7 @@ import development.projectors  # noqa: F401
 from core.inbox import InvalidOwnerNote, NoteLink
 from core.registry import Detail, DocumentOut, NoteField
 from core.work import TaskRow
-from development import base_checks, documents, imports
+from development import base_checks, documents
 from development.config import DevelopmentConfig
 from development.github_reader import GitHubReader
 from development.manager import Manager
@@ -53,13 +53,11 @@ class Development:
         """Build the Development Manager on this app's config.
 
         Its Sessions get Core's GitHub Tool here, to check the PRs they report, and
-        the artifacts directory their documents are read from. The bundled designs
-        of Projects that predate documents are imported.
+        the artifacts directory their documents are read from.
         """
         self.sessions.github = services.github
         manager = Manager(services, manifest, self.config)
         self.sessions.artifacts = manager.artifacts
-        imports.import_designs(services, manager)
         return manager
 
     def defers(self, db: Session, step: StepRow) -> bool:

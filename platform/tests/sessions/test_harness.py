@@ -43,6 +43,7 @@ def make_spec(  # noqa: PLR0913
     extensions=(),
     exclude_tools=(),
     model=None,
+    trusted=True,
 ):
     workdir = tmp_path / "work"
     workdir.mkdir(exist_ok=True)
@@ -61,6 +62,7 @@ def make_spec(  # noqa: PLR0913
         extensions=list(extensions),
         exclude_tools=list(exclude_tools),
         model=model,
+        trusted=trusted,
     )
 
 
@@ -462,6 +464,28 @@ async def test_missing_agents_md_is_an_error(tmp_path):
     assert result.error is not None
     assert "AGENTS.md" in result.error
     assert not result.settled
+
+
+async def test_an_untrusted_session_takes_nothing_from_its_workdir(tmp_path):
+    write_scenario(
+        tmp_path / "scenario.json",
+        {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
+    )
+    prompt = tmp_path / "AGENTS.md"
+    spec = make_spec(tmp_path, system_prompt_files=[prompt], trusted=False)
+    (spec.cwd / "AGENTS.md").unlink()
+    artifacts = tmp_path / "artifacts"
+
+    result = await run_pi(spec, artifacts, 20, pi_config(tmp_path))
+
+    assert result.error is None
+    argv = records(artifacts)[0]["argv"]
+    assert argv[argv.index("--name") + 2 :] == [
+        "--no-approve",
+        "--no-context-files",
+        "--append-system-prompt",
+        str(prompt),
+    ]
 
 
 async def test_named_extensions_come_after_the_discovery_off_flags(tmp_path):

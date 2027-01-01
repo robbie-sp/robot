@@ -1,4 +1,6 @@
+import subprocess
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 from github_support import open_pr
@@ -58,6 +60,25 @@ LENSES = [
 ]
 OWNER = FactContext(principal="owner")
 DEFAULT_TEXT = "Add widgets\nWidgets everywhere, please."
+
+
+def git(path: Path, *args: str) -> None:
+    """Run git in the repository at `path`, as a test's own author."""
+    author = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run(
+        ["git", "-C", str(path), *author, *args], check=True, capture_output=True
+    )
+
+
+def base_repo(path: Path, agents: str = "base rules\n") -> Path:
+    """A workdir whose `origin/main` holds `agents` as its `AGENTS.md`."""
+    path.mkdir(parents=True, exist_ok=True)
+    (path / "AGENTS.md").write_text(agents)
+    git(path, "init", "--quiet")
+    git(path, "add", "AGENTS.md")
+    git(path, "commit", "--quiet", "-m", "base")
+    git(path, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return path
 
 
 def create_ops(*titles):

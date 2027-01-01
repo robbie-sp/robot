@@ -183,6 +183,32 @@ def _checking_lenses(setup: list[str]) -> list[str]:
     return ["sh", "-c", then, "sh", *check, *setup]
 
 
+def _write_base_agents(workdir: Path, base_branch: str, directory: Path) -> Path:
+    """Write the base branch's `AGENTS.md` into `directory`; return its path.
+
+    A reviewing Session is given this copy, so the branch under review does not
+    set the rules it is reviewed by. A symlink within the tree is followed.
+    """
+    name = f"origin/{base_branch}:AGENTS.md"
+    reply = subprocess.run(
+        ["git", "-C", str(workdir), "cat-file", "--batch", "--follow-symlinks"],
+        input=f"{name}\n".encode(),
+        capture_output=True,
+        check=True,
+    ).stdout
+    # A file is `<oid> blob <size>`; anything else (`<name> missing`, a link
+    # that leaves the tree) has no such three words.
+    header, _, body = reply.partition(b"\n")
+    match header.split():
+        case [_, b"blob", size]:
+            path = directory / "AGENTS.md"
+            path.write_bytes(body[: int(size)])
+            return path
+        case _:
+            msg = f"origin/{base_branch} has no readable AGENTS.md"
+            raise ValueError(msg)
+
+
 class CommentRef(BaseModel):
     """A PR comment item handed to an execute Step."""
 
@@ -485,10 +511,19 @@ class DevelopmentSessions:
         documents.place(workdir, selection.documents)
         env: dict[str, str] = {}
         setup = self.config.setup.get(dev_project.repo, [])
-        if step.kind in REVIEW_KINDS:
+        reviewing = step.kind in REVIEW_KINDS
+        # The reviewer's AGENTS.md; Core appends a trusted Session's own.
+        agents: list[Path] = []
+        if reviewing:
             # Where pi-subagents finds the lens agents.
             env["PI_SUBAGENT_EXTRA_AGENT_DIRS"] = str(AGENTS_DIR)
             setup = _checking_lenses(setup)
+            # Read now: fetched, and before any of the branch's code has run.
+            agents = [
+                _write_base_agents(
+                    workdir, dev_project.base_branch, outcome_path.parent
+                )
+            ]
         if writes_document(step):
             document_dir = outcome_path.parent / documents.DOCUMENT_DIR_NAME
             document_dir.mkdir(parents=True, exist_ok=True)
@@ -513,6 +548,7 @@ class DevelopmentSessions:
         return SessionSpec(
             prompt=prompt,
             system_prompt_files=[
+                *agents,
                 PROMPTS_DIR / "common.md",
                 PROMPTS_DIR / f"{prompt_kind}.md",
             ],
@@ -521,6 +557,7 @@ class DevelopmentSessions:
             extensions=step_extensions(step.kind),
             exclude_tools=step_excluded_tools(step.kind),
             model=self.config.models.get(step.kind),
+            trusted=not reviewing,
             setup=setup,
             env=env,
             name=(

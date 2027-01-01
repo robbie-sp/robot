@@ -81,7 +81,7 @@ Whether the Project is ready for the Project review is fixed code (§2). The own
 
 **An outcome** carries the Step's result, its summary for the owner, and any flags (specification §6).
 
-**Exactly the named Skills.** A Step's Session loads the Development Skills its Step kind names, any platform-tier Skills it calls, and the repository's own `AGENTS.md`, and nothing else from the machine. The owner's Attended and Open Sessions on development work load all of Development's Skills, so both follow one process.
+**Exactly the named Skills.** A Step's Session loads the Development Skills its Step kind names, any platform-tier Skills it calls, and the repository's `AGENTS.md` (a reviewing Session, the base branch's), and nothing else from the machine. The owner's Attended and Open Sessions on development work load all of Development's Skills, so both follow one process.
 
 **The Skills**, in `apps/development/`:
 
@@ -118,15 +118,18 @@ The cost of the split is that, until the closing Task merges, the base branch ho
 - **The owner's direction has weight, not infallibility.** `validate` never makes an owner-requested change a finding. `execute` does what was asked when that is harmless and reversible, records its objection, and stops with a question when doing it would break something.
 - **Pitfalls are learned.** Each lens Skill has a "Known pitfalls" section. The deep review proposes entries where a problem recurred or escaped the light review, and prunes entries that raised nothing true. Where a tool can catch a pitfall, it proposes a check rule instead.
 
-**The lenses are Core's own copy.** A reviewing Session finds the lens agents in the Development package of the running Core (`PI_SUBAGENT_EXTRA_AGENT_DIRS`), not in its worktree, so it has them in any target repository. An owner who wants them in their own Sessions sets that variable to the package's `apps/development/agents` in their shell, which Core's Sessions do not read. Before the agent starts, and after the repository's setup, a check asks pi-subagents from the worktree whether it would run each lens as the package defines it (`extensions/check-lenses.mjs`); if not, the Step fails. A repository with its own agent named like a lens therefore fails every review until it renames that agent.
+**A reviewing Session takes no instruction or setting from the branch.** A `validate` or `project_review` Session and its lenses run with the project untrusted (`--no-approve`) and load no context file. pi and pi-subagents then ignore the worktree's `.pi/` settings and its agents, save the inputs named below. The Session's `AGENTS.md` is the base branch's, so a rule a pull request adds applies to reviews after it merges.
 
-The check is not a sandbox. It does not cover:
+**The lenses are Core's own copy.** A reviewing Session finds the lens agents in the Development package of the running Core (`PI_SUBAGENT_EXTRA_AGENT_DIRS`), not in its worktree, so it has them in any target repository. An owner who wants them in their own Sessions sets that variable to the package's `apps/development/agents` in their shell, which Core's Sessions do not read.
 
-- the branch's `AGENTS.md`, or the code the check runs;
-- a setting that acts only when a lens is launched, such as `subagents.modelScope`;
-- a prompt file under `.pi/`, including pi-subagents' refinement of an agent (`.pi/subagents/refinements/<lens>.md`), which it appends to that lens's system prompt;
-- a `subagent` call given a `cwd`, which looks for agents there;
-- the machine user's own pi settings.
+Before the agent starts, and after the repository's setup, a check (`extensions/check-lenses.mjs`) fails the Step unless pi-subagents would run each lens as the package defines it. It also fails on what pi-subagents reads from the branch whatever the trust: a lens refinement and watchdog settings. A repository's own agent named like a lens is ignored; a machine user's fails every review until it is renamed.
+
+This is not a sandbox. A review does not guard against:
+
+- the code that the setup command and `platform/check` run, with the owner's permissions;
+- documents the reviewer reads from the worktree, such as the README;
+- a `subagent` call given a `cwd`, which reads a lens refinement there;
+- the machine user's own pi settings, including one that has pi-subagents read a file of the branch.
 
 A review Step can ask the owner without waiting for the merge Note:
 
@@ -144,7 +147,7 @@ When a review cannot be completed:
 |---|---|
 | The outcome is invalid (a finding lacks a location, problem, evidence or fix; an item is left unanswered) | The Step fails and its `on_failure` applies |
 | A lens subagent fails | The coordinator reruns it once, then lists the lens under "not checked" |
-| A lens agent is missing or altered | The Session fails before it starts, naming the lens |
+| A lens agent is missing or altered, or the branch holds a lens refinement, watchdog settings or a `.pi/WATCHDOG.md` under an enabled watchdog | The Session fails before it starts, naming the lens or the file |
 | The subagent extension cannot load | The Session fails before it starts; it never reviews silently without lenses |
 | `execute` and `validate` still disagree after `validate_max_rounds` | The merge Note shows both sides of each disputed finding |
 | The change is too large to read whole | Unread files are listed under "not checked" and a flag suggests a split |

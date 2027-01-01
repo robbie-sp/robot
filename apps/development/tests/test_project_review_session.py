@@ -1,10 +1,9 @@
 """A Project review Step's Session: its context, outcome and prompt."""
 
-from pathlib import Path
-
 import pytest
 from manager_support import (
     FULL_CHECK,
+    base_repo,
     recommendation,
     report,
     review_done,
@@ -22,9 +21,6 @@ from development.outcomes import (
     outcome_model,
 )
 from development.steps import StepInput, step_extensions
-
-OUTCOME = Path("/tmp/outcome.json")  # noqa: S108
-
 
 def merged_project(dev, tmp_path):
     """A Project whose one Task merged: its first review Step is pending."""
@@ -50,10 +46,11 @@ def start_project_review(dev, project_id):
 def test_the_context_lists_merged_files_and_no_task(dev, tmp_path):
     project_id = merged_project(dev, tmp_path)
     step = dev.latest_project_step(project_id)
+    work = base_repo(tmp_path / "work")
 
     with dev.tx() as db:
         spec = dev.services.apps["development"].runtime.sessions.spec(
-            db, step, tmp_path, OUTCOME
+            db, step, work, tmp_path / "outcome.json"
         )
     prompt = spec.prompt
     assert "## Merged changes" in prompt
@@ -68,6 +65,7 @@ def test_the_context_lists_merged_files_and_no_task(dev, tmp_path):
     # The lens agents, and no document directory.
     assert list(spec.env) == ["PI_SUBAGENT_EXTRA_AGENT_DIRS"]
     assert [p.name for p in spec.system_prompt_files] == [
+        "AGENTS.md",
         "common.md",
         "project-review.md",
     ]
@@ -81,12 +79,13 @@ def test_the_project_review_step_changes_no_file_and_opens_no_pull_request(
 ):
     project_id = merged_project(dev, tmp_path)
     step = dev.latest_project_step(project_id)
+    work = base_repo(tmp_path / "work")
 
     with dev.tx() as db:
         spec = dev.services.apps["development"].runtime.sessions.spec(
-            db, step, tmp_path, OUTCOME
+            db, step, work, tmp_path / "outcome.json"
         )
-    text = (spec.system_prompt_files[1]).read_text()
+    text = (spec.system_prompt_files[2]).read_text()
     assert "change no file and open no pull request" in text
     assert '"pr_number"' not in spec.prompt
 
@@ -94,10 +93,11 @@ def test_the_project_review_step_changes_no_file_and_opens_no_pull_request(
 def test_a_task_validate_step_still_reads_no_merged_files(dev, tmp_path):
     task_id, _ = dev.task_validating()
     step = dev.latest_step(task_id)
+    work, outcome = base_repo(tmp_path / "work"), tmp_path / "outcome.json"
     with dev.tx() as db:
         sessions = dev.services.apps["development"].runtime.sessions
         assert sessions.project_changes(db, step) == ([], [])
-        assert "- mode: light" in sessions.spec(db, step, tmp_path, OUTCOME).prompt
+        assert "- mode: light" in sessions.spec(db, step, work, outcome).prompt
 
 
 def test_the_project_review_contract_is_the_review_shape():
@@ -138,9 +138,10 @@ def test_a_done_project_review_step_leaves_validate_failures_alone(dev, tmp_path
 def project_prompt(dev, project_id, tmp_path):
     """The prompt of the Project's latest Step, ledger and all."""
     sessions = dev.services.apps["development"].runtime.sessions
+    work = base_repo(tmp_path / "work")
     with dev.tx() as db:
         step = db.get_one(StepRow, dev.latest_project_step(project_id).id)
-        return sessions.spec(db, step, tmp_path, OUTCOME).prompt
+        return sessions.spec(db, step, work, tmp_path / "outcome.json").prompt
 
 
 def finish_round(dev, project_id, problem, rec_id, *, dropped=()):

@@ -37,7 +37,7 @@ const filler = Array.from({ length: 4 }, (_, i) => `Paragraph ${i + 1}. ${"A des
 /** A design document: a table, task list, strikethrough, code, a diagram, nested headings, a repo link. */
 export const design = `# Reading designs in the client
 
-A design is read at a gate, so it should read like a document: see docs/specification.md for the domain language, or https://example.com for a bare link.
+A design is read at a gate, so it should read like a document: see guide/overview.md for the terms, or https://example.com for a bare link.
 
 ## Overview
 
@@ -58,7 +58,7 @@ ${filler}
 - [ ] add highlighting
 - ~~old idea~~
 
-[The specification](docs/specification.md)
+[The specification](guide/overview.md)
 
 ### Flow
 
@@ -190,7 +190,7 @@ const project: ProjectOut = {
     "Land the written process so every session follows one process.\n" +
     "Three things matter:\n" +
     "- one **process** for every session\n" +
-    "- a [specification](docs/specification.md) to read\n" +
+    "- a [specification](guide/overview.md) to read\n" +
     "- checks that run\n\n" +
     "Typed on separate lines,\nso it reads as typed.",
   id: 1,
@@ -237,7 +237,7 @@ Typed on separate lines,
 so it keeps its breaks.
 
 - a list item with \`code\`
-- see [the specification](docs/specification.md)
+- see [the specification](guide/overview.md)
 
 | Surface | Result |
 |---------|--------|

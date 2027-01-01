@@ -299,7 +299,7 @@ test("task description", async ({ page }) => {
     await expect(text.locator("table")).toBeVisible();
     await expect(text.locator("pre code span").first()).toBeVisible();
     await expect(text.locator("p").first().locator("br")).toHaveCount(2);
-    await expect(text.locator("a[href$='docs/specification.md']")).toHaveAttribute("href", "https://github.com/robbie-sp/robot/blob/main/docs/specification.md");
+    await expect(text.locator("a[href$='guide/overview.md']")).toHaveAttribute("href", "https://github.com/robbie-sp/robot/blob/main/guide/overview.md");
     await expect(text.getByText("<script>alert(1)</script>")).toBeVisible();
     await expect(text.locator("script")).toHaveCount(0);
   }

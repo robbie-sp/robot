@@ -23,14 +23,14 @@ test("a bare URL becomes a link", () => {
 });
 
 test("a relative link opens the GitHub file in a new tab", () => {
-  const html = render("[s](docs/specification.md)", repository);
-  expect(html).toContain('href="https://github.com/robbie-sp/robot/blob/main/docs/specification.md"');
+  const html = render("[s](guide/overview.md)", repository);
+  expect(html).toContain('href="https://github.com/robbie-sp/robot/blob/main/guide/overview.md"');
   expect(html).toContain('target="_blank"');
   expect(html).toContain('rel="noopener noreferrer"');
 });
 
 test("a relative link without a repository is text", () => {
-  const html = render("[s](docs/specification.md)");
+  const html = render("[s](guide/overview.md)");
   expect(html).not.toContain("<a");
   expect(html).toContain("s");
 });

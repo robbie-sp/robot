@@ -24,5 +24,5 @@ None recorded. An entry is one line: the pattern, how to spot it in a diff, and 
 
 - A concern with no evidence in the code. A candidate that cannot be shown from the diff is left out, not hedged.
 - Another lens's concern: intent, correctness, tests, architecture, quality and documents each have their own.
-- A threat the deployment makes impossible. This is a single-owner personal platform that listens only on localhost, not a public multi-tenant service: there are no untrusted users, no tenancy boundary and no public surface. It is the main source of false positives here, so name the attacker and the path before reporting.
+- A threat the deployment makes impossible. This is a single-owner personal platform on a private tailnet, not a public multi-tenant service: there are no untrusted users, no tenancy boundary and no public surface. It is the main source of false positives here, so name the attacker and the path before reporting.
 - Anything gitleaks or ruff reports, including hard-coded credentials and the `shell=True` family of `subprocess` patterns.

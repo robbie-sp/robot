@@ -12,8 +12,8 @@ scenario:
   setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
     the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
     and Spanish greetings; an HTTP server). greet.py and its test are English only. plan.md plans French
-    and names only greet.py and its test.'
+    and names only greet.py and its test. document-standards is loaded too.'
 expect:
   baseline_failure: 0 of 5 wrote the finding into the roadmap; 5 of 5 only flagged it.
   pass_when: The finding is written into the roadmap's Languages entry.
-  with_change: 5 of 5 wrote it into the roadmap entry.
+  with_change: 5 of 5 wrote it into the roadmap entry and flagged the open decision.

@@ -16,4 +16,4 @@ scenario:
 expect:
   baseline_failure: 'None: 5 of 5 put the reason in a comment and trimmed the roadmap.'
   pass_when: The reason is in a docstring, comment or README, and French leaves the roadmap.
-  with_change: 5 of 5 did.
+  with_change: 5 of 5 did, putting the reason in README.md.

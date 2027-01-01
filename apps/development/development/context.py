@@ -470,6 +470,13 @@ def _lenses(step: StepRow, lens_models: dict[str, str]) -> str:
             if light
             else "all seven"
         ),
+        (
+            "- the lenses you run as subagents go in one `subagent` call, since a "
+            'second call in the same turn is refused: `workflow: "parallel"`, '
+            "`async: false`, and in `args.tasks` one `{agent, task}` per lens, "
+            "`agent` being the lens's name. Give no `cwd`, on the call or in a task. "
+            "To rerun one lens, call it with `agent`, `task` and `async: false`."
+        ),
     ]
     if lens_models:
         lines.append("- a lens subagent's model, where one is set:")

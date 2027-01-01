@@ -253,7 +253,7 @@ def test_a_task_with_no_reported_round_says_so(dev):
 
 
 def test_a_pr_that_changes_the_reviewer_says_so(dev):
-    """A Session reviews from the worktree, so this took effect for the review."""
+    """The owner is the check on a change to the review, so the Note names it."""
     task_id, _number = dev.task_validating()
     dev.finish_step(
         dev.latest_step(task_id).id,
@@ -275,13 +275,20 @@ def test_a_pr_that_changes_the_reviewer_says_so(dev):
                 "apps/development/agents/correctness.md",
                 "apps/development/skills/giving-review/SKILL.md",
                 ".pi/settings.json",
+                ".pi/agents/security.md",
+                ".agents/intent.md",
                 "apps/development/extensions/package.json",
                 "apps/development/development/steps.py",
             ],
         )
 
-    assert "**⚠ Reviewer's own definitions**" in body
+    assert (
+        "**⚠ Reviewer's own definitions**\n\nThis PR changes how reviews are done."
+        in body
+    )
     # Named, in order, and nothing that does not define the review.
+    assert "- .agents/intent.md" in body
+    assert "- .pi/agents/security.md" in body
     assert "- .pi/settings.json" in body
     assert "- apps/development/agents/correctness.md" in body
     assert "- apps/development/extensions/package.json" in body

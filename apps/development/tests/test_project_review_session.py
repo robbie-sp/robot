@@ -65,7 +65,8 @@ def test_the_context_lists_merged_files_and_no_task(dev, tmp_path):
     assert '"recommendations": [RECOMMENDATION]' in prompt
     assert "RECOMMENDATION is:" in prompt
     assert "ROBOT_DOCUMENT_DIR" not in prompt.split("## Outcome contract")[0]
-    assert spec.env == {}
+    # The lens agents, and no document directory.
+    assert list(spec.env) == ["PI_SUBAGENT_EXTRA_AGENT_DIRS"]
     assert [p.name for p in spec.system_prompt_files] == [
         "common.md",
         "project-review.md",

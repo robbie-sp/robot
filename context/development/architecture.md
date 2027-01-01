@@ -118,6 +118,16 @@ The cost of the split is that, until the closing Task merges, the base branch ho
 - **The owner's direction has weight, not infallibility.** `validate` never makes an owner-requested change a finding. `execute` does what was asked when that is harmless and reversible, records its objection, and stops with a question when doing it would break something.
 - **Pitfalls are learned.** Each lens Skill has a "Known pitfalls" section. The deep review proposes entries where a problem recurred or escaped the light review, and prunes entries that raised nothing true. Where a tool can catch a pitfall, it proposes a check rule instead.
 
+**The lenses are Core's own copy.** A reviewing Session finds the lens agents in the Development package of the running Core (`PI_SUBAGENT_EXTRA_AGENT_DIRS`), not in its worktree, so it has them in any target repository. An owner who wants them in their own Sessions sets that variable to the package's `apps/development/agents` in their shell, which Core's Sessions do not read. Before the agent starts, and after the repository's setup, a check asks pi-subagents from the worktree whether it would run each lens as the package defines it (`extensions/check-lenses.mjs`); if not, the Step fails. A repository with its own agent named like a lens therefore fails every review until it renames that agent.
+
+The check is not a sandbox. It does not cover:
+
+- the branch's `AGENTS.md`, or the code the check runs;
+- a setting that acts only when a lens is launched, such as `subagents.modelScope`;
+- a prompt file under `.pi/`, including pi-subagents' refinement of an agent (`.pi/subagents/refinements/<lens>.md`), which it appends to that lens's system prompt;
+- a `subagent` call given a `cwd`, which looks for agents there;
+- the machine user's own pi settings.
+
 A review Step can ask the owner without waiting for the merge Note:
 
 | | Steer (does not block) | Question (blocks) |
@@ -134,6 +144,7 @@ When a review cannot be completed:
 |---|---|
 | The outcome is invalid (a finding lacks a location, problem, evidence or fix; an item is left unanswered) | The Step fails and its `on_failure` applies |
 | A lens subagent fails | The coordinator reruns it once, then lists the lens under "not checked" |
+| A lens agent is missing or altered | The Session fails before it starts, naming the lens |
 | The subagent extension cannot load | The Session fails before it starts; it never reviews silently without lenses |
 | `execute` and `validate` still disagree after `validate_max_rounds` | The merge Note shows both sides of each disputed finding |
 | The change is too large to read whole | Unread files are listed under "not checked" and a flag suggests a split |
@@ -215,4 +226,3 @@ The outcome and flag schemas; how a Session is limited to Development's Skills a
 ## 10. Open questions
 
 - **Invariant 2's reach** bears on the owner reviewing a Project's implementation as a whole; see platform architecture §23.
-- **A branch under review can rewrite its own lens agents.** A Session's working directory is the branch's worktree, and `.pi/settings.json` there points `agentScanDirs` at `apps/development/agents`, so a change to those agents or their Skills takes effect for the review of that change. The fix is a Session-private pi agent directory that scans only the package's agents; it needs pi tried first, because it also moves pi's credentials. Today the only guard is the merge Note, which names the touched files.

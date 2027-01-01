@@ -22,10 +22,13 @@ if TYPE_CHECKING:
 
 NONE = "None."
 # What defines how a change is reviewed: the lens agents, the Skills they and
-# the coordinator load, the extension that runs them, and the settings that
-# find them. Whole directories, so a Skill or lens added later is covered.
+# the coordinator load, the extension that runs them, and what a repository can
+# configure them with. Whole directories, so a Skill or lens added later is
+# covered. `.pi/` and `.agents/` are read from the worktree under review; the
+# rest the review takes from Core's own copy.
 REVIEWER_DIRS = (
-    ".pi/settings.json",
+    ".pi/",
+    ".agents/",
     "apps/development/agents/",
     "apps/development/extensions/",
     "apps/development/skills/",
@@ -35,10 +38,11 @@ REVIEWER_DIRS = (
 def reviewer_definitions(touched: list[str]) -> list[str]:
     """Return the paths in `touched` that define how this change is reviewed.
 
-    A Session works in the worktree of the branch under review, so a change to
-    any of these takes effect for the review that judges it. The owner is the
-    only check on that, so the Note names them rather than leaving them to be
-    found in the diff.
+    A change under `.pi/` or `.agents/` was in the worktree of the review that
+    judged it. The lens agents, Skills and extensions are Core's own copy, so a
+    change to them applies only to later reviews. The owner is the only check on
+    either, so the Note names them rather than leaving them to be found in the
+    diff.
     """
     return sorted(path for path in touched if path.startswith(REVIEWER_DIRS))
 
@@ -164,9 +168,10 @@ def _reviewer_warning(touched: list[str] | None) -> list[tuple[str, str]]:
     return [
         (
             "⚠ Reviewer's own definitions",
-            "This PR changes how it is itself reviewed. A Session works in the "
-            "worktree of the branch under review, so these took effect for the "
-            "review above:\n\n" + _lines(defining),
+            "This PR changes how reviews are done. Changes under `.pi/` or "
+            "`.agents/` were in the worktree of the review above. The lens agents, "
+            "Skills and extensions are Core's own copy: they change after the "
+            "merge and a Core update.\n\n" + _lines(defining),
         )
     ]
 

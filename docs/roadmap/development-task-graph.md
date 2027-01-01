@@ -6,6 +6,16 @@ A Project's Tasks form a dependency graph, not a line. The Manager judges which 
 
 A Task is named by its id and title wherever the owner reads it.
 
+```mermaid
+flowchart LR
+  A["Task A"] --> C["Task C"]
+  B["Task B"] --> C
+  A -. "one unmerged dependency: stack" .-> D["Task D"]
+  M(("merge")) --> P["Plan check"]
+  P -->|"no change"| Q(("silent"))
+  P -->|"plan change"| G{{"change_project_plan"}}
+```
+
 ## Scope
 
 **In:**

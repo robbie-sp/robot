@@ -82,7 +82,7 @@ def _asked(db: Session, project_id: int, inp: StepInput) -> bool:
             other.trigger_fact_id == inp.trigger_fact_id and not other.owner_text
             for _, other in steps
         )
-    if any(step.state == "pending" and other.fork == "comments" for step, other in steps):
+    if any(s.state == "pending" and other.fork == "comments" for s, other in steps):
         return True
     same = [
         step for step, other in steps if other.trigger_fact_id == inp.trigger_fact_id

@@ -88,7 +88,7 @@ How a review runs is in architecture §4. The choices behind it:
 | Where the deep review sits | A `project_review` Step in the closing Task | Inside Project validate: it has no `execute` after it to refactor. A Task added by hand: forgotten. |
 | Repeat findings | A per-Task ledger built from Step results | A new table: it duplicates what the Step results hold. |
 | Diff facts (deleted tests, new skips, new dependencies) | Not computed: the reviewer reads the diff, and a tool-catchable pitfall becomes a check rule | A diff-facts component: more code for what a focused lens sees anyway. |
-| Models | Configurable per Step kind and per lens | One model for all: removes the hedge against author and reviewer sharing blind spots. |
+| Models | Configurable per Step kind and per lens; by default `manage`, `design` and `plan` Steps run on a stronger model than the rest | One model for all: removes the hedge against author and reviewer sharing blind spots. |
 | Dead code and duplication | In the deep check only, until vulture's whitelist keeps it quiet | In every Task's check: its false positives would fail Tasks for nothing. |
 | Severity | Finding, deferred, flag, dropped | A nit tier: nits are noise; style is the linter's. |
 | Extensions in Sessions | Named per Step kind, discovery off | `--no-extensions`: blocks subagents. Discovery on: Sessions would vary with the machine. |

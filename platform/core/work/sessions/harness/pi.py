@@ -273,11 +273,8 @@ async def run_pi(
             if spec.exclude_tools
             else ()
         ),
-        *(
-            ("--model", model)
-            if (model := spec.model or config.pi_model) is not None
-            else ()
-        ),
+        "--model",
+        spec.model or config.pi_model,
     ]
     with (
         (artifacts_dir / "events.jsonl").open("ab") as events,

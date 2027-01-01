@@ -76,7 +76,7 @@ def test_install_script_is_executable() -> None:
 
 
 CONFIG_SETTING = re.compile(r"# (\[apps\.\w+\]|\w+ = .*)")
-UNSET_BY_DEFAULT = {"backup_dir", "pi_model"}
+UNSET_BY_DEFAULT = {"backup_dir"}
 
 
 def install_config() -> str:

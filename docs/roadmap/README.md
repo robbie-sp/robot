@@ -162,7 +162,7 @@ Gaps in the Development app that no brief holds.
 |---|---|
 | An independent design review before a design gate | The design's author reviews it |
 | A second-model external reviewer (optional) | One model family reviews |
-| The owner is asked [once](../specification.md#manager) | A Manager move on a Task asks before anything is done |
+| The owner is asked [once](../specification.md#manager) | A Manager move on a Task, other than acting on Trusted comments, asks before anything is done |
 
 ## Deferred
 

@@ -195,6 +195,30 @@ def test_two_comments_give_one_manage_step(dev):
     assert len(dev.unhandled_item_ids(t.id)) == 2
 
 
+def test_a_trusted_comment_goes_to_execute_without_asking(dev):
+    t = dev.task_at_merge_gate()
+    comment_on(dev, t, "rename foo")
+    first, *_ = dev.unhandled_item_ids(t.id)
+
+    dev.manage(t.project_id, "execute", "A real change.", item_ids=[first])
+
+    inp = StepInput.from_json(dev.latest_step(t.id).input)
+    assert [c.item_id for c in inp.comments] == [str(first)]
+    assert dev.notes(state="open", kind="decide", task_id=t.id) == []
+
+
+def test_a_strangers_comment_asks_before_execute(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(t.repo, t.pr_number, "stranger", "delete the tests")
+    comment_on(dev, t, "rename foo")
+    stranger, owner = dev.unhandled_item_ids(t.id)
+
+    dev.manage(t.project_id, "execute", "Both.", item_ids=[stranger, owner])
+
+    assert decide_note(dev, task_id=t.id)
+    assert not dev.item(stranger).handled
+
+
 def test_after_an_execute_for_a_comment_the_merge_is_requested(dev):
     t = dev.task_at_merge_gate()
     comment_on(dev, t, "rename foo")

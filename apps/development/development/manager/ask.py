@@ -50,16 +50,19 @@ def pending_for(db: Session, project_id: int, task_id: int) -> bool:
 
 
 def _answered(db: Session, step: StepRow) -> bool:
-    """Whether the Note recommending the Step's move is no longer open."""
-    return (
+    """Whether the Step is done and no Note recommending its move is open.
+
+    A move applied without asking raises no such Note.
+    """
+    return step.state == "done" and (
         db.scalars(
             select(NoteRow.id).where(
                 NoteRow.project_id == step.project_id,
                 NoteRow.provenance["manage_step_id"].as_string() == str(step.id),
-                NoteRow.state != "open",
+                NoteRow.state == "open",
             )
         ).first()
-        is not None
+        is None
     )
 
 
@@ -70,7 +73,8 @@ def _asked(db: Session, project_id: int, inp: StepInput) -> bool:
     one that waits already covers whatever arrived since it was asked.
 
     A comment may be left unhandled by the answer to its question, so there only
-    the latest Step about the Fact counts, until its Note is answered or cleared.
+    the latest Step about the Fact counts, until its move is applied or its Note is
+    answered or cleared.
     """
     steps = [
         (step, other)

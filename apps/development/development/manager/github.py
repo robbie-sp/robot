@@ -359,6 +359,21 @@ def _unhandled_items(db: Session, task: TaskRow) -> list[ItemRow]:
     ]
 
 
+def only_trusted_comments(
+    db: Session, task: TaskRow, item_ids: list[int] | None
+) -> bool:
+    """Whether execute would be given comments, and all from Trusted originators.
+
+    `item_ids` narrows the Task's unhandled items as `start_execute` does.
+    """
+    comments = [
+        item
+        for item in _unhandled_items(db, task)
+        if item.kind in COMMENT_KINDS and (item_ids is None or item.id in item_ids)
+    ]
+    return bool(comments) and all(meets(i.trust_level, "trusted") for i in comments)
+
+
 def requested_changes_item_ids(db: Session, task: TaskRow) -> list[int]:
     """Return the items that go to execute with the owner's requested changes.
 

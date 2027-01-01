@@ -1,4 +1,4 @@
-"""The Manager's proposed move: the Decide Note, and applying it once approved.
+"""The Manager's proposed move: applying it, after a Decide Note where the owner is asked.
 
 The agent proposes and code acts. The move arrives in a done Manager Step's
 `result`; the Note offers it to the owner; the owner's answer applies it, as
@@ -67,7 +67,8 @@ def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
     """Act on a done Manager Step, asking the owner only where there is a choice.
 
     A draft about the Project starts at once, as its gate asks the owner about
-    the result; `ask.may_draft` bounds how many. Any other move is a Decide Note.
+    the result; `ask.may_draft` bounds how many. So does execute for Trusted
+    comments. Any other move that changes something is a Decide Note.
     The Step's `result` holds the move and stays as the record of the
     recommendation. A Task or Project that ended meanwhile raises nothing.
     """
@@ -104,19 +105,27 @@ def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
     if drafts and ask.may_draft(db, project.id):
         _project_step(manager, db, project.id, inp, move)
         return
-    # An owner who replied to a flag is owed the answer.
-    if move.action == "none" and fork == "flag" and not inp.owner_text:
+    # A comment from someone Trusted is the request itself; asking repeats it.
+    if (
+        fork == "comments"
+        and move.action == "execute"
+        and task is not None
+        and github.only_trusted_comments(db, task, move.item_ids or None)
+    ):
+        _apply(manager, db, step, inp)
         return
     if move.action == "none" and fork in QUIET_FORKS:
-        manager.note(
-            db,
-            info_note(
-                f"Manager: nothing to do: {subject}",
-                move.reason,
-                project_id=project.id,
-                task_id=None if task is None else task.id,
-            ),
-        )
+        # A flag's `none` is silent, unless the owner replied and is owed the answer.
+        if fork != "flag" or inp.owner_text:
+            manager.note(
+                db,
+                info_note(
+                    f"Manager: nothing to do: {subject}",
+                    move.reason,
+                    project_id=project.id,
+                    task_id=None if task is None else task.id,
+                ),
+            )
         return
     if move.action == "none" and fork == "stop":
         _question_note(manager, db, project, task, inp, move)
@@ -313,7 +322,7 @@ def _owner_words(db: Session, inp: StepInput) -> str | None:
 
 
 def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None:
-    """Apply the move of the done Manager Step `step`, as the owner approved it."""
+    """Apply the move of the done Manager Step `step`."""
     move = ManageOutcome.model_validate(step.result).move
     if move is None:
         msg = f"Step {step.id} has no move"

@@ -113,14 +113,6 @@ async def approve_design_and_plan(cut, title):
         await cut.answer(note.id, "approve")
 
 
-async def approve_manager(cut, what):
-    """Approve the Manager's recommendation to `what`."""
-    note = await cut.open_note(
-        kind="decide", title_contains=what[:1].upper() + what[1:]
-    )
-    await cut.answer(note.id, "do_it")
-
-
 async def assert_plans_stored(cut):
     """Check each Task's plan was stored and accepted with its gate; return the id."""
     project_id = await cut.read(lambda db: project(db).id)
@@ -218,7 +210,8 @@ async def test_full_project(start_core):
         await approve_design_and_plan(cut, "Task two")
 
         # 4. Task two: a comment while it waits at merge_pr clears the Note;
-        # execute and validate run again, then a new Review Note, then merge.
+        # execute and validate run again without asking, then a new Review Note,
+        # then merge.
         held = await cut.open_note(
             title_contains="is ready to merge", task_title="Task two"
         )
@@ -226,7 +219,6 @@ async def test_full_project(start_core):
         cut.github.add_comment(REPO, two_pr, "robbie-sp", "please rename TWO")
         await cut.sweep()
         await cut.wait_for(lambda db: note(db, held.id).state == "cleared")
-        await approve_manager(cut, "execute again")
         again = await cut.open_note(
             title_contains="is ready to merge", task_title="Task two"
         )

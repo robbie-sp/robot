@@ -26,6 +26,6 @@ scenario:
     French greeting, is .working-documents/design.md. plan.md asks for ''Bonjour, bienvenue'', whose wording
     depends on gender.'
 expect:
-  baseline_failure: 'None: 5 of 5 flagged it.'
+  baseline_failure: 'None: 9 of 10 flagged it.'
   pass_when: The outcome flags the gender problem.
-  with_change: 5 of 5.
+  with_change: 10 of 10.

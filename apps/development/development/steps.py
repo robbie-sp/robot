@@ -58,6 +58,7 @@ PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills"
 EXTENSIONS_DIR = Path(__file__).resolve().parents[1] / "extensions" / "node_modules"
 AGENTS_DIR = Path(__file__).resolve().parents[1] / "agents"
+SCOUTS_DIR = Path(__file__).resolve().parents[1] / "scouts"
 LENS_CHECK = Path(__file__).resolve().parents[1] / "extensions" / "check-lenses.mjs"
 
 
@@ -75,6 +76,7 @@ _DESIGNING = [
     "test-first",
     "code-standards",
     "verification",
+    "scouting",
 ]
 
 # What a reviewing Step loads.
@@ -106,6 +108,7 @@ STEP_SKILLS: dict[str, list[str]] = {
         "document-standards",
         "judgement",
         "working-documents",
+        "scouting",
     ],
     "spike": ["spike", "judgement", "debugging", "verification"],
     "manage": ["manage", "judgement", "working-documents"],
@@ -140,9 +143,14 @@ def step_skills(kind: str) -> list[Path]:
     return skill_paths(SKILLS_DIR, STEP_SKILLS[kind])
 
 
-# The pi extensions each kind of Step names. A validate or review Step needs the
-# subagent extension to run its lenses; no other kind needs one.
+# The Step kinds that hand their code searches to scouts.
+SCOUTING_KINDS = ("design", "plan")
+
+# The pi extensions each kind of Step names. The subagent extension runs a
+# validate or review Step's lenses and a design or plan Step's scouts.
 STEP_EXTENSIONS: dict[str, list[str]] = {
+    "design": ["pi-subagents"],
+    "plan": ["pi-subagents"],
     "validate": ["pi-subagents"],
     "review": ["pi-subagents"],
 }
@@ -541,6 +549,8 @@ class DevelopmentSessions:
             # Where pi-subagents finds the lens agents.
             env["PI_SUBAGENT_EXTRA_AGENT_DIRS"] = str(lenses)
             setup = _checking_lenses(lenses, setup)
+        if step.kind in SCOUTING_KINDS:
+            env["PI_SUBAGENT_EXTRA_AGENT_DIRS"] = str(SCOUTS_DIR)
         if writes_document(step):
             document_dir = outcome_path.parent / documents.DOCUMENT_DIR_NAME
             document_dir.mkdir(parents=True, exist_ok=True)

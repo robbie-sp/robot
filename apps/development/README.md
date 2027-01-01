@@ -78,13 +78,17 @@ Each Task's `validate` asks only that nothing broken or wrong merges, a stale do
 | Where the deep review sits | The Project review Step | A Task added by hand would be forgotten |
 | Repeat findings | A per-Task ledger built from Step results | A new table would duplicate the results |
 | Facts about the diff | Not computed; the reviewer reads the diff, and a tool-catchable pitfall becomes a check rule | More code for what a lens sees anyway |
-| Models | Set per Step kind and per lens | One model gives author and reviewer the same blind spots |
+| Models | Set per Step kind and per lens; by default `manage`, `design` and `plan` Steps run on a stronger model than the rest | One model gives author and reviewer the same blind spots |
 | Dead code and duplication | The deep check only | Its false positives would fail Tasks for nothing |
 | Severity | Finding, deferred, flag, dropped | Nits are noise; style is the linter's |
 | Extensions in Sessions | Named per Step kind, discovery off | Discovery on makes Sessions vary with the machine |
 | Asking the owner | Steer flags that do not block; a blocking question only when the verdict depends on it | Asking only at the merge is too late to steer |
 
 There is no mutation testing: mutmut names mutants by file path from the repository root, which does not match the module path the packages here are imported by.
+
+### Designing and planning Steps search through scouts
+
+A design or plan Step hands its code searches to `scout` subagents, which only read and run on a small model, so that the Step's own stronger model holds what was found and not the search. The scout is Core's own copy ([`scouts/`](scouts/)), but nothing checks which definition runs: a repository or machine with its own `scout` replaces it.
 
 ### A reviewing Session takes nothing from the branch
 

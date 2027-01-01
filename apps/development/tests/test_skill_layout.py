@@ -195,6 +195,7 @@ SKILL_NAMES = frozenset(
         "security",
         "architecture",
         "ui-verification",
+        "scouting",
     }
 )
 BACKTICKED = re.compile(r"`([a-z0-9]+(?:-[a-z0-9]+)*)`")

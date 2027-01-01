@@ -108,6 +108,8 @@ async def test_harness_normal_session(tmp_path):
         str(common),
         "--append-system-prompt",
         str(kind),
+        "--model",
+        Config().pi_model,
     ]
     assert started["cwd"] == str(spec.cwd)
     assert started["robot_env"] == {
@@ -489,6 +491,8 @@ async def test_an_untrusted_session_takes_nothing_from_its_workdir(
         "--no-context-files",
         "--append-system-prompt",
         str(prompt),
+        "--model",
+        Config().pi_model,
     ]
 
 
@@ -512,6 +516,8 @@ async def test_named_extensions_come_after_the_discovery_off_flags(tmp_path):
         *profile,
         "--extension",
         str(extension),
+        "--model",
+        config.pi_model,
     ]
 
 
@@ -536,6 +542,8 @@ async def test_excluded_tools_reach_pi_after_the_named_extensions(tmp_path):
         str(extension),
         "--exclude-tools",
         "subagents_enable,x",
+        "--model",
+        Config().pi_model,
     ]
 
 
@@ -555,7 +563,7 @@ async def test_the_specs_model_beats_the_configured_one(tmp_path):
     assert [argv[i + 1] for i, a in enumerate(argv) if a == "--model"] == ["lens-model"]
 
 
-async def test_no_model_and_no_extension_leaves_the_command_line_as_it_was(tmp_path):
+async def test_no_extension_or_excluded_tool_adds_no_flag_for_one(tmp_path):
     write_scenario(
         tmp_path / "scenario.json",
         {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
@@ -568,7 +576,7 @@ async def test_no_model_and_no_extension_leaves_the_command_line_as_it_was(tmp_p
     argv = records(artifacts)[0]["argv"]
     assert "--extension" not in argv
     assert "--exclude-tools" not in argv
-    assert "--model" not in argv
+    assert argv[argv.index("--model") + 1] == Config().pi_model
 
 
 async def test_a_missing_extension_is_an_error_result_before_pi_starts(tmp_path):

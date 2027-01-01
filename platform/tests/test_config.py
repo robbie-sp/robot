@@ -36,7 +36,7 @@ def test_implementation_defaults(tmp_path):
         "--no-themes",
         "--no-context-files",
     ]
-    assert c.pi_model is None
+    assert c.pi_model == "anthropic/claude-sonnet-5-6"
     assert c.core_repo == "robbie-sp/robot"
     assert c.core_ref == "main"
     assert c.pi_command == ["pi"]

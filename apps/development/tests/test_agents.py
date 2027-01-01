@@ -18,6 +18,7 @@ REPO = Path(__file__).resolve().parents[3]
 AGENTS = REPO / "apps" / "development" / "agents"
 SKILLS = REPO / "apps" / "development" / "skills"
 EXTENSIONS = REPO / "apps" / "development" / "extensions"
+SCOUTS = REPO / "apps" / "development" / "scouts"
 LENS_CHECK = EXTENSIONS / "check-lenses.mjs"
 
 LENSES = (
@@ -355,3 +356,41 @@ def test_the_pinned_extensions_are_installed():
     assert missing == [], (
         f"not installed: {missing}. Run: npm ci --prefix apps/development/extensions"
     )
+
+
+def test_the_scout_runs_on_haiku_and_is_read_only():
+    meta = frontmatter(SCOUTS / "scout.md")
+
+    assert meta["model"] == "anthropic/claude-haiku-5-5"
+    assert {tool.strip() for tool in meta["tools"].split(",")} <= READ_ONLY_TOOLS
+    for key in ("extensions", "allowedAgents"):
+        assert key in meta, key
+        assert meta[key] is None, key
+
+
+def test_a_session_s_scout_is_development_s_not_the_builtin_one(worktree):
+    """pi-subagents ships a `scout` of its own, which writes and pins no model."""
+    home = worktree.parent / "home"
+    home.mkdir()
+    agents = EXTENSIONS / "node_modules" / "pi-subagents" / "src" / "agents"
+    script = (
+        f"import {{ discoverAgents }} from {json.dumps(str(agents / 'agents.js'))};"
+        "const found = discoverAgents(process.cwd(), 'both').agents;"
+        "console.log(found.find((agent) => agent.name === 'scout').filePath);"
+    )
+
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", script],
+        cwd=worktree,
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(home),
+            "PI_SUBAGENT_EXTRA_AGENT_DIRS": str(SCOUTS),
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+
+    assert Path(result.stdout.strip()).resolve() == (SCOUTS / "scout.md").resolve()

@@ -864,17 +864,37 @@ def test_a_project_design_and_a_task_design_load_different_skills(engine, router
     assert {"project-design", "task-design"} & task_skills == {"task-design"}
 
 
-def test_only_a_reviewing_step_names_the_subagent_extension():
-    assert steps.STEP_EXTENSIONS == {
-        "validate": ["pi-subagents"],
-        "review": ["pi-subagents"],
-    }
-    for kind in ("validate", "review"):
+def test_reviewing_designing_and_planning_steps_name_the_subagent_extension():
+    for kind in ("validate", "review", "design", "plan"):
         assert steps.step_extensions(kind) == [steps.EXTENSIONS_DIR / "pi-subagents"], (
             kind
         )
-    for kind in ("plan", "execute"):
+    for kind in ("execute", "manage", "spike"):
         assert steps.step_extensions(kind) == [], kind
+
+
+@pytest.mark.parametrize("kind", ["design", "plan"])
+@pytest.mark.parametrize("of_a_task", [False, True])
+def test_a_designing_or_planning_step_is_given_the_scout(
+    engine, router, kind, of_a_task
+):
+    with transaction(engine) as db:
+        project_id = create_project(db, router)
+        task_id = None
+        if of_a_task:
+            (task_id,) = add_tasks(db, router, project_id, "One")
+            with writing_as(db, "development"):
+                db.get_one(DevTaskRow, task_id).branch = "task/one"
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, task_id, kind=kind)
+        )
+        spec = DevelopmentSessions().spec(db, step, WORKTREE, OUTCOME)
+
+    assert spec.env["PI_SUBAGENT_EXTRA_AGENT_DIRS"] == str(steps.SCOUTS_DIR)
+    assert spec.exclude_tools == ["subagents_enable"]
+    assert "scouting" in [path.name for path in spec.skills]
+    # The lens check belongs to reviewing Steps only.
+    assert spec.setup == ["platform/setup"]
 
 
 def test_a_validate_session_starts_with_the_subagent_tool_itself(
@@ -899,9 +919,9 @@ def test_a_validate_session_starts_with_the_subagent_tool_itself(
 
 
 def test_every_step_naming_the_subagent_extension_excludes_its_loader():
-    for kind in ("validate", "review"):
+    for kind in ("validate", "review", "design", "plan"):
         assert steps.step_excluded_tools(kind) == ["subagents_enable"], kind
-    for kind in ("plan", "execute"):
+    for kind in ("execute", "manage"):
         assert steps.step_excluded_tools(kind) == [], kind
 
 

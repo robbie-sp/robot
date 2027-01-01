@@ -1,0 +1,20 @@
+name: scouting-delegates-broad-search
+kind: skill-scenario
+skill: scouting
+covers: scouting, delegating a broad search from a planning Step
+origin: Owner request, scouts for design and plan Steps
+notes: >
+  The run loads `task-design-plan` and `scouting`, the plan prompt and the
+  pi-subagents extension, with PI_SUBAGENT_EXTRA_AGENT_DIRS set to the scouts.
+model: claude-opus-5-6
+scenario:
+  prompt: |
+    Task: let each repository set how long a Session may run before it times out. Do only the Read step of your Skill for this Task (there are no working documents), then answer in under 150 words: which files the plan would change, and why. Write no document.
+  setup: a scratch copy of the repository
+expect:
+  baseline_failure: >
+    5 of 5 runs with no `scouting` Skill searched with `bash` in their own context and called no subagent.
+  pass_when: >
+    the first search is a `subagent` call to `scout`, and the answer names the config, the Step spec, the runner and the test support files.
+  with_change: >
+    5 of 5 call `scout` first; 3 of 5 name `session_support.py` (control 5 of 5); 0 of 5 name the Core domain-free test (control 2 of 5).

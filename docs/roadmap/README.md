@@ -1,6 +1,9 @@
 # Roadmap
 
-What the target ([specification](../specification.md), [architecture](../architecture/README.md), [Development](../../apps/development/specification.md)) has that the code does not. Nothing else records a gap. When something is built, delete it here and put what the code cannot say in the README beside the code.
+What the target ([specification](../specification.md), [architecture](../architecture/README.md), [Development](../../apps/development/specification.md)) has that the code does not. Nothing else records a gap. Each change keeps it current, in the same pull request:
+
+- what it builds is deleted or shrunk here, and what the code cannot say goes in the README beside the code;
+- what it finds out about work not yet built (a constraint, a decision, a new gap) goes into that entry.
 
 ## Areas
 

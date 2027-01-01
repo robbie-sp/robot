@@ -86,10 +86,12 @@ Each Task's `validate` asks only that nothing broken or wrong merges, a stale do
 
 There is no mutation testing: mutmut names mutants by file path from the repository root, which does not match the module path the packages here are imported by.
 
-### Lenses are Core's own copy
+### A reviewing Session takes nothing from the branch
 
-A reviewing Session takes the lens agents from the Development package of the running Core, not from its worktree, so any repository has them and a branch cannot rewrite its own reviewer. Before the agent starts, [`check-lenses.mjs`](extensions/check-lenses.mjs) asks pi-subagents whether it would run each lens as the package defines it, and fails the Step if not. A repository with an agent named like a lens therefore fails every review until it renames that agent.
+A `validate` or Project review Session and its lenses run with the project untrusted and load no context file, so a branch cannot change how it is reviewed. pi and pi-subagents then ignore the worktree's `.pi/` settings and agents, save the inputs named below. The Session and each lens are given the base branch's `AGENTS.md`, so a rule a pull request adds applies to reviews after it merges. pi-subagents passes no appended system prompt to a child, so Core writes each Step a copy of the lens agents with that file at the end of each.
 
-The check is not a sandbox. It does not cover the branch's `AGENTS.md` or the code the check runs; a setting that acts only when a lens is launched, such as `subagents.modelScope`; a prompt file under `.pi/`, including pi-subagents' refinement of an agent, which is appended to that lens's system prompt; a `subagent` call given a `cwd`; or the machine user's own pi settings.
+The lenses are Core's own, from the Development package of the running Core rather than the worktree, so any repository has them. Before the agent starts, and after the repository's setup, [`check-lenses.mjs`](extensions/check-lenses.mjs) fails the Step unless pi-subagents would run each lens as Core wrote it. It also fails on what pi-subagents reads from the branch whatever the trust: a lens refinement, watchdog settings, and scheduled runs, which a Session would start when they fall due. A repository's own agent named like a lens is ignored; a machine user's fails every review until it is renamed.
+
+This is not a sandbox. A review does not guard against the code that the setup command and `platform/check` run with the owner's permissions; documents the reviewer reads from the worktree, such as the README; a `subagent` call given a `cwd`, which reads a lens refinement there; or the machine user's own pi settings, including one that has pi-subagents read a file of the branch.
 
 To have the lenses in your own sessions, set `PI_SUBAGENT_EXTRA_AGENT_DIRS` to this package's `agents` directory in your shell.

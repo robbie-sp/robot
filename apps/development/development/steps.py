@@ -171,12 +171,12 @@ def step_excluded_tools(kind: str) -> list[str]:
     ]
 
 
-def _checking_lenses(setup: list[str]) -> list[str]:
+def _checking_lenses(agents: Path, setup: list[str]) -> list[str]:
     """Return a reviewing Step's setup: the repository's `setup`, then the lens check.
 
     The check runs after the setup, so it sees the worktree the Session will use.
     """
-    check = [str(LENS_CHECK), str(AGENTS_DIR)]
+    check = [str(LENS_CHECK), str(agents)]
     if not setup:
         return ["node", *check]
     then = 'check=$1 agents=$2; shift 2; "$@" && exec node "$check" "$agents"'
@@ -207,6 +207,23 @@ def _write_base_agents(workdir: Path, base_branch: str, directory: Path) -> Path
         case _:
             msg = f"origin/{base_branch} has no readable AGENTS.md"
             raise ValueError(msg)
+
+
+def _write_lenses(base_agents: Path, directory: Path) -> Path:
+    """Write the lens agents into `directory`, each ending with `base_agents`.
+
+    A lens loads no context file, as that would be the branch's `AGENTS.md`, and
+    no appended system prompt reaches it: its definition is what it is given.
+    """
+    lenses = directory / "agents"
+    lenses.mkdir(exist_ok=True)
+    rules = b"\n## The repository's `AGENTS.md`, from the base branch\n\n"
+    rules += base_agents.read_bytes()
+    for source in AGENTS_DIR.glob("*.md"):
+        # The definition names its Skills relative to where it was.
+        definition = source.read_text().replace("../skills", str(SKILLS_DIR))
+        (lenses / source.name).write_bytes(definition.encode() + rules)
+    return lenses
 
 
 class CommentRef(BaseModel):
@@ -515,15 +532,15 @@ class DevelopmentSessions:
         # The reviewer's AGENTS.md; Core appends a trusted Session's own.
         agents: list[Path] = []
         if reviewing:
-            # Where pi-subagents finds the lens agents.
-            env["PI_SUBAGENT_EXTRA_AGENT_DIRS"] = str(AGENTS_DIR)
-            setup = _checking_lenses(setup)
             # Read now: fetched, and before any of the branch's code has run.
-            agents = [
-                _write_base_agents(
-                    workdir, dev_project.base_branch, outcome_path.parent
-                )
-            ]
+            base_agents = _write_base_agents(
+                workdir, dev_project.base_branch, outcome_path.parent
+            )
+            agents = [base_agents]
+            lenses = _write_lenses(base_agents, outcome_path.parent)
+            # Where pi-subagents finds the lens agents.
+            env["PI_SUBAGENT_EXTRA_AGENT_DIRS"] = str(lenses)
+            setup = _checking_lenses(lenses, setup)
         if writes_document(step):
             document_dir = outcome_path.parent / documents.DOCUMENT_DIR_NAME
             document_dir.mkdir(parents=True, exist_ok=True)

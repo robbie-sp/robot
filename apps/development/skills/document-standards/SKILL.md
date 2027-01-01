@@ -3,7 +3,7 @@ name: document-standards
 description: The repository's document standards, and how to apply them when writing or editing a Markdown document, docstring or code comment. Load for any .md file, docstring or comment, including AGENTS.md and READMEs.
 ---
 
-A repository's own document rules come first: read its `AGENTS.md`, and what that routes to for documents, before you write or review.
+A repository's own document rules come first: read its `AGENTS.md` (as a reviewer, the base branch's copy you are given), and what that routes to for documents, before you write or review.
 
 The standards:
 

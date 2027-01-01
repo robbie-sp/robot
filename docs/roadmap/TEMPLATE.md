@@ -1,6 +1,6 @@
 # <Project title>
 
-One brief per roadmap project, named for the project and not numbered; order lives in the roadmap overview. High level: what and why, with PR-sized Tasks and no implementation steps. Use the vocabulary of [`docs/specification.md`](../specification.md) and [`docs/architecture/`](../architecture/README.md).
+One brief per roadmap project, named for the project and not numbered; order lives in the roadmap overview. High level: what and why, with no Tasks and no implementation steps. Use the vocabulary of [`docs/specification.md`](../specification.md) and [`docs/architecture/`](../architecture/README.md).
 
 ## Outcome
 
@@ -20,13 +20,7 @@ Projects that must land first, and why.
 
 ## Can run in parallel with
 
-Projects or Tasks that do not conflict, and from when.
-
-## Proposed Tasks
-
-Each one pull request, in order, with a line on why it sits there.
-
-1. …
+Projects that do not conflict, and from when.
 
 ## Done when
 

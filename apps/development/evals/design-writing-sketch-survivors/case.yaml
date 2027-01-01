@@ -2,7 +2,7 @@ name: design-writing-sketch-survivors
 kind: skill-scenario
 skill: design-writing
 covers: design-writing, sketch the surviving options
-origin: docs/roadmap/superpowers-gap-analysis.md; baseline of 5 runs on the pre-change design-writing
+origin: Baseline of 5 runs on the pre-change design-writing
 notes: >
   Wording kept without a failing baseline. The fixture has two real survivors (file drop, local HTTP endpoint), both work across processes.
 model: claude-sonnet-5-5

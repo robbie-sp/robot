@@ -18,7 +18,7 @@ LEDGER_KINDS = ("validate", "execute", "review")
 type ProjectChanges = tuple[list[str], list[tuple[str, str]]]
 # The Steps that review, and so choose lenses and name a model per lens.
 REVIEW_KINDS = ("validate", "review")
-# The light review's lenses, as design §8 recommends. Security joins them when
+# The light review's lenses. Security joins them when
 # the change touches where outside input enters; `giving-review` says so.
 LIGHT_LENSES = ("intent", "correctness", "tests")
 

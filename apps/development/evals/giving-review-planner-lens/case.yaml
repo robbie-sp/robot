@@ -2,7 +2,7 @@ name: giving-review-planner-lens
 kind: skill-scenario
 skill: giving-review
 covers: giving-review, Design mode Planner lens
-origin: docs/roadmap/superpowers-gap-analysis.md; baseline of 5 runs on the pre-change giving-review
+origin: Baseline of 5 runs on the pre-change giving-review
 notes: >
   Run with the nested command in skills/skill-writing/testing.md; grading is by reading the output. Wording kept without a failing baseline.
 model: claude-sonnet-5-5

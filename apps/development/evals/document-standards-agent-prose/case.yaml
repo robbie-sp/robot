@@ -2,7 +2,7 @@ name: document-standards-agent-prose
 kind: skill-scenario
 skill: document-standards
 covers: document-standards, shortening prose removes agent-shaped prose and keeps facts
-origin: docs/roadmap/skill-improvements.md; baseline of 5 runs on the pre-change document-standards
+origin: Baseline of 5 runs on the pre-change document-standards
 notes: >
   A fresh session asked to shorten a README paragraph seeded with a staged
   opener, a fake contrast, an objection nobody raised, inflated words,

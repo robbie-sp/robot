@@ -1,4 +1,4 @@
-"""The Notes the Manager raises, one builder per row of design § Notes."""
+"""The Notes the Manager raises, one builder per kind."""
 
 import re
 import textwrap

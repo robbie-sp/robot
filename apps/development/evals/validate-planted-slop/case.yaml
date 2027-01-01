@@ -1,11 +1,11 @@
 name: validate-planted-slop
 kind: review
 covers: validate Step, quality lens
-origin: design §5.3 (quality and slop), §5.4 (seeded from Fowler and Abbassi et al.)
+origin: quality and slop pitfalls seeded from Fowler and Abbassi et al.
 notes: >
   Deterministic part only: the quality lens Skill names the pattern this case
-  plants, and a light review records it as deferred rather than as a finding
-  (design §5.1). The model-graded part (that the review actually finds it) is
+  plants, and a light review records it as deferred rather than as a finding.
+  The model-graded part (that the review actually finds it) is
   for the eval runner, which does not exist yet; `expect` holds the answer.
 plant:
   what: a duplicated helper

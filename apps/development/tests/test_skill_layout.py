@@ -284,7 +284,7 @@ def test_giving_review_holds_the_three_modes():
 
 
 def test_giving_review_holds_the_procedure_in_order():
-    """Design §5.2's steps, each findable and in order."""
+    """The review's steps, each findable and in order."""
     steps = (
         "Gather the inputs",
         "Run the check once",
@@ -305,7 +305,7 @@ def test_giving_review_names_every_lens_skill_and_the_steer_flag():
         assert f"`{name}`" in GIVING_REVIEW, name
     assert "steer" in GIVING_REVIEW
     assert "subagent" in GIVING_REVIEW
-    # The fallback when no subagent tool is present (design §8).
+    # The fallback when no subagent tool is present.
     assert "one pass per lens" in GIVING_REVIEW
 
 

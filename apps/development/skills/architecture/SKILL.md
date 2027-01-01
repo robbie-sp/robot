@@ -3,7 +3,7 @@ name: architecture
 description: "What to look for when reading a change against a repository's architecture documents: boundaries, dependency direction, vocabulary, single responsibility. Load before changing a component's shape, and when reviewing a change for architecture."
 ---
 
-One lens: does the change fit the shape the repository's architecture documents describe. Read those documents before the diff — in this repository they are `context/specification.md`, `context/platform-architecture.md` and `context/development/architecture.md`. `code-standards` holds the standard; this is what to read a diff for. Each candidate names the file, the line, and the document sentence it departs from.
+One lens: does the change fit the shape the repository's architecture documents describe. Read those documents before the diff — in this repository they are `docs/specification.md`, `docs/architecture/` and the README of each package the change touches. `code-standards` holds the standard; this is what to read a diff for. Each candidate names the file, the line, and the document sentence it departs from.
 
 ## What to look for
 

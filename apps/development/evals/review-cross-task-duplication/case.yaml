@@ -1,7 +1,7 @@
 name: review-cross-task-duplication
 kind: review
 covers: review Step, quality lens
-origin: design §5.1 (why the split), §5.4 (pitfalls from the Project's ledger)
+origin: why review is light per Task and deep per Project
 notes: >
   Deterministic part only: the case is well formed, and two Tasks each add a
   similar helper so that neither Task's own diff shows the duplication. That is

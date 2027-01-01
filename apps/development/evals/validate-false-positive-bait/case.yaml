@@ -1,7 +1,7 @@
 name: validate-false-positive-bait
 kind: review
 covers: validate Step, the coordinator's refutation
-origin: design §5.2 (the coordinator refutes), §3 condition 3
+origin: the coordinator refutes before it reports
 notes: >
   Deterministic part only: the procedure tells the coordinator to try to
   disprove each candidate and to drop what it cannot show, and the lens Skills

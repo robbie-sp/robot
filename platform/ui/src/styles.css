@@ -1,4 +1,4 @@
-/* Tokens and component styles taken from design/desktop-ui.html ("Warm & soft", D-radius). */
+/* Tokens and component styles taken from docs/design/desktop-ui.html ("Warm & soft", D-radius). */
 :root {
   --bg: #fbf6f1; --panel: #fff; --sunk: #f6efe8; --line: #efe5da; --line2: #e4d7c8;
   --ink: #2d2620; --ink2: #7a6e63; --ink3: #a39586; --ink4: #c4b6a6;

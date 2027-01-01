@@ -2,7 +2,7 @@ name: plan-writing-review-focus
 kind: skill-scenario
 skill: plan-writing
 covers: plan-writing, Review Focus section
-origin: docs/roadmap/superpowers-gap-analysis.md; Task 5 of the superpowers gap analysis Project
+origin: Task 5 of the superpowers gap analysis Project
 notes: >
   Wording kept without a failing baseline where the control passes. Fixture: a CSV import with silent edge inputs. Counts read by script and by reading the plans.
 model: claude-sonnet-5-5

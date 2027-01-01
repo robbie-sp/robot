@@ -2,7 +2,7 @@ name: skill-writing-prose-vs-script
 kind: skill-scenario
 skill: skill-writing
 covers: skill-writing, a Skill and its script change together and the prose is read against the script
-origin: docs/roadmap/skill-improvements.md; baseline of 5 runs on the pre-change skill-writing
+origin: Baseline of 5 runs on the pre-change skill-writing
 notes: >
   A fresh session asked to edit a script and the Skill that describes it,
   where the Skill already tells the reader to run a `--dry-run` step the

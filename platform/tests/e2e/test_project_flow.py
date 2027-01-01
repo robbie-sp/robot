@@ -1,4 +1,4 @@
-"""The full Project flow of design § Testing, end to end, through the HTTP API."""
+"""The full Project flow, end to end, through the HTTP API."""
 
 from sqlalchemy import select
 

@@ -3,7 +3,14 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
-from manager_support import FULL_CHECK, REPO, finding, report, validate_done
+from manager_support import (
+    FULL_CHECK,
+    REPO,
+    base_repo,
+    finding,
+    report,
+    validate_done,
+)
 from sqlalchemy import select
 from work_support import add_tasks, create_project, start_step
 
@@ -457,13 +464,14 @@ def test_a_plan_step_input_shows_each_recommendation_with_its_id_and_fix(
     assert "pitfalls (entries" not in rendered
 
 
-def prompt_names(db, step_id):
+def prompt_names(db, step_id, workdir=WORKDIR, outcome=OUTCOME_PATH):
     step = db.get_one(StepRow, step_id)
-    spec = DevelopmentSessions().spec(db, step, WORKDIR, OUTCOME_PATH)
+    spec = DevelopmentSessions().spec(db, step, workdir, outcome)
     return [path.name for path in spec.system_prompt_files], spec
 
 
-def test_prompt_file_choice(engine, router):
+def test_prompt_file_choice(engine, router, tmp_path):
+    work, outcome = base_repo(tmp_path / "work"), tmp_path / "outcome.json"
     with transaction(engine) as db:
         project_id, second, _ = setup(db, router)
         project_plan = start_step(db, router, project_id)
@@ -472,7 +480,7 @@ def test_prompt_file_choice(engine, router):
         execute = start_step(db, router, project_id, second, kind="execute")
         validate = start_step(db, router, project_id, second, kind="validate")
         names = {
-            label: prompt_names(db, step_id)[0]
+            label: prompt_names(db, step_id, work, outcome)[0]
             for label, step_id in {
                 "project_design": project_design,
                 "project_plan": project_plan,
@@ -486,7 +494,7 @@ def test_prompt_file_choice(engine, router):
         "project_plan": ["common.md", "project-plan.md"],
         "task_plan": ["common.md", "plan.md"],
         "execute": ["common.md", "execute.md"],
-        "validate": ["common.md", "validate.md"],
+        "validate": ["AGENTS.md", "common.md", "validate.md"],
     }
 
 
@@ -638,9 +646,10 @@ def test_revised_title_and_goal_reach_context_and_plan_note(engine, router):
 def ledger_of(dev, task_id):
     """The context the Task's latest Step carries, ledger and all."""
     sessions = dev.services.apps["development"].runtime.sessions
+    work = base_repo(dev.tmp_path / "work")
     with dev.tx() as db:
         step = db.get_one(StepRow, dev.latest_step(task_id).id)
-        return sessions.spec(db, step, WORKDIR, OUTCOME_PATH).prompt
+        return sessions.spec(db, step, work, dev.tmp_path / "outcome.json").prompt
 
 
 def test_a_task_with_no_earlier_round_renders_no_ledger(dev):

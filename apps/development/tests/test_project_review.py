@@ -5,6 +5,7 @@ from pathlib import Path
 import sqlalchemy as sa
 import yaml
 from manager_support import (
+    base_repo,
     execute_done,
     finding,
     review_done,
@@ -21,7 +22,6 @@ ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "migrations/versions/0002_project_review.py"
 RENAME = "UPDATE tasks SET task_type = :to WHERE task_type = :from_"
 CASE = ROOT / "evals/review-cross-task-duplication/case.yaml"
-OUTCOME = Path("/tmp/outcome.json")  # noqa: S108
 
 
 def test_the_migration_renames_an_existing_closing_task(engine, router):
@@ -79,10 +79,11 @@ def test_the_review_context_lists_the_files_and_the_ledgers(dev, tmp_path):
     step = dev.latest_project_step(project_id)
     assert step.kind == "review"
 
+    work = base_repo(tmp_path / "work")
     with dev.tx() as db:
         prompt = (
             dev.services.apps["development"]
-            .runtime.sessions.spec(db, step, tmp_path, OUTCOME)
+            .runtime.sessions.spec(db, step, work, tmp_path / "outcome.json")
             .prompt
         )
 

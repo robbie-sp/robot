@@ -1,4 +1,7 @@
-"""Asking the Manager Step at a fork: one Step per question, and when it cannot judge.
+"""Asking the Manager Step at a fork, and what to do when it cannot judge.
+
+One Step is asked per question, save that a question about comments stops
+counting once its Note is answered.
 
 Code calls `ask` where it cannot tell what the work does next. The agent only
 proposes a move; `moves` checks it and the owner approves it.
@@ -46,20 +49,45 @@ def pending_for(db: Session, project_id: int, task_id: int) -> bool:
     )
 
 
+def _answered(db: Session, step: StepRow) -> bool:
+    """Whether the Note recommending the Step's move is no longer open."""
+    return (
+        db.scalars(
+            select(NoteRow.id).where(
+                NoteRow.project_id == step.project_id,
+                NoteRow.provenance["manage_step_id"].as_string() == str(step.id),
+                NoteRow.state != "open",
+            )
+        ).first()
+        is not None
+    )
+
+
 def _asked(db: Session, project_id: int, inp: StepInput) -> bool:
-    """Whether the Fact was asked about already, or a Step about comments waits.
+    """Whether the question was asked already, or a Step about comments waits.
 
     A comments Step still pending reads every unhandled item when it starts, so
     one that waits already covers whatever arrived since it was asked.
+
+    A comment may be left unhandled by the answer to its question, so there only
+    the latest Step about the Fact counts, until its Note is answered or cleared.
     """
-    for step, other in _manage_steps(db, project_id):
-        if other.scope_task_id != inp.scope_task_id:
-            continue
-        if other.trigger_fact_id == inp.trigger_fact_id and not other.owner_text:
-            return True
-        if step.state == "pending" and inp.fork == other.fork == "comments":
-            return True
-    return False
+    steps = [
+        (step, other)
+        for step, other in _manage_steps(db, project_id)
+        if other.scope_task_id == inp.scope_task_id
+    ]
+    if inp.fork != "comments":
+        return any(
+            other.trigger_fact_id == inp.trigger_fact_id and not other.owner_text
+            for _, other in steps
+        )
+    if any(step.state == "pending" and other.fork == "comments" for step, other in steps):
+        return True
+    same = [
+        step for step, other in steps if other.trigger_fact_id == inp.trigger_fact_id
+    ]
+    return bool(same) and not _answered(db, same[-1])
 
 
 def ask(  # noqa: PLR0913, PLR0917
@@ -73,7 +101,8 @@ def ask(  # noqa: PLR0913, PLR0917
 ) -> None:
     """Start the Manager Step that judges the `fork` `trigger_fact_id` raised.
 
-    One Step starts per scope and Fact.
+    One Step starts per scope and Fact; a comment's Fact is asked about again
+    once its question is answered.
 
     Nothing starts when the Project is not active or the Task is closed. If the
     Step cannot be started, the owner is told so, and the work waits.

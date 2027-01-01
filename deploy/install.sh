@@ -44,7 +44,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # session_timeout_minutes = 120
 # merge_method = "squash"
 # pi_args = ["--no-extensions", "--no-skills", "--no-prompt-templates", "--no-themes", "--no-context-files"]
-# pi_model = "<provider>/<model>"  # unset by default: pi uses its own default
+# pi_model = "anthropic/claude-sonnet-5-6"
 # core_repo = "robbie-sp/robot"
 # core_ref = "main"
 # pi_command = ["pi"]
@@ -71,8 +71,8 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # validate_max_rounds = 2
 # base_branch = "main"
 # stack_depth = 2  # Tasks in flight at once, each on the one before; 1 is off
-# models = {}      # per Step kind: the coordinator of a review wants the
-#                  # strongest model, e.g. { validate = "<provider>/<model>" }
+# Per Step kind, over pi_model. Setting it replaces all three entries.
+# models = { manage = "anthropic/claude-opus-5-6", design = "anthropic/claude-opus-5-6", plan = "anthropic/claude-opus-5-6" }
 # lens_models = {} # per review lens: a mid-tier model, ideally from another
 #                  # provider than execute's, e.g. { correctness = "<p>/<m>" }
 # setup = { "robbie-sp/robot" = ["platform/setup"] } # per repo: run in every

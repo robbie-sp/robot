@@ -947,6 +947,12 @@ def test_a_step_runs_on_the_model_its_kind_names(engine, router, tmp_path):
     assert "PI_SUBAGENT_EXTRA_AGENT_DIRS" not in execute_spec.env
 
 
+def test_managing_designing_and_planning_steps_run_on_opus_by_default():
+    opus = "anthropic/claude-opus-5-6"
+
+    assert DevelopmentConfig().models == {"manage": opus, "design": opus, "plan": opus}
+
+
 def test_a_step_runs_the_setup_its_projects_repo_names(engine, router):
     config = DevelopmentConfig(
         repos=["robbie-sp/robot", "robbie-sp/other"],

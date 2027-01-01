@@ -45,7 +45,7 @@ class Config(BaseModel):
         "--no-themes",
         "--no-context-files",
     ]
-    pi_model: str | None = None
+    pi_model: str = "anthropic/claude-sonnet-5-6"
     core_repo: str = "robbie-sp/robot"
     core_ref: str = "main"
     pi_command: list[str] = ["pi"]

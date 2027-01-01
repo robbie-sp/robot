@@ -388,6 +388,7 @@ BRANCH_WATCHDOG = (
     "mkdir .pi && "
     """echo '{"subagents": {"watchdog": {"enabled": true}}}' > .pi/settings.json"""
 )
+BRANCH_SCHEDULES = "mkdir -p .pi/subagents/schedules"
 
 
 @pytest.mark.parametrize("setup", [[], ["sh", "-c", f"{NOISE}; touch marker"]])
@@ -405,6 +406,7 @@ def test_a_reviewing_setup_passes_after_the_repos_setup(
     [
         (f"{NOISE}; {BRANCH_REFINEMENT}", "lens security:"),
         (BRANCH_WATCHDOG, "watchdog:"),
+        (BRANCH_SCHEDULES, "schedules:"),
     ],
 )
 def test_a_reviewing_setup_checks_the_lenses_after_the_repos_setup(

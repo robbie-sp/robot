@@ -6,8 +6,8 @@
 //   node check-lenses.mjs <agents dir>
 //
 // The lenses are the `*.md` files of <agents dir>. Exit 0 when every check
-// passes; exit 1 with one line on stderr for each lens that does not, and one
-// for a watchdog.
+// passes; exit 1 with one line on stderr for each lens that does not, one for a
+// watchdog and one for scheduled runs.
 
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -18,11 +18,12 @@ import {
   discoverAgents,
   findBlockingAgentDiagnostic,
 } from "./node_modules/pi-subagents/src/agents/agents.js";
+import { scheduledRunStorePath } from "./node_modules/pi-subagents/src/runs/background/scheduled-runs.js";
 import { resolveWatchdogConfig } from "./node_modules/pi-subagents/src/watchdog/settings.js";
 
-// Core keeps the last 2000 characters of a failed setup, which eight lines of
+// Core keeps the last 2000 characters of a failed setup, which nine lines of
 // this length fit in.
-const LINE_CHARS = 240;
+const LINE_CHARS = 220;
 
 function fail(line) {
   console.error(line.replace(/\s*\n\s*/g, " ").slice(0, LINE_CHARS));
@@ -76,6 +77,13 @@ function watchdogFailure(cwd) {
   return undefined;
 }
 
+// Why the branch's scheduled runs fail the check, or undefined. A Session starts
+// a due one with the branch's own task, whatever the trust.
+function schedulesFailure(cwd) {
+  const store = scheduledRunStorePath(cwd);
+  return existsSync(store) ? `the branch has ${path.relative(cwd, store)}` : undefined;
+}
+
 const dir = path.resolve(process.argv[2]);
 const lenses = lensNames(dir);
 if (lenses.length === 0) fail(`no lens definitions in ${dir}`);
@@ -89,6 +97,8 @@ try {
   }
   const watchdog = watchdogFailure(cwd);
   if (watchdog) fail(`watchdog: ${watchdog}`);
+  const schedules = schedulesFailure(cwd);
+  if (schedules) fail(`schedules: ${schedules}`);
 } catch (error) {
   for (const name of lenses) fail(`lens ${name}: discovery failed: ${error.message}`);
 }

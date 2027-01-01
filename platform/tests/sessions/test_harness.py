@@ -466,14 +466,18 @@ async def test_missing_agents_md_is_an_error(tmp_path):
     assert not result.settled
 
 
-async def test_an_untrusted_session_takes_nothing_from_its_workdir(tmp_path):
+@pytest.mark.parametrize("has_agents_md", [True, False])
+async def test_an_untrusted_session_takes_nothing_from_its_workdir(
+    tmp_path, has_agents_md
+):
     write_scenario(
         tmp_path / "scenario.json",
         {"execute": [{"outcome": {"status": "done", "summary": "ok"}}]},
     )
     prompt = tmp_path / "AGENTS.md"
     spec = make_spec(tmp_path, system_prompt_files=[prompt], trusted=False)
-    (spec.cwd / "AGENTS.md").unlink()
+    if not has_agents_md:
+        (spec.cwd / "AGENTS.md").unlink()
     artifacts = tmp_path / "artifacts"
 
     result = await run_pi(spec, artifacts, 20, pi_config(tmp_path))

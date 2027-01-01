@@ -216,6 +216,20 @@ def test_the_lens_check_fails_a_branch_s_refinement(worktree):
     )
 
 
+def write_schedule(worktree: Path) -> None:
+    write(worktree / ".pi" / "subagents" / "schedules" / "x" / "schedule.json", "{}")
+
+
+def test_the_lens_check_fails_a_branch_s_schedules(worktree):
+    """pi-subagents runs a due one when a Session starts, whatever the trust."""
+    write_schedule(worktree)
+
+    result = check_lenses(worktree)
+
+    assert result.returncode == 1
+    assert result.stderr == "schedules: the branch has .pi/subagents/schedules\n"
+
+
 WATCHDOGS = [{"enabled": True}, {"rules": {"action": "block"}}]
 
 
@@ -285,20 +299,33 @@ def test_the_lens_check_fails_every_lens_without_the_extra_agent_dir(worktree):
     assert_every_lens_fails(result.stderr.splitlines())
 
 
+def test_the_lens_check_fails_every_lens_when_discovery_fails(worktree):
+    write(worktree.parent / "home" / ".pi" / "agent" / "settings.json", "{not JSON")
+
+    result = check_lenses(worktree)
+
+    assert result.returncode == 1
+    lines = result.stderr.splitlines()
+    assert_every_lens_fails(lines)
+    assert all(": discovery failed: " in line for line in lines)
+
+
 def test_the_lens_check_s_longest_report_fits_a_setup_error(worktree):
-    """Core keeps the last 2000 characters: seven lens lines and the watchdog's."""
+    """Core keeps the last 2000 characters: every line the check can print at once."""
     deep = worktree.parent / "home" / ".agents" / ("d" * 200)
     for lens in LENSES:
         agent = f"---\nname: {lens}\ndescription: Another.\n---\nAnother.\n"
         write(deep / f"{lens}.md", agent)
     write_settings(worktree / ".pi", {"watchdog": {"enabled": True}})
+    write_schedule(worktree)
 
     result = check_lenses(worktree)
 
     assert result.returncode == 1
-    *lenses, watchdog = result.stderr.splitlines()
+    *lenses, watchdog, schedules = result.stderr.splitlines()
     assert_every_lens_fails(lenses)
     assert watchdog.startswith("watchdog: ")
+    assert schedules.startswith("schedules: ")
     assert len(result.stderr) <= 2000
 
 

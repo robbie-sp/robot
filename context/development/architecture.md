@@ -122,7 +122,7 @@ The cost of the split is that, until the closing Task merges, the base branch ho
 
 **The lenses are Core's own copy.** A reviewing Session finds the lens agents in the Development package of the running Core (`PI_SUBAGENT_EXTRA_AGENT_DIRS`), not in its worktree, so it has them in any target repository. An owner who wants them in their own Sessions sets that variable to the package's `apps/development/agents` in their shell, which Core's Sessions do not read.
 
-Before the agent starts, and after the repository's setup, a check (`extensions/check-lenses.mjs`) fails the Step unless pi-subagents would run each lens as the package defines it. It also fails on what pi-subagents reads from the branch whatever the trust: a lens refinement and watchdog settings. A repository's own agent named like a lens is ignored; a machine user's fails every review until it is renamed.
+Before the agent starts, and after the repository's setup, a check (`extensions/check-lenses.mjs`) fails the Step unless pi-subagents would run each lens as the package defines it. It also fails on what pi-subagents reads from the branch whatever the trust: a lens refinement, watchdog settings and scheduled runs (`.pi/subagents/schedules`), which a Session would start when they fall due. A repository's own agent named like a lens is ignored; a machine user's fails every review until it is renamed.
 
 This is not a sandbox. A review does not guard against:
 
@@ -147,7 +147,7 @@ When a review cannot be completed:
 |---|---|
 | The outcome is invalid (a finding lacks a location, problem, evidence or fix; an item is left unanswered) | The Step fails and its `on_failure` applies |
 | A lens subagent fails | The coordinator reruns it once, then lists the lens under "not checked" |
-| A lens agent is missing or altered, or the branch holds a lens refinement, watchdog settings or a `.pi/WATCHDOG.md` under an enabled watchdog | The Session fails before it starts, naming the lens or the file |
+| A lens agent is missing or altered, or the branch holds a lens refinement, watchdog settings, a `.pi/WATCHDOG.md` under an enabled watchdog or scheduled runs | The Session fails before it starts, naming the lens or the file |
 | The subagent extension cannot load | The Session fails before it starts; it never reviews silently without lenses |
 | `execute` and `validate` still disagree after `validate_max_rounds` | The merge Note shows both sides of each disputed finding |
 | The change is too large to read whole | Unread files are listed under "not checked" and a flag suggests a split |

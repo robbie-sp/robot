@@ -306,7 +306,7 @@ def test_a_base_without_agents_md_fails_the_spec(engine, router, tmp_path):
     (work / "AGENTS.md").write_text("branch rules\n")
     with (
         transaction(engine) as db,
-        pytest.raises(ValueError, match="origin/main has no readable AGENTS.md"),
+        pytest.raises(ValueError, match=r"origin/main has no readable AGENTS\.md"),
     ):
         DevelopmentSessions().spec(
             db, task_step(db, router, "validate"), work, tmp_path / "outcome.json"

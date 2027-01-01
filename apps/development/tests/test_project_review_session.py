@@ -22,6 +22,7 @@ from development.outcomes import (
 )
 from development.steps import StepInput, step_extensions
 
+
 def merged_project(dev, tmp_path):
     """A Project whose one Task merged: its first review Step is pending."""
     task_id, _number = dev.task_validating(files={"src/one.py": "ONE = 1\n"})

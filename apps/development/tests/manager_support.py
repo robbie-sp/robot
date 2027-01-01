@@ -1,7 +1,6 @@
 import subprocess
 from dataclasses import dataclass
-from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from github_support import open_pr
 from sqlalchemy import select
@@ -45,6 +44,9 @@ from development.outcomes import (
     SpikeOutcome,
     ValidateOutcome,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 REPO = "robbie-sp/robot"
 # The full check a validate Step's verdict rests on, as one that passed.

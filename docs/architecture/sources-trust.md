@@ -21,7 +21,7 @@ Policy holds two settings: how far each originator is trusted (one list, across 
 
 The check is made when material becomes a reaction. When a Session publishes a domain request, creates a Task or stages a Deliverable, the Request carries the lowest trust level that Session has read, tracked by the broker and not reported by the agent. If it is below the app's threshold (the Task type's, for a Task), the reaction is held for the owner. A Request with no stamp (the owner's, a Manager's, Core's) is never held for trust. Once a reaction is allowed or approved, the work that follows from it is not marked: the apps answering a domain request act on its structured content, under their own Policy.
 
-The system may suggest trusting an originator; only the owner grants or withdraws trust.
+The system may suggest trusting an originator, as when the Note for a held reaction offers to trust its sender; only the owner grants or withdraws trust.
 
 ## New material
 

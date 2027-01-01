@@ -8,7 +8,7 @@ Core runs as a systemd user unit from its own checkout, `~/robot-core`.
 deploy/install.sh
 ```
 
-It needs `uv`, `gh` logged in and pi logged in, and is safe to re-run. It writes `~/.config/robot/config.toml` with every setting commented at its default, and `~/.config/robot/env` for variables Core needs. Sessions get none of Core's environment: what they need goes in `session_env` in the config file. Run `loginctl enable-linger $USER` to keep it running when logged out.
+It needs `uv`, Node.js and npm, `gh` logged in and pi logged in, and is safe to re-run. It writes `~/.config/robot/config.toml` with every setting commented at its default, and `~/.config/robot/env` for variables Core needs. Sessions get none of Core's environment: what they need goes in `session_env` in the config file. Run `loginctl enable-linger $USER` to keep it running when logged out.
 
 ## Updating
 

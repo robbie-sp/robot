@@ -45,7 +45,6 @@ Gaps against superpowers' Skills, kept as candidates. Test each change as [`skil
 | `giving-review` | A lens subagent does not spawn subagents |
 | `receiving-review` | For an external reviewer's claim, also check it breaks no existing behaviour, and why the code is as it is (log, blame) |
 | `receiving-review` | Answer "do it properly" on code nothing calls by proposing removal |
-| `skill-writing` | Read a Skill's prose against the script it describes |
 
 A second-model external reviewer is optional.
 

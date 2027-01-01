@@ -176,7 +176,7 @@ flowchart LR
 
 ## 6. A pull request's life
 
-Items on a Task's pull request arrive from the GitHub channel through Development's reader (platform architecture §8): review comments, reviews, check results, merges and closes. The Manager sends the Task back to an execute Step with the items to answer — each comment, each failing check, a merge conflict.
+Items on a Task's pull request arrive from the GitHub channel through Development's reader (platform architecture §8): review comments, reviews, check results, merges and closes. The Manager sends the Task back to an execute Step with the items to answer — each comment, each failing check, a merge conflict. With the owner's requested changes go the typed feedback, the failing checks and conflicts, and only the comments and reviews of Internal or Trusted originators; the others wait for the comments fork after the next passing validate Step.
 
 **Green before the merge gate.** After a passing validate Step the Manager requests the merge only once every check on the pull request has passed, so the owner's merge Note is never about a red pull request. While a check is still running the Task waits, Blocked on the world; a failing check goes back to an execute Step, and to the owner in a Decide Note if it still fails after execute answered it.
 

@@ -395,6 +395,37 @@ def test_dismissing_a_comment_after_the_base_merged_restacks_and_asks_once(dev):
     assert merges_asked(dev, number) == 1
 
 
+def test_a_dismissal_with_a_check_waiting_restacks_before_execute(dev):
+    one, two_id, number = comment_pending_as_the_base_merges(dev)
+    comments = dev.unhandled_item_ids(two_id)
+    dev.github.add_check(REPO, number, "lint", "failure")
+    dev.sweep()
+    dev.drive()
+
+    dev.manage_approved(
+        one.project_id, "dismiss_items", "Not needed.", item_ids=comments
+    )
+
+    assert len(dev.github.rebases) == 1
+    execute = dev.latest_step(two_id)
+    assert (execute.kind, execute.state) == ("execute", "pending")
+    assert [c.name for c in StepInput.from_json(execute.input).checks] == ["lint"]
+    assert merges_asked(dev, number) == 0
+
+
+def test_a_restack_owed_waits_while_a_dismissal_leaves_a_comment(dev):
+    one, two_id, number = comment_pending_as_the_base_merges(dev)
+    dev.github.add_comment(REPO, number, "robbie-sp", "and bar")
+    dev.sweep()
+    dev.drive()
+    first, _ = dev.unhandled_item_ids(two_id)
+
+    dev.manage_approved(one.project_id, "dismiss_items", "A nit.", item_ids=[first])
+
+    assert dev.github.rebases == []
+    assert dev.latest_manage(one.project_id).state == "pending"
+
+
 def test_going_to_the_merge_after_the_base_merged_restacks_and_asks_once(dev):
     one, two_id, number = stacked_and_validating(dev)
     rounds_spent(dev, two_id)

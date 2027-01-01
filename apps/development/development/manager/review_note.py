@@ -21,14 +21,11 @@ if TYPE_CHECKING:
     from development.outcomes import Answer, Dropped, Finding, ReviewReport
 
 NONE = "None."
-# What defines how a change is reviewed: the lens agents, the Skills they and
-# the coordinator load, the extension that runs them, and what a repository can
-# configure them with. Whole directories, so a Skill or lens added later is
-# covered. `.pi/` and `.agents/` are read from the worktree under review; the
-# rest the review takes from Core's own copy.
-REVIEWER_DIRS = (
-    ".pi/",
-    ".agents/",
+# What defines how a change is reviewed: the repository's rules, and Development's
+# lens agents, the Skills they and the coordinator load and the extension that
+# runs them. Whole directories, so a Skill or lens added later is covered.
+REVIEWER_PATHS = (
+    "AGENTS.md",
     "apps/development/agents/",
     "apps/development/extensions/",
     "apps/development/skills/",
@@ -36,15 +33,21 @@ REVIEWER_DIRS = (
 
 
 def reviewer_definitions(touched: list[str]) -> list[str]:
-    """Return the paths in `touched` that define how this change is reviewed.
+    """Return the paths in `touched` that define how changes are reviewed.
 
-    A change under `.pi/` or `.agents/` was in the worktree of the review that
-    judged it. The lens agents, Skills and extensions are Core's own copy, so a
-    change to them applies only to later reviews. The owner is the only check on
-    either, so the Note names them rather than leaving them to be found in the
-    diff.
+    The review that judged this change used none of them: it read the base
+    branch's `AGENTS.md` and Core's own copy of the rest. A change to them
+    applies only to later reviews, and the owner is the only check on it, so the
+    Note names the paths rather than leaving them to be found in the diff.
     """
-    return sorted(path for path in touched if path.startswith(REVIEWER_DIRS))
+    return sorted(
+        path
+        for path in touched
+        if any(
+            path.startswith(defining) if defining.endswith("/") else path == defining
+            for defining in REVIEWER_PATHS
+        )
+    )
 
 
 def _rounds(db: Session, task_id: int) -> list[tuple[StepRow, ReviewRound]]:
@@ -168,10 +171,11 @@ def _reviewer_warning(touched: list[str] | None) -> list[tuple[str, str]]:
     return [
         (
             "⚠ Reviewer's own definitions",
-            "This PR changes how reviews are done. Changes under `.pi/` or "
-            "`.agents/` were in the worktree of the review above. The lens agents, "
-            "Skills and extensions are Core's own copy: they change after the "
-            "merge and a Core update.\n\n" + _lines(defining),
+            "This PR changes how reviews are done. The review above used none of "
+            "these changes: it read the base branch's `AGENTS.md`, and the lens "
+            "agents, Skills and extensions are Core's own copy. `AGENTS.md` "
+            "applies after the merge; the rest after the merge and a Core "
+            "update.\n\n" + _lines(defining),
         )
     ]
 

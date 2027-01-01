@@ -7,11 +7,14 @@ from pathlib import Path
 
 import pytest
 import yaml
+from fakes.memory_github import MemoryGitHub
 from manager_support import (
     DEFAULT_TEXT,
     FULL_CHECK,
     REPO,
+    base_repo,
     finding,
+    git,
     report,
     validate_done,
 )
@@ -199,7 +202,6 @@ def test_spec_for_a_task_step_includes_input(dev, tmp_path):
 
 
 AGENTS_DIR = Path(__file__).resolve().parents[1] / "agents"
-LENS_NAMES = sorted(path.stem for path in AGENTS_DIR.glob("*.md"))
 
 
 def assert_given_the_lens_agents(spec, workdir):
@@ -214,22 +216,141 @@ def test_a_reviewing_step_is_given_the_lens_agents(dev, tmp_path):
     task_id, _number = dev.task_validating()
     validate = dev.latest_step(task_id)
     assert validate.kind == "validate"
+    work = base_repo(tmp_path / "work")
     with dev.tx() as db:
-        spec = sessions_of(dev).spec(db, validate, tmp_path, tmp_path / "out.json")
+        spec = sessions_of(dev).spec(db, validate, work, tmp_path / "out.json")
 
-    assert_given_the_lens_agents(spec, tmp_path)
+    assert_given_the_lens_agents(spec, work)
 
 
 def test_a_project_review_step_is_given_the_lens_agents(dev, tmp_path):
     step = dev.latest_project_step(dev.project_at_review())
     assert step.kind == "review"
+    work = base_repo(tmp_path / "work")
     with dev.tx() as db:
-        spec = sessions_of(dev).spec(db, step, tmp_path, tmp_path / "out.json")
+        spec = sessions_of(dev).spec(db, step, work, tmp_path / "out.json")
 
-    assert_given_the_lens_agents(spec, tmp_path)
+    assert_given_the_lens_agents(spec, work)
 
 
-def validate_spec_with_setup(engine, router, setup: list[str]) -> SessionSpec:
+def task_step(db, router, kind: str) -> StepRow:
+    """A `kind` Step of a new Project's one Task."""
+    project_id = create_project(db, router, repo=REPO)
+    (task_id,) = add_tasks(db, router, project_id, "One")
+    with writing_as(db, "development"):
+        db.get_one(DevTaskRow, task_id).branch = "task/one"
+    return db.get_one(StepRow, start_step(db, router, project_id, task_id, kind=kind))
+
+
+def project_review_step(db, router) -> StepRow:
+    project_id = create_project(db, router, repo=REPO)
+    return db.get_one(StepRow, start_step(db, router, project_id, kind="review"))
+
+
+def commit_agents(work: Path, text: str) -> None:
+    (work / "AGENTS.md").write_text(text)
+    git(work, "commit", "--quiet", "-am", "branch")
+
+
+@pytest.mark.parametrize(
+    ("make_step", "prompt"),
+    [
+        (lambda db, router: task_step(db, router, "validate"), "validate.md"),
+        (project_review_step, "project-review.md"),
+    ],
+)
+def test_a_reviewing_session_is_untrusted_and_reads_the_base_agents(
+    engine, router, tmp_path, make_step, prompt
+):
+    work = base_repo(tmp_path / "work")
+    commit_agents(work, "branch rules\n")
+    run = tmp_path / "run"
+    run.mkdir()
+    sessions = DevelopmentSessions(github=MemoryGitHub().tool(tmp_path / "runtime"))
+    with transaction(engine) as db:
+        spec = sessions.spec(db, make_step(db, router), work, run / "outcome.json")
+
+    assert spec.trusted is False
+    assert spec.system_prompt_files == [
+        run / "AGENTS.md",
+        PROMPTS_DIR / "common.md",
+        PROMPTS_DIR / prompt,
+    ]
+    assert (run / "AGENTS.md").read_text() == "base rules\n"
+
+
+def test_a_base_agents_md_that_is_a_symlink_gives_the_files_text(
+    engine, router, tmp_path
+):
+    work = base_repo(tmp_path / "work")
+    (work / "docs").mkdir()
+    (work / "AGENTS.md").rename(work / "docs" / "rules.md")
+    (work / "AGENTS.md").symlink_to("docs/rules.md")
+    git(work, "add", "-A")
+    git(work, "commit", "--quiet", "-m", "link")
+    git(work, "update-ref", "refs/remotes/origin/main", "HEAD")
+    with transaction(engine) as db:
+        spec = DevelopmentSessions().spec(
+            db, task_step(db, router, "validate"), work, tmp_path / "outcome.json"
+        )
+
+    assert spec.system_prompt_files[0].read_text() == "base rules\n"
+
+
+def test_a_base_without_agents_md_fails_the_spec(engine, router, tmp_path):
+    work = base_repo(tmp_path / "work")
+    git(work, "rm", "--quiet", "AGENTS.md")
+    git(work, "commit", "--quiet", "-m", "gone")
+    git(work, "update-ref", "refs/remotes/origin/main", "HEAD")
+    # The branch's own copy is no substitute.
+    (work / "AGENTS.md").write_text("branch rules\n")
+    with (
+        transaction(engine) as db,
+        pytest.raises(ValueError, match=r"origin/main has no readable AGENTS\.md"),
+    ):
+        DevelopmentSessions().spec(
+            db, task_step(db, router, "validate"), work, tmp_path / "outcome.json"
+        )
+
+
+def test_a_stacked_task_still_reads_the_projects_base_agents(engine, router, tmp_path):
+    work = base_repo(tmp_path / "work")
+    commit_agents(work, "rules of the branch beneath\n")
+    git(work, "update-ref", "refs/remotes/origin/task/one", "HEAD")
+    with transaction(engine) as db:
+        project_id = create_project(db, router, repo=REPO)
+        one, two = add_tasks(db, router, project_id, "One", "Two")
+        with writing_as(db, "development"):
+            db.get_one(DevTaskRow, one).branch = "task/one"
+            stacked = db.get_one(DevTaskRow, two)
+            stacked.branch, stacked.base_task_id = "task/two", one
+        step = db.get_one(
+            StepRow, start_step(db, router, project_id, two, kind="validate")
+        )
+        spec = DevelopmentSessions().spec(db, step, work, tmp_path / "outcome.json")
+
+    assert spec.system_prompt_files[0].read_text() == "base rules\n"
+
+
+def test_an_execute_session_stays_trusted(engine, router, tmp_path):
+    with transaction(engine) as db:
+        spec = DevelopmentSessions().spec(
+            db,
+            task_step(db, router, "execute"),
+            tmp_path,
+            tmp_path / "outcome.json",
+        )
+
+    assert spec.trusted is True
+    assert spec.system_prompt_files == [
+        PROMPTS_DIR / "common.md",
+        PROMPTS_DIR / "execute.md",
+    ]
+
+
+def validate_spec_with_setup(
+    engine, router, tmp_path: Path, setup: list[str]
+) -> SessionSpec:
     """The spec of a validate Step in a repository set up by `setup`."""
     config = DevelopmentConfig(repos=[REPO], setup={REPO: setup} if setup else {})
     with transaction(engine) as db:
@@ -240,7 +361,9 @@ def validate_spec_with_setup(engine, router, setup: list[str]) -> SessionSpec:
         step = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="validate")
         )
-        return DevelopmentSessions(config).spec(db, step, WORKTREE, OUTCOME)
+        work = base_repo(tmp_path / "work")
+        outcome = tmp_path / "outcome.json"
+        return DevelopmentSessions(config).spec(db, step, work, outcome)
 
 
 def set_up(spec: SessionSpec, tmp_path: Path) -> str | None:
@@ -257,44 +380,48 @@ def set_up(spec: SessionSpec, tmp_path: Path) -> str | None:
 
 # Output longer than the tail of a failed setup that Core keeps.
 NOISE = "printf '%03000d\\n' 0"
-BRANCH_LENS = (
-    "mkdir -p .pi/agents && "
-    "printf -- '---\\nname: security\\ndescription: x\\n---\\nx\\n' "
-    "> .pi/agents/security.md"
+BRANCH_REFINEMENT = (
+    "mkdir -p .pi/subagents/refinements && "
+    "echo x > .pi/subagents/refinements/security.md"
 )
+BRANCH_WATCHDOG = (
+    "mkdir .pi && "
+    """echo '{"subagents": {"watchdog": {"enabled": true}}}' > .pi/settings.json"""
+)
+BRANCH_SCHEDULES = "mkdir -p .pi/subagents/schedules"
 
 
 @pytest.mark.parametrize("setup", [[], ["sh", "-c", f"{NOISE}; touch marker"]])
 def test_a_reviewing_setup_passes_after_the_repos_setup(
     engine, router, tmp_path, setup
 ):
-    spec = validate_spec_with_setup(engine, router, setup)
+    spec = validate_spec_with_setup(engine, router, tmp_path, setup)
 
     assert set_up(spec, tmp_path) is None
     assert (tmp_path / "worktree" / "marker").exists() == bool(setup)
 
 
 @pytest.mark.parametrize(
-    ("command", "failed"),
+    ("command", "line"),
     [
-        (f"{NOISE}; {BRANCH_LENS}", ["security"]),
-        ("mkdir .pi && echo nonsense > .pi/settings.json", LENS_NAMES),
+        (f"{NOISE}; {BRANCH_REFINEMENT}", "lens security:"),
+        (BRANCH_WATCHDOG, "watchdog:"),
+        (BRANCH_SCHEDULES, "schedules:"),
     ],
 )
 def test_a_reviewing_setup_checks_the_lenses_after_the_repos_setup(
-    engine, router, tmp_path, command, failed
+    engine, router, tmp_path, command, line
 ):
-    spec = validate_spec_with_setup(engine, router, ["sh", "-c", command])
+    spec = validate_spec_with_setup(engine, router, tmp_path, ["sh", "-c", command])
 
     error = set_up(spec, tmp_path)
 
     assert error is not None
-    for lens in failed:
-        assert f"\nlens {lens}:" in error
+    assert f"\n{line}" in error
 
 
 def test_a_failed_repo_setup_runs_no_lens_check(engine, router, tmp_path):
-    spec = validate_spec_with_setup(engine, router, ["false"])
+    spec = validate_spec_with_setup(engine, router, tmp_path, ["false"])
 
     error = set_up(spec, tmp_path)
 
@@ -307,9 +434,10 @@ def test_the_project_review_step_runs_deep_with_the_subagent_extension(dev, tmp_
     project_id = dev.project_at_review()
     step = dev.latest_project_step(project_id)
     assert (step.kind, step.task_id) == ("review", None)
+    work = base_repo(tmp_path / "work")
     with dev.tx() as db:
-        spec = sessions_of(dev).spec(db, step, tmp_path, tmp_path / "out.json")
-    assert spec.system_prompt_files[1] == PROMPTS_DIR / "project-review.md"
+        spec = sessions_of(dev).spec(db, step, work, tmp_path / "out.json")
+    assert spec.system_prompt_files[2] == PROMPTS_DIR / "project-review.md"
     assert spec.extensions == [steps.EXTENSIONS_DIR / "pi-subagents"]
     assert "- mode: deep" in spec.prompt
     assert "- lenses: all seven" in spec.prompt
@@ -694,7 +822,7 @@ WORKTREE = Path("/elsewhere/worktree")
 OUTCOME = Path("/tmp/outcome.json")  # noqa: S108
 
 
-def test_the_skills_a_step_names_resolve_from_the_package(engine, router):
+def test_the_skills_a_step_names_resolve_from_the_package(engine, router, tmp_path):
     """Not from the worktree: a Session works in whichever repository it is given."""
     with transaction(engine) as db:
         project_id = create_project(db, router)
@@ -704,17 +832,13 @@ def test_the_skills_a_step_names_resolve_from_the_package(engine, router):
         step = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="validate")
         )
-        spec = DevelopmentSessions().spec(
-            db,
-            step,
-            Path("/elsewhere/worktree"),
-            Path("/tmp/outcome.json"),  # noqa: S108
-        )
+        work = base_repo(tmp_path / "work")
+        spec = DevelopmentSessions().spec(db, step, work, tmp_path / "outcome.json")
 
     assert spec.skills == steps.step_skills("validate")
     assert spec.skills
     for path in spec.skills:
-        assert not path.is_relative_to(WORKTREE)
+        assert not path.is_relative_to(work)
         assert (path / "SKILL.md").is_file()
 
 
@@ -753,7 +877,9 @@ def test_only_a_reviewing_step_names_the_subagent_extension():
         assert steps.step_extensions(kind) == [], kind
 
 
-def test_a_validate_session_starts_with_the_subagent_tool_itself(engine, router):
+def test_a_validate_session_starts_with_the_subagent_tool_itself(
+    engine, router, tmp_path
+):
     """Not behind pi-subagents' loader, which a Session never calls.
 
     Excluding `subagents_enable` makes pi-subagents expose `subagent` at once.
@@ -766,7 +892,8 @@ def test_a_validate_session_starts_with_the_subagent_tool_itself(engine, router)
         step = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="validate")
         )
-        spec = DevelopmentSessions().spec(db, step, WORKTREE, OUTCOME)
+        work = base_repo(tmp_path / "work")
+        spec = DevelopmentSessions().spec(db, step, work, tmp_path / "outcome.json")
 
     assert spec.exclude_tools == ["subagents_enable"]
 
@@ -792,7 +919,7 @@ def test_a_step_without_the_subagent_extension_excludes_no_tool(engine, router):
     assert spec.exclude_tools == []
 
 
-def test_a_step_runs_on_the_model_its_kind_names(engine, router):
+def test_a_step_runs_on_the_model_its_kind_names(engine, router, tmp_path):
     config = DevelopmentConfig(models={"validate": "strong/model"})
     with transaction(engine) as db:
         project_id = create_project(db, router)
@@ -806,7 +933,8 @@ def test_a_step_runs_on_the_model_its_kind_names(engine, router):
             StepRow, start_step(db, router, project_id, task_id, kind="execute")
         )
         sessions = DevelopmentSessions(config)
-        validate_spec = sessions.spec(db, validate, WORKTREE, OUTCOME)
+        work = base_repo(tmp_path / "work")
+        validate_spec = sessions.spec(db, validate, work, tmp_path / "outcome.json")
         execute_spec = sessions.spec(db, execute, WORKTREE, OUTCOME)
 
     assert validate_spec.model == "strong/model"
@@ -843,7 +971,9 @@ def test_this_repo_is_set_up_with_its_setup_script_by_default():
     assert DevelopmentConfig().setup == {"robbie-sp/robot": ["platform/setup"]}
 
 
-def test_a_validate_context_names_the_light_lenses_and_their_models(engine, router):
+def test_a_validate_context_names_the_light_lenses_and_their_models(
+    engine, router, tmp_path
+):
     config = DevelopmentConfig(lens_models={"correctness": "mid/model"})
     with transaction(engine) as db:
         project_id = create_project(db, router)
@@ -853,7 +983,9 @@ def test_a_validate_context_names_the_light_lenses_and_their_models(engine, rout
         step = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="validate")
         )
-        prompt = DevelopmentSessions(config).spec(db, step, WORKTREE, OUTCOME).prompt
+        work = base_repo(tmp_path / "work")
+        outcome = tmp_path / "outcome.json"
+        prompt = DevelopmentSessions(config).spec(db, step, work, outcome).prompt
 
     assert "- mode: light" in prompt
     assert "- lenses: intent, correctness, tests, documents" in prompt
@@ -861,7 +993,9 @@ def test_a_validate_context_names_the_light_lenses_and_their_models(engine, rout
     assert "  - correctness: mid/model" in prompt
 
 
-def test_a_validate_context_names_no_lens_model_when_none_is_set(engine, router):
+def test_a_validate_context_names_no_lens_model_when_none_is_set(
+    engine, router, tmp_path
+):
     """No `lens_models` means every lens runs on the Session's own model."""
     with transaction(engine) as db:
         project_id = create_project(db, router)
@@ -871,7 +1005,9 @@ def test_a_validate_context_names_no_lens_model_when_none_is_set(engine, router)
         step = db.get_one(
             StepRow, start_step(db, router, project_id, task_id, kind="validate")
         )
-        prompt = DevelopmentSessions().spec(db, step, WORKTREE, OUTCOME).prompt
+        work = base_repo(tmp_path / "work")
+        outcome = tmp_path / "outcome.json"
+        prompt = DevelopmentSessions().spec(db, step, work, outcome).prompt
 
     assert "- mode: light" in prompt
     assert "a lens subagent's model" not in prompt

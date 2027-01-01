@@ -252,8 +252,17 @@ def test_a_task_with_no_reported_round_says_so(dev):
     assert body == "**Validation**\n\nNo validate Step has reported."
 
 
-def test_a_pr_that_changes_the_reviewer_says_so(dev):
-    """The owner is the check on a change to the review, so the Note names it."""
+WARNING = (
+    "**⚠ Reviewer's own definitions**\n\n"
+    "This PR changes how reviews are done. The review above used none of these "
+    "changes: it read the base branch's `AGENTS.md`, and the lens agents, Skills "
+    "and extensions are Core's own copy. `AGENTS.md` applies after the merge; "
+    "the rest after the merge and a Core update."
+)
+
+
+def reviewed_body(dev, touched):
+    """The Note's review of a passed Task whose PR changes `touched`."""
     task_id, _number = dev.task_validating()
     dev.finish_step(
         dev.latest_step(task_id).id,
@@ -266,34 +275,43 @@ def test_a_pr_that_changes_the_reviewer_says_so(dev):
         ),
     )
     dev.drive()
-
     with dev.tx() as db:
-        body = review_body(
-            db,
-            task_id,
-            [
-                "apps/development/agents/correctness.md",
-                "apps/development/skills/giving-review/SKILL.md",
-                ".pi/settings.json",
-                ".pi/agents/security.md",
-                ".agents/intent.md",
-                "apps/development/extensions/package.json",
-                "apps/development/development/steps.py",
-            ],
-        )
+        return review_body(db, task_id, touched)
 
-    assert (
-        "**⚠ Reviewer's own definitions**\n\nThis PR changes how reviews are done."
-        in body
+
+def test_a_pr_that_changes_the_reviewer_says_so(dev):
+    """The owner is the check on a change to the review, so the Note names it."""
+    body = reviewed_body(
+        dev,
+        [
+            "apps/development/skills/giving-review/SKILL.md",
+            "apps/development/agents/correctness.md",
+            "AGENTS.md",
+            "platform/AGENTS.md",
+            ".pi/settings.json",
+            ".agents/intent.md",
+            "apps/development/extensions/package.json",
+            "apps/development/development/steps.py",
+        ],
     )
+
     # Named, in order, and nothing that does not define the review.
-    assert "- .agents/intent.md" in body
-    assert "- .pi/agents/security.md" in body
-    assert "- .pi/settings.json" in body
-    assert "- apps/development/agents/correctness.md" in body
-    assert "- apps/development/extensions/package.json" in body
-    assert "- apps/development/skills/giving-review/SKILL.md" in body
-    assert "steps.py" not in body
+    assert body.endswith(
+        f"{WARNING}\n\n"
+        "- AGENTS.md\n"
+        "- apps/development/agents/correctness.md\n"
+        "- apps/development/extensions/package.json\n"
+        "- apps/development/skills/giving-review/SKILL.md"
+    )
+
+
+def test_a_pr_of_project_pi_files_carries_no_reviewer_warning(dev):
+    """An untrusted review reads neither, so there is nothing to warn about."""
+    body = reviewed_body(
+        dev, [".pi/settings.json", ".pi/agents/security.md", ".agents/intent.md"]
+    )
+
+    assert "Reviewer's own definitions" not in body
 
 
 def test_an_ordinary_pr_carries_no_reviewer_warning(dev):
@@ -344,8 +362,12 @@ def test_reviewer_definitions_picks_only_what_defines_the_review():
             "apps/development/skills/security/SKILL.md",
             "platform/core/work/sessions/harness/pi.py",
             "apps/development/agents/intent.md",
+            "AGENTS.md",
+            "AGENTS.md.bak",
+            ".pi/settings.json",
         ]
     ) == [
+        "AGENTS.md",
         "apps/development/agents/intent.md",
         "apps/development/skills/security/SKILL.md",
     ]

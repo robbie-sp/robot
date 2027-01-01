@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, cast
 from sqlalchemy import select
 
 from core.inbox import task_name
+from core.policy import meets
 from core.sources import (
     ItemArrived,
     ItemBatch,
@@ -358,6 +359,19 @@ def _unhandled_items(db: Session, task: TaskRow) -> list[ItemRow]:
     ]
 
 
+def requested_changes_item_ids(db: Session, task: TaskRow) -> list[int]:
+    """Return the items that go to execute with the owner's requested changes.
+
+    They are the checks and conflicts, and the comments and reviews whose
+    originator is at least Trusted, whatever the app's trust threshold.
+    """
+    return [
+        item.id
+        for item in _unhandled_items(db, task)
+        if item.kind in CHECK_KINDS or meets(item.trust_level, "trusted")
+    ]
+
+
 def _check_ref(item: ItemRow) -> CheckRef:
     """Return the failing check or conflict `item` for an execute Step's input."""
     if item.kind == "pr_conflict":
@@ -473,14 +487,21 @@ def handle_items(manager: Manager, db: Session, task: TaskRow) -> bool:
     return True
 
 
-def request_merge_if_clear(manager: Manager, db: Session, task: TaskRow) -> None:
-    """Request the merge again after items were dismissed, if nothing else waits.
+def go_on_after_dismissal(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Go on with an active Task after items were dismissed, if nothing of it runs.
 
-    That is: the Task is active, nothing of it runs, no item is unhandled, and
-    its latest validate passed.
+    What is left unhandled is acted on (`handle_items`); with nothing left, the
+    merge is requested if the latest validate passed. With no comment left, a
+    restack still owed comes first, as in `resume_merge`. With one left, it waits
+    for the new question about it.
     """
     task = db.get_one(TaskRow, task.id)
-    if task.state != "active" or _running(db, task) or _unhandled_items(db, task):
+    if task.state != "active" or _running(db, task):
+        return
+    comments_left = unhandled_item_ids(db, task.id, COMMENT_KINDS)
+    if not comments_left and stack.settled_by_restack(manager, db, task):
+        return
+    if handle_items(manager, db, task):
         return
     validate = latest_step(db, task, "validate")
     if ValidateOutcome.model_validate(validate.result).verdict == "pass":

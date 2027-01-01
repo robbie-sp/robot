@@ -23,6 +23,9 @@ class SessionSpec:
     disables after every other selection. `model` overrides `pi_model`.
     `setup` is a command the runner runs in `cwd` before the Session starts,
     to install what the workdir needs; a failing setup fails the Step.
+    `trusted` False means that nothing in `cwd` instructs the Session: pi runs
+    with the project untrusted and loads no context file, not `cwd`'s
+    `AGENTS.md` either, so the app names what to append.
     """
 
     prompt: str
@@ -35,6 +38,7 @@ class SessionSpec:
     exclude_tools: list[str] = field(default_factory=list)
     model: str | None = None
     setup: list[str] = field(default_factory=list)
+    trusted: bool = True
 
 
 class WorkdirFailed(Exception):  # noqa: N818

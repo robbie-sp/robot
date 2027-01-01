@@ -1,4 +1,4 @@
-"""The Manager's proposed move: applying it, after a Decide Note where the owner is asked.
+"""The Manager's proposed move: applying it, once the owner agrees where asked.
 
 The agent proposes and code acts. The move arrives in a done Manager Step's
 `result`; the Note offers it to the owner; the owner's answer applies it, as

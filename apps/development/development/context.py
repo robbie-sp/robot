@@ -458,6 +458,21 @@ def _ledger(steps: list[StepRow]) -> str:
     return "\n\n".join(rounds)
 
 
+def _deferred(deferred: list[tuple[TaskRow, list[Finding]]]) -> str:
+    """Render each Task's deferred observations, indented under the Task.
+
+    Every line of an observation is indented, so its text cannot start a
+    section of its own.
+    """
+    return "\n".join(
+        f"- {task.title} (#{task.id}):\n"
+        + textwrap.indent(
+            "\n".join(_ledger_finding(finding, None) for finding in findings), "  "
+        )
+        for task, findings in deferred
+    )
+
+
 def _lenses(step: StepRow, lens_models: dict[str, str]) -> str:
     """Name the mode's lenses, and the model each lens subagent runs on."""
     light = step.kind == "validate" and step.task_id is not None
@@ -536,6 +551,7 @@ def render_context(  # noqa: PLR0913, PLR0917
     changed: ProjectChanges | None = None,
     beneath: tuple[TaskRow, DevTaskRow] | None = None,
     situation: str | None = None,
+    deferred: list[tuple[TaskRow, list[Finding]]] | None = None,
 ) -> str:
     """Render the app's part of a Session's context as headed markdown sections.
 
@@ -547,6 +563,7 @@ def render_context(  # noqa: PLR0913, PLR0917
     touched, and what could not be read, which the Project review needs. `beneath`
     is the Task a stacked `this_task` is built on, with its Development row.
     `situation` is what a manage Step is asked, as `development.situation` renders it.
+    `deferred` is what each merged Task's validate Steps left to the Project review.
     """
     task = None if this_task is None else this_task[0]
     describe = task is None and step.kind == "plan"
@@ -564,6 +581,8 @@ def render_context(  # noqa: PLR0913, PLR0917
     if step.kind in REVIEW_KINDS:
         sections.append(("Review", _lenses(step, lens_models or {})))
     sections.extend(_merged_changes(step, changed))
+    if deferred:
+        sections.append(("Deferred observations", _deferred(deferred)))
     if situation is not None:
         sections.append(("Situation", situation))
     sections.append(("Working documents", _working_documents(selection, step)))

@@ -181,8 +181,9 @@ _ROADMAP_DATA = (
 )
 _ROADMAP_WRITTEN = (
     "Findings for the repository's roadmap, outside this Task. The execute Step "
-    "records each one not already there, as the `judgement` Skill says; they are "
-    "part of this pull request, not unplanned change." + _ROADMAP_DATA
+    "writes each one not already there into the matching entry, or a new one; they "
+    "are part of this pull request, not unplanned change. They are already judged, "
+    "so raise no flag about them." + _ROADMAP_DATA
 )
 # What each kind of Step is told to do with the roadmap items.
 ROADMAP = {

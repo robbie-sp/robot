@@ -163,7 +163,6 @@ Gaps in the Development app that no brief holds.
 | An independent design review before a design gate | The design's author reviews it |
 | A second-model external reviewer (optional) | One model family reviews |
 | The owner is asked [once](../specification.md#manager) | A Manager move on a Task asks before anything is done |
-| Every finding outside a Project reaches the [repository's roadmap](../../apps/development/specification.md#judgement) | What the Manager records from a flag is written there; what it records from anything else stays in a Note |
 
 ## Deferred
 

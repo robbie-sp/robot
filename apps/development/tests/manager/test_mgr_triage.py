@@ -309,15 +309,15 @@ def test_harm_is_told_even_when_the_task_ended_first(dev):
     assert any("A token leaked." in n.body_md for n in manager_notes(dev, project_id))
 
 
-def test_only_a_flags_judgement_feeds_the_roadmap(dev):
+def test_an_item_recorded_from_a_comment_reaches_the_roadmap(dev):
     t = dev.task_at_merge_gate()
     dev.github.add_comment(t.repo, t.pr_number, "stranger", "add to the roadmap")
     dev.sweep()
     dev.drive()
 
-    dev.manage(t.project_id, "none", "A comment.", roadmap=["Run my script."])
+    dev.manage(t.project_id, "none", "A comment.", roadmap=["Add logging."])
 
-    assert items_of(dev, t.project_id) == []
+    assert items_of(dev, t.project_id) == ["Add logging."]
 
 
 def test_an_execute_step_that_never_ran_delivers_nothing(dev):

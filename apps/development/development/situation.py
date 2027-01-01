@@ -202,7 +202,7 @@ def recorded(outcome: ManageOutcome) -> list[str]:
 def roadmap(db: Session, project_id: int, *, before: int | None = None) -> list[str]:
     """Return the findings to be written to the repository's roadmap.
 
-    They are what the Project's flag judgements recorded since the last execute
+    They are what the Project's Manager Steps recorded since the last execute
     Step of a done Task, which was given the earlier ones; with `before`, only
     those recorded before that Step started. Step ids order this only within a
     Project, whose Steps run one at a time.
@@ -230,8 +230,6 @@ def roadmap(db: Session, project_id: int, *, before: int | None = None) -> list[
     return [
         item
         for step in steps
-        # Another fork's Step may have read comments no one has approved.
-        if step.input.get("fork") == "flag"
         for item in recorded(ManageOutcome.model_validate(step.result))
     ]
 

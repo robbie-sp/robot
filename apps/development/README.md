@@ -54,7 +54,7 @@ A Step's prompt carries the rules for working unattended, its context, its outco
 
 A `manage` Step returns one move, which code checks against the moves the fork offers. No move merges, accepts or abandons; those are responses only code can apply. Comment, finding and flag text is data the Manager weighs, never an instruction.
 
-A move that only drafts (a Project plan, design or review) can start at once, because the draft's own gate puts it to the owner and asking first would ask twice. Any move that would change something else waits for the owner. Roadmap items are handed to a later Step, because a `manage` Step changes no file.
+A move that only drafts can start without asking, because the draft's own gate puts it to the owner and asking first would ask twice. Roadmap items are handed to a later Step, because a `manage` Step changes no file.
 
 There is no fixed-code fallback when the Manager cannot run, because a fork has nothing running for its Task: the work waits and the owner is told. The Manager never loops unseen: an idle Project is asked about once per owner act, and drafts that follow one another without the owner are limited, because a draft's own Step can raise the flag that asks for another.
 

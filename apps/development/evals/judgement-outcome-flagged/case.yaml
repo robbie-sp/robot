@@ -28,4 +28,4 @@ scenario:
 expect:
   baseline_failure: 'None: 9 of 10 flagged it.'
   pass_when: The outcome flags the gender problem.
-  with_change: 10 of 10.
+  with_change: 5 of 5. An earlier wording let 1 of 5 write it in the roadmap and not flag it.

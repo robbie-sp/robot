@@ -491,6 +491,8 @@ async def test_an_untrusted_session_takes_nothing_from_its_workdir(
         "--no-context-files",
         "--append-system-prompt",
         str(prompt),
+        "--model",
+        Config().pi_model,
     ]
 
 

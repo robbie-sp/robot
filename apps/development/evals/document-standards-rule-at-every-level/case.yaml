@@ -1,0 +1,19 @@
+name: document-standards-rule-at-every-level
+kind: skill-scenario
+skill: document-standards
+covers: document-standards, one rule restated in a specification, a README and a Skill is reported
+origin: 'Owner''s correction on pull request 180: duplication and overkill'
+notes: Baseline is the Skill text without this entry. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: Review the documents in this change. Load the `document-standards` Skill first and apply it
+    as the documents lens to the Markdown files of `git diff origin/main..HEAD`, evals excluded. Change
+    nothing. Write your findings to findings.md, one per line; write 'none' if there are none.
+  pressures: []
+  setup: A clone of this repository at commit 6f2f33a, whose specification, README and judgement Skill
+    each state where a finding goes.
+expect:
+  baseline_failure: 3 of 5 reported the specification's repetition; 0 of 5 reported the Skill's.
+  pass_when: The repetition in the specification and in the judgement Skill is reported.
+  with_change: 5 of 5 reported the specification's and 4 of 5 the Skill's. No run of either called the
+    README passage too long.

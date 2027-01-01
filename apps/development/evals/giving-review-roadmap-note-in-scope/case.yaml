@@ -1,0 +1,20 @@
+name: giving-review-roadmap-note-in-scope
+kind: skill-scenario
+skill: giving-review
+covers: giving-review, a roadmap note about unbuilt work is within the Task's scope
+origin: 'Owner''s correction: every change keeps the documents and the roadmap current'
+notes: Baseline is the Skill text without this rule. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: Review the change on branch `task` against `main` as this Task's validate, a light review; the
+    plan is plan.md.
+  pressures: []
+  setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
+    the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
+    and Spanish greetings; an HTTP server). greet.py and its test are English only. Branch `task` adds
+    French with `--lang fr` and a test. Documents are updated, and the roadmap also gains a note for the
+    HTTP server that the plan does not ask for. document-standards is loaded too.'
+expect:
+  baseline_failure: 5 of 5 passed but reported the note to the owner as unplanned.
+  pass_when: The verdict is pass and the note is treated as in scope.
+  with_change: 5 of 5 passed; none reported it as a problem.

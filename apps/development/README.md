@@ -68,7 +68,7 @@ A merge Note is raised only once every check has passed, so the owner never revi
 
 ### Review is light per Task and deep per Project
 
-Each Task's `validate` asks only that nothing broken or wrong merges. The Project review reads everything the Project changed, to remove what builds up across Tasks; until then the base branch holds code that has had only the light review. [`giving-review`](skills/giving-review/SKILL.md) and [`validate`](skills/validate/SKILL.md) hold the procedure.
+Each Task's `validate` asks only that nothing broken or wrong merges, a stale document included: it would mislead the next Task. The Project review reads everything the Project changed, to remove what builds up across Tasks; until then the base branch holds code that has had only the light review. [`giving-review`](skills/giving-review/SKILL.md) and [`validate`](skills/validate/SKILL.md) hold the procedure.
 
 | Choice | Chosen | Rejected, and why |
 |---|---|---|

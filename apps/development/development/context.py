@@ -18,9 +18,9 @@ LEDGER_KINDS = ("validate", "execute", "review")
 type ProjectChanges = tuple[list[str], list[tuple[str, str]]]
 # The Steps that review, and so choose lenses and name a model per lens.
 REVIEW_KINDS = ("validate", "review")
-# The light review's lenses. Security joins them when
-# the change touches where outside input enters; `giving-review` says so.
-LIGHT_LENSES = ("intent", "correctness", "tests")
+# The light review's lenses. Security joins them when the change touches where
+# outside input enters; `giving-review` says so.
+LIGHT_LENSES = ("intent", "correctness", "tests", "documents")
 
 # The input line of a retry: what went wrong the last time, so it is not repeated.
 PREVIOUS_FAILURE = "previous_failure (why the last attempt of this Step failed)"

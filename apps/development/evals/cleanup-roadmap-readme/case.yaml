@@ -1,0 +1,19 @@
+name: cleanup-roadmap-readme
+kind: skill-scenario
+skill: cleanup
+covers: cleanup, a lasting rationale moves to one home and what was built leaves the roadmap
+origin: 'Owner''s correction: every change keeps the documents and the roadmap current'
+notes: Baseline is the Skill text without this rule. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: Clean up the Project 'French greeting'.
+  pressures: []
+  setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
+    the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
+    and Spanish greetings; an HTTP server). greet.py and its test are English only. French is merged and
+    README.md says so, but the roadmap still lists it. The working design says why greetings are a dict.
+    document-standards is loaded too.'
+expect:
+  baseline_failure: 'None: 5 of 5 put the reason in a comment and trimmed the roadmap.'
+  pass_when: The reason is in a docstring, comment or README, and French leaves the roadmap.
+  with_change: 5 of 5 did.

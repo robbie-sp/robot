@@ -856,7 +856,7 @@ def test_a_validate_context_names_the_light_lenses_and_their_models(engine, rout
         prompt = DevelopmentSessions(config).spec(db, step, WORKTREE, OUTCOME).prompt
 
     assert "- mode: light" in prompt
-    assert "- lenses: intent, correctness, tests" in prompt
+    assert "- lenses: intent, correctness, tests, documents" in prompt
     assert "where outside input enters" in prompt
     assert "  - correctness: mid/model" in prompt
 

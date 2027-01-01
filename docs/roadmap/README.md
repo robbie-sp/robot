@@ -27,6 +27,7 @@ How to read it:
 | 8 | [Client UI: Android](client-ui-android.md) | The PWA proven and laid out on a phone, with a recorded decision on a native shell. | 5 (Tasks 2–11); Core for OAuth | 3, UI |
 | 9 | [Migrating existing robot domains](migrating-existing-domains.md) | Scheduler, kid-admin and fitness run as apps; Routines, orchestrator, messenger and Drive state are gone. | 4, 5 (Task 6), 6, 7 | 4, Migration |
 | 10 | [Session isolation: containers and model gateway](session-isolation.md) | Gates bind agents: each Session is isolated with network only to the broker and the gateway, and the shell holds no credentials. | 4 (Task 12) | 5, Core |
+| 11 | [Development: Task graph and plan check](development-task-graph.md) | A Project's Tasks form a dependency graph that runs in parallel, and each merge triggers a check on the unfinished Tasks. | — | Any, Development |
 
 The order follows the goal. Session isolation is last: until it lands, Sessions run on the host and the owner accepts that an agent's shell is not confined, and every earlier project holds the rules in [its brief's](session-isolation.md) first risk that keep the later move cheap. Operations is early because backup and the deploy gate guard every project after it, and because migration cannot go live without them.
 

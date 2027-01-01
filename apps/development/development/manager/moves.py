@@ -22,11 +22,13 @@ from development.manager.notes import (
     DISMISS_ALL,
     GO_TO_MERGE,
     info_note,
+    noted_note,
     recommendation_note,
     steer_note,
 )
 from development.models import project_id_of
 from development.outcomes import Finding, ManageOutcome, Move, ValidateOutcome
+from development.situation import recorded
 from development.steps import QA, StepInput
 
 if TYPE_CHECKING:
@@ -45,6 +47,8 @@ FORK_RESPONSES: dict[Fork, list[NoteResponse]] = {
 }
 # A fork whose `none` is an Info Note: nothing waits on the owner's answer.
 QUIET_FORKS: tuple[Fork, ...] = ("flag", "owner_note", "idle")
+# Moves that only draft something its own gate then puts to the owner.
+DRAFTS = ("plan", "design", "review")
 
 
 def _live(db: Session, project_id: int, task_id: int | None) -> str | None:
@@ -60,8 +64,10 @@ def _live(db: Session, project_id: int, task_id: int | None) -> str | None:
 
 
 def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
-    """Raise the Note a done Manager Step's move leads to.
+    """Act on a done Manager Step, asking the owner only where there is a choice.
 
+    A draft about the Project starts at once, as its gate asks the owner about
+    the result; `ask.may_draft` bounds how many. Any other move is a Decide Note.
     The Step's `result` holds the move and stays as the record of the
     recommendation. A Task or Project that ended meanwhile raises nothing.
     """
@@ -71,12 +77,36 @@ def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
         msg = f"done manage Step {step.id} has no move or no question"
         raise ValueError(msg)
     project_id = project_id_of(step)
+    move, fork = outcome.move, inp.fork
+    # Told even when the Task or Project has since ended: harm does not end with it.
+    _tell_recorded(manager, db, project_id, fork, outcome)
     if _live(db, project_id, inp.scope_task_id) is not None:
         return
-    move, fork = outcome.move, inp.fork
     project = db.get_one(ProjectRow, project_id)
     task = None if inp.scope_task_id is None else db.get_one(TaskRow, inp.scope_task_id)
     subject = project.title if task is None else task.title
+    drafts = move.action in DRAFTS and task is None and fork in QUIET_FORKS
+    if (
+        drafts
+        and move.action == "review"
+        and not schedule.no_open_tasks(db, project.id)
+    ):
+        # A Project review reads a finished Project, and starts by itself then.
+        manager.note(
+            db,
+            info_note(
+                f"Review waits for the open Tasks: {project.title}",
+                f"The Project review runs once every Task is done. {move.reason}",
+                project_id=project.id,
+            ),
+        )
+        return
+    if drafts and ask.may_draft(db, project.id):
+        _project_step(manager, db, project.id, inp, move)
+        return
+    # An owner who replied to a flag is owed the answer.
+    if move.action == "none" and fork == "flag" and not inp.owner_text:
+        return
     if move.action == "none" and fork in QUIET_FORKS:
         manager.note(
             db,
@@ -100,6 +130,25 @@ def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
             project, task, step.id, fork, move, FORK_RESPONSES.get(fork, []), extra
         ),
     )
+
+
+def _tell_recorded(
+    manager: Manager, db: Session, project_id: int, fork: Fork, outcome: ManageOutcome
+) -> None:
+    """Tell the owner what the Manager Step recorded, if anything.
+
+    Only a flag's judgement feeds the roadmap (`situation.roadmap`), so what any
+    other fork recorded is told and not promised to it.
+    """
+    items = recorded(outcome)
+    written = items if fork == "flag" else []
+    said = [outcome.tell] if outcome.tell else []
+    said += [] if fork == "flag" else items
+    if not (written or said) or outcome.move is None:
+        return
+    project = db.get_one(ProjectRow, project_id)
+    tell = "\n\n".join(said) or None
+    manager.note(db, noted_note(project, written, tell, outcome.move.reason))
 
 
 def _question_note(  # noqa: PLR0913, PLR0917
@@ -255,7 +304,7 @@ def _owner_words(db: Session, inp: StepInput) -> str | None:
     if inp.owner_text:
         return inp.owner_text
     match payload_of(db.get_one(FactRow, _trigger(inp))):
-        case NoteRaised() as raised:
+        case NoteRaised() as raised if raised.raised_by == "owner":
             return raised.body_md
         case NoteAnswered(text=str() as text):
             return text
@@ -305,8 +354,13 @@ def _project_step(
     if move.action == "review":
         manager.start_step(db, "review", project_id, None, StepInput(owner_asked=True))
         return
-    text = _owner_words(db, inp) or move.guidance or move.reason
-    step_input = StepInput(owner_text=text, guidance=move.guidance, owner_asked=True)
+    words = _owner_words(db, inp)
+    # An idle Project is told what came of it, even when nothing did.
+    step_input = StepInput(
+        owner_text=words,
+        guidance=move.guidance or (None if words else move.reason),
+        owner_asked=words is not None or inp.fork != "flag",
+    )
     if move.action == "design":
         projects.start_project_design(manager, db, project_id, step_input)
     else:

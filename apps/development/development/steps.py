@@ -43,7 +43,7 @@ from development.outcomes import (
     comment_ref,
     outcome_model,
 )
-from development.situation import situation
+from development.situation import roadmap_for, situation
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -603,6 +603,7 @@ class DevelopmentSessions:
             if step.kind == "manage"
             else None,
             deferred_observations(db, step),
+            roadmap_for(db, step),
         )
         prompt_kind = _prompt_kind(step, task)
         return SessionSpec(

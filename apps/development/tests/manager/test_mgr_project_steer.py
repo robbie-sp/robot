@@ -203,7 +203,6 @@ def test_a_task_step_neither_gets_a_project_reply_nor_uses_it_up(dev):
     )
     dev.drive()
     reply(dev, dev.open_note(kind="question", project_id=project_id).id)
-    dev.manage(project_id, "none")
     dev.answer(dev.open_note(kind="review", project_id=project_id).id, "approve")
     dev.drive()
     (task,) = dev.build_tasks(project_id)

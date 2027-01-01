@@ -1,7 +1,15 @@
 import re
 
 import pytest
-from manager_support import FULL_CHECK, REPO, execute_done, finding, report
+from manager_support import (
+    FULL_CHECK,
+    REPO,
+    execute_done,
+    finding,
+    legacy_flag_note,
+    report,
+    validate_done,
+)
 
 from core.inbox import NoteRequest, reject_bare_task_number
 from core.inbox.templates import check_template
@@ -258,23 +266,21 @@ def test_a_flag_note_is_titled_by_the_flags_first_sentence():
         suggestion="s",
     )
 
-    beyond = notes.beyond_flag_note(step("plan", None), flag)
     steer = notes.steer_flag_note(step("validate", 2), flag)
 
-    assert beyond.title == "Repo links lack a ref."
     assert steer.title == "Repo links lack a ref."
 
 
 def test_a_long_flag_title_is_cut_at_a_word():
     flag = Flag(what="a" * 70 + " " + "b" * 15 + " ccc", why="w", suggestion="s")
 
-    title = notes.beyond_flag_note(step("plan", None), flag).title
+    title = notes.steer_flag_note(step("plan", None), flag).title
 
     assert title == "a" * 70 + "…"
 
 
 def test_a_flag_note_says_which_step_raised_it():
-    on_project = notes.beyond_flag_note(step("plan", None), BEYOND)
+    on_project = notes.steer_flag_note(step("plan", None), STEER)
     on_task = notes.steer_flag_note(step("validate", 2), STEER)
 
     assert on_project.body_md.startswith("Raised by the Project's plan Step.\n\n")
@@ -306,7 +312,7 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     )
     dev.drive()
 
-    # A Steer Note for the steer flag, an Info Note for the one beyond scope.
+    # A Steer Note for the steer flag; the one beyond scope goes to the Manager.
     steers = [
         n for n in dev.notes(kind="question", task_id=task_id) if n.state == "open"
     ]
@@ -317,13 +323,7 @@ def test_a_steer_flag_raises_a_note_without_stopping_the_task(dev):
     assert STEER.suggestion in steers[0].body_md
     assert [r["id"] for r in steers[0].responses] == ["guidance", "acknowledge"]
     assert steers[0].provenance["steer"] == "flag"
-    infos = [n for n in dev.notes(kind="info", task_id=task_id) if n.state == "open"]
-    beyond = [n for n in infos if n.provenance.get("flag") == "beyond"]
-    assert len(beyond) == 1
-    for part in (BEYOND.what, BEYOND.why, BEYOND.suggestion):
-        assert part in beyond[0].body_md
-    assert [r["id"] for r in beyond[0].responses] == ["accept", "respond", "dismiss"]
-    assert beyond[0].provenance["flag"] == "beyond"
+    assert dev.notes(kind="info", task_id=task_id) == []
     # The Task carried on: the Note holds no Request, nothing waits on the
     # answer, and the Task reached its merge gate, where it waits on the owner
     # for the merge and not for the steer.
@@ -374,17 +374,12 @@ def test_an_answered_steer_reaches_the_tasks_next_step(dev):
 
 
 def _flag_on_validate(dev, task_id):
-    dev.finish_step(
-        dev.latest_step(task_id).id,
-        ValidateOutcome(
-            check=FULL_CHECK,
-            status="done",
-            summary="Passed, with a finding beyond scope",
-            verdict="pass",
-            flags=[BEYOND],
-            report=report(),
-        ),
-    )
+    """An open flag Note of the Task, raised before flags went to the Manager."""
+    step_id = dev.latest_step(task_id).id
+    dev.finish_step(step_id, validate_done("pass"))
+    dev.drive()
+    with dev.tx() as db:
+        dev.manager.note(db, legacy_flag_note(db.get_one(StepRow, step_id), BEYOND))
     dev.drive()
     return next(
         n for n in dev.notes(kind="info") if n.provenance.get("flag") == "beyond"
@@ -414,22 +409,6 @@ def test_a_response_to_a_flag_asks_the_manager_and_its_plan_move_starts_a_plan(d
     # The owner's words stay apart from the Manager's guidance.
     assert inp.owner_text == "Yes: add a Task to merge them."
     assert inp.guidance == "Merge them"
-
-
-def test_a_flag_note_says_what_each_response_does():
-    beyond = notes.beyond_flag_note(step("plan", None), BEYOND)
-
-    assert [r.label for r in beyond.responses] == [
-        "Accept suggestion",
-        "Reply",
-        "Dismiss",
-    ]
-    assert beyond.responses[1].takes_text
-    assert beyond.body_md.endswith(
-        "**Accept suggestion** asks a Project plan Step to act on the suggestion. "
-        "**Reply** sends it your own answer instead. "
-        "**Dismiss** closes the flag and changes nothing."
-    )
 
 
 def test_accepting_a_flag_asks_the_manager_to_act_on_it(dev):
@@ -470,13 +449,15 @@ def test_a_response_to_a_flag_of_a_finished_project_is_not_lost(dev):
             status="done",
             summary="Nothing to plan",
             plan_change=DevPlanChange(),
-            flags=[BEYOND],
         ),
     )
     dev.drive()
+    step_id = dev.latest_project_step(project_id).id
+    with dev.tx() as db:
+        dev.manager.note(db, legacy_flag_note(db.get_one(StepRow, step_id), BEYOND))
+    dev.drive()
     dev.raise_note("Nothing left to do", project_id=project_id)
     dev.drive()
-    # The open flag holds the Project; the owner ends it.
     dev.manager_completes(project_id)
     assert dev.project(project_id).state == "done"
     (flag,) = [
@@ -763,7 +744,7 @@ NOTE_CASES = {
     "pr": _pr,
     "question": lambda: notes.steer_note(PROJECT, TASKS[1], _step(), "Did A.", "Why?"),
     "steer flag": lambda: notes.steer_flag_note(_step("validate"), STEER),
-    "beyond flag": lambda: notes.beyond_flag_note(_step("plan", None), BEYOND),
+    "noted": lambda: notes.noted_note(PROJECT, ["A thing."], None, "Outside."),
     "task failure": lambda: notes.failure_note(PROJECT, TASKS[1], _step(), "boom"),
     "project failure": lambda: notes.failure_note(
         PROJECT, None, _step("plan", None), "boom"
@@ -872,7 +853,6 @@ def test_the_other_failure_notes_use_the_tables_wording():
 def test_the_question_flag_and_pr_notes_say_what_each_button_starts():
     question = NOTE_CASES["question"]()
     steer = NOTE_CASES["steer flag"]()
-    beyond = NOTE_CASES["beyond flag"]()
     pr = NOTE_CASES["pr"]()
 
     assert question.title == "A question about the execute Step"
@@ -883,9 +863,6 @@ def test_the_question_flag_and_pr_notes_say_what_each_button_starts():
         "your words reach the next Step of this Task",
         "nothing; the Task carries on",
     ]
-    assert beyond.kind == "info"
-    assert not any(r.starts for r in beyond.responses)
-    assert ids(beyond) == ["accept", "respond", "dismiss"]
     assert [r.starts for r in pr.responses] == [
         "merging PR #2",
         "the execute Step runs again with your text",

@@ -64,20 +64,15 @@ def test_abandoning_new_tasks_that_ran_reviews_again_and_asks_nothing(dev):
     assert idle_asks(dev, project_id) == []
 
 
-def test_a_review_move_is_a_note_first_and_starts_no_step_until_do_it(dev):
+def test_a_review_move_starts_the_review_without_asking(dev):
     project_id = stalled_by_decline(dev)
-    steps_before = len(dev.project_steps(project_id))
 
     dev.manage(project_id, "review", "The recommendations look done.")
 
-    assert len(dev.project_steps(project_id)) == steps_before
-    (note,) = dev.notes(state="open", kind="decide", project_id=project_id)
-    assert "do_it" in [r["id"] for r in note.responses]
-    dev.answer(note.id, "do_it")
-    dev.drive()
     step = dev.latest_project_step(project_id)
     assert (step.kind, step.state) == ("review", "pending")
     assert StepInput.from_json(step.input).owner_asked
+    assert dev.notes(state="open", kind="decide", project_id=project_id) == []
 
 
 def test_the_same_stall_with_no_owner_act_is_not_asked_again(dev):
@@ -180,16 +175,16 @@ def test_none_is_seen_once_in_an_info_note_and_not_asked_again(dev):
     assert dev.project(project_id).state == "active"
 
 
-def test_a_design_move_starts_a_design_step_only_after_do_it(dev):
+def test_a_design_move_starts_a_design_step_without_asking(dev):
     project_id = stalled_by_decline(dev)
 
     dev.manage(project_id, "design", "The decline says the design is wrong.")
 
-    assert dev.latest_project_step(project_id).kind == "manage"
-    (note,) = dev.notes(state="open", kind="decide", project_id=project_id)
-    dev.answer(note.id, "do_it")
-    dev.drive()
-    assert dev.latest_project_step(project_id).kind == "design"
+    step = dev.latest_project_step(project_id)
+    assert step.kind == "design"
+    # Nothing the owner wrote: a Manager's own Note is not the owner's words.
+    assert StepInput.from_json(step.input).owner_text is None
+    assert dev.notes(state="open", kind="decide", project_id=project_id) == []
 
 
 def test_a_project_with_a_pending_step_is_not_idle(dev):
@@ -209,16 +204,14 @@ def test_a_project_with_an_open_task_is_not_idle(dev):
     assert idle_asks(dev, project_id) == []
 
 
-def test_a_project_with_an_open_decide_note_is_not_asked(dev):
+def test_a_project_with_a_draft_under_way_is_not_asked_again(dev):
     project_id = stalled_by_decline(dev)
     dev.manage(project_id, "design", "The design is wrong.")
-    (note,) = dev.notes(state="open", kind="decide", project_id=project_id)
 
     with dev.tx() as db:
         dev.manager.pump(db, project_id)
     dev.drive()
 
-    assert dev.note(note.id).state == "open"
     assert len(idle_asks(dev, project_id)) == 1
 
 

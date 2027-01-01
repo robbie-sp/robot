@@ -98,7 +98,6 @@ RESTART_WHEN_IDLE = NoteResponse(
 )
 LATER = NoteResponse(id="later", label="Later", starts="nothing; Core keeps running")
 ACKNOWLEDGE = NoteResponse(id="acknowledge", label="Acknowledge")
-RESPOND = NoteResponse(id="respond", label="Reply", takes_text=True)
 DO_IT = NoteResponse(id="do_it", label="Do it", starts="the recommended move")
 SOMETHING_ELSE = NoteResponse(
     id="something_else",
@@ -119,8 +118,6 @@ DISMISS_ALL = NoteResponse(
     label="Dismiss every comment",
     starts="the PR's comments are dismissed",
 )
-ACCEPT = NoteResponse(id="accept", label="Accept suggestion")
-DISMISS = NoteResponse(id="dismiss", label="Dismiss")
 # The owner text a flag's plan Step reads when the owner accepts the flag.
 ACCEPTED = "Accepted: act on the flag's suggestion."
 
@@ -473,36 +470,6 @@ def _flag_body(step: StepRow, flag: Flag) -> str:
         f"Raised by the {owner}'s {step.kind} Step.\n\n"
         f"{flag.what}\n\n**Why it matters**\n\n{flag.why}\n\n"
         f"**Suggestion**\n\n{flag.suggestion}\n\n"
-    )
-
-
-def beyond_flag_note(step: StepRow, flag: Flag) -> NoteRaiseRequested:
-    """Tell the owner of a finding beyond a Step's scope; it asks for no steer.
-
-    The Note stays open until answered, which is what an open flag is.
-    Accepting or replying starts a Project plan Step
-    (`projects.flag_response`); dismissing changes nothing.
-    """
-    return NoteRaiseRequested(
-        kind="info",
-        title=_flag_headline(flag),
-        why=f"The {step.kind} Step found something outside its Task.",
-        body_md=(
-            _flag_body(step, flag)
-            + f"**{ACCEPT.label}** asks a Project plan Step to act on the "
-            f"suggestion. **{RESPOND.label}** sends it your own answer instead. "
-            f"**{DISMISS.label}** closes the flag and changes nothing."
-        ),
-        responses=[ACCEPT, RESPOND, DISMISS],
-        priority="low",
-        provenance=_provenance(
-            project_id=step.project_id,
-            task_id=step.task_id,
-            step_id=step.id,
-            flag="beyond",
-        ),
-        project_id=step.project_id,
-        task_id=step.task_id,
     )
 
 
@@ -958,6 +925,24 @@ def info_note(
         project_id=project_id,
         task_id=task_id,
     )
+
+
+def noted_note(
+    project: ProjectRow, roadmap: list[str], tell: str | None, reason: str
+) -> NoteRaiseRequested:
+    """Tell the owner what the Manager recorded; there is nothing to decide."""
+    parts = [] if tell is None else [tell]
+    if roadmap:
+        items = "\n".join(f"- {item}" for item in roadmap)
+        parts.append(f"**For the roadmap**, outside this Project:\n\n{items}")
+    heading = "For the roadmap" if tell is None else "Worth knowing"
+    note = info_note(
+        f"{heading}: {project.title}",
+        "\n\n".join([*parts, reason]),
+        project_id=project.id,
+    )
+    why = "The Manager recorded this; there is nothing to decide."
+    return note.model_copy(update={"why": why})
 
 
 def base_red_note(

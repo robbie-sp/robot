@@ -258,7 +258,6 @@ async def test_full_project(start_core):
             "/api/notes", json={"text": "Rename the project", "project_id": project_id}
         )
         about.raise_for_status()
-        await approve_manager(cut, "revisit the plan")
         change_note = await cut.open_note(kind="review", title_contains="Proposed plan")
         assert "Demo, revised" in change_note.body_md
         await cut.answer(change_note.id, "approve")

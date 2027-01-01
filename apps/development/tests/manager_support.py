@@ -6,7 +6,12 @@ from github_support import open_pr
 from sqlalchemy import select
 
 from core.history import FactContext, FactRow, SubscriberRunner, append, payload_of
-from core.inbox import NoteAnswerRequested, NoteRaiseRequested, NoteRow
+from core.inbox import (
+    NoteAnswerRequested,
+    NoteRaiseRequested,
+    NoteResponse,
+    NoteRow,
+)
 from core.policy import AutonomyRow
 from core.route import RequestRow
 from core.sources import ItemRow, SweepRequested
@@ -181,12 +186,36 @@ def validate_done(verdict, findings=(), **fields):
     )
 
 
-def manage_done(action, reason="Because.", **fields):
+def manage_done(action, reason="Because.", *, roadmap=(), tell=None, **fields):
     """A Manager Step's outcome recommending `action`."""
     return ManageOutcome(
         status="done",
         summary=f"Recommend {action}",
         move=Move(action=action, reason=reason, **fields),
+        roadmap=list(roadmap),
+        tell=tell,
+    )
+
+
+def legacy_flag_note(step, flag):
+    """A flag Note as it was raised before flags went to the Manager alone."""
+    return NoteRaiseRequested(
+        kind="info",
+        title=flag.what,
+        body_md=f"{flag.what}\n\n{flag.why}\n\n{flag.suggestion}",
+        responses=[
+            NoteResponse(id="accept", label="Accept suggestion"),
+            NoteResponse(id="respond", label="Reply", takes_text=True),
+            NoteResponse(id="dismiss", label="Dismiss"),
+        ],
+        priority="low",
+        provenance={
+            "project_id": str(step.project_id),
+            "step_id": str(step.id),
+            "flag": "beyond",
+        },
+        project_id=step.project_id,
+        task_id=step.task_id,
     )
 
 
@@ -418,15 +447,17 @@ class Dev:
         self.drive()
 
     def manage_approved(self, project_id, action, reason="Because.", **fields):
-        """The Manager recommends `action` and the owner says "Do it"."""
+        """The Manager recommends `action`; the owner says "Do it" if asked."""
         self.manage(project_id, action, reason, **fields)
-        (note,) = [
+        asked = [
             n
             for n in self.notes(state="open", kind="decide", project_id=project_id)
             if "manage_step_id" in n.provenance
         ]
-        self.answer(note.id, "do_it")
-        self.drive()
+        if asked:
+            (note,) = asked
+            self.answer(note.id, "do_it")
+            self.drive()
 
     def latest_project_step(self, project_id):
         return self.project_steps(project_id)[-1]

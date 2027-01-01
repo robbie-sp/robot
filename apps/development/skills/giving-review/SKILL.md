@@ -37,7 +37,7 @@ Intent (here, step 4), correctness (`correctness`), tests (`test-first`), securi
 7. **Sort each survivor**:
    - **finding**: must be fixed before merge. In a light review, must-fix only, and every documents problem the change causes or leaves stale is one; a documents problem that was there before it is a flag. A deep review has no merge, so it reports recommendations instead (see Deep mode).
    - **deferred**: real, but cheaper to fix with the whole Project in view. A light review records a quality or architecture problem here, not as a finding.
-   - **flag**: beyond this Project. Write it as `judgement` says; mark it `steer` when the owner should answer now rather than at the merge gate.
+   - **flag**: beyond this Project. Write it as `judgement` says; mark it `steer` only when the owner must answer a question.
    - **dropped**: refuted, with the reason. Record it; the next round reads it.
 8. **Raise nothing the ledger settled.** A finding the ledger records as rebutted or dropped is not raised again, unless you bring evidence the ledger does not hold. Then the finding cites the entry it overturns.
 9. **Give the verdict and the report.** `fail` with at least one finding (a Project review: at least one recommendation); `pass` with none. The report says what you ran, what you read, which lenses ran, what was not checked and why, and the risk: blast radius, reversibility, migrations, hot paths.

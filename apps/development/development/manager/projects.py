@@ -446,7 +446,7 @@ def project_plan_done(
             raise_unplanned_review(manager, db, step, outcome.summary, declined=False)
         elif inp.breakdown:
             manager.note(db, empty_breakdown_note(project, step.id, outcome.summary))
-        elif inp.owner_asked:
+        elif inp.owner_asked or inp.guidance:
             manager.note(
                 db,
                 info_note(

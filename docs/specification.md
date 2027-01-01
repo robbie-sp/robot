@@ -159,6 +159,8 @@ A Manager operates under Policy like anything else. It holds no privileged stand
 
 **Absorption is deferred.** A Manager is the right place for the judgement of what to absorb, but it has nothing yet to judge against. For now every Note a Manager raises reaches the Inbox, and what should have been absorbed is learnt by watching which Notes the owner ignores. Tuning follows observation rather than preceding it.
 
+**A Note asks only for a real decision.** Where there is nothing only the owner can decide, it tells the owner what happened and asks for no answer. Where there is, the owner is asked once: the Manager settles what to propose, and asks for approval of the change itself.
+
 ---
 
 ## Work
@@ -313,7 +315,7 @@ The dominant failure of long-lived knowledge is not absence but confident stalen
 ## Open questions
 
 - **The Inbox's note kinds.** The four kinds have been tested against few real cases, and none of them yet fits a Task the owner performs.
-- **The attention budget.** Deferred by decision, not unresolved: everything reaches the Inbox until there is evidence of what should not. The question it leaves open is what a Manager would eventually weigh one domain's claim against another's with.
+- **The attention budget.** Deferred by decision, not unresolved: every Note a Manager raises reaches the Inbox until there is evidence of what should not. The question it leaves open is what a Manager would eventually weigh one domain's claim against another's with.
 - **Order of adoption.** Which domains come first. Value concentrates where work is frequent and verification is cheap.
 - **Conflicting Policy across apps.** Where two apps own a piece of work and their Policies differ, something has to settle it. One idea: the stricter applies. Another, proposed by the architecture: each part of the work is applied under the Policy of the app that owns that part, and the leading app gathers every part into one Note.
 - **Review of shared capability.** A regression in a platform-tier capability degrades several domains at once. One idea: a higher verification bar, and a stricter standard of review for change, than app-tier capabilities carry.

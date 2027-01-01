@@ -151,10 +151,10 @@ def step_is_live(db: Session, step: StepRow) -> bool:
 
 
 def open_flags(db: Session, project_id: int) -> list[NoteRow]:
-    """Return the Manager's open Notes on the Project that came from a flag.
+    """Return the open Steer Notes on the Project that came from a flag.
 
-    A steer flag or a beyond flag (`notes.steer_flag_note`, `beyond_flag_note`).
-    Any other open Note, such as "Merged", is not a flag and holds nothing.
+    They are the flags that ask the owner something (`notes.steer_flag_note`).
+    Any other open Note, such as "Merged", holds nothing.
     """
     notes = db.scalars(
         select(NoteRow)
@@ -165,12 +165,7 @@ def open_flags(db: Session, project_id: int) -> list[NoteRow]:
         )
         .order_by(NoteRow.id)
     )
-    return [
-        note
-        for note in notes
-        if note.provenance.get("steer") == "flag"
-        or note.provenance.get("flag") == "beyond"
-    ]
+    return [note for note in notes if note.provenance.get("steer") == "flag"]
 
 
 def latest_review(db: Session, project_id: int) -> StepRow | None:

@@ -6,7 +6,7 @@ waited sees what arrived meanwhile.
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from core.history import FactRow, payload_of
 from core.inbox import NoteAnswered, NoteRaised, NoteRow
@@ -19,12 +19,18 @@ from development.forks import (
     unhandled_item_ids,
 )
 from development.models import DevTaskRow
-from development.outcomes import ProjectReviewOutcome, StepFlags, ValidateOutcome
+from development.outcomes import (
+    ManageOutcome,
+    ProjectReviewOutcome,
+    StepFlags,
+    ValidateOutcome,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
     from development.steps import StepInput
+
 
 RECENT_STEPS = 8
 RECENT_NOTES = 5
@@ -156,6 +162,97 @@ def _notes_lines(db: Session, project_id: int) -> list[str]:
     ]
 
 
+def _drafted_lines(db: Session, project_id: int) -> list[str]:
+    """Return the Project drafts still running or waiting for the owner."""
+    notes = db.scalars(
+        select(NoteRow)
+        .where(
+            NoteRow.project_id == project_id,
+            NoteRow.task_id.is_(None),
+            NoteRow.state == "open",
+            NoteRow.kind == "review",
+        )
+        .order_by(NoteRow.id)
+    )
+    steps = db.scalars(
+        select(StepRow)
+        .where(
+            StepRow.project_id == project_id,
+            StepRow.task_id.is_(None),
+            StepRow.kind.in_(("design", "plan")),
+            StepRow.state.in_(("pending", "active")),
+        )
+        .order_by(StepRow.id)
+    )
+    return [
+        *(f"- {n.title}: {n.body_md}" for n in notes),
+        *(
+            f"- a {s.kind} Step is {s.state}: "
+            f"{s.input.get('guidance') or s.input.get('owner_text')}"
+            for s in steps
+        ),
+    ]
+
+
+def recorded(outcome: ManageOutcome) -> list[str]:
+    """Return the findings a Manager Step recorded, its own flags among them."""
+    return [*outcome.roadmap, *(f"{f.what} {f.suggestion}" for f in outcome.flags)]
+
+
+def roadmap(db: Session, project_id: int, *, before: int | None = None) -> list[str]:
+    """Return the findings to be written to the repository's roadmap.
+
+    They are what the Project's flag judgements recorded since the last execute
+    Step of a done Task, which was given the earlier ones; with `before`, only
+    those recorded before that Step started. Step ids order this only within a
+    Project, whose Steps run one at a time.
+    """
+    written = db.scalars(
+        select(func.max(StepRow.id))
+        .join(TaskRow, TaskRow.id == StepRow.task_id)
+        .where(
+            StepRow.project_id == project_id,
+            StepRow.kind == "execute",
+            # A done Task can keep an execute Step that never ran.
+            StepRow.state == "done",
+            TaskRow.state == "done",
+        )
+    ).one()
+    where = [
+        StepRow.project_id == project_id,
+        StepRow.kind == "manage",
+        StepRow.state == "done",
+        StepRow.id > (written or 0),
+    ]
+    if before is not None:
+        where.append(StepRow.id < before)
+    steps = db.scalars(select(StepRow).where(*where).order_by(StepRow.id))
+    return [
+        item
+        for step in steps
+        # Another fork's Step may have read comments no one has approved.
+        if step.input.get("fork") == "flag"
+        for item in recorded(ManageOutcome.model_validate(step.result))
+    ]
+
+
+def roadmap_for(db: Session, step: StepRow) -> list[str]:
+    """Return the roadmap items `step`'s context lists.
+
+    A validate Step is given only what its Task's execute Step was given.
+    """
+    if step.project_id is None:
+        return []
+    before = None
+    if step.kind == "validate":
+        before = db.scalars(
+            select(func.max(StepRow.id)).where(
+                StepRow.task_id == step.task_id, StepRow.kind == "execute"
+            )
+        ).one()
+    return roadmap(db, step.project_id, before=before)
+
+
 def _trigger_lines(
     db: Session, fork: Fork, fact: FactRow, task_id: int | None
 ) -> list[str]:
@@ -239,6 +336,8 @@ def situation(db: Session, step: StepRow, inp: StepInput) -> str:
     if fork == "rounds" and task is not None:
         lines += ["", "Every validate round of this Task, oldest first:"]
         lines += _rounds_lines(db, task.id)
+    if inp.scope_task_id is None and (drafted := _drafted_lines(db, project.id)):
+        lines += ["", "Already drafted or waiting for the owner:", *drafted]
     if fork == "idle":
         lines += _idle_lines(db, project.id)
         lines += ["", "The Project's Steps, newest first:"]

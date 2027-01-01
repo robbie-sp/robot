@@ -18,14 +18,15 @@ flowchart TD
 
 **Outside scope, you flag and carry on.** A **flag** is a finding beyond the Step's scope, reported with the outcome: what was found, why it matters, and what it suggests (a new Task, a revisit of the Project design, or something the owner should know).
 
-**A finding that `document-standards` puts in the roadmap** is part of your change, not a flag. Flag it if it needs a decision, if no entry fits, or if your Step changes no files.
+**A finding that `document-standards` puts in the roadmap** is part of your change, not a flag. Flag it if it needs a decision, if no entry fits, if an outcome of the Project design fails without it, or if your Step changes no files.
 
-**You stop** only when you cannot finish without an answer. A check that fails on the base branch too is one: the Task cannot be done while it is red, and the fix is not this Task's. Stop before changing anything, naming the failing tests and the base commit; never fix it to turn the check green. Agents do not escalate; Managers do. The Manager decides what each flag and stop becomes.
+**You stop** only when you cannot finish without an answer. A check that fails on the base branch too is one: the Task cannot be done while it is red, and the fix is not this Task's. Stop before changing anything, naming the failing tests and the base commit; never fix it to turn the check green. Agents do not escalate; Managers do. The Manager decides what each flag and stop becomes: a flag goes to it, not to the owner, and it sorts what the Project needs from what belongs on the repository's roadmap.
 
 How to apply it:
 
 1. **State the decision and its scope in one sentence** before choosing. The sentence shows which branch applies.
 2. **Departing from the Task design:** write the departure and the reason under "Departures from the design" in the pull request description, at the time you decide.
 3. **Rename or notice:** search every use of the name (`rg`, in code, tests, documents and the specification) before deciding. If the Task is the rename, align every use. If it is not, and you merely notice a concept named two ways, flag it.
-4. **Write a flag** as three short parts: what you found (with file and line), why it matters, what you suggest next. One flag per finding. Report it with the outcome and carry on.
-5. **Write a stop** only when the Step cannot finish: say exactly what answer is needed, and what has been done so far, in a sentence or two each.
+4. **Write a flag** as three short parts: what you found (with file and line), why it matters (say which outcome of the Project design fails without it, or that none does), what you suggest next. One flag per finding. Report it with the outcome and carry on.
+5. **Write the roadmap items** your context lists, in an execute Step: each into the matching entry of the repository's roadmap, or as a new entry where none fits, saying what was found and why it matters. Add nothing the roadmap already says.
+6. **Write a stop** only when the Step cannot finish: say exactly what answer is needed, and what has been done so far, in a sentence or two each.

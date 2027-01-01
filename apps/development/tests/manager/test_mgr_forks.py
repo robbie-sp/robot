@@ -411,6 +411,47 @@ def test_a_question_whose_manage_step_failed_is_not_asked_again(dev):
     assert note.title == "The Manager could not decide"
 
 
+@pytest.mark.parametrize("left", [0, 1], ids=["older", "newest"])
+def test_comments_a_dismissal_leaves_are_asked_about_at_once(dev, left):
+    t = dev.task_at_merge_gate()
+    comment_on(dev, t, "rename foo", "nit: spacing")
+    ids = dev.unhandled_item_ids(t.id)
+
+    dev.manage_approved(
+        t.project_id, "dismiss_items", "A nit.", item_ids=[ids[1 - left]]
+    )
+
+    assert_asked_about(dev, t, ids[left])
+    dev.manage(t.project_id, "dismiss_items", "A nit too.", item_ids=[ids[left]])
+    assert decide_note(dev, task_id=t.id)
+
+
+@pytest.mark.parametrize("response", ["do_it", "dismiss_all"])
+def test_a_check_that_waited_goes_to_execute_after_a_dismissal(dev, response):
+    t = dev.task_at_merge_gate()
+    comment_on(dev, t, "nit: spacing")
+    ids = dev.unhandled_item_ids(t.id)
+    dev.github.add_check(t.repo, t.pr_number, "lint", "failure")
+    dev.sweep()
+    dev.drive()
+    if response == "do_it":
+        dev.manage(t.project_id, "dismiss_items", "A nit.", item_ids=ids)
+    else:
+        dev.manage(t.project_id, "none", "Nothing to change.")
+    before = dev.latest_step(t.id)
+    assert (before.kind, before.state) == ("validate", "done")
+
+    dev.answer(decide_note(dev, task_id=t.id).id, response)
+    dev.drive()
+
+    execute = dev.latest_step(t.id)
+    inp = StepInput.from_json(execute.input)
+    assert (execute.kind, execute.state) == ("execute", "pending")
+    assert ([c.name for c in inp.checks], inp.comments) == (["lint"], [])
+    assert dev.unhandled_item_ids(t.id) == []
+    assert len(dev.payloads("PrMergeRequested")) == 1
+
+
 def test_the_offered_moves_of_each_scope():
     assert set(offered(None, "owner_note")) == {
         "plan",

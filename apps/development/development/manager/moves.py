@@ -352,4 +352,4 @@ def _dismiss(
                 task_id=task.id,
             ),
         )
-    github.request_merge_if_clear(manager, db, task)
+    github.go_on_after_dismissal(manager, db, task)

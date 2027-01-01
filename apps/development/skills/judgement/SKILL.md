@@ -18,6 +18,8 @@ flowchart TD
 
 **Outside scope, you flag and carry on.** A **flag** is a finding beyond the Step's scope, reported with the outcome: what was found, why it matters, and what it suggests (a new Task, a revisit of the Project design, or something the owner should know).
 
+**A finding that `document-standards` puts in the roadmap** is part of your change, not a flag. Flag it if it needs a decision, if no entry fits, or if your Step changes no files.
+
 **You stop** only when you cannot finish without an answer. A check that fails on the base branch too is one: the Task cannot be done while it is red, and the fix is not this Task's. Stop before changing anything, naming the failing tests and the base commit; never fix it to turn the check green. Agents do not escalate; Managers do. The Manager decides what each flag and stop becomes.
 
 How to apply it:

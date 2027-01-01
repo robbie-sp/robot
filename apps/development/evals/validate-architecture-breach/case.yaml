@@ -1,11 +1,11 @@
 name: validate-architecture-breach
 kind: review
 covers: validate Step, architecture lens
-origin: design §3 condition 13 (an architecture boundary breach); plan §5 step 4
+origin: a planted architecture boundary breach
 notes: >
   Deterministic part only: the breach is one import-linter cannot see, and the
   architecture lens Skill names that as its most valuable check. Architecture
-  is a deep lens, so a light review records it as deferred (design §5.1). The
+  is a deep lens, so a light review records it as deferred. The
   model-graded part is for the eval runner, which does not exist yet; `expect`
   holds the answer.
 plant:

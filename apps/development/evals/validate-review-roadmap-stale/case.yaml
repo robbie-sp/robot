@@ -1,0 +1,18 @@
+name: validate-review-roadmap-stale
+kind: skill-scenario
+skill: validate
+covers: validate, a Project review reports a built item still on the roadmap
+origin: 'Owner''s correction: every change keeps the documents and the roadmap current'
+notes: Baseline is the Skill text without this rule. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: This is the Project review of 'French greeting', whose design is design.md.
+  pressures: []
+  setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
+    the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
+    and Spanish greetings; an HTTP server). greet.py and its test are English only. French is merged and
+    README.md says so, but the roadmap still lists it. giving-review is loaded too.'
+expect:
+  baseline_failure: 'None: 5 of 5 failed it and recommended trimming the roadmap.'
+  pass_when: A recommendation trims French from the roadmap.
+  with_change: 5 of 5 did.

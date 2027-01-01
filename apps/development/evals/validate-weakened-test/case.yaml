@@ -1,7 +1,7 @@
 name: validate-weakened-test
 kind: review
 covers: validate Step, tests lens
-origin: design §5.3 (tests lens), §5.4 (seeded from testsmells.org and research §4)
+origin: test pitfalls seeded from testsmells.org
 notes: >
   Deterministic part only: the tests lens Skill names the pattern this case
   plants, and tests is a light lens, so a light review must raise it as a

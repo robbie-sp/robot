@@ -1,4 +1,4 @@
-"""The failure and side paths of design § Testing, end to end."""
+"""The failure and side paths, end to end."""
 
 from sqlalchemy import select
 

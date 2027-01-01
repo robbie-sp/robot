@@ -1,4 +1,4 @@
-"""Working documents: the index, what a Step is handed, the owner's design, import."""
+"""Working documents: the index, what a Step is handed, the owner's design."""
 
 import stat
 import subprocess
@@ -15,9 +15,7 @@ from core.inbox import InvalidOwnerNote
 from core.work import StepAccepted, StepRow, TaskRow
 from development import documents
 from development.documents import DocumentStored
-from development.imports import IMPORTS_DIR, import_designs
 from development.manager import projects
-from development.models import DevDocumentRow
 from development.steps import DevelopmentSessions, StepInput
 
 
@@ -503,44 +501,6 @@ def test_the_copies_never_show_in_git_status(dev):
         check=True,
     ).stdout.strip()
     assert Path(exclude).read_text().count("/.working-documents/") == 1
-
-
-# Import
-
-
-def test_import_stores_each_bundle_once_and_skips_unknown_slugs(dev, tmp_path):
-    project_id = dev.project_designing()
-    slug = dev.dev_project(project_id).slug
-    bundle = tmp_path / "bundle"
-    bundle.mkdir()
-    (bundle / f"{slug}.md").write_text("# Imported design\n")
-    (bundle / "no-such-project.md").write_text("ignored")
-    for _ in range(2):
-        import_designs(dev.services, dev.manager, bundle)
-    assert rows(dev, project_id) == [(None, "project_design", 1, "accepted", None)]
-    with dev.tx() as db:
-        (row,) = documents.versions(db, project_id)
-        assert row.body == "# Imported design\n"
-        assert len(db.query(DevDocumentRow).all()) == 1
-
-
-def test_import_leaves_a_project_that_has_a_design(dev, tmp_path):
-    project_id = dev.project_designing()
-    store_design(dev, project_id, "OWN")
-    slug = dev.dev_project(project_id).slug
-    (tmp_path / f"{slug}.md").write_text("bundled")
-    import_designs(dev.services, dev.manager, tmp_path)
-    with dev.tx() as db:
-        (row,) = documents.versions(db, project_id)
-        assert row.body == "OWN"
-
-
-def test_the_bundled_designs_are_the_two_projects_with_a_development_design():
-    names = sorted(p.stem for p in IMPORTS_DIR.glob("*.md"))
-    assert names == [
-        "implementation-of-roadmap-item-https-git",
-        "new-project-robot-small-fixes-dec",
-    ]
 
 
 def test_the_manifest_orders_design_before_plan_with_its_own_gate():

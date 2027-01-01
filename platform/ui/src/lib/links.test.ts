@@ -20,8 +20,8 @@ test("other schemes are not links", () => {
 });
 
 test("a relative path opens the file on GitHub", () => {
-  expect(resolveLink("context/specification.md", repository)).toEqual({
-    href: `${blob}context/specification.md`,
+  expect(resolveLink("guide/overview.md", repository)).toEqual({
+    href: `${blob}guide/overview.md`,
     external: true,
   });
 });

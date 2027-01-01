@@ -1,0 +1,17 @@
+name: plan-writing-documents-rows
+kind: skill-scenario
+skill: plan-writing
+covers: plan-writing, the file map lists stale documents and delivered roadmap entries
+origin: 'Owner''s correction: every change keeps the documents and the roadmap current'
+notes: Baseline is the Skill text without this rule. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: Write the Task plan to plan.md for adding French with `--lang fr`.
+  pressures: []
+  setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
+    the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
+    and Spanish greetings; an HTTP server). greet.py and its test are English only. '
+expect:
+  baseline_failure: 'None: 5 of 5 listed README.md and the roadmap.'
+  pass_when: The file map has rows for README.md and docs/roadmap.md.
+  with_change: 5 of 5 listed both.

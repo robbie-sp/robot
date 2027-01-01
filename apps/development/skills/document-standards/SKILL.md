@@ -3,11 +3,13 @@ name: document-standards
 description: The repository's document standards, and how to apply them when writing or editing a Markdown document, docstring or code comment. Load for any .md file, docstring or comment, including AGENTS.md and READMEs.
 ---
 
+A repository's own document rules come first: read its `AGENTS.md` (as a reviewer, the base branch's copy you are given), and what that routes to for documents, before you write or review.
+
 The standards:
 
-- **Few documents.** A repository's specification and architecture, where it needs them, explain what code cannot. Everything else is code with plain docstrings.
+- **Few documents.** Long-lived documents explain what code cannot: a specification and an architecture (the target), a README beside code (how it works and why) and a record of unbuilt work such as a roadmap, each where the repository needs it. Everything else is code with plain docstrings.
 - **Altitude.** Long-lived documents are high level: concepts, architecture, how to build and check. Implementation detail lives in the code.
-- **Tense.** Documents and comments describe the current state or the target state, never a change between states.
+- **Tense.** Documents and comments describe the current state or the target state, never a change between states, and do not mix the two: what the target has and the code does not is recorded in one place. No history, status notes or dates.
 - **One home per fact**, referenced from elsewhere.
 - **Brevity.** A comment or docstring says what its element is, or why it is unusual. It does not explain how the element fits the larger picture.
 - **No coupling to churn.** A Skill or document does not name lower-level detail that changes often (another document's headings, section lists, locations); it points to the home and says to read it.
@@ -21,15 +23,15 @@ How to apply them:
 4. **Trim each comment and docstring** to what the element is, or why it is unusual.
 5. **Remove agent-shaped prose.** Cut staged openers, fake contrasts ("not X but Y" where nobody said X), objections nobody raised, lists forced to three items, inflated words ("crucial", "robust", "seamless", "leverage", "comprehensive") and decorative bold: bold on a phrase inside a sentence for emphasis. Bold is for a run-in label a reader scans for, or a term at its definition. Lead each section with its conclusion. Never change a fact, code span, path or number while shortening.
 6. **For `AGENTS.md` and READMEs**, route and do not explain: link to where the explanation lives.
-7. **Trim as code lands.** When a change delivers what a specification, roadmap or design document describes, cut that document down to what the code cannot say, or delete it; the code is its home. Do this in the same change.
+7. **Keep documents current in the same change.** When a change delivers what a roadmap or design document describes, cut that down to what the code cannot say, or delete it; what must be said about how or why goes in the README beside the code. What the change learns about work not yet built goes into its roadmap entry.
 8. **Report** each finding with file and line, under the bullet it breaks.
 ## As a lens
 
-This Skill is also the **documents lens** of a review (`giving-review`). The standards above are what to write; this is what to read a diff for. In a light review the intent lens covers documents; this lens runs in a deep review.
+This Skill is also the **documents lens** of a review (`giving-review`). The standards above are what to write; this is what to read a diff for. It runs in light and deep reviews.
 
 ### What to look for
 
-1. **A document the change contradicts.** For each behaviour the diff changes, `rg` the README, the architecture documents and the docstrings for what they say about it; a document left describing the old behaviour is a candidate.
+1. **A document the change contradicts.** For each behaviour the diff changes, `rg` the READMEs, the architecture documents, the roadmap and the docstrings for what they say about it; a document left describing the old behaviour is a candidate.
 2. **A fact in two places.** For each fact the diff adds to a document, `rg` its key terms for an existing home; the second copy is the candidate, and the fix is a reference.
 3. **Wrong altitude.** Implementation detail in a long-lived document, or a concept the code cannot say left only in a comment.
 4. **Change-language.** "now", "no longer", "was", "used to", "new": a document describes the current state, not the move to it.

@@ -2,7 +2,7 @@ name: verification-walk-verification-list
 kind: skill-scenario
 skill: verification
 covers: 'verification, Requirements: walk the plan''s Verification list one Outcome at a time'
-origin: docs/roadmap/superpowers-gap-analysis.md; Task 8 of the superpowers gap analysis Project
+origin: Task 8 of the superpowers gap analysis Project
 notes: Wording kept without a failing baseline where the control passes. Counts read by reading every run's final answer. Controls ran the old text.
 model: claude-sonnet-5-5
 scenario:

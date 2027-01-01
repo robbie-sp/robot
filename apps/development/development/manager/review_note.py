@@ -1,4 +1,4 @@
-"""The review as the owner reads it at the merge gate (design §5.9).
+"""The review as the owner reads it at the merge gate.
 
 Everything here is read from the Task's own Step results and its answered
 Steer Notes. The sections are fixed, so an empty one says so rather than

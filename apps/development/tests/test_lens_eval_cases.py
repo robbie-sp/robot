@@ -183,8 +183,8 @@ def test_the_slop_case_is_deferred_by_a_light_review():
     assert expect["deep_disposition"] == "finding"
 
 
-def test_design_condition_13_has_a_case_each():
-    """Every validate eval case design §3 condition 13 names exists."""
+def test_every_named_planted_problem_has_a_case():
+    """Every kind of planted problem has its validate eval case."""
     named = {
         "a planted slop pattern": "validate-planted-slop",
         "a weakened test": "validate-weakened-test",

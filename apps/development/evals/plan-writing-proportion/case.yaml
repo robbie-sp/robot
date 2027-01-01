@@ -2,7 +2,7 @@ name: plan-writing-proportion
 kind: skill-scenario
 skill: plan-writing
 covers: plan-writing, a plan not far longer than its design
-origin: docs/roadmap/superpowers-gap-analysis.md; Task 5 of the superpowers gap analysis Project
+origin: Task 5 of the superpowers gap analysis Project
 notes: >
   Wording kept without a failing baseline where the control passes. Fixture: a small design with pressure to include complete code. Counts read by script and by reading the plans.
 model: claude-sonnet-5-5

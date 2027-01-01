@@ -1,6 +1,6 @@
 ---
 name: intent
-description: "Reads a change against its design and the owner's direction: the plan met, nothing unrelated slipped in, departures stated, long-lived documents current."
+description: "Reads a change against its design and the owner's direction: the plan met, nothing unrelated slipped in, departures stated."
 tools: read, grep, find, ls
 skills: giving-review
 skillPath: ../skills

@@ -2,7 +2,7 @@ name: test-first-lens-test-only-method-and-framework
 kind: skill-scenario
 skill: test-first
 covers: test-first, lens checks 11 and 12
-origin: docs/roadmap/superpowers-gap-analysis.md; Task 6 of the superpowers gap analysis Project
+origin: Task 6 of the superpowers gap analysis Project
 notes: Wording kept without a failing baseline where the control passes. Counts read by reading every
   run's tests or review.md. Controls ran the old text.
 model: claude-sonnet-5-5

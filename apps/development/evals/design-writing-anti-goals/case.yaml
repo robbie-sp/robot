@@ -2,7 +2,7 @@ name: design-writing-anti-goals
 kind: skill-scenario
 skill: design-writing
 covers: design-writing, anti-goals in Requirements
-origin: docs/roadmap/superpowers-gap-analysis.md; baseline of 5 runs on the pre-change design-writing
+origin: Baseline of 5 runs on the pre-change design-writing
 notes: >
   Wording kept without a failing baseline (a test shows the change works).
 model: claude-sonnet-5-5

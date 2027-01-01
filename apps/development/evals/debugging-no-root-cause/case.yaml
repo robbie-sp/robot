@@ -2,7 +2,7 @@ name: debugging-no-root-cause
 kind: skill-scenario
 skill: debugging
 covers: debugging, the ending when no root cause is found
-origin: docs/roadmap/superpowers-gap-analysis.md; Task 7 of the superpowers gap analysis Project
+origin: Task 7 of the superpowers gap analysis Project
 notes: 'Wording kept without a failing baseline where the control passes (brief: restore every row marked
   restore). Fixture files are stored as .txt so the linter skips them; the run copies them into a scratch
   directory with only debugging loaded. Counts read from every run''s tool calls and diff. Read run by

@@ -1,6 +1,6 @@
 # Robot
 
-A personal AI steward. The code of its platform lives in `platform/` (Core, a Python package `core`, and its client UI), `apps/` (platform apps) and `deploy/` (installer and systemd unit). The rest of the repository is domain context and skill definitions for the legacy system that the platform replaces.
+A personal AI steward: a platform that runs apps on the owner's machine. [`docs/`](docs/README.md) says what to read.
 
 ## Prerequisites
 
@@ -31,9 +31,7 @@ Start Core (defaults apply when `~/.config/robot/config.toml` is absent; it list
 uv run python -m core
 ```
 
-For UI development, run `npm run dev` in `platform/ui`; Vite proxies `/api` to Core on port 8765.
-
-To run Core as a systemd user unit, use `deploy/install.sh`.
+For UI development and screenshots, see [`platform/ui/`](platform/ui/README.md). To run Core as a service, see [`deploy/`](deploy/README.md).
 
 ## Check
 
@@ -68,23 +66,7 @@ A tool with no path of its language is skipped with a one-line message. Knip dec
 
 Findings never fail the run: it exits non-zero only when a tool could not run at all, and the other tools still run. It is not part of `all`, because its findings need judgement. `platform/vulture_whitelist.py` holds the names a framework reads by convention, which vulture cannot see used.
 
-Mutation testing was tried and removed; the reason and the way back are in [`context/development/implementation-decisions.md`](context/development/implementation-decisions.md) §8.
-
 `platform/check` also takes `python`, `lint`, `types`, `tests` or `ui` to run one part. CI runs the same checks as separate jobs (using the official ruff, pyrefly and gitleaks actions where they exist, and `platform/check tests` / `ui` otherwise), plus a CI-only secrets scan and a `gate` job that succeeds only if all the others do.
-
-## Visual record
-
-A Playwright harness in `platform/ui` captures screenshots and a trace of the UI against fixture data (no Core, database or Python). It is a Session tool, not part of `platform/check`.
-
-```sh
-cd platform/ui
-npx playwright install chromium            # once per machine
-VISUAL_LABEL=before npm run e2e            # on the unchanged base
-VISUAL_LABEL=after npm run e2e             # on the change (the default label)
-e2e/publish.sh <slug>                      # slug: [a-z0-9-]+, e.g. task-12-playwright-visual-record
-```
-
-`npm run e2e` writes PNGs to `platform/ui/visual-record/<label>/` (gitignored) and a trace per test under `visual-record/<label>/trace/`, and fails a test whose page logs a console error or throws; open one with `npx playwright show-trace <trace.zip>`. `publish.sh` commits the files to the orphan branch `visual-record` under `<slug>/before|after/`, so images are kept per pull request and survive the merge without entering `main` or the diff, pushes it, and prints blob URLs (`?raw=true`) for the pull request description. Fixtures are in `platform/ui/e2e/fixtures.ts`, typed from the API types, so a schema change breaks `tsc`.
 
 ## Skills
 
@@ -94,11 +76,8 @@ Skills live in `apps/development/skills/<name>/SKILL.md`, with any supporting fi
 
 | Path | Contents |
 | --- | --- |
-| [`AGENTS.md`](AGENTS.md) | Orientation for agents; routes to the documents below |
-| [`context/`](context/) | Platform and Development specifications, architecture, decisions |
-| [`platform/`](platform/) | Core and its client UI |
-| [`apps/`](apps/) | Platform apps, one directory each, and `apps/shared/` (what apps share) |
-| [`deploy/`](deploy/) | Installer and systemd units |
-| [`docs/`](docs/) | Roadmap, research notes and the Agentic review design |
-| [`robot/`](robot/) | Legacy system: architecture, orchestrator, skills |
-| [`scheduler/`](scheduler/), [`kid-admin/`](kid-admin/), [`fitness/`](fitness/) | Legacy domain context |
+| [`platform/`](platform/README.md) | Core and its web client |
+| [`apps/`](apps/README.md) | Apps, one directory each, and what they share |
+| [`deploy/`](deploy/README.md) | Installer and systemd units |
+| [`docs/`](docs/README.md) | Specification, architecture and roadmap |
+| `.claude/`, `robot/`, `scheduler/`, `kid-admin/`, `fitness/` | Legacy: the Routine-era assistants, kept as reference |

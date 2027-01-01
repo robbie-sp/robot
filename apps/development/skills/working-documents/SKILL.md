@@ -11,7 +11,7 @@ Working documents live in Development, not in the target repository. Each is a s
 
 - Read the versions of a Project's documents: `curl -s http://localhost:8765/api/projects/<project id>/documents`. Each has an `id`, a `task_id` (null for the Project's own), a `kind`, a `version` and a `state`.
 - Read one as markdown: `curl -s http://localhost:8765/api/projects/<project id>/documents/<id>`. A 404 means the id is not that Project's.
-- Propose a design as a new Project: post a Note whose `subject` carries the repository and `"document": "project_design"`. The Note's text is the design; the Project it starts has it as design v1, accepted.
+- Propose a design as a new Project: post a Note whose `subject` carries the repository and `"document": "project_design"`. The Note's text is the design; the Project it starts has it as design v1, staged, for the Project's design Step to check and offer for acceptance.
 
 ```
 curl -s -X POST http://localhost:8765/api/notes \

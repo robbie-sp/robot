@@ -1,4 +1,4 @@
-"""The merge Note's review, section by section (design §5.9).
+"""The merge Note's review, section by section.
 
 Two golden bodies: one covering every section, and one empty pass. The
 sections are fixed, so a review that checked nothing must not read like one

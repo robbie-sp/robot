@@ -2,7 +2,7 @@ name: plan-writing-one-reasonable-thing
 kind: skill-scenario
 skill: plan-writing
 covers: plan-writing, step is done when one reasonable thing can be written
-origin: docs/roadmap/superpowers-gap-analysis.md; Task 5 of the superpowers gap analysis Project
+origin: Task 5 of the superpowers gap analysis Project
 notes: >
   Wording kept without a failing baseline where the control passes. Fixture: a CSV import with pinned limits and messages. Counts read by script and by reading the plans.
 model: claude-sonnet-5-5

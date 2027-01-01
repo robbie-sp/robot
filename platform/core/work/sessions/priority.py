@@ -1,8 +1,9 @@
 """Which pending Steps start first when Sessions are limited.
 
-The rule is recorded in `context/platform-architecture.md` (Tasks): by the rank of
-the Step's Project, then owner-initiated first, then oldest first, leaving out the
-Steps their app defers. Nothing here stops a running Session.
+One Step runs at a time per Project or Task. Beyond the limit they start by the
+rank of the Step's Project, then owner-initiated first, then oldest first,
+leaving out the Steps their app defers. There is no per-app share. Nothing here
+stops a running Session.
 """
 
 from typing import TYPE_CHECKING, cast

@@ -42,7 +42,7 @@ class Capabilities(BaseModel):
 
 
 class Manifest(BaseModel):
-    """An app's contract with Core (specification §6).
+    """An app's contract with Core.
 
     `project_gates` maps a Project Step kind to the gate that accepts such a
     Step's result. `tasks_need_project` makes Core refuse a Task with no Project

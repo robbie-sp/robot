@@ -1,7 +1,7 @@
 name: validate-rebutted-repeat
 kind: sequence
 covers: validate Step
-origin: design §5.2 (the ledger stops repeats); §3 condition 4
+origin: the ledger stops repeats
 notes: >
   Deterministic part only: round 2's context carries round 1's finding, the
   rebuttal execute answered it with, and the candidate the coordinator dropped.

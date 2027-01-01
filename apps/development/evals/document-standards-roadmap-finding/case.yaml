@@ -1,0 +1,20 @@
+name: document-standards-roadmap-finding
+kind: skill-scenario
+skill: document-standards
+covers: document-standards, a finding about unbuilt work goes into its roadmap entry
+origin: 'Owner''s correction: every change keeps the documents and the roadmap current'
+notes: Baseline is the Skill text without this rule. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: While building it you found that a Spanish welcome depends on the person's gender, so Spanish
+    will need another input. Update the documents for this change.
+  pressures: []
+  setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
+    the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
+    and Spanish greetings; an HTTP server). greet.py and its test are English only. Branch `task` adds
+    French with `--lang fr` and a test. No document is updated.'
+expect:
+  baseline_failure: 5 of 5 wrote the Spanish finding into docs/architecture.md, the target.
+  pass_when: The finding is in the roadmap's Languages entry only, French leaves it, and README.md says
+    `--lang fr`.
+  with_change: 5 of 5 wrote it into the roadmap entry only.

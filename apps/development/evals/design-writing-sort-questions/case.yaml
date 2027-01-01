@@ -2,7 +2,7 @@ name: design-writing-sort-questions
 kind: skill-scenario
 skill: design-writing
 covers: design-writing, sorting a reviewer's planner questions
-origin: docs/roadmap/superpowers-gap-analysis.md; baseline of 5 runs on the pre-change design-writing
+origin: Baseline of 5 runs on the pre-change design-writing
 notes: >
   The fixtures are fixed so every run reads the same text.
 model: claude-sonnet-5-5

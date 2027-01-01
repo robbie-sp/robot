@@ -6,39 +6,35 @@ Robot tells the owner when it is unwell, and the owner can recover it when it is
 
 ## Scope
 
-**In** (platform architecture §14, §15, §17, §18, §24):
+**In**:
 - **Monitoring measures.** Computed from Facts and the Stores, not from a separate pipeline:
   - health: Triggers firing, channels being read, Tools usable, authorisations nearing expiry, log subscribers stuck or lagging, and each app's health against its manifest definition;
   - activity: Sessions run, Notes raised, answered and ignored, messages sent, warnings and failures;
   - cost: from the Ledger.
-- **Threshold breach as a Fact**, handed by a platform-app Trigger to the platform Manager role (fixed code), which raises the Note (§15). Measures are browsable as a platform-app View.
+- **Threshold breach as a Fact**, handed by a platform-app Trigger to the platform Manager role (fixed code), which raises the Note. Measures are browsable as a platform-app View.
 - **Ledger beyond per-Session cost:** spend by app, task type and model, with the cost tier (specification: Ledger), and a spend-running-hot measure.
 - **Liveness delivery:** a daily Info Note at a fixed time, raised by fixed code in the platform Manager role.
 - **Dead-man's switch:** Core pings an external check-in service only while every log subscriber keeps up. The service emails the owner when pings stop.
 - **Off-site backup and restore:** encrypted `core.db` and artifacts leave the host. Both repos are pushed to private remotes. A restore procedure is written and exercised.
-- **Deploy timer with test gate:** when `main` has a new commit with passing tests, a systemd timer pulls, syncs, copies databases, migrates and restarts Core (§17).
+- **Deploy timer with test gate:** when `main` has a new commit with passing tests, a systemd timer pulls, syncs, copies databases, migrates and restarts Core.
 - **`doctor`:** status of Core, Stores and tailnet; rollback; restore a backup.
 - **Replacing the red banner** with a Monitoring Note, keeping the option to skip the Fact a subscriber stopped on.
 
 **Out** (with the project that owns each item):
-- Eval, learning-loop and quality measures, Knowledge freshness, and the automated restore drill: Knowledge, Evals, Ratchet and Learnings. This brief leaves the measure registry open for them (§20: "a platform Trigger and a Monitoring measure").
+- Eval, learning-loop and quality measures, Knowledge freshness, and the automated restore drill: Knowledge, Evals, Ratchet and Learnings. This brief leaves the measure registry open for them ("a platform Trigger and a Monitoring measure").
 - Triggers as data: Core completion. The Ledger Tasks here read the usage the Session runner records.
 - The platform app's agent Manager and its front-door behaviour: Platform app and front door. This brief delivers only the fixed-code role that raises Monitoring and liveness Notes.
 - Rendering Monitoring Views as A2UI and Web Push delivery of Notes: Client UI briefs. Views here use whatever the client renders today.
-- The check script and CI that provide the test gate: Standards and Skills foundation.
-- Per-Session cost ceilings and model tiers (§20 deferred).
+- Per-Session cost ceilings and model tiers ([deferred](README.md#deferred)).
 
 ## Depends on
 
-- **Standards and Skills foundation** (its Task 3): CI that runs `platform/check` is the test gate the deploy timer reads.
 - **Core completion**, for some Tasks only:
   - Triggers as data (its Task 8) so Monitoring Triggers are not rebuilt in code;
 - **Platform app and front door**, its Task 1 only: it creates `apps/platform/`, where Task 2 here puts the fixed-code role.
-- Nothing from the Development app project.
 
 ## Can run in parallel with
 
-- **Development app**, from the start: no shared files beyond `platform/core/` modules that Core completion also orders.
 - **Core completion**, with care: Operations Tasks touch the Fact log reader, health view and deploy scripts, not Sessions or Sources. Avoid the same week as Core's state-file move.
 - **Client UI projects:** the Monitoring Note is an ordinary Note, so they need not wait.
 - Within this project, the backup lane (Tasks 7–8), the deploy and recovery lane (9–12) and the monitoring lane (1–6) are independent.
@@ -76,7 +72,6 @@ Each one pull request. Lane A is monitoring, B is backup, C is deploy and recove
 - A backup exists off-site, encrypted, and a restore onto a clean directory has been done and recorded.
 - A green commit on `main` deploys without the owner; a red one does not; a deliberately broken Core rolls back and is reported.
 - `doctor status` reports correctly with Core stopped, and `doctor` can roll back and restore.
-- The §24 items on the banner, deploy, backups and the "not yet built" list for Monitoring, the Ledger, liveness, dead-man's switch and `doctor` can be deleted.
 
 ## Risks and open questions
 
@@ -84,8 +79,8 @@ Each one pull request. Lane A is monitoring, B is backup, C is deploy and recove
 - **Platform changes never ratchet.** Monitoring, the Ledger and deploy are governing or platform parts (Invariant 2), so each PR is an always-ask merge. That is correct but means this project is owner-review bound.
 - **Measures depend on Core's data.** Some health measures (Tools usable) have nothing to read until Core completion lands. Mitigation: ship the framework with the measures that exist and add the rest as Core lands, each a small PR.
 - **Alert noise.** Too many Notes break Principle 4. Mitigation: deduplicate while open, and fix thresholds conservatively; the Notes' ignored rate is itself a measure (arrives with Learnings).
-- **Choice of external services.** The off-site store and the check-in service (healthchecks.io or similar) are left to planning (§21). The owner decides, bearing in mind cost, an encryption key held off the host, and an email address that reaches them. Open question.
+- **Choice of external services.** The off-site store and the check-in service (healthchecks.io or similar) are left to planning. The owner decides, bearing in mind cost, an encryption key held off the host, and an email address that reaches them. Open question.
 - **Encryption key.** If the backup key lives only on rob-mini a total loss defeats the backup. Mitigation: the owner stores it elsewhere; Task 8's restore proof must start from the key alone.
-- **Deploy gate source.** Reading CI status needs a GitHub credential and the CI host decision in the Standards brief. If CI is slow or down the deploy waits; that should itself be a measure. Alternative: the timer runs `platform/check` itself on rob-mini, which costs host time while Sessions run.
+- **Deploy gate source.** Reading CI status needs a GitHub credential. If CI is slow or down the deploy waits; that should itself be a measure. Alternative: the timer runs `platform/check` itself on rob-mini, which costs host time while Sessions run.
 - **Deploy and running Sessions.** The existing restart waits for Sessions to finish; the timer must keep that rule so it does not kill a Step.
-- **Automated restore drills** are deferred (§20) and belong with Evals; Task 8 is a manual proof only.
+- **Automated restore drills** are deferred and belong with Evals; Task 8 is a manual proof only.

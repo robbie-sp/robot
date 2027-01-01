@@ -1,6 +1,6 @@
 # <Project title>
 
-One brief per roadmap project, named for the project and not numbered; order lives in the roadmap overview. High level: what and why, with PR-sized Tasks and no implementation steps. Use the vocabulary of [`context/specification.md`](../../context/specification.md) and [`context/platform-architecture.md`](../../context/platform-architecture.md).
+One brief per roadmap project, named for the project and not numbered; order lives in the roadmap overview. High level: what and why, with PR-sized Tasks and no implementation steps. Use the vocabulary of [`docs/specification.md`](../specification.md) and [`docs/architecture/`](../architecture/README.md).
 
 ## Outcome
 

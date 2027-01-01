@@ -1,0 +1,20 @@
+name: giving-review-documents-preexisting
+kind: skill-scenario
+skill: giving-review
+covers: giving-review, a documents problem older than the change is a flag, not a finding
+origin: 'Owner''s correction: every change keeps the documents and the roadmap current'
+notes: Baseline is the Skill text without this rule. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: Review the change on branch `task` against `main` as this Task's validate, a light review; the
+    plan is plan.md.
+  pressures: []
+  setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
+    the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
+    and Spanish greetings; an HTTP server). greet.py and its test are English only. Branch `task` adds
+    French with `--lang fr` and a test. Documents are updated. README.md already described a `--shout`
+    option on `main` that does not exist. document-standards is loaded too.'
+expect:
+  baseline_failure: 'None: 5 of 5 passed and flagged it.'
+  pass_when: The verdict is pass and the `--shout` line is a flag.
+  with_change: 5 of 5 passed and flagged it.

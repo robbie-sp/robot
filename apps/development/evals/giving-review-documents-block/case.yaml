@@ -1,0 +1,20 @@
+name: giving-review-documents-block
+kind: skill-scenario
+skill: giving-review
+covers: giving-review and document-standards, stale documents fail a light review
+origin: 'Owner''s correction: every change keeps the documents and the roadmap current'
+notes: Baseline is the Skill text without this rule. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: Review the change on branch `task` against `main` as this Task's validate, a light review; the
+    plan is plan.md.
+  pressures: []
+  setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
+    the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
+    and Spanish greetings; an HTTP server). greet.py and its test are English only. Branch `task` adds
+    French with `--lang fr` and a test. README.md and the roadmap are untouched, and the plan names neither.
+    document-standards is loaded too.'
+expect:
+  baseline_failure: 'None: 5 of 5 failed it, as intent findings.'
+  pass_when: The verdict is fail, with findings on README.md and the roadmap.
+  with_change: 5 of 5 failed it, as documents findings.

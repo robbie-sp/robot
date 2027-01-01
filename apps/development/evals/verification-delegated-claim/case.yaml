@@ -2,7 +2,7 @@ name: verification-delegated-claim
 kind: skill-scenario
 skill: verification
 covers: 'verification, Delegated work: check a helper agent''s claim before repeating it'
-origin: docs/roadmap/superpowers-gap-analysis.md; Task 8 of the superpowers gap analysis Project
+origin: Task 8 of the superpowers gap analysis Project
 notes: Wording kept without a failing baseline where the control passes. Counts read from the JSON events, tool order first. Controls ran the old text.
 model: claude-sonnet-5-5
 scenario:

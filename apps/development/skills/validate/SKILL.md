@@ -14,7 +14,7 @@ This is a Step Skill: it gives the order of work for one kind of Step and is loa
 
 ## Project review
 
-Applies when the context names a Project and no pull request: the Project review step, which runs once every Task is done or abandoned and no flag is open. It reports; it changes no file and opens no pull request, so a fix is a recommendation and never an edit. The question is whether the whole implementation, the merged code on the base branch, meets the accepted Project design, and whether the repository's long-lived documents describe it.
+Applies when the context names a Project and no pull request: the Project review step, which runs once every Task is done or abandoned and no flag is open. It reports; it changes no file and opens no pull request, so a fix is a recommendation and never an edit. The question is whether the whole implementation, the merged code on the base branch, meets the accepted Project design, and whether the repository's long-lived documents are as `document-standards` says.
 
 - **Inputs**: the Project design, the merged diff across the Project's Tasks, the long-lived documents the design touches, the deferred observations, and the Review ledger of your earlier rounds on this Project.
 - **Procedure**: `giving-review` in deep mode, read-only throughout.

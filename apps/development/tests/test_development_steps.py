@@ -202,13 +202,23 @@ def test_spec_for_a_task_step_includes_input(dev, tmp_path):
 
 
 AGENTS_DIR = Path(__file__).resolve().parents[1] / "agents"
+SKILLS_DIR = Path(__file__).resolve().parents[1] / "skills"
 
 
-def assert_given_the_lens_agents(spec, workdir):
+def assert_given_the_lens_agents(spec, workdir, run):
     agents = Path(spec.env["PI_SUBAGENT_EXTRA_AGENT_DIRS"])
-    # The package's copy, which the branch under review cannot change.
-    assert agents == AGENTS_DIR
+    # Copies made for this Step, which the branch under review cannot change.
+    assert agents == run / "agents"
     assert not agents.is_relative_to(workdir)
+    assert str(agents) in spec.setup
+    assert {p.name for p in agents.iterdir()} == {
+        p.name for p in AGENTS_DIR.glob("*.md")
+    }
+    for source in AGENTS_DIR.glob("*.md"):
+        text = (agents / source.name).read_text()
+        # Found from the copy's new home, and ending with the base branch's rules.
+        assert text.startswith(source.read_text().replace("../skills", str(SKILLS_DIR)))
+        assert text.endswith("base rules\n")
     assert "`async: false`" in spec.prompt
 
 
@@ -220,7 +230,7 @@ def test_a_reviewing_step_is_given_the_lens_agents(dev, tmp_path):
     with dev.tx() as db:
         spec = sessions_of(dev).spec(db, validate, work, tmp_path / "out.json")
 
-    assert_given_the_lens_agents(spec, work)
+    assert_given_the_lens_agents(spec, work, tmp_path)
 
 
 def test_a_project_review_step_is_given_the_lens_agents(dev, tmp_path):
@@ -230,7 +240,7 @@ def test_a_project_review_step_is_given_the_lens_agents(dev, tmp_path):
     with dev.tx() as db:
         spec = sessions_of(dev).spec(db, step, work, tmp_path / "out.json")
 
-    assert_given_the_lens_agents(spec, work)
+    assert_given_the_lens_agents(spec, work, tmp_path)
 
 
 def task_step(db, router, kind: str) -> StepRow:
@@ -277,6 +287,9 @@ def test_a_reviewing_session_is_untrusted_and_reads_the_base_agents(
         PROMPTS_DIR / prompt,
     ]
     assert (run / "AGENTS.md").read_text() == "base rules\n"
+    lens = (run / "agents" / "documents.md").read_text()
+    assert "base rules" in lens
+    assert "branch rules" not in lens
 
 
 def test_a_base_agents_md_that_is_a_symlink_gives_the_files_text(
@@ -1014,7 +1027,7 @@ def test_a_validate_context_names_the_light_lenses_and_their_models(
         prompt = DevelopmentSessions(config).spec(db, step, work, outcome).prompt
 
     assert "- mode: light" in prompt
-    assert "- lenses: intent, correctness, tests" in prompt
+    assert "- lenses: intent, correctness, tests, documents" in prompt
     assert "where outside input enters" in prompt
     assert "  - correctness: mid/model" in prompt
 

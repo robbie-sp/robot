@@ -228,7 +228,10 @@ class Manager:
         trigger_fact_id: int,
         owner_text: str | None = None,
     ) -> None:
-        """Ask a Manager Step to judge a fork, once per scope and Fact."""
+        """Ask a Manager Step to judge a fork, once per scope and Fact.
+
+        A comment's Fact is asked about again once its question is answered.
+        """
         ask.ask(self, db, project_id, scope_task_id, fork, trigger_fact_id, owner_text)
 
     def input_for(

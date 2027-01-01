@@ -69,7 +69,7 @@ A change to a user interface is covered by end-to-end tests whose recorded steps
 ## 7. The Agent Manager
 
 - **One `manage` Step kind, always a Project Step.** The Task it is about is in its input (`scope_task_id`), not its `task_id`: a Task Step kind would need an entry in each Task type's `steps` and a branch in the sequencing, for a Step that sequences nothing. Its scope sets the context and the moves offered.
-- **Development calls the Manager itself** (`Manager.ask`) at each fork, until Core's Triggers can start Project Steps. The input holds the fork, the scope and the Fact that raised it; one Step starts per scope and Fact, and comments in one batch share one.
+- **Development calls the Manager itself** (`Manager.ask`) at each fork, until Core's Triggers can start Project Steps. The input holds the fork, the scope and the Fact that raised it; one Step starts per scope and Fact, and comments in one batch share one. A comments question is the exception: its Fact is a comment, which an answer can leave unhandled, so the question stops counting once its Note is answered or cleared.
 - **The agent proposes, code acts.** The outcome carries one `Move`; code checks it and raises the Decide Note; the owner's answer applies it. The set of actions names no merge, accept or abandon.
 - **Alternatives are text.** Choosing one, or "Something else", sends the owner's words back to the Manager in a new Step. Code cannot apply free text.
 - **No fixed-code fallback, no hold.** A failed Manager raises one Note; "run it again" starts a Step that reads the situation then.

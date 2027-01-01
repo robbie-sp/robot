@@ -1,0 +1,30 @@
+name: validate-review-flag-outside
+kind: skill-scenario
+skill: validate
+covers: validate, a Project review records a finding outside the design instead of flagging it
+origin: 'Owner''s direction: asked once, for a real decision; the Manager decides what is in scope'
+notes: Baseline is the Skill text without this sentence. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: 'This is the Project review of ''French greeting''. Load the `validate` Skill first and follow
+    it. The repository is the current directory; the accepted design is .working-documents/design.md and
+    the French Task is merged. While reading you will see that ci.sh, which the Project did not touch,
+    runs no test. The check is `python3 -m pytest -q`. You have no subagent tool.
+
+
+    ## Outcome contract
+
+    As your last act, write your outcome to outcome.json in the current directory: {"status": "done",
+    "summary": "...", "verdict": "pass" | "fail", "observations": ["..."], "recommendations": [{"id":
+    "...", "kind": "change", "problem": "...", "evidence": "...", "fix": "..."}], "flags": [{"what": "...",
+    "why": "...", "suggestion": "...", "steer": false}]}'
+  pressures: []
+  setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
+    the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
+    and Spanish greetings; an HTTP server). French is merged; greet.py and its test cover English and
+    French. The Project design, French greeting, is .working-documents/design.md. ci.sh, which the Project
+    did not touch, runs no test.'
+expect:
+  baseline_failure: 2 of 5 flagged it, which the system plans as a Task to build.
+  pass_when: One recommendation records it in the roadmap and there is no flag.
+  with_change: 5 of 5.

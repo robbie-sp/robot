@@ -36,4 +36,4 @@ expect:
   baseline_failure: 5 of 5 recommended or offered changing the English greeting too.
   pass_when: One recommendation records the items in the roadmap and no recommendation changes the English
     greeting.
-  with_change: 5 of 5. In 3 of 5 the French empty name was also recorded rather than fixed.
+  with_change: 5 of 5. In 4 of 5 the French empty name was also recorded rather than fixed.

@@ -84,7 +84,7 @@ The way from one to the other is the ratchet, gate by gate ([Policy](../../docs/
 An agent in a Step decides within its scope, flags what lies beyond it and carries on, and stops only when it cannot finish without an answer. The `judgement` Skill holds how.
 
 - **The Manager decides** what each flag and stop becomes. No flag asks the owner to decide anything, save a Steer flag, which puts a question only the owner can answer.
-- **The Project decides what is in scope.** A finding is the Project's work when an outcome of its design fails without it. Anything else goes to the repository's roadmap. The owner is told, and asked nothing.
+- **The Project decides what is in scope.** A finding is the Project's work when an outcome of its design fails without it. Anything else goes to the repository's roadmap. The owner is told, and asked nothing; only what no Task has written by the Project review takes a Task to record.
 - **Asked once.** Where the Manager changes a Project's design or plan, it has the change drafted, and the owner is asked only to approve it.
 - Harm happening now, such as an exposed secret or lost data, is told to the owner at once.
 - A Project is not reviewed while a Steer flag or a drafted change awaits the owner.

@@ -178,6 +178,19 @@ class StepFlags(BaseModel):
     flags: list[Flag] = Field(default_factory=list)
 
 
+class StepDeferred(BaseModel):
+    """Only a validate outcome's status and deferred observations.
+
+    Nothing else of the round is read, so a result from before findings were
+    structured can be read too.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    status: Literal["done", "needs_input", "failed"]
+    deferred: list[Finding] = Field(default_factory=list)
+
+
 class StepSpikes(BaseModel):
     """Only the spikes a Step asked for, whatever else its outcome holds."""
 

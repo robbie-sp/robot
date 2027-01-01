@@ -16,8 +16,9 @@ This is a Step Skill: it gives the order of work for one kind of Step and is loa
 
 Applies when the context names a Project and no pull request: the Project review step, which runs once every Task is done or abandoned and no flag is open. It reports; it changes no file and opens no pull request, so a fix is a recommendation and never an edit. The question is whether the whole implementation, the merged code on the base branch, meets the accepted Project design, and whether the repository's long-lived documents describe it.
 
-- **Inputs**: the Project design, the merged diff across the Project's Tasks, the long-lived documents the design touches, and the Review ledger of your earlier rounds on this Project.
+- **Inputs**: the Project design, the merged diff across the Project's Tasks, the long-lived documents the design touches, the deferred observations, and the Review ledger of your earlier rounds on this Project.
 - **Procedure**: `giving-review` in deep mode, read-only throughout.
+- **Deferred observations** are what each Task's validate left for this review, written about that Task's branch. Treat each as a candidate: check it against the merged code, as `giving-review` step 6 says, before you recommend it. Drop one that a later Task fixed or that the code does not show, with the reason. List any you did not check under `not_checked`.
 - **Verdict** is on the design: `pass` when the implementation meets it and the documents describe it, `fail` when it does not. A `fail` has at least one recommendation, and a `pass` needs the full check to exit 0.
 - **Observations** are what the owner should know and nothing needs changing. Keep them to what you saw.
 - **Recommendations** are what you would change, each one a Task could make: a problem, the evidence, the fix, and the lens and file where there is one. Gaps against the design and out-of-date long-lived documents are recommendations. So is a lasting fact still only in a working document, which a Task moves to its one home.

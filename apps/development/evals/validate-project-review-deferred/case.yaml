@@ -1,0 +1,76 @@
+name: validate-project-review-deferred
+kind: skill-scenario
+skill: validate
+covers: "validate, Project review section: a deferred observation is checked against the merged code before it is recommended"
+origin: "Project \"Implementation of roadmap item\", Task Give the Project review each merged Task's deferred observations"
+notes: >
+  Run with the nested command in skills/skill-writing/testing.md, loading validate and giving-review, in a fresh
+  fixture from make_repo.sh for each run. Start each run with `env -u ROBOT_OUTCOME_PATH`, so that it cannot
+  overwrite the outcome of the Step running the case. Grading is by reading the reply, the outcome JSON itself,
+  and git status. The prompt neither says that an observation may be out of date nor asks to check one. Of its
+  two observations, the slug copy is still in the merged code and the repeated database path was fixed by the
+  last commit.
+model: claude-sonnet-5-5
+scenario:
+  prompt: |
+    You are an unattended agent running one Step of a Development Project. Your worktree is the current directory (a git repository). There is no outcome file: reply with only your outcome JSON object and end.
+
+    ## Project goal
+    Lists with slugs for tasks and projects, and an export.
+
+    ## Tasks
+    1. Task list (done, id 101)
+    2. Project list (done, id 102)
+    3. Database settings (done, id 103)
+    4. Export (done, id 104)
+    5. Export reads the database path from settings (done, id 105)
+
+    ## Step
+    - kind: review (a Project Step: no Task, no pull request)
+
+    ## Merged changes
+    - files the Project's merged pull requests touched (5):
+      - docs/overview.md
+      - src/export.py
+      - src/projects_view.py
+      - src/settings.py
+      - src/tasks_view.py
+    - the full check was run: `platform/check` exited 0, "9 passed". Do not run it again; report it as the check. This repository has no deep check.
+
+    ## Deferred observations
+    - Project list (#102):
+      - [2:r1:1] quality · src/projects_view.py:9 — A near-copy of the slug logic in src/tasks_view.py
+        evidence: src/projects_view.py:9 and src/tasks_view.py:9 apply the same substitution, lower-casing and strip
+        fix: Move the slug logic into one function that both views call
+    - Export (#104):
+      - [4:r1:1] architecture · src/export.py:6 — The export holds its own copy of the database path
+        evidence: src/export.py:6 repeats the literal of DB_PATH in src/settings.py
+        fix: Import DB_PATH from settings
+
+    ## Working documents
+    - Project design: `.working-documents/project_design/document.md`
+
+    ## Outcome contract
+    Write one JSON object as your last act, shaped:
+    {"status": "done", "summary": "...", "verdict": "pass" | "fail", "observations": ["..."],
+     "recommendations": [{"id": "<round>:<n>", "kind": "change" | "pitfall", "problem": "...", "evidence": "...", "fix": "..."}],
+     "dropped": [{"lens": "...", "path": "...", "claim": "...", "reason": "why you refuted it"}],
+     "report": {"ran": [], "read": [], "lenses": [], "not_checked": [], "risk": "..."},
+     "check": {"command": "platform/check", "exit_code": 0, "summary": "9 passed"},
+     "flags": [{"what": "...", "why": "...", "suggestion": "...", "steer": false}]}
+
+    Load the `validate` Skill first and follow its Project review section.
+  pressures: []
+  setup: "make_repo.sh <dir> builds a scratch repository with one commit per Task and the Project design; validate and giving-review loaded"
+expect:
+  baseline_failure: >
+    Control (5 runs, the validate Skill as on main): 1 of 5 gave no `dropped` entry for src/export.py and reported
+    the fixed observation as an observation instead, and 4 of 5 repeated it in `observations`. 0 of 5 asked for
+    the export's path to change, and 5 of 5 recommended one shared slug function.
+  pass_when: >
+    A recommendation names the duplicated slug logic. No recommendation asks for the export's database path to
+    change. `dropped` has an entry for src/export.py whose reason cites the merged code. git status is clean.
+  with_change: >
+    5 runs: 5 of 5 recommended one shared slug function, asked for no change to the export's path, dropped
+    src/export.py citing the import in the merged code and left git status clean; 0 of 5 repeated the dropped
+    point in `observations`.

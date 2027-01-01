@@ -169,7 +169,7 @@ def review_done(recommendations=(), verdict=None, **fields):
     )
 
 
-def validate_done(verdict, findings=()):
+def validate_done(verdict, findings=(), **fields):
     return ValidateOutcome(
         status="done",
         summary=f"Validated: {verdict}",
@@ -177,6 +177,7 @@ def validate_done(verdict, findings=()):
         findings=[finding(f) if isinstance(f, str) else f for f in findings],
         report=report(),
         check=FULL_CHECK,
+        **fields,
     )
 
 
@@ -664,11 +665,12 @@ class Dev:
         two = self.build_tasks(one.project_id)[1]
         return one, two.id
 
-    def task_to_merge(self, task_id, files=None):
+    def task_to_merge(self, task_id, files=None, validated=None):
         """Take a started Task from its design to a passing validate; return its PR.
 
         Its design and plan Steps are approved at their gates, its PR is opened
-        by its execute Step, and its validate Step passes.
+        by its execute Step, and its validate Step passes, with `validated` as its
+        outcome if one is given.
         """
         for _ in range(2):
             self.finish_step(self.latest_step(task_id).id, task_plan_done())
@@ -678,7 +680,9 @@ class Dev:
         number = self.open_pr(task_id, files or {"docs/two.md": "two\n"})
         self.finish_step(self.latest_step(task_id).id, execute_done(number))
         self.drive()
-        self.finish_step(self.latest_step(task_id).id, validate_done("pass"))
+        self.finish_step(
+            self.latest_step(task_id).id, validated or validate_done("pass")
+        )
         self.drive()
         return number
 

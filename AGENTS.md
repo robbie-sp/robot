@@ -8,6 +8,8 @@ Robot is a personal AI steward: a platform (`platform/`, Core and its web client
 - [Architecture](docs/architecture/README.md): read it before planning implementation work. It is the target.
 - [Roadmap](docs/roadmap/README.md): what is not built. Every change keeps it current, as that page says.
 
-Read the README of the package you change. `legacy/` is reference material for building apps: nothing in it runs.
+Read the README of the package you change.
+
+`.claude/`, `robot/`, `scheduler/`, `kid-admin/` and `fitness/` are legacy: the Routine-era assistants, which no longer run. They are the reference for building each as an app, so leave them where they are, unchanged.
 
 Information lives in exactly one place: link to it, never repeat it.

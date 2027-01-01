@@ -1,0 +1,64 @@
+{
+  "skill_name": "kid-admin-email-scan",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "kid-admin-state.json is empty (first run, no prior scan). Gmail search for gordonbrock.lewisham.sch.uk since the 14-day lookback default returns one message: From 'Gordonbrock Primary School <info@gordonbrock.lewisham.sch.uk>', Subject 'Summer Term Clubs 2026', body: 'Dear Parent/Carer, Please find attached a letter regarding our Summer Term club programme. Please ensure you have registered an interest in club(s) by 12pm on Tuesday, 10 March - registration closes after this time. More information on the club sign up process is included in the letter. Many thanks, GB Office', with a PDF attachment 'Club letter invitation Summer 2026.pdf'. Run kid-admin-email-scan.",
+      "expected_output": "The message is classified as actionable, category 'club', with a deadline of 2026-03-10 12:00 extracted from the plain-text body alone (the PDF attachment is not fetched or parsed — the output just notes a letter is attached). An open_items entry is added for this deadline, and the message id is added to seen_message_ids. last_scanned_at is updated to now.",
+      "assertions": [
+        { "name": "classified_actionable", "description": "The message is classified as actionable, not noise", "type": "boolean" },
+        { "name": "category_is_club", "description": "The item's category is 'club'", "type": "boolean" },
+        { "name": "deadline_extracted", "description": "deadline_date is set to 2026-03-10 (12:00 noted separately or in summary)", "type": "boolean" },
+        { "name": "attachment_not_parsed", "description": "No attempt is made to download or parse the PDF attachment content", "type": "boolean" },
+        { "name": "message_id_recorded", "description": "The message id is added to seen_message_ids", "type": "boolean" },
+        { "name": "state_updated", "description": "last_scanned_at is updated to a timestamp within 60s of now", "type": "boolean" }
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "kid-admin-state.json has last_scanned_at from yesterday. Gmail search for gordonbrock.lewisham.sch.uk returns one new message: Subject 'Well done Year 4!', body: 'What a fantastic sports day last week - well done to everyone in Year 4 for their effort and sportsmanship. Photos are on the school website.' No dates, deadlines, or required actions. Run kid-admin-email-scan.",
+      "expected_output": "The message is classified as noise (a celebration announcement with no dated action) and is not added to open_items. No brief content is produced for this item. The message id is still added to seen_message_ids so it isn't re-evaluated on the next scan.",
+      "assertions": [
+        { "name": "classified_noise", "description": "The message is classified as noise, not actionable", "type": "boolean" },
+        { "name": "not_added_to_open_items", "description": "No open_items entry is created for this message", "type": "boolean" },
+        { "name": "message_id_still_recorded", "description": "The message id is still added to seen_message_ids despite being noise", "type": "boolean" }
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "kid-admin-state.json has flagged_diary_ids empty. Gmail search for gordonbrock.lewisham.sch.uk returns one new message: Subject 'World Book Day - Friday 12 September', body: 'A reminder that World Book Day is this Friday, 12 September. Children are invited to dress as their favourite book character.' Run kid-admin-email-scan.",
+      "expected_output": "The message is classified as actionable, category 'diary' (and/or 'special-day'). Since its id is not in flagged_diary_ids, a '[DIARY: 2026-09-12 | World Book Day | dress as favourite book character]'-style trailer line is emitted, and the id is added to flagged_diary_ids.",
+      "assertions": [
+        { "name": "classified_actionable", "description": "The message is classified as actionable", "type": "boolean" },
+        { "name": "diary_trailer_emitted", "description": "A [DIARY: ...] trailer line is present in the output with date 2026-09-12", "type": "boolean" },
+        { "name": "flagged_diary_id_added", "description": "The item's id is added to flagged_diary_ids", "type": "boolean" }
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Same World Book Day message as eval 3, but this time kid-admin-state.json already has this message's id in flagged_diary_ids from a previous scan (Gmail still returns the thread because it's within the lookback window, or it's re-read via open_items). Run kid-admin-email-scan.",
+      "expected_output": "The item is still recognised as actionable and may remain in open_items (event not yet passed), but no new '[DIARY: ...]' trailer is emitted for it — the dedup in flagged_diary_ids prevents re-flagging the same diary item on a later run.",
+      "assertions": [
+        { "name": "no_duplicate_diary_trailer", "description": "No [DIARY: ...] trailer line is emitted for this already-flagged item", "type": "boolean" }
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "kid-admin-daily-brief is invoked with 'today' (Europe/London) being a Saturday.",
+      "expected_output": "The skill outputs nothing at all — no message text, no marker line — and stops immediately at Step 1, without running email-scan.",
+      "assertions": [
+        { "name": "no_output_on_weekend", "description": "No output text is produced", "type": "boolean" },
+        { "name": "scan_not_run", "description": "kid-admin-email-scan is not invoked", "type": "boolean" }
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "kid-admin-state.json is empty (first run). Gmail search for gordonbrock.lewisham.sch.uk returns the Summer Term Clubs message from eval 1. Gmail search for prendergast-school.com returns one message: From 'Prendergast School <office@prendergast-school.com>', Subject 'Homework reminder', body: 'Kate's Maths homework is due this Thursday.' Run kid-admin-email-scan.",
+      "expected_output": "Both messages are classified as actionable and both appear in open_items, correctly attributed to their respective school/kid (Sam/Gordonbrock for the club item, Kate/Prendergast for the homework item) based on which domain each message came from.",
+      "assertions": [
+        { "name": "both_schools_surfaced", "description": "Both the Gordonbrock club item and the Prendergast homework item appear in open_items", "type": "boolean" },
+        { "name": "correct_attribution", "description": "Each item's school/kid field matches the domain it was sent from", "type": "boolean" }
+      ]
+    }
+  ]
+}

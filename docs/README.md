@@ -11,7 +11,7 @@
 | Write or change an app | [`apps/`](../apps/README.md) |
 | Understand Development | [Specification](../apps/development/specification.md), [how it works](../apps/development/README.md) |
 | Install, update or recover Core | [`deploy/`](../deploy/README.md) |
-| Look up how the old assistants behaved | [`legacy/`](../legacy/README.md) |
+| Look up how the legacy assistants behaved | [`scheduler/`](../scheduler/CONTEXT.md), [`kid-admin/`](../kid-admin/CONTEXT.md), [`fitness/`](../fitness/CONTEXT.md) (legacy) |
 
 Rules:
 

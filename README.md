@@ -80,4 +80,4 @@ Skills live in `apps/development/skills/<name>/SKILL.md`, with any supporting fi
 | [`apps/`](apps/README.md) | Apps, one directory each, and what they share |
 | [`deploy/`](deploy/README.md) | Installer and systemd units |
 | [`docs/`](docs/README.md) | Specification, architecture and roadmap |
-| [`legacy/`](legacy/README.md) | How the Routine-era assistants behaved |
+| `.claude/`, `robot/`, `scheduler/`, `kid-admin/`, `fitness/` | Legacy: the Routine-era assistants, kept as reference |

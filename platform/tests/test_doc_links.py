@@ -7,6 +7,8 @@ from pathlib import Path
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[2]
+# The Routine-era assistants are kept as they were, links and all.
+LEGACY = (".claude/", "robot/", "scheduler/", "kid-admin/", "fitness/")
 FENCE = re.compile(r"^ *(`{3,}|~{3,}).*?^ *\1 *$", re.MULTILINE | re.DOTALL)
 CODE_SPAN = re.compile(r"`[^`\n]*`")
 LINK = re.compile(r"\]\(([^()\s]+)\)")
@@ -22,7 +24,11 @@ def markdown_files() -> list[Path]:
         text=True,
         check=True,
     ).stdout.splitlines()
-    return [ROOT / name for name in listed if (ROOT / name).is_file()]
+    return [
+        ROOT / name
+        for name in listed
+        if (ROOT / name).is_file() and not name.startswith(LEGACY)
+    ]
 
 
 def prose(path: Path) -> str:

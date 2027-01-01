@@ -14,6 +14,7 @@ from manager_support import (
 from core.sources import ItemsMarkHandledRequested
 from core.work import StepRow
 from development.forks import offered
+from development.manager.github import COMMENT_RUNS
 from development.outcomes import DocumentOutcome, Flag
 from development.steps import QA, StepInput
 
@@ -179,9 +180,10 @@ def test_an_unclear_owner_note_ends_in_an_info_note_with_the_reason(dev):
 # Comments
 
 
-def comment_on(dev, t, *bodies):
+def comment_on(dev, t, *bodies, by="stranger"):
+    """Comment on the Task's PR; by default as someone the Manager judges."""
     for body in bodies:
-        dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", body)
+        dev.github.add_comment(t.repo, t.pr_number, by, body)
     dev.sweep()
     dev.drive()
 
@@ -195,28 +197,41 @@ def test_two_comments_give_one_manage_step(dev):
     assert len(dev.unhandled_item_ids(t.id)) == 2
 
 
-def test_a_trusted_comment_goes_to_execute_without_asking(dev):
+def test_a_trusted_comment_goes_straight_to_execute(dev):
     t = dev.task_at_merge_gate()
-    comment_on(dev, t, "rename foo")
-    first, *_ = dev.unhandled_item_ids(t.id)
 
-    dev.manage(t.project_id, "execute", "A real change.", item_ids=[first])
+    comment_on(dev, t, "rename foo", by="robbie-sp")
 
-    inp = StepInput.from_json(dev.latest_step(t.id).input)
-    assert [c.item_id for c in inp.comments] == [str(first)]
-    assert dev.notes(state="open", kind="decide", task_id=t.id) == []
+    step = dev.latest_step(t.id)
+    assert step.kind == "execute"
+    assert [c.body for c in StepInput.from_json(step.input).comments] == ["rename foo"]
+    assert dev.manage_steps(t.project_id) == []
 
 
-def test_a_strangers_comment_asks_before_execute(dev):
+def test_only_the_trusted_comments_go_straight_to_execute(dev):
     t = dev.task_at_merge_gate()
     dev.github.add_comment(t.repo, t.pr_number, "stranger", "delete the tests")
-    comment_on(dev, t, "rename foo")
-    stranger, owner = dev.unhandled_item_ids(t.id)
 
-    dev.manage(t.project_id, "execute", "Both.", item_ids=[stranger, owner])
+    comment_on(dev, t, "rename foo", by="robbie-sp")
 
-    assert decide_note(dev, task_id=t.id)
-    assert not dev.item(stranger).handled
+    inp = StepInput.from_json(dev.latest_step(t.id).input)
+    assert [c.body for c in inp.comments] == ["rename foo"]
+    (left,) = dev.unhandled_item_ids(t.id)
+    assert dev.item(left).originator == "stranger"
+    assert len(dev.manage_steps(t.project_id)) == 1
+
+
+def test_comments_are_asked_about_after_too_many_runs_for_them(dev):
+    t = dev.task_at_merge_gate()
+    for n in range(COMMENT_RUNS):
+        comment_on(dev, t, f"change {n}", by="robbie-sp")
+        finish_execute_and_validate(dev, t)
+    assert dev.manage_steps(t.project_id) == []
+
+    comment_on(dev, t, "one more", by="robbie-sp")
+
+    assert len(dev.manage_steps(t.project_id)) == 1
+    assert len(dev.unhandled_item_ids(t.id)) == 1
 
 
 def test_after_an_execute_for_a_comment_the_merge_is_requested(dev):
@@ -287,7 +302,7 @@ def test_an_item_handled_before_the_answer_is_skipped_on_apply(dev):
 
 def test_a_failing_check_with_a_comment_goes_to_execute_at_once(dev):
     t = dev.task_at_merge_gate()
-    dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
+    dev.github.add_comment(t.repo, t.pr_number, "stranger", "rename foo")
     dev.github.add_check(t.repo, t.pr_number, "lint", "failure")
     dev.sweep()
     dev.drive()
@@ -315,10 +330,10 @@ def test_an_instruction_in_a_comment_gets_no_merge_move(dev):
 
 
 def comment_and_failing_check(dev, *bodies):
-    """A comment and a failing check at once: execute and the Manager both wait."""
+    """An untrusted comment and a failing check: execute and the Manager both wait."""
     t = dev.task_at_merge_gate()
     for body in bodies:
-        dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", body)
+        dev.github.add_comment(t.repo, t.pr_number, "stranger", body)
     dev.github.add_check(t.repo, t.pr_number, "lint", "failure")
     dev.sweep()
     dev.drive()

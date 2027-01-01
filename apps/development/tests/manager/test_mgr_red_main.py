@@ -187,7 +187,7 @@ def test_a_commit_someone_else_pushed_while_red_waits_for_main(dev):
     assert dev.github.pr(REPO, t.pr_number)["state"] == "open"
 
 
-def test_an_execute_move_while_red_carries_no_failing_check(dev):
+def test_execute_for_a_comment_while_red_carries_no_failing_check(dev):
     task_id, number = dev.task_validating()
     red(dev)
     pr_check(dev, number, "ui", "failure")
@@ -196,7 +196,6 @@ def test_an_execute_move_while_red_carries_no_failing_check(dev):
     dev.github.add_comment(REPO, number, "robbie-sp", "rename foo")
     dev.sweep()
     dev.drive()
-    dev.manage_approved(dev.task(task_id).project_id, "execute", "A change.")
 
     step = dev.latest_step(task_id)
     assert (step.kind, step.state) == ("execute", "pending")

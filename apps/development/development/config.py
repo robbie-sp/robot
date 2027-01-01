@@ -16,7 +16,7 @@ class DevelopmentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     repos: list[str] = ["robbie-sp/robot"]
-    validate_max_rounds: int = 2
+    validate_max_rounds: int = 1
     base_branch: str = "main"
     stack_depth: int = 2
     models: dict[str, str] = dict.fromkeys(

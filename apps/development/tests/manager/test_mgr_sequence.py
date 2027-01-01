@@ -192,7 +192,7 @@ def test_judge_refuses_a_kind_the_manifest_does_not_declare(dev):
 
 def test_judge_returns_settled_when_the_rounds_are_spent(dev):
     task_id, number = dev.task_validating()
-    for round_ in (1, 2):
+    for round_ in (1,):
         dev.finish_step(
             dev.latest_step(task_id).id, validate_done("fail", [f"F{round_}"])
         )

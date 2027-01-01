@@ -25,12 +25,6 @@ def test_comment_clears_review_and_reruns_execute(dev):
     assert dev.note(note.id).state == "cleared"
     assert dev.note(note.id).body_md == note.body_md
     assert dev.request(note.request_id).state == "withdrawn"
-    assert dev.task(t.id).state == "blocked"
-    assert dev.latest_manage(t.project_id).state == "pending"
-    assert [s.kind for s in dev.steps(task_id=t.id)][-1] == "validate"
-    dev.manage_approved(
-        t.project_id, "execute", "A change.", item_ids=dev.unhandled_item_ids(t.id)
-    )
     assert dev.task(t.id).state == "active"
     step = dev.latest_step(t.id)
     assert step.kind == "execute"
@@ -164,12 +158,6 @@ def test_comment_during_project_plan_step_reruns_execute(dev):
     dev.drive()
     dev.finish_step(plan.id, plan_done())
     dev.drive()
-    dev.manage_approved(
-        t.project_id,
-        "execute",
-        "A change.",
-        item_ids=dev.unhandled_item_ids(t.id),
-    )
 
     assert dev.task(t.id).state == "active"
     step = dev.latest_step(t.id)
@@ -338,9 +326,9 @@ def test_failing_check_during_session_waits_for_the_next_execute(dev):
     assert not dev.item(item_row.id).handled
 
 
-def test_a_comment_and_a_failing_check_start_execute_for_the_check_only(dev):
+def test_an_untrusted_comment_waits_while_a_failing_check_goes_to_execute(dev):
     t = dev.task_at_merge_gate()
-    dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
+    dev.github.add_comment(t.repo, t.pr_number, "stranger", "rename foo")
     _failing_check(dev, t)
 
     dev.sweep()

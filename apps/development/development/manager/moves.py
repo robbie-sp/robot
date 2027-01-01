@@ -26,7 +26,7 @@ from development.manager.notes import (
     recommendation_note,
     steer_note,
 )
-from development.models import project_id_of
+from development.models import DevTaskRow, project_id_of
 from development.outcomes import Finding, ManageOutcome, Move, ValidateOutcome
 from development.situation import recorded
 from development.steps import QA, StepInput
@@ -67,8 +67,9 @@ def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
     """Act on a done Manager Step, asking the owner only where there is a choice.
 
     A draft about the Project starts at once, as its gate asks the owner about
-    the result; `ask.may_draft` bounds how many. So does execute for Trusted
-    comments. Any other move that changes something is a Decide Note.
+    the result; `ask.may_draft` bounds how many. So does one retry of execute
+    when the rounds are spent. Any other move that changes something is a Decide
+    Note, and so is `none` where the owner has something to answer.
     The Step's `result` holds the move and stays as the record of the
     recommendation. A Task or Project that ended meanwhile raises nothing.
     """
@@ -105,14 +106,15 @@ def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
     if drafts and ask.may_draft(db, project.id):
         _project_step(manager, db, project.id, inp, move)
         return
-    # A comment from someone Trusted is the request itself; asking repeats it.
+    # The first retry past the rounds allowed is the Manager's own call.
     if (
-        fork == "comments"
+        fork == "rounds"
         and move.action == "execute"
         and task is not None
-        and github.only_trusted_comments(db, task, move.item_ids or None)
+        and db.get_one(DevTaskRow, task.id).validate_failures
+        == manager.config.validate_max_rounds + 1
     ):
-        _apply(manager, db, step, inp)
+        _retry(manager, db, task, move)
         return
     if move.action == "none" and fork in QUIET_FORKS:
         # A flag's `none` is silent, unless the owner replied and is owed the answer.
@@ -319,6 +321,19 @@ def _owner_words(db: Session, inp: StepInput) -> str | None:
             return text
         case _:
             return None
+
+
+def _retry(manager: Manager, db: Session, task: TaskRow, move: Move) -> None:
+    """Run execute again as the Manager guides, with nothing no one has judged."""
+    manager.unblock_if_blocked(db, task.id)
+    github.start_execute(
+        manager,
+        db,
+        task,
+        item_ids=github.trusted_item_ids(db, task),
+        guidance=move.guidance,
+        findings=_failed_findings(db, task),
+    )
 
 
 def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None:

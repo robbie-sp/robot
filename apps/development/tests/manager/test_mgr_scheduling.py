@@ -251,12 +251,6 @@ def test_pending_step_of_merged_task_does_not_hold_project(dev):
     dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
     dev.sweep()
     dev.drive()
-    dev.manage_approved(
-        t.project_id,
-        "execute",
-        "A change.",
-        item_ids=dev.unhandled_item_ids(t.id),
-    )
     assert (dev.latest_step(t.id).kind, dev.latest_step(t.id).state) == (
         "execute",
         "pending",

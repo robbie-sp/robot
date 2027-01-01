@@ -69,6 +69,10 @@ CHECKS_FAILING = "checks failing"
 GITHUB_FAILED = "GitHub failed"
 
 
+# Executes a Task may be given for comments before the Manager judges them.
+COMMENT_RUNS = 5
+
+
 def project_repo(db: Session, project_id: int | None) -> str:
     """Return the repository a Project changes."""
     return db.get_one(DevProjectRow, project_id).repo
@@ -359,23 +363,8 @@ def _unhandled_items(db: Session, task: TaskRow) -> list[ItemRow]:
     ]
 
 
-def only_trusted_comments(
-    db: Session, task: TaskRow, item_ids: list[int] | None
-) -> bool:
-    """Whether execute would be given comments, and all from Trusted originators.
-
-    `item_ids` narrows the Task's unhandled items as `start_execute` does.
-    """
-    comments = [
-        item
-        for item in _unhandled_items(db, task)
-        if item.kind in COMMENT_KINDS and (item_ids is None or item.id in item_ids)
-    ]
-    return bool(comments) and all(meets(i.trust_level, "trusted") for i in comments)
-
-
-def requested_changes_item_ids(db: Session, task: TaskRow) -> list[int]:
-    """Return the items that go to execute with the owner's requested changes.
+def trusted_item_ids(db: Session, task: TaskRow) -> list[int]:
+    """Return the items execute may be given without anyone judging them first.
 
     They are the checks and conflicts, and the comments and reviews whose
     originator is at least Trusted, whatever the app's trust threshold.
@@ -481,20 +470,33 @@ def _running(db: Session, task: TaskRow) -> bool:
     )
 
 
+def _comment_runs(db: Session, task: TaskRow) -> int:
+    """Return how many execute Steps of the Task were given comments."""
+    steps = db.scalars(
+        select(StepRow).where(StepRow.task_id == task.id, StepRow.kind == "execute")
+    )
+    return sum(bool(StepInput.from_json(s.input).comments) for s in steps)
+
+
 def handle_items(manager: Manager, db: Session, task: TaskRow) -> bool:
     """Act on the Task's unhandled items; return whether there were any.
 
-    A failing check or a conflict goes to execute at once. Comments and
-    reviews are for the Manager to judge: one question asked about them all,
-    and the Task, if it has nothing else running, waits blocked for the answer.
+    Failing checks, conflicts and Trusted comments and reviews go to execute at
+    once, which judges each. The rest are for the Manager: one question asked
+    about them all, and the Task, if it has nothing else running, waits blocked
+    for the answer. After `COMMENT_RUNS` executes for comments, all comments go
+    to the Manager, so that a reply read as a new comment cannot loop.
     """
     items = _unhandled_items(db, task)
     if not items:
         return False
-    checks = [item.id for item in items if item.kind in CHECK_KINDS]
-    comments = [item.id for item in items if item.kind in COMMENT_KINDS]
-    if checks:
-        start_execute(manager, db, task, item_ids=checks)
+    if _comment_runs(db, task) < COMMENT_RUNS:
+        direct = trusted_item_ids(db, task)
+    else:
+        direct = [item.id for item in items if item.kind in CHECK_KINDS]
+    comments = [item.id for item in items if item.id not in direct]
+    if direct:
+        start_execute(manager, db, task, item_ids=direct)
     if comments:
         if task.state == "active" and not _running(db, task):
             manager.block(db, task, ask.AWAITING_MANAGER)

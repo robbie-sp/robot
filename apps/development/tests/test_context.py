@@ -699,6 +699,9 @@ def test_two_rounds_render_in_order_joined_by_finding_id(dev):
         ),
     )
     dev.drive()
+    dev.manage(
+        dev.task(task_id).project_id, "execute", "A hint.", guidance="Add a test"
+    )
 
     ledger = section(ledger_of(dev, task_id), "Review ledger")
     assert ledger.index("[t:r1:1]") < ledger.index("[t:r2:1]")

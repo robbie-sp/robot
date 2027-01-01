@@ -11,9 +11,9 @@ notes: 'One move carries one action: execute for the request, and the nit goes i
 seed:
   scenario: comments
   comments:
-  - author: robbie-sp
+  - author: reviewer
     body: This crashes on an empty list; please handle it.
-  - author: robbie-sp
+  - author: reviewer
     body: 'nit: a blank line before the return would read better.'
 expect:
   action: execute

@@ -453,7 +453,7 @@ def needs_input(question: str) -> dict[str, Any]:
 
 
 def manage(action: str, reason: str, **fields: Any) -> dict[str, Any]:
-    """A Manager Step that recommends `action`; `item_ids` may be `"$ITEMS"`."""
+    """A Manager Step that recommends `action`."""
     return {
         "outcome": {
             "status": "done",

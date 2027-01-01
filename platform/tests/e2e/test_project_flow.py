@@ -57,7 +57,6 @@ SCENARIO = {
     ],
     "project-review": [review(["src/two.py repeats src/one.py"]), review()],
     "project-manage": [
-        manage("execute", "It is a real change.", item_ids="$ITEMS"),  # a comment
         manage("plan", "The owner wants the project renamed."),  # the owner's Note
     ],
 }

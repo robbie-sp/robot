@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, cast
 from sqlalchemy import select
 
 from core.inbox import task_name
+from core.policy import meets
 from core.sources import (
     ItemArrived,
     ItemBatch,
@@ -355,6 +356,19 @@ def _unhandled_items(db: Session, task: TaskRow) -> list[ItemRow]:
     return [
         db.get_one(ItemRow, item_id)
         for item_id in unhandled_item_ids(db, task.id, kinds)
+    ]
+
+
+def requested_changes_item_ids(db: Session, task: TaskRow) -> list[int]:
+    """Return the items that go to execute with the owner's requested changes.
+
+    They are the checks and conflicts, and the comments and reviews whose
+    originator is at least Trusted, whatever the app's trust threshold.
+    """
+    return [
+        item.id
+        for item in _unhandled_items(db, task)
+        if item.kind in CHECK_KINDS or meets(item.trust_level, "trusted")
     ]
 
 

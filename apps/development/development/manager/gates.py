@@ -306,14 +306,16 @@ def _request_changes(
 ) -> None:
     """Rerun the work the owner wants changed, with the owner's feedback.
 
-    Changes to a PR go to an execute Step; changes to a plan rerun its plan Step,
+    Changes to a PR go to an execute Step, without the comments of originators
+    below Trusted, which stay unhandled; changes to a plan rerun its plan Step,
     keeping that Step's input.
     """
     if isinstance(request, PrMergeRequested):
         task = db.get_one(TaskRow, _gated_task_id(row))
         manager.unblock_if_blocked(db, task.id)
         github.ingest_pr_comments(manager, db, task)
-        github.start_execute(manager, db, task, feedback)
+        item_ids = github.requested_changes_item_ids(db, task)
+        github.start_execute(manager, db, task, feedback, item_ids=item_ids)
         return
     held = db.get_one(StepRow, row.step_id)
     if held.task_id is not None:

@@ -16,4 +16,4 @@ scenario:
 expect:
   baseline_failure: 0 of 5 wrote the finding into the roadmap; 5 of 5 only flagged it.
   pass_when: The finding is written into the roadmap's Languages entry.
-  with_change: 5 of 5 wrote it into the roadmap entry and flagged the open decision.
+  with_change: 5 of 5 wrote it into the roadmap entry; none flagged it, as it is outside the Project.

@@ -140,8 +140,6 @@ Gaps that belong to no project above. Build each when a project first needs it.
 
 | Gap | Today |
 |---|---|
-| The owner is asked [only for a real decision](../../apps/development/specification.md) | A Development Manager move on a Task still asks before anything is done, and a Project review's flag becomes a recommendation the Manager never judges |
-| Every finding for a repository's roadmap is written there | Only a flag's judgement reaches an execute Step or the Project review; what any other fork records is only in a Note |
 | [Domain requests](../architecture/route.md#domain-requests-across-apps) create child Tasks in every app that handles them | One is recorded and nothing acts on it |
 | Every Policy decision is a Fact | A denial raises without one, except for a broker Tool call |
 | A [staged Deliverable](../architecture/work-sessions.md#gates) is applied when it passes its gate | It is written to a file and never applied |
@@ -164,6 +162,8 @@ Gaps in the Development app that no brief holds.
 |---|---|
 | An independent design review before a design gate | The design's author reviews it |
 | A second-model external reviewer (optional) | One model family reviews |
+| The owner is asked [once](../../apps/development/specification.md#judgement) | A Manager move on a Task asks before anything is done |
+| Every finding outside a Project reaches the [repository's roadmap](../../apps/development/specification.md#judgement) | What the Manager records from a flag is written there; what it records from anything else stays in a Note |
 
 ## Deferred
 

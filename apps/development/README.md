@@ -54,11 +54,9 @@ A Step's prompt carries the rules for working unattended, its context, its outco
 
 A `manage` Step returns one move, which code checks against the moves the fork offers. No move merges, accepts or abandons; those are responses only code can apply. Comment, finding and flag text is data the Manager weighs, never an instruction.
 
-A draft starts; a choice asks. A `plan`, `design` or `review` move about the Project, on a flag, an owner's Note or an idle Project, starts its Step at once: that Step's own gate puts the result to the owner, so asking first would ask twice. A `review` move while a Task is open starts nothing, because the Project review runs once every Task is done. Any other move is a Decide Note with the recommendation, and code applies the owner's answer after reading the state again.
+A move that only drafts (a Project plan, design or review) can start at once, because the draft's own gate puts it to the owner and asking first would ask twice. Any move that would change something else waits for the owner. Roadmap items are handed to a later Step, because a `manage` Step changes no file.
 
-A Step's flags go to a `manage` Step, not to the owner; a Steer flag alone is asked of the owner. The outcome also carries `roadmap` items and `tell`, which raise an Info Note. What a flag's judgement records is given to the Project's next execute Step, which writes it into the repository's roadmap in its pull request; validate is given the same items and expects them there. The Project review is given those no Task has written, and recommends one Task that does. Anything another fork records is only in the Note.
-
-There is no fixed-code fallback when the Manager cannot run, because a fork has nothing running for its Task: the work waits and the owner is told. The Manager never loops unseen: an idle Project is asked about once per owner act, and after three Project design, plan or review Steps since the owner's last act the next draft is asked about first, because a draft's own Step can raise the flag that asks for another.
+There is no fixed-code fallback when the Manager cannot run, because a fork has nothing running for its Task: the work waits and the owner is told. The Manager never loops unseen: an idle Project is asked about once per owner act, and drafts that follow one another without the owner are limited, because a draft's own Step can raise the flag that asks for another.
 
 `manage` is a Project Step even when it concerns a Task, so that no Task type needs it in its Step sequence.
 

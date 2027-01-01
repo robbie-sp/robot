@@ -79,7 +79,7 @@ Behaviour is ported as it is. `CONTEXT.md` splits by kind: preferences, rules an
 
 | Today | Becomes |
 |---|---|
-| `kid-admin-email-scan` Skill and its `evals/evals.json` | Skill in `apps/kid-admin/skills/`; the evals move into the app's eval cases |
+| `kid-admin-email-scan` Skill and its `evals/evals.json` | Skill in `apps/kid-admin/skills/`; its evals become that Skill's eval cases |
 | `kid-admin-daily-brief`, `kid-admin-weekly-digest`, `kid-admin-handle-request` | Skills; weekday daily-brief Trigger (it still stays silent on non-school days) and Sunday digest Trigger |
 | Gmail MCP connector (read-only) | Gmail Source through the shared email reader. Its content is untrusted below the app's threshold, so the reaction check applies. |
 | `kid-admin-state.json` (dedup, `flagged_diary_ids`) | State tables in `core.db` |

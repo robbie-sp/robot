@@ -15,7 +15,8 @@ This delivers specification Principle 1 ("the system heals and learns") and Prin
 ## Scope
 
 **In:**
-- **Eval fixture format**. One case is a directory beside its app, naming what it covers (a gate, a Skill or a Step), its input, its expected checks, and its origin (the Fact or Note it came from).
+- **Eval fixture format**. One case is a directory, naming what it covers (a gate, a Skill or a Step), its input, its expected checks, and its origin (the Fact or Note it came from).
+- **Where cases live.** A case that tests one Skill sits in that Skill's folder (`skills/<skill>/evals/<case>/`) and changes with the Skill. Every other case sits in the app's `evals/<case>/`.
 - **Evals store:** results in `core.db`; running a set records an eval-result Fact.
 - **Two kinds of case.**
   - Deterministic cases need no model: a gate's decision, the shape of an outcome, a Skill's required sections.
@@ -66,7 +67,10 @@ Each one pull request, in order within a lane. Lane A is Evals and Ratchet, B is
 
 **Lane A: Evals and Ratchet.** First, because gates cannot rise without it and Knowledge and Learnings need cases to land.
 
-1. **Eval fixture format and deterministic runner.** Cases with a `case.yaml` each are in [`apps/development/evals/`](../../apps/development/evals/), and nothing runs them. Settle the case directory, its fields and its origin link, and run deterministic cases from the check script, with a set for one gate as the proof. It sits first because every later Task writes cases.
+1. **Sorted cases, one format and a deterministic runner.** Every case is in [`apps/development/evals/`](../../apps/development/evals/); the check tests their shape and nothing runs them. It sits first because every later Task writes cases. It depends on nothing and is brought forward into the *Upkeep and quality* Project, in three pull requests:
+   1. Move each case that tests one Skill into that Skill's folder; the rest stay. Skills and cases are not rewritten.
+   2. Settle the fields, the origin link and a version, and run each case's deterministic part from the check, finding cases in both places without a list to edit. A set for one gate is the proof.
+   3. Point [`skill-writing`](../../apps/development/skills/skill-writing/SKILL.md), its testing reference and the app README at the new locations.
 2. **Evals store and eval-result Facts.** Results in `core.db` by app, case and run, and a Fact on every run. A `core eval` command runs a set. Needs Task 1.
 3. **Coverage rule.** `has_verification_set` reads the store: a gate is covered if a passing case names it. Seeding keeps uncovered gates at the floor. Needs Task 2. This closes Invariant 3.
 4. **Outcome recording at gates.** Each gate decision records its outcome (applied, corrected, declined, with the owner's correction text) as a Fact. It reads the existing hold and answer path and changes no autonomy. Independent of Tasks 1–3 and may be built beside them.
@@ -92,6 +96,9 @@ Each one pull request, in order within a lane. Lane A is Evals and Ratchet, B is
 
 ## Done when
 
+- Every case that tests one Skill is in that Skill's folder.
+- The check runs every case's deterministic part, and a new case in either place is picked up without editing a list.
+- A fresh Session asked to test a Skill edit writes its scenario in that Skill's folder.
 - A gate with no case cannot be promoted, and covered gates can; a test shows the Ratchet refusing both an uncovered gate and `merge_platform_pr`.
 - Development's verification set exists and passes, and one of its gates has been promoted by the Ratchet from real outcomes, with the change in History.
 - A failing change to a Skill or prompt shows a failing case before it merges.
@@ -102,6 +109,12 @@ Each one pull request, in order within a lane. Lane A is Evals and Ratchet, B is
 
 ## Risks and open questions
 
+- **Borderline cases.** The `validate-*` and `manager-*` cases cover a Step or a Manager's move as much as a Skill. Task 1 decides for each whether it tests that Skill alone.
+- **A case's shape.** `kind` decides which checks a case's fields get, across four shapes. Task 1 settles how shape is told, with no field that repeats where a case sits.
+- **Fixed case paths.** Development's case tests name `apps/development/evals/` and some list cases by name. Task 1 replaces both with discovery.
+- **A run can read its expected result.** A case in its Skill's folder is inside what a test run of that Skill loads. Task 1 keeps `evals/` out of the copy a run uses.
+- **Which cases count towards a gate.** A Skill test runs without the Step's prompt and context, so it says little about a gate. Tasks 3 and 7 decide which cases make up a verification set.
+- **Which cases Session runs read.** Task 6 decides whether its runner reads the cases in Skill folders as well as the app's.
 - **Sound outcomes are subjective.** Whether a run is sound (merged without edit, owner approved, not corrected later) needs a definition, and silent work has no owner signal (specification open question). Mitigation: start with owner-visible gates only, keep the thresholds conservative, and make demotion immediate.
 - **Cases may cover little.** A one-case set satisfies Invariant 3 in letter, not in spirit. Mitigation: coverage is a floor; the Ratchet's run length and the measure of cases per gate are the real bar, and the owner reviews every case as a pull request.
 - **Model-graded cases are noisy and costly.** Mitigation: prefer deterministic assertions, run Session cases only on change or on request, record their cost in the Ledger and set a spend expectation in Monitoring.

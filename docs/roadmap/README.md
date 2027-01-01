@@ -2,10 +2,11 @@
 
 ## Purpose and how to read this
 
-This folder is a **proposal**, and the only record of what the target ([specification](../specification.md), [architecture](../architecture/README.md), [Development](../../apps/development/specification.md)) has that the code does not. It holds one brief per project, and this overview orders them. Each change keeps it current, in the same pull request:
+This folder is a **proposal**, and the only record of what the target ([specification](../specification.md), [architecture](../architecture/README.md), [Development](../../apps/development/specification.md)) has that the code does not. It holds one brief per project and the list of upkeep findings, and this overview orders the projects. Each change keeps it current, in the same pull request:
 
 - what it builds is deleted or shrunk here, and what the code cannot say goes in the README beside the code;
-- what it finds out about work not yet built (a constraint, a decision, a new gap) goes into that entry.
+- what it finds out about work not yet built (a constraint, a decision, a new gap) goes into that entry;
+- a defect or improvement that no brief or gap table holds goes in [Upkeep findings](upkeep-findings.md).
 
 How to read it:
 
@@ -18,6 +19,7 @@ How to read it:
 
 | # | Project | Outcome in one line | Depends on | Phase and lane |
 |---|---|---|---|---|
+| 3 | [Upkeep and quality](upkeep-and-quality.md) | Periodic health reviews read a repository and build the findings no Project needs. | — | 1, Upkeep |
 | 4 | [Operations](operations.md) | A dead or stuck platform is noticed, backups are off-site and proven, deploys are gated, `doctor` works. | Platform Task 1 | 1, Operations |
 | 5 | [Client UI: PWA, A2UI Views and Linux desktop](client-ui-pwa-views-linux.md) | One installed PWA over the tailnet with push, fingerprint, rich Notes, A2UI Views and Session consoles. | — | 2, UI |
 | 6 | [Knowledge, Evals, Ratchet and Learnings](knowledge-evals-ratchet-learnings.md) | Verification sets, a Ratchet that promotes only covered gates, scoped Knowledge, and a Learnings app that proposes. | 4 for some Tasks | 2, Learning |
@@ -37,6 +39,7 @@ Solid arrows are hard dependencies on named Tasks, dashed arrows are for part of
 
 ```mermaid
 flowchart LR
+  U["3 Upkeep and quality"]
   O["4 Operations"]
   P["5 Client UI: PWA, Views, Linux"]
   K["6 Knowledge, Evals, Ratchet, Learnings"]
@@ -87,7 +90,7 @@ Phases are sequence, not calendar. Within a phase, "lane" means work that can pr
 
 | Phase | Lanes (build) | Notes |
 |---|---|---|
-| 1 | **Operations** (monitoring, backup, then deploy). | Platform Tasks 1–2 land early here. Evals and Ratchet (Knowledge Lane A) can start beside it on today's gates. |
+| 1 | **Operations** (monitoring, backup, then deploy). | Platform Tasks 1–2 land early here. Evals and Ratchet (Knowledge Lane A) can start beside it on today's gates. **Upkeep**'s trial review is small and goes first. |
 | 2 | **PWA** Lanes A and B; Lane C after its Task 3. **Knowledge**: Lane A, then B (documents first), then C. | PWA and Knowledge touch different code, so they pair. |
 | 3 | **Platform app** (Tasks 1–2 go in phase 1). **Android** (follows PWA 2, 5, 6; design Tasks start any time). | Android needs owner time on a real device, which is a cost in itself. |
 | 4 | **Migration**: design and harness (Tasks 1–2) can start early because they only read Drive. The pilot waits for the Operations, Knowledge and push Tasks above. | Kid-admin and fitness can then run as separate lanes after the scheduler. |

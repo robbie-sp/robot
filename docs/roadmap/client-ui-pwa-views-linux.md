@@ -2,7 +2,7 @@
 
 ## Outcome
 
-The owner uses robot from the Linux desktop through one installed PWA, reached over the tailnet. The Inbox, the Session console and app Views are served by Core behind `tailscale serve`. Authorise Notes need a fingerprint or PIN (WebAuthn). A Note arrives as a Web Push notification even when the tailnet is down, and the last Inbox can be read offline. Note bodies render markdown, diagrams, images, sandboxed HTML mockups and A2UI surfaces. Apps show their state as A2UI Views drawn from their read queries, so a View is data that an agent can author and a reviewer can diff. The owner can watch and steer an Attended Session and start an Open Session from the client. The UI is checked by end-to-end tests that record screenshots and traces, so a UI change shows its behaviour before and after.
+The owner uses robot from the Linux desktop through one installed PWA, reached over the tailnet. The Inbox, the Session console and app Views are served by Core behind `tailscale serve`. Granting access needs a fingerprint or PIN (WebAuthn). A Note arrives as a Web Push notification even when the tailnet is down, and the last Inbox can be read offline. Note bodies render markdown, diagrams, images, sandboxed HTML mockups and A2UI surfaces. Apps show their state as A2UI Views drawn from their read queries, so a View is data that an agent can author and a reviewer can diff. The owner can watch and steer an Attended Session and start an Open Session from the client. The UI is checked by end-to-end tests that record screenshots and traces, so a UI change shows its behaviour before and after.
 
 ## Scope
 
@@ -12,7 +12,7 @@ The owner uses robot from the Linux desktop through one installed PWA, reached o
   - Install from Chrome or Edge on desktop.
   - Pydantic models are the single source for the typed protocol. The TypeScript types are already generated from Core's OpenAPI (`gen-api --check`); extend that to the WebSocket Facts and Attended Session frames, so a mismatch fails the build.
   - On reconnect, re-fetch; while offline, show the last Inbox read-only (service-worker cache).
-- **Auth.** WebAuthn user presence on answers to Authorise Notes: passkey registration, assertion checked in Core, and the answer's Request refused without it.
+- **Auth.** WebAuthn user presence on answers that grant access: passkey registration, assertion checked in Core, and the answer's Request refused without it.
 - **Web Push Notifier.** Core's Notifier sends Web Push with the Note's kind and summary, end-to-end encrypted. Quick responses (approve, decline, choose) are action buttons. Free text opens the app. Today the Notifier drives browser notifications only.
 - **Rich Note bodies.** Markdown with diagrams and images, typed response controls, and HTML mockups in a sandboxed frame.
 - **A2UI Views.**
@@ -64,7 +64,7 @@ Each one pull request.
 2. **Serve over `tailscale serve`.** Core listens behind it, reads the caller's tailnet identity and rejects requests without it; the origin and WebSocket host checks follow; the install and `deploy/` change to publish it. First of the lane because WebAuthn and Web Push require HTTPS and a stable origin.
 3. **Typed protocol.** WebSocket Fact and session-stream frames are Pydantic models, with TypeScript types generated and checked in the build, as REST is today. Reconnect re-fetches state. Precedes Lane C and the offline Inbox.
 4. **Offline read-only Inbox.** A service worker caches the shell and the last Inbox read; the UI shows an offline state and disables responses. Depends on Task 3.
-5. **WebAuthn for Authorise Notes.** Passkey registration, assertion verification and enforcement in Core, with a fallback for recovery (see risks). Depends on Task 2.
+5. **WebAuthn for granting access.** Passkey registration, assertion verification and enforcement in Core, with a fallback for recovery (see risks). Depends on Task 2.
 6. **Web Push Notifier.** Subscription storage, end-to-end encrypted sends carrying kind and summary, action buttons for quick responses, and a service-worker click handler. Depends on Task 2. Browser notifications remain as the fallback.
 
 **Lane B: A2UI Views**
@@ -87,14 +87,14 @@ Each one pull request.
 ## Done when
 
 - On the Linux desktop the owner installs the PWA from Chrome or Edge at the tailnet HTTPS address, and a request from outside the tailnet is refused.
-- An Authorise Note cannot be answered without a WebAuthn assertion; a direct API call without one is refused.
+- Access cannot be granted without a WebAuthn assertion; a direct API call without one is refused.
 - With the tailnet disconnected, a Note's notification still appears with its kind and summary. Reconnecting restores answering, and the last Inbox is readable offline but not answerable.
 - A change to a Pydantic protocol model without regenerating the TypeScript types fails `platform/check`.
 - A Note shows markdown, a diagram, an image, a sandboxed mockup and an A2UI surface.
 - Development's Project and Task details are A2UI Views over manifest read queries, with snapshot tests, and another app's View needs no client code.
 - The owner starts an Open Session, ends it with a captured outcome, and watches and steers an Attended Session, from the client.
 - The Playwright suite runs in `platform/check`; its traces and screenshots show each flow, and a UI pull request carries before and after images.
-- The client matches the reviewed `design/desktop-ui.html`.
+- The client matches the reviewed [prototype](../design/desktop-ui.html).
 
 ## Risks and open questions
 

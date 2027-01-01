@@ -1,5 +1,7 @@
 # Migrating existing robot domains
 
+The Routines no longer run, so there is no shadow run to compare against and no Routine to roll back to. Where a Task below relies on either, compare with the recorded formats instead.
+
 ## Outcome
 
 Scheduler, kid-admin and fitness run as apps under the specification's app contract, and the Claude Code Routines, the orchestrator, the messenger poll and the Google Drive state files are gone. Each domain keeps the behaviour and message formats it has today. The owner now meets them as Notes in the client, with Autonomy on each action held by Policy, and the Ratchet and Learnings working on them like any other app. `robot/ARCHITECTURE.md` is replaced by a pointer to the platform documents.
@@ -137,7 +139,7 @@ Each one pull request, in order. Cut-over Tasks name their parity check and roll
 
 9. **Retire the orchestrator and messenger.** Routing is handled by the platform app, owner replies are Notes, and the messenger polling Routine is removed. `r-messenger` and Telegram stay only as an optional push route if the owner decides so. Needs all three domains cut over and Platform app Task 7.
 10. **Memory and logging.** `*-memory.md` and `memory-consolidate` are replaced by Learnings. `robot-log` is replaced by the Ledger and Facts. The warning digest is replaced by Monitoring. Each replacement is checked against what it did before; history in the old log is kept as an archived file in the Knowledge repo, not imported.
-11. **Decommission.** Delete the Routines, `.claude/agents/`, the domain `CONTEXT.md` folders, the `robot/` files and Drive state use. Replace `robot/ARCHITECTURE.md` with a pointer to the platform documents, and update the `AGENTS.md` layout and README. Do this one last, after the Drive files have been backed up and held for the owner's chosen period.
+11. **Decommission.** Delete the Routines, `.claude/agents/`, the domain `CONTEXT.md` folders, `CLAUDE.md`, the `robot/` files and Drive state use. Replace `robot/ARCHITECTURE.md` with a pointer to the platform documents, and update the `AGENTS.md` layout and README. Do this one last, after the Drive files have been backed up and held for the owner's chosen period.
 
 ## Done when
 

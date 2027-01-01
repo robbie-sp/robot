@@ -10,6 +10,6 @@ Robot is a personal AI steward: a platform (`platform/`, Core and its web client
 
 Read the README of the package you change.
 
-`.claude/`, `robot/`, `scheduler/`, `kid-admin/` and `fitness/` are legacy: the Routine-era assistants, which no longer run. They are the reference for building each as an app, so leave them where they are, unchanged.
+`.claude/`, `robot/`, `scheduler/`, `kid-admin/` and `fitness/` are legacy: the Routine-era assistants, which no longer run. They are the reference for building each as an app, so leave them where they are, unchanged, until the [migration](docs/roadmap/migrating-existing-domains.md) removes them.
 
 Information lives in exactly one place: link to it, never repeat it.

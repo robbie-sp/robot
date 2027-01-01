@@ -11,7 +11,7 @@ Anything the owner raises that is not addressed to a particular app is understoo
 - **Routing owner-raised Notes.** An agent Manager role: a Trigger on an owner-raised Note not addressed to an app starts a Session that answers, publishes a domain request, or creates Tasks. When it needs the owner it ends saying what it needs, and the Manager sets the Task Blocked on the owner and raises the Note. A Skill for the work, and a route directory the Session reads: each app's subject, task types and domain-request vocabulary.
 - **Monitoring and Learnings Note raising.** The table from Facts (threshold breaches, Learnings findings such as Knowledge proposals and repeating issues) to the Note's kind, wording and deduplication, held by the platform Manager role. Fixed code where no judgement is needed.
 - **Liveness stays fixed.** A test that the liveness Note is delivered with the agent Manager disabled or failing (Invariant 6).
-- **Triage of unclaimed items.** A platform-app Trigger on unclaimed `ItemArrived` Facts ([deferred](README.md#deferred)) starts a triage Session that ignores, raises an Info Note, or proposes a new app or claim. The Session is bounded by the item's trust level.
+- **Triage of unclaimed items.** A platform-app Trigger on unclaimed `ItemArrived` Facts starts a triage Session that ignores, raises an Info Note, or proposes a new app or claim. The Session is bounded by the item's trust level.
 - **Arbitration.** The platform Manager's part where two apps cannot agree on work that spans them, escalating to the owner where neither should decide alone (specification).
 - **One matter, several Notes.** A decision record on whether and how to gather the parts of cross-app work into one Note, and the chosen change if the owner picks one.
 - **Platform Views.** The owner-Tasks View across apps and a front-door activity View (what was routed where), as A2UI documents.
@@ -28,7 +28,7 @@ Anything the owner raises that is not addressed to a particular app is understoo
 ## Depends on
 
 - **Core completion**, for Triggers held as data (its Task 8: front-door and triage Triggers should be rows, not code), and the reader contract and trust assignment (its Task 10) for triage. The capability broker and trust tracking (its Tasks 2–3) are needed before triage reads untrusted content with Tools. The manifest-driven Steps (its Task 7) are used by the front-door Task type.
-- **Development app**, for the domain-request vocabulary shared in `apps/shared/` ([`apps/shared/`](../../apps/shared/README.md)) and the Task creation path that routed work uses.
+- The domain-request vocabulary in [`apps/shared/`](../../apps/shared/README.md) and the Task creation path that routed work uses, both built.
 - **Operations** (its Tasks 1–2 and 9), for the platform Manager role's fixed-code part, the measure Facts and the liveness delivery. This project's Task 1 creates `apps/platform/` first, and Operations' Task 2 builds on it (see Risks).
 - **Knowledge, Evals, Ratchet and Learnings**, for the eval format (Task 6 here) and for the Learnings Facts (Task 5 here).
 
@@ -37,7 +37,7 @@ Anything the owner raises that is not addressed to a particular app is understoo
 - **Client UI: PWA, A2UI Views and Linux desktop and Android**, throughout. The platform Views here (Task 11) follow the renderer; nothing else waits.
 - **Operations**, once `apps/platform/` exists. Task 1 here should be scheduled with or before its Task 2; after that they touch different files.
 - **Knowledge, Evals, Ratchet and Learnings**, apart from Tasks 5 and 6 here.
-- **Development app and Core completion**, as long as this project's Tasks 3, 4 and 7 wait for Core's Triggers as data.
+- **Core completion**, as long as this project's Tasks 3, 4 and 7 wait for Core's Triggers as data.
 - **Task 10 (the decision record)** can start any time as a document, though its evidence comes from running Task 7 for a while.
 
 ## Proposed Tasks
@@ -53,7 +53,7 @@ Each one pull request, in order. All touch `apps/` and some `platform/`; `platfo
 7. **Cut-over.** The agent becomes the default after Task 6's eval pass and a trial period set by the owner; the forwarder remains as a fallback when the agent fails or the Session limit is reached. Remove `apps/noticeboard/`. After Tasks 4 and 6, because it removes the working path.
 8. **Liveness independence test.** A test, in `platform/check`, that the liveness Note and Monitoring Notes are raised with the agent Manager disabled and with its Session failing. Needs Operations' Task 9 and Task 4. Small, and kept separate so it stays after any later refactor.
 9. **Unclaimed-item triage.** Core emits an unclaimed `ItemArrived` Fact when no app's filter matched (if it does not already); a Trigger starts a triage Session with the item's trust level and only read Tools; outcomes are ignore, Info Note or proposal. Needs the capability broker and trust tracking (built), and Task 4. Last of the agent work, because it handles untrusted content and needs the broker's trust handling.
-10. **Cross-app work: arbitration and the one-matter decision.** A decision record, with the owner: leave as separate Notes; have the leading app raise one Note that the publishing Task completes when its children finish (the publishing Task already waits on its children); or have the platform Manager raise a gathering Note. The change is built only if the owner picks one. Includes the arbitration path. Needs Task 4 and evidence from real use across at least two apps, so it follows Migrating existing robot domains' first domains.
+10. **Cross-app work: arbitration and the one-matter decision.** A decision record, with the owner: leave as separate Notes; have the leading app raise one Note that the publishing Task completes when its children finish (once a domain request creates child Tasks, as [Core](README.md#core) lists); or have the platform Manager raise a gathering Note. The change is built only if the owner picks one. Includes the arbitration path. Needs Task 4 and evidence from real use across at least two apps, so it follows Migrating existing robot domains' first domains.
 11. **Platform Views.** The owner-Tasks View across apps and the front-door activity View, as A2UI documents over named read queries, with snapshot tests. Needs Task 4 and the PWA's renderer.
 
 ## Done when

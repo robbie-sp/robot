@@ -43,7 +43,7 @@ This delivers specification Principle 1 ("the system heals and learns") and Prin
 - The automated restore drill, a deferred item that reuses the Evals runner: Operations, after this project.
 - The broker and Session profile, and Triggers as data: Core completion. This brief supplies the Knowledge component and its search Tool.
 - Evals of Skills beyond Development's: this brief provides the runner, and each Skill's cases arrive with the owning project.
-- Development's gates, Steps and agent Manager: Development app. This brief covers only their cases and ratchet.
+- Development's gates, Steps and agent Manager, which are built: this brief covers only their cases and ratchet.
 - Rendering Knowledge pages and proposal Notes richly (A2UI, diffs): Client UI briefs.
 - Domain verification sets for scheduler, kid-admin and fitness: Migrating existing robot domains. Each domain app arrives with its set (specification: Evals).
 - Resolving the ratchet's signal for silent work, and the meaning of *propose then act*: still open in the specification.
@@ -55,7 +55,7 @@ This delivers specification Principle 1 ("the system heals and learns") and Prin
 
 ## Can run in parallel with
 
-- **Development app** and **Core completion**, with the dependencies above. Evals and the Ratchet touch `platform/core/policy/` and `work/`'s outcome recording, a small overlap with Core's engine Tasks.
+- **Core completion.** Evals and the Ratchet touch `platform/core/policy/` and `work/`'s outcome recording, a small overlap with Core's engine Tasks.
 - **Operations**, from the start. The measures here wait for its framework.
 - **Client UI briefs.** A Knowledge proposal and an eval-case pull request are ordinary Notes.
 - Inside this project, two lanes are independent after Task 2: Ratchet (A) and Knowledge (B). Learnings (C) needs both.

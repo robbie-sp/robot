@@ -32,11 +32,9 @@ Robot tells the owner when it is unwell, and the owner can recover it when it is
 - **Core completion**, for some Tasks only:
   - Triggers as data (its Task 8) so Monitoring Triggers are not rebuilt in code;
 - **Platform app and front door**, its Task 1 only: it creates `apps/platform/`, where Task 2 here puts the fixed-code role.
-- Nothing from the Development app project.
 
 ## Can run in parallel with
 
-- **Development app**, from the start: no shared files beyond `platform/core/` modules that Core completion also orders.
 - **Core completion**, with care: Operations Tasks touch the Fact log reader, health view and deploy scripts, not Sessions or Sources. Avoid the same week as Core's state-file move.
 - **Client UI projects:** the Monitoring Note is an ordinary Note, so they need not wait.
 - Within this project, the backup lane (Tasks 7–8), the deploy and recovery lane (9–12) and the monitoring lane (1–6) are independent.

@@ -28,7 +28,7 @@ How to read it:
 
 The order follows the goal. Session isolation is last: until it lands, Sessions run on the host and the owner accepts that an agent's shell is not confined, and every earlier project holds the rules in [its brief's](session-isolation.md) first risk that keep the later move cheap. Operations is early because backup and the deploy gate guard every project after it, and because migration cannot go live without them.
 
-[Superpowers gap analysis](superpowers-gap-analysis.md) is a small project of its own: what Development's Skills dropped when trimmed from superpowers, and what to restore. [Core](#core) lists gaps that belong to no project, what the Core completion that briefs cite left out among them.
+[Superpowers gap analysis](superpowers-gap-analysis.md) is a small project of its own: the gaps still to restore in Development's Skills. [Core](#core) lists gaps that belong to no project, what the Core completion that briefs cite left out among them.
 
 ## Dependency graph
 
@@ -146,6 +146,9 @@ Gaps that belong to no project above. Build each when a project first needs it.
 | Skills shared across apps | No platform tier |
 | Managers are started by their app's Triggers | No app declares a Trigger; Development's code starts its own Steps |
 | Sources for mail, calendars, accounts and the web, and sweeps on a hook | GitHub only |
+| Attended and Open Sessions, on the server side | Every Session is unattended |
+| A Note grants a channel or Tool access, carrying its OAuth consent | No consent or authorisation flow |
+| Apps offer their own Tool servers | Only Core's Tools |
 
 ## Development
 

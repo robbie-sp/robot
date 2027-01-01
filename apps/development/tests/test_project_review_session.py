@@ -4,6 +4,8 @@ import pytest
 from manager_support import (
     FULL_CHECK,
     base_repo,
+    execute_done,
+    finding,
     recommendation,
     report,
     review_done,
@@ -15,6 +17,7 @@ from core.work.sessions.app import OutcomeInvalid
 from development.context import _contract
 from development.models import DevTaskRow
 from development.outcomes import (
+    Answer,
     Dropped,
     FullCheck,
     ProjectReviewOutcome,
@@ -23,10 +26,13 @@ from development.outcomes import (
 from development.steps import StepInput, step_extensions
 
 
-def merged_project(dev, tmp_path):
-    """A Project whose one Task merged: its first review Step is pending."""
+def merged_project(dev, tmp_path, **fields):
+    """A Project whose one Task merged: its first review Step is pending.
+
+    `fields` go to the outcome of that Task's validate Step.
+    """
     task_id, _number = dev.task_validating(files={"src/one.py": "ONE = 1\n"})
-    dev.finish_step(dev.latest_step(task_id).id, validate_done("pass"))
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("pass", **fields))
     dev.drive()
     dev.answer(dev.open_note(kind="review", task_id=task_id).id, "approve")
     dev.drive()
@@ -136,13 +142,18 @@ def test_a_done_project_review_step_leaves_validate_failures_alone(dev, tmp_path
     assert before == after
 
 
+def prompt_of(dev, step_id, directory):
+    """The prompt of a Step's Session, worked in a new `directory`."""
+    sessions = dev.services.apps["development"].runtime.sessions
+    work = base_repo(directory / "work")
+    with dev.tx() as db:
+        step = db.get_one(StepRow, step_id)
+        return sessions.spec(db, step, work, directory / "outcome.json").prompt
+
+
 def project_prompt(dev, project_id, tmp_path):
     """The prompt of the Project's latest Step, ledger and all."""
-    sessions = dev.services.apps["development"].runtime.sessions
-    work = base_repo(tmp_path / "work")
-    with dev.tx() as db:
-        step = db.get_one(StepRow, dev.latest_project_step(project_id).id)
-        return sessions.spec(db, step, work, tmp_path / "outcome.json").prompt
+    return prompt_of(dev, dev.latest_project_step(project_id).id, tmp_path)
 
 
 def finish_round(dev, project_id, problem, rec_id, *, dropped=()):
@@ -215,3 +226,176 @@ def test_rounds_render_in_step_order(dev, tmp_path):
 
     prompt = project_prompt(dev, project_id, tmp_path)
     assert prompt.index("[r1:1]") < prompt.index("[r2:1]")
+
+
+def deferred_to_review(problem, finding_id):
+    """The `deferred` field of a validate outcome holding one observation."""
+    return [finding(problem, finding_id=finding_id)]
+
+
+def deferring_project(dev):
+    """A Project of two merged Tasks whose validate rounds deferred observations.
+
+    One failed a round, answered it and passed a second; Two passed at once.
+    Return the ids of the Project, One and Two.
+    """
+    one, number = dev.task_validating(titles=("One", "Two"))
+    project_id = dev.task(one).project_id
+    two = dev.build_tasks(project_id)[1].id
+    claim = Dropped(lens="correctness", path="a.py", claim="A claim", reason="A reason")
+    dev.finish_step(
+        dev.latest_step(one).id,
+        validate_done(
+            "fail",
+            [finding("Must fix this")],
+            deferred=deferred_to_review("First kept", "1:r1:2"),
+            dropped=[claim],
+        ),
+    )
+    dev.drive()
+    answer = Answer(to="t:r1:1", disposition="fixed", evidence="4e1c2a0")
+    dev.finish_step(dev.latest_step(one).id, execute_done(number, [answer]))
+    dev.drive()
+    dev.finish_step(
+        dev.latest_step(one).id,
+        validate_done("pass", deferred=deferred_to_review("Second kept", "1:r2:1")),
+    )
+    dev.drive()
+    dev.answer(dev.open_note(kind="review", task_id=one).id, "approve")
+    dev.drive()
+    dev.task_to_merge(
+        two,
+        validated=validate_done(
+            "pass", deferred=deferred_to_review("Third kept", "2:r1:1")
+        ),
+    )
+    dev.answer(dev.open_note(kind="review", task_id=two).id, "approve")
+    dev.drive()
+    assert dev.latest_project_step(project_id).kind == "review"
+    return project_id, one, two
+
+
+def section(prompt, title):
+    """The body of the prompt's section headed `title`."""
+    return prompt.split(f"\n\n## {title}\n")[1].split("\n\n## ")[0]
+
+
+def test_the_review_lists_what_each_merged_task_deferred(dev, tmp_path):
+    project_id, one, two = deferring_project(dev)
+
+    prompt = project_prompt(dev, project_id, tmp_path)
+
+    assert section(prompt, "Deferred observations") == (
+        f"- One (#{one}):\n"
+        "  - [1:r1:2] tests · a.py:3 — First kept\n"
+        "    evidence: a.py:3 asserts nothing\n"
+        "    fix: Assert the behaviour\n"
+        "  - [1:r2:1] tests · a.py:3 — Second kept\n"
+        "    evidence: a.py:3 asserts nothing\n"
+        "    fix: Assert the behaviour\n"
+        f"- Two (#{two}):\n"
+        "  - [2:r1:1] tests · a.py:3 — Third kept\n"
+        "    evidence: a.py:3 asserts nothing\n"
+        "    fix: Assert the behaviour"
+    )
+    assert (
+        prompt.index("## Merged changes")
+        < prompt.index("## Deferred observations")
+        < prompt.index("## Working documents")
+    )
+
+
+def test_the_rest_of_a_tasks_rounds_stays_out_of_the_review(dev, tmp_path):
+    project_id, _one, _two = deferring_project(dev)
+
+    prompt = project_prompt(dev, project_id, tmp_path)
+
+    for text in ("Must fix this", "4e1c2a0", "A claim", "A reason", "Round validate"):
+        assert text not in prompt
+
+
+def test_an_abandoned_task_and_another_project_defer_nothing(dev, tmp_path):
+    deferring_project(dev)
+    task_id, _number = dev.task_validating()
+    project_id = dev.task(task_id).project_id
+    dev.finish_step(
+        dev.latest_step(task_id).id,
+        validate_done("pass", deferred=deferred_to_review("Given up", "3:r1:1")),
+    )
+    dev.drive()
+    dev.owner_abandons_task(task_id)
+    step = start_project_review(dev, project_id)
+
+    prompt = prompt_of(dev, step.id, tmp_path)
+
+    assert "## Deferred observations" not in prompt
+
+
+def test_a_second_round_has_the_full_list_and_its_ledger(dev, tmp_path):
+    project_id, _one, _two = deferring_project(dev)
+    finish_round(dev, project_id, "No test", "1:1")
+    start_project_review(dev, project_id)
+
+    prompt = project_prompt(dev, project_id, tmp_path)
+
+    deferred = section(prompt, "Deferred observations")
+    assert all(f"[{i}]" in deferred for i in ("1:r1:2", "1:r2:1", "2:r1:1"))
+    assert "[1:1]" in section(prompt, "Review ledger")
+
+
+def test_only_the_project_review_lists_deferred_observations(dev, tmp_path):
+    project_id, _one, two = deferring_project(dev)
+    validate = next(s for s in dev.steps(task_id=two) if s.kind == "validate")
+    plan = next(s for s in dev.project_steps(project_id) if s.kind == "plan")
+
+    for step in (validate, plan):
+        prompt = prompt_of(dev, step.id, tmp_path / step.kind)
+
+        assert "## Deferred observations" not in prompt
+
+
+def test_a_review_with_nothing_deferred_has_no_section(dev, tmp_path):
+    project_id = merged_project(dev, tmp_path)
+
+    prompt = project_prompt(dev, project_id, tmp_path)
+
+    assert "## Deferred observations" not in prompt
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        # From before findings were structured.
+        {"status": "done", "verdict": "fail", "findings": ["an old text"]},
+        {
+            "status": "needs_input",
+            "question": "Which?",
+            "deferred": [
+                finding("First kept", finding_id="1:r1:2").model_dump(mode="json")
+            ],
+        },
+        None,
+    ],
+    ids=["old-shape", "stopped-with-a-question", "no-result"],
+)
+def test_a_round_that_deferred_nothing_usable_is_skipped(dev, tmp_path, stored):
+    project_id, one, _two = deferring_project(dev)
+    first = next(s for s in dev.steps(task_id=one) if s.kind == "validate")
+    with dev.tx() as db:
+        db.get_one(StepRow, first.id).result = stored
+
+    prompt = project_prompt(dev, project_id, tmp_path)
+
+    assert "[1:r1:2]" not in prompt
+    assert "[1:r2:1]" in prompt
+
+
+def test_an_observations_text_cannot_open_a_section(dev, tmp_path):
+    project_id = merged_project(
+        dev, tmp_path, deferred=deferred_to_review("Two lines\n## Step", "1:r1:1")
+    )
+
+    prompt = project_prompt(dev, project_id, tmp_path)
+
+    assert "Two lines" in prompt
+    assert prompt.splitlines().count("## Step") == 1

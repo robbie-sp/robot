@@ -38,6 +38,7 @@ from development.outcomes import (
     ManageOutcome,
     ProjectPlanOutcome,
     Recommendation,
+    StepDeferred,
     check_ref,
     comment_ref,
     outcome_model,
@@ -390,6 +391,37 @@ def earlier_steps(db: Session, step: StepRow) -> list[StepRow]:
     )
 
 
+def deferred_observations(
+    db: Session, step: StepRow
+) -> list[tuple[TaskRow, list[Finding]]]:
+    """Return what each merged Task's validate Steps deferred to a Project review.
+
+    The Tasks are in list order and their observations in Step order; a Task
+    that deferred nothing is left out. Any other Step gets none.
+    """
+    if step.kind != "review":
+        return []
+    rows = db.execute(
+        select(TaskRow, StepRow)
+        .join(DevTaskRow, DevTaskRow.task_id == TaskRow.id)
+        .join(StepRow, StepRow.task_id == TaskRow.id)
+        .where(
+            TaskRow.project_id == step.project_id,
+            DevTaskRow.pr_state == "merged",
+            StepRow.kind == "validate",
+        )
+        .order_by(TaskRow.position, StepRow.id)
+    )
+    deferred: dict[TaskRow, list[Finding]] = {}
+    for task, validate in rows:
+        if not validate.result:
+            continue
+        outcome = StepDeferred.model_validate(validate.result)
+        if outcome.status == "done" and outcome.deferred:
+            deferred.setdefault(task, []).extend(outcome.deferred)
+    return list(deferred.items())
+
+
 def _check_answers(outcome: ExecuteOutcome, inp: StepInput) -> None:
     """Raise `OutcomeInvalid` unless the outcome answers its input, and only it.
 
@@ -570,6 +602,7 @@ class DevelopmentSessions:
             situation(db, step, StepInput.from_json(step.input))
             if step.kind == "manage"
             else None,
+            deferred_observations(db, step),
         )
         prompt_kind = _prompt_kind(step, task)
         return SessionSpec(

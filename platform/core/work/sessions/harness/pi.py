@@ -235,7 +235,13 @@ async def run_pi(
     """
     await asyncio.to_thread(artifacts_dir.mkdir, parents=True, exist_ok=True)
     try:
-        agents = await asyncio.to_thread(agents_file, spec.cwd)
+        # An untrusted Session takes nothing from its workdir: no project
+        # settings, no context files and not its AGENTS.md.
+        if spec.trusted:
+            agents = await asyncio.to_thread(agents_file, spec.cwd)
+            trust = ["--approve", "--append-system-prompt", str(agents)]
+        else:
+            trust = ["--no-approve", "--no-context-files"]
         skills = await asyncio.to_thread(check_skills, spec.skills)
         extensions = await asyncio.to_thread(check_extensions, spec.extensions)
     except ProfileError as exc:
@@ -257,9 +263,7 @@ async def run_pi(
         str(artifacts_dir / "pi"),
         "--name",
         spec.name,
-        "--approve",
-        "--append-system-prompt",
-        str(agents),
+        *trust,
         *(
             arg
             for path in spec.system_prompt_files

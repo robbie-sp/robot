@@ -8,7 +8,7 @@ from a new finding.
 from pathlib import Path
 
 import yaml
-from manager_support import FULL_CHECK, REPO, report
+from manager_support import FULL_CHECK, REPO, base_repo, report
 
 from core.work import StepRow
 from development.context import render_context
@@ -22,8 +22,6 @@ from development.outcomes import (
 from development.steps import StepInput
 
 CASE = Path(__file__).resolve().parents[1] / "evals/validate-rebutted-repeat/case.yaml"
-WORKDIR = Path("/tmp/worktree")  # noqa: S108
-OUTCOME_PATH = Path("/tmp/outcome.json")  # noqa: S108
 
 
 def load():
@@ -73,10 +71,11 @@ def test_round_two_context_carries_the_rebuttal(dev):
     dev.drive()
 
     sessions = dev.services.apps["development"].runtime.sessions
+    work = base_repo(dev.tmp_path / "work")
     with dev.tx() as db:
         step = db.get_one(StepRow, dev.latest_step(task_id).id)
         assert step.kind == "validate"
-        prompt = sessions.spec(db, step, WORKDIR, OUTCOME_PATH).prompt
+        prompt = sessions.spec(db, step, work, dev.tmp_path / "outcome.json").prompt
     for expected in expect["ledger_contains"]:
         assert expected in prompt, expected
 

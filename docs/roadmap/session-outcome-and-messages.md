@@ -42,7 +42,7 @@ error:        text, required when failed
 - **An outcome log across robot.** The outcome of every Step is queryable by session, project, task, step type and step id.
 
 **Out:** (with the project that owns each item)
-- Live views of Sessions, of messages between them and of each Task's current Step: [Client UI: PWA, A2UI Views and Linux desktop](client-ui-pwa-views-linux.md) holds one Session's log only, so these views are not yet in any brief. They read the outcome log.
+- Live views of Sessions, of messages between them and of each Task's current Step: [Seeing what's happening](seeing-whats-happening.md). They read the outcome log.
 - The structure of Notes, threading and deduplicating them: not yet in any brief.
 - Policy for any gate and the Ratchet's use of outcomes: [Knowledge, Evals, Ratchet and Learnings](knowledge-evals-ratchet-learnings.md).
 - Cost, which the Ledger records ([Operations](operations.md)). The outcome log holds what Sessions reported and is a different record.

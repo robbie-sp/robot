@@ -23,7 +23,7 @@ The owner uses robot from the Linux desktop through one installed PWA, reached o
   - Snapshot tests.
   - Replace the per-Project and per-Task detail panels with Views.
 - **Session console, Attended and Open Sessions.**
-  - A live view of a running Session's log.
+  - The [Session page](seeing-whats-happening.md) fed by streamed frames, with the Session's cost.
   - The owner watches and steers an Attended Session.
   - The owner starts an Open Session and ends it by capturing its outcome into one of the four destinations (specification Open Sessions).
 - **Desktop-ui alignment.**
@@ -32,6 +32,7 @@ The owner uses robot from the Linux desktop through one installed PWA, reached o
 
 **Out** (with the project that owns each item):
 - Android install and its checks, and the Android-specific notification and layout behaviour: Client UI: Android. The PWA built here must work there unchanged; that project verifies it.
+- The Now page, the stage strip, the timeline and the read-only Session page: [Seeing what's happening](seeing-whats-happening.md).
 - Offline answering with queued responses, a native Android shell, and MCP Apps for Views the catalog cannot express ([deferred](README.md#deferred)).
 - The content of Views for particular apps: Development app (its Project, Task and Step Views), Operations (Monitoring and Ledger Views), Knowledge, Evals, Ratchet and Learnings (Knowledge pages, proposals), Platform app and front door (platform-app Views). This brief delivers the catalog, the renderer and the query mechanism they use.
 - The capability broker behind Sessions, and the Attended Session's server side beyond streaming and steering: Core completion.
@@ -70,13 +71,13 @@ Each one pull request.
 **Lane B: A2UI Views**
 
 7. **Mockups in Notes.** HTML mockups drawn in a sandboxed frame; today they show as code. It stands alone and gives the Development app's review Notes immediate value.
-8. **A2UI renderer and platform catalog.** The official React renderer, the first catalog components (list, table, detail, status, diff, link to a Note or Session) and snapshot tests. Includes the A2UI surface inside a Note.
+8. **A2UI renderer and platform catalog.** The official React renderer, the first catalog components (list, table, detail, status, diff, stage strip, timeline, link to a Note or Session) and snapshot tests. Includes the A2UI surface inside a Note.
 9. **App read queries.** A manifest declares named read queries. Core serves each from the app's Stores and checks them against Policy. A View binds to a query. Depends on Task 8 for the binding and on the manifest schema.
-10. **Views replace the Project and Task detail panels.** Development's Project and Task details become A2UI Views over read queries, and the old panels go. This proves the pipeline end to end and lets other apps add Views without client code.
+10. **Views replace the Project and Task detail panels.** Development's Project and Task details become A2UI Views over read queries, keeping their stage strip and timeline, and the old panels go. This proves the pipeline end to end and lets other apps add Views without client code.
 
 **Lane C: Sessions**
 
-11. **Session console.** The live log of a running Session in the client, with the Step, its outcome and its cost. Depends on Task 3.
+11. **Session console.** The [Session page](seeing-whats-happening.md) takes streamed frames in place of fetching again, and shows the cost. Depends on Task 3.
 12. **Attended Sessions.** The owner watches and steers a running Session, with the steering recorded as Facts. Depends on Task 11 and Core completion.
 13. **Open Sessions.** Start an exploratory Session from the client, and end it by capturing its outcome (Project, Knowledge, Policy or discard). Depends on Task 12.
 

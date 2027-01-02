@@ -50,14 +50,11 @@ class TaskStacked(FactPayload):
     """A Task's base changed: built on another Task's branch, or on the base branch.
 
     `base_task_id` is the Task beneath, None once the Task is based on the Project's
-    base branch. `base_sha` is the tip of that base the branch was built on, which a
-    rebase starts from, or, after a conflicting rebase, the tip a Session is to
-    rebase it onto; None only when no tip is known.
+    base branch. How far its branch has got with that base is read from git.
     """
 
     task_id: int
     base_task_id: int | None
-    base_sha: str | None
 
 
 class DevTaskRow(Base):
@@ -72,7 +69,6 @@ class DevTaskRow(Base):
     pr_state: Mapped[PrState | None] = mapped_column(String)
     validate_failures: Mapped[int]
     base_task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"))
-    base_sha: Mapped[str | None] = mapped_column(String)
 
 
 class DevRepositoryRow(Base):
@@ -119,3 +115,11 @@ def project_id_of(row: TaskRow | StepRow) -> int:
         msg = f"{type(row).__name__} {row.id} belongs to no Project"
         raise ValueError(msg)
     return row.project_id
+
+
+CLOSED_TASK_STATES = ("done", "abandoned")
+
+
+def base_gone(beneath: TaskRow, dev: DevTaskRow) -> bool:
+    """Whether a Task beneath merged or closed, so its branch is no longer a base."""
+    return beneath.state in CLOSED_TASK_STATES or dev.pr_state in {"merged", "closed"}

@@ -68,7 +68,7 @@ A repository holds only what is meant to last, and a pull request holds only the
 
 ### Checks pass before the owner is asked
 
-A merge Note is raised only once every check has passed, so the owner never reviews a red pull request. A base branch that moved does not cost a second approval: the approved commits are rebased and merged when their checks pass. While the base branch is red, building and merge requests on it pause.
+A merge Note is raised only once every check has passed, so the owner never reviews a red pull request. A base branch that moved does not cost a second approval: Core merges it into the pull request and merges that when its checks pass. While the base branch is red, building and merge requests on it pause.
 
 ### Review is light per Task and deep per Project
 

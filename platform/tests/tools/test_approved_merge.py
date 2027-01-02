@@ -58,7 +58,7 @@ class Merges:
         """Push a commit of `files` on top of `branch`; return its id."""
         self.tool.fetch(REPO)
         path = self.tmp_path / "foreign"
-        self.tool.ensure_worktree(REPO, path, None, "origin/main")
+        self.tool.ensure_worktree(REPO, path, None, "main")
         git(path, "checkout", "--detach", f"refs/remotes/origin/{branch}")
         for name, content in files.items():
             (path / name).write_text(content)
@@ -357,16 +357,15 @@ def test_a_base_that_moves_again_asks_again(merges):
 
 
 def test_a_conflict_with_the_moved_base_names_the_files(merges):
-    fork = git(merges.tool.ensure_clone(REPO), "rev-parse", "origin/main")
     merges.ask()
-    merges.commit("main", {"x.txt": "other\n"})
+    moved = merges.commit("main", {"x.txt": "other\n"})
 
     merges.approve()
 
     (failed,) = merges.facts("PrMergeFailed", "PrMergeAwaitingChecks")
     assert failed.payload["conflict"] == {
         "onto": "main",
-        "old_base_sha": fork,
+        "merge": moved,
         "files": ["x.txt"],
     }
     assert merges.state == "open"

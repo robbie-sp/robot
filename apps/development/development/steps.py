@@ -1,12 +1,12 @@
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Self, cast
+from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from sqlalchemy import select
 
 from core.db import transaction
-from core.tools.github import GitHubError
+from core.tools.github import GitHubError, MergeConflict
 from core.work import (
     ProjectRow,
     SessionRow,
@@ -30,7 +30,12 @@ from development.context import (
     writes_document,
 )
 from development.forks import ANSWERABLE_KINDS, Fork, offered, unhandled_item_ids
-from development.models import DevProjectRow, DevTaskRow, project_id_of
+from development.models import (
+    DevProjectRow,
+    DevTaskRow,
+    base_gone,
+    project_id_of,
+)
 from development.outcomes import (
     DocumentOutcome,
     ExecuteOutcome,
@@ -302,21 +307,7 @@ class SpikeResult(BaseModel):
     evidence: list[str]
 
 
-class RebaseConflict(BaseModel):
-    """The rebase of a stacked Task that conflicted, handed to its execute Step.
-
-    The branch is to be rebased from `old_base_sha` onto `origin/<onto>`; `files`
-    are the ones that conflicted.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    onto: str
-    old_base_sha: str
-    files: list[str]
-
-
-RETIRED_INPUT_FIELDS = ("pitfalls", "validate_step_id")
+RETIRED_INPUT_FIELDS = ("pitfalls", "validate_step_id", "rebase_conflict")
 
 
 class StepInput(BaseModel):
@@ -341,7 +332,7 @@ class StepInput(BaseModel):
     spike_results: list[SpikeResult] = []
     # A plan Step planning a Project review's recommendations: that review Step.
     review_step_id: int | None = None
-    rebase_conflict: RebaseConflict | None = None
+    merge_conflict: MergeConflict | None = None
     # The error of the failed Step this one retries; None for any other Step.
     previous_failure: str | None = None
     # A manage Step: the Task it is about (None for the Project) and the Fact
@@ -359,8 +350,9 @@ class StepInput(BaseModel):
         """Return the input stored on a Step.
 
         Fields that earlier versions stored (`pitfalls` and `validate_step_id`,
-        of the closing review Task and the Project validate) are dropped, so
-        the Steps that hold them can still be read.
+        of the closing review Task and the Project validate, and
+        `rebase_conflict`, of restacking by rebase) are dropped, so the Steps
+        that hold them can still be read.
         """
         return cls.model_validate(
             {k: v for k, v in data.items() if k not in RETIRED_INPUT_FIELDS}
@@ -475,6 +467,19 @@ def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
     return step.kind
 
 
+def _beneath(db: Session, dev_task: DevTaskRow) -> tuple[TaskRow, DevTaskRow] | None:
+    """Return the Task whose branch a stacked Task builds on, None if on none.
+
+    One that merged or closed is no base any more, though the Task is recorded as
+    stacked until its branch has moved off that one.
+    """
+    if dev_task.base_task_id is None:
+        return None
+    task = db.get_one(TaskRow, dev_task.base_task_id)
+    dev = db.get_one(DevTaskRow, dev_task.base_task_id)
+    return None if base_gone(task, dev) else (task, dev)
+
+
 class DevelopmentSessions:
     """The Development app's Sessions: prompts, context and outcome models.
 
@@ -503,23 +508,21 @@ class DevelopmentSessions:
         with transaction(services.engine) as db:
             step = db.get_one(StepRow, step_id)
             project = db.get_one(DevProjectRow, step.project_id)
-            repo, start = project.repo, f"origin/{project.base_branch}"
+            repo, base_branch = project.repo, project.base_branch
             if step.task_id is None:
                 name, branch = f"project-{step.project_id}", None
             else:
                 dev_task = db.get_one(DevTaskRow, step.task_id)
                 branch = dev_task.branch
-                if dev_task.base_task_id is not None:
-                    # The commit a restack rebases from, not the branch beneath,
-                    # which may have been rewritten since it was recorded.
-                    start = cast("str", dev_task.base_sha)
+                if beneath := _beneath(db, dev_task):
+                    base_branch = beneath[1].branch or base_branch
                 if branch is None:
                     msg = f"task {step.task_id} has a Step but no branch"
                     raise ValueError(msg)
                 name = str(step.task_id)
         path = services.config.runtime_dir / "worktrees" / name
         try:
-            services.github.ensure_worktree(repo, path, branch, start)
+            services.github.ensure_worktree(repo, path, branch, base_branch)
         except GitHubError as exc:
             raise WorkdirFailed(str(exc)) from exc
         try:
@@ -548,12 +551,7 @@ class DevelopmentSessions:
             )
         )
         task = None if this_task is None else this_task[0]
-        beneath = None
-        if this_task is not None and this_task[1].base_task_id is not None:
-            beneath = (
-                db.get_one(TaskRow, this_task[1].base_task_id),
-                db.get_one(DevTaskRow, this_task[1].base_task_id),
-            )
+        beneath = None if this_task is None else _beneath(db, this_task[1])
         tasks = list(
             db.scalars(
                 select(TaskRow)

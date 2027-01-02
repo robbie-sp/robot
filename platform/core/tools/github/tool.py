@@ -1,9 +1,8 @@
 from typing import TYPE_CHECKING, Literal, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from pathlib import Path
 
 
@@ -64,29 +63,29 @@ class RemoteComment(BaseModel):
     line: int | None
 
 
-class RebaseResult(BaseModel):
-    """What `rebase_branch` did: the conflicting files, or the new base.
+class MergeConflict(BaseModel):
+    """A merge into a branch that conflicted, and was not made.
 
-    `head_sha` is the commit it pushed, None when it pushed nothing.
+    `merge` is the commit to merge into the branch, resolving `files`, to bring it
+    level with `onto`. It is in the clone every worktree of the repository shares.
     """
 
-    conflicts: list[str]
-    base_sha: str
-    head_sha: str | None = None
+    model_config = ConfigDict(frozen=True)
+
+    onto: str
+    merge: str
+    files: list[str]
 
 
 class BranchUpdate(BaseModel):
-    """What `pr_update_branch` did: rebased, or the files that conflicted.
+    """What updating a branch did: merged its base in, or met a conflict.
 
-    `old_base_sha` is where the branch forked from its base, which is where a
-    conflict is resolved from; it is empty when the branch was level.
-    `head_sha` is the commit pushed, None unless the branch was updated, and
-    `replaced_sha` the branch's tip until then, empty unless it was.
+    `head_sha` is the commit pushed, None when nothing was, and `replaced_sha` the
+    branch's tip on origin until then, empty with it.
     """
 
     updated: bool
-    conflicts: list[str]
-    old_base_sha: str
+    conflict: MergeConflict | None = None
     head_sha: str | None = None
     replaced_sha: str = ""
 
@@ -103,14 +102,13 @@ class GitHubTool(Protocol):
         ...
 
     def ensure_worktree(
-        self, repo: str, path: Path, branch: str | None, start: str
+        self, repo: str, path: Path, branch: str | None, base: str
     ) -> None:
-        """Make `path` a worktree of `repo` on `branch`, or detached at `start`.
+        """Make `path` a worktree of `repo` on `branch`, or detached at `origin/base`.
 
-        `start` is a commit id or a ref such as `origin/main`. With `branch=None`
-        the worktree is detached and hard-reset to it. An existing branch is
-        checked out; a new one is created there and left for the agent's first
-        `push -u`.
+        With `branch=None` the worktree is detached and hard-reset to
+        `origin/<base>`. An existing branch is checked out; a new one is created
+        from `origin/<base>` and left for the agent's first `push -u`.
         """
         ...
 
@@ -184,39 +182,30 @@ class GitHubTool(Protocol):
         ...
 
     def pr_update_branch(self, repo: str, number: int) -> BranchUpdate:
-        """Rebase pull request `number`'s branch onto its base if the base moved on.
+        """Update pull request `number`'s branch from its base (`update_branch`).
 
-        A branch that was behind is rebased and pushed with `--force-with-lease`
-        (`updated`). One that conflicts with its base is left as it is and
-        `conflicts` names the files. A pull request that is not open is a
-        `GitHubError`: GitHub reopens none that was pushed to like this.
+        A pull request that is not open is a `GitHubError`, as is a branch of one
+        that is not on origin.
         """
         ...
 
-    def branch_tip(self, repo: str, branch: str) -> str:
-        """Return the tip of `branch` on origin, as git has it now.
+    def update_branch(
+        self, repo: str, branch: str, onto: str, replaced: int | None = None
+    ) -> BranchUpdate:
+        """Merge `origin/<onto>` into `branch`, and push it if it is on origin.
 
-        A pull request's `head_sha` can be behind a push; this is not.
+        Nothing is rewritten: the push is never forced. A branch that already holds
+        `onto` is left alone, as is one that exists nowhere. One only a worktree
+        holds (no push yet) is merged into its local ref. A conflict merges and
+        pushes nothing.
+
+        `replaced` names the pull request whose branch `branch` was built on, once
+        `onto` is to stand in for it (it merged, or its work is dropped). The merge
+        then keeps what `branch` added to that work and takes the rest from `onto`,
+        once: a branch that has done it is updated as any other.
         """
         ...
 
-    def fork_point(self, repo: str, branch: str, candidates: Sequence[str]) -> str:
-        """Return the one of `candidates` in `branch`'s history nearest its tip.
-
-        The branch is read as `rebase_branch` reads it. One that exists nowhere
-        yet gives the first. None of them in it is a `GitHubError`.
-        """
-        ...
-
-    def rebase_branch(
-        self, repo: str, branch: str, onto: str, old_base_sha: str
-    ) -> RebaseResult:
-        """Rebase `branch` from `old_base_sha` onto `origin/<onto>` and push it.
-
-        Runs in a temporary worktree and pushes with `--force-with-lease`, only
-        `branch`. A conflict aborts the rebase and pushes nothing: `conflicts`
-        names the files and `base_sha` is the tip of `onto` tried. A clean
-        rebase has no `conflicts` and `base_sha` is the tip of `onto` now
-        under the branch.
-        """
+    def branch_holds(self, repo: str, branch: str, commit: str) -> bool:
+        """Whether `commit` is in `branch`'s history, read as an update reads it."""
         ...

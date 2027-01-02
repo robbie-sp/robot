@@ -22,7 +22,6 @@ from core.route import (
 )
 from core.sources import ItemArrived
 from core.tools.github import (
-    GitHubError,
     PrCloseFailed,
     PrMergeAwaitingChecks,
     PrMerged,
@@ -375,15 +374,6 @@ class Manager:
         for note_id in db.scalars(query.order_by(NoteRow.id)).all():
             self.clear_note(db, note_id, reason)
 
-    def _stack_on(self, db: Session, task: TaskRow, beneath: TaskRow) -> bool:
-        """Record that `task` is built on `beneath`; False if GitHub would not say."""
-        try:
-            stack.start_stacked(self, db, task, beneath)
-        except GitHubError:
-            logger.exception("stacking task %d on task %d failed", task.id, beneath.id)
-            return False
-        return True
-
     def pump(self, db: Session, project_id: int) -> None:
         """Start the Project's next Task if it is active, not paused and not busy.
 
@@ -406,8 +396,8 @@ class Manager:
             if not busy and projects.review_if_ready(self, db, project_id):
                 ask.ask_if_idle(self, db, project_id)
             return
-        if beneath is not None and not self._stack_on(db, task, beneath):
-            return
+        if beneath is not None:
+            stack.start_stacked(self, db, task, beneath)
         kind = first_step(self.manifest, task)
         self.start_step(db, kind, project_id, task.id, StepInput())
 

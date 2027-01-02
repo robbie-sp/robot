@@ -7,13 +7,12 @@ from sqlalchemy import and_, func, or_, select
 from core.history import FactRow
 from core.inbox import NoteRow
 from core.work import ProjectRow, StepRow, TaskRow
-from development.models import DevTaskRow
+from development.models import CLOSED_TASK_STATES, DevTaskRow
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 AWAITING_ANSWER_KINDS = ("question", "decide")
-CLOSED_TASK_STATES = ("done", "abandoned")
 # Where a Task waits at its merge: for its checks, for its base branch to turn
 # green, or at a merge gate.
 AWAITING_CHECKS = "awaiting checks"

@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import Any, Literal, cast
 from urllib.parse import quote
 
 from core.tools.github.tool import (
@@ -15,14 +15,11 @@ from core.tools.github.tool import (
     BranchChecks,
     BranchUpdate,
     GitHubError,
+    MergeConflict,
     PrState,
-    RebaseResult,
     RemoteCheck,
     RemoteComment,
 )
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
 
 NO_PROMPTS_ENV = {"GIT_TERMINAL_PROMPT": "0", "GH_PROMPT_DISABLED": "1"}
 TERMINATE_GRACE_S = 5
@@ -257,26 +254,24 @@ class GhCli:
         return result.returncode == 0
 
     def ensure_worktree(
-        self, repo: str, path: Path, branch: str | None, start: str
+        self, repo: str, path: Path, branch: str | None, base: str
     ) -> None:
-        """Make `path` a worktree of `repo` on `branch`, or detached at `start`.
-
-        `start` is a commit id or a ref such as `origin/main`; a branch that exists
-        nowhere yet is created there.
-        """
+        """Make `path` a worktree of `repo` on `branch`, or detached at the base."""
         clone = self.ensure_clone(repo)
         self.fetch(repo)
         self._git(clone, "worktree", "prune")
         if branch is None:
             if path.exists():
-                self._git(path, "checkout", "--force", "--detach", start)
+                self._git(path, "checkout", "--force", "--detach", f"origin/{base}")
             else:
-                self._git(clone, "worktree", "add", "--detach", str(path), start)
+                self._git(
+                    clone, "worktree", "add", "--detach", str(path), f"origin/{base}"
+                )
             return
         if path.exists():
-            self._checkout_branch(path, clone, branch, start)
+            self._checkout_branch(path, clone, branch, base)
         else:
-            self._add_branch_worktree(path, clone, branch, start)
+            self._add_branch_worktree(path, clone, branch, base)
 
     def pr_view(self, repo: str, number: int) -> PrState:
         """Return pull request `number` of `repo`."""
@@ -373,70 +368,59 @@ class GhCli:
         self._gh("api", "-X", "PATCH", endpoint, "-f", f"base={base}")
 
     def pr_update_branch(self, repo: str, number: int) -> BranchUpdate:
-        """Rebase the PR's branch onto its base if the base has commits it lacks.
-
-        Behind means the base tip is not an ancestor of the branch. The fork
-        point is the old base for `rebase_branch`.
-        """
+        """Update the PR's branch from its base (`update_branch`)."""
         view = self.pr_view(repo, number)
         if view.state != "open":
             msg = f"{repo}#{number} is {view.state}, so its branch is left as it is"
             raise GitHubError(msg)
         clone = self.ensure_clone(repo)
         self.fetch(repo)
-        base = f"origin/{view.base_ref}"
         if not self._ref_exists(clone, f"refs/remotes/origin/{view.head_ref}"):
             msg = f"{view.head_ref} of {repo}#{number} is not on origin"
             raise GitHubError(msg)
-        if self._is_ancestor(clone, base, f"origin/{view.head_ref}"):
-            return BranchUpdate(updated=False, conflicts=[], old_base_sha="")
-        fork_point = self._git(
-            clone, "merge-base", base, f"origin/{view.head_ref}"
-        ).strip()
-        tip = self._git(clone, "rev-parse", f"origin/{view.head_ref}").strip()
-        result = self.rebase_branch(repo, view.head_ref, view.base_ref, fork_point)
-        return BranchUpdate(
-            updated=not result.conflicts,
-            conflicts=result.conflicts,
-            old_base_sha=fork_point,
-            head_sha=result.head_sha,
-            replaced_sha="" if result.conflicts else tip,
-        )
+        return self.update_branch(repo, view.head_ref, view.base_ref)
 
-    def branch_tip(self, repo: str, branch: str) -> str:
-        """Return the tip of `branch` on origin, as git has it now.
-
-        Not a pull request's `head_sha`, which GitHub's API can report behind a
-        push.
-        """
-        clone = self.ensure_clone(repo)
-        self.fetch(repo)
-        return self._git(clone, "rev-parse", f"origin/{branch}").strip()
-
-    def fork_point(self, repo: str, branch: str, candidates: Sequence[str]) -> str:
-        """Return the one of `candidates` in `branch`'s history nearest its tip.
-
-        The branch is read as `rebase_branch` reads it. One that exists nowhere
-        yet has no history to rule any out, so gives the first. None of them in
-        it is a `GitHubError`.
-        """
+    def update_branch(
+        self, repo: str, branch: str, onto: str, replaced: int | None = None
+    ) -> BranchUpdate:
+        """Merge `origin/<onto>` into `branch`, as `GitHubTool` says."""
         clone = self.ensure_clone(repo)
         self.fetch(repo)
         source = self._source(clone, branch)
         if source is None:
-            return candidates[0]
-        held = [sha for sha in candidates if self._is_ancestor(clone, sha, source)]
-        if not held:
-            msg = f"none of {', '.join(candidates)} is in the history of {branch}"
-            raise GitHubError(msg)
+            return BranchUpdate(updated=False)
+        merge = self._git(clone, "rev-parse", f"origin/{onto}").strip()
+        if replaced is not None:
+            merge = self._replacing(repo, clone, source, merge, replaced)
+        if self._is_ancestor(clone, merge, source):
+            return BranchUpdate(updated=False)
+        with tempfile.TemporaryDirectory(prefix="update-") as tmp:
+            path = Path(tmp) / "wt"
+            self._git(clone, "worktree", "add", "--detach", str(path), source)
+            try:
+                tip = self._git(path, "rev-parse", "HEAD").strip()
+                if files := self._merge(path, merge):
+                    conflict = MergeConflict(onto=onto, merge=merge, files=files)
+                    return BranchUpdate(updated=False, conflict=conflict)
+                head = self._git(path, "rev-parse", "HEAD").strip()
+                if source != branch:
+                    self._git(path, "push", "origin", f"HEAD:refs/heads/{branch}")
+            finally:
+                self._git(clone, "worktree", "remove", "--force", str(path))
+        self._move_local_branch(clone, branch, tip, head)
+        if source == branch:
+            return BranchUpdate(updated=True)
+        return BranchUpdate(updated=True, head_sha=head, replaced_sha=tip)
 
-        def commits_since(sha: str) -> int:
-            return int(self._git(clone, "rev-list", "--count", f"{sha}..{source}"))
-
-        return min(held, key=commits_since)
+    def branch_holds(self, repo: str, branch: str, commit: str) -> bool:
+        """Whether `commit` is in `branch`'s history, read as an update reads it."""
+        clone = self.ensure_clone(repo)
+        self.fetch(repo)
+        source = self._source(clone, branch)
+        return source is not None and self._is_ancestor(clone, commit, source)
 
     def _source(self, clone: Path, branch: str) -> str | None:
-        """Return the ref a rebase of `branch` starts from, None if it has none.
+        """Return the ref an update of `branch` starts from, None if it has none.
 
         Origin's copy, else the local branch of a worktree that has not pushed.
         """
@@ -451,76 +435,53 @@ class GhCli:
         command = ["git", "-C", str(path), "merge-base", "--is-ancestor", commit, of]
         return _completed(command, self._git_timeout_s).returncode == 0
 
-    def rebase_branch(
-        self, repo: str, branch: str, onto: str, old_base_sha: str
-    ) -> RebaseResult:
-        """Rebase `branch` from `old_base_sha` onto `origin/<onto>`; push it if pushed.
+    def _replacing(
+        self, repo: str, clone: Path, source: str, onto_sha: str, number: int
+    ) -> str:
+        """Return the commit whose merge into `source` puts `onto_sha` under it.
 
-        A branch that exists nowhere yet is left alone. One only a worktree
-        holds (no push yet) is rebased in place of its local ref. Only `branch`
-        is pushed, with a lease on the tip that was rebased.
+        `source` was built on the branch of pull request `number`, of which it holds
+        the history up to their merge base. The commit has `onto_sha`'s files, and
+        that base and `onto_sha` as parents, so merging it takes the base as what
+        both sides started from: the difference is what `source` added. A merge of
+        `onto_sha` itself would set that work against its squashed or dropped copy.
+
+        `onto_sha` itself is returned once `source` has made this replacement, or
+        if it already descends from the base.
         """
-        clone = self.ensure_clone(repo)
-        self.fetch(repo)
-        new_base = self._git(clone, "rev-parse", f"origin/{onto}").strip()
-        source = self._source(clone, branch)
-        if source is None:
-            return RebaseResult(conflicts=[], base_sha=new_base)
-        remote = source != branch
-        with tempfile.TemporaryDirectory(prefix="rebase-") as tmp:
-            path = Path(tmp) / "wt"
-            self._git(clone, "worktree", "add", "--detach", str(path), source)
-            try:
-                tip = self._git(path, "rev-parse", "HEAD").strip()
-                conflicts = self._rebase(path, branch, onto, old_base_sha)
-                if conflicts:
-                    return RebaseResult(conflicts=conflicts, base_sha=new_base)
-                head = self._git(path, "rev-parse", "HEAD").strip()
-                if remote:
-                    self._git(
-                        path,
-                        "push",
-                        f"--force-with-lease=refs/heads/{branch}:{tip}",
-                        "origin",
-                        f"HEAD:refs/heads/{branch}",
-                    )
-            finally:
-                self._git(clone, "worktree", "remove", "--force", str(path))
-        self._move_local_branch(clone, branch, tip, head)
-        return RebaseResult(
-            conflicts=[], base_sha=new_base, head_sha=head if remote else None
-        )
+        view = self.pr_view(repo, number)
+        ref = f"origin/{view.head_ref}"
+        if not self._ref_exists(clone, f"refs/remotes/{ref}"):
+            # Deleted on merge; GitHub keeps the commit for the pull request.
+            ref = view.head_sha
+            if not self._has_commit(clone, ref):
+                self._git(clone, "fetch", "--no-write-fetch-head", "origin", ref)
+        base = self._git(clone, "merge-base", source, ref).strip()
+        marker = f"Replaces-base: {base}"
+        if self._git(clone, "log", "-1", "--format=%H", f"--grep=^{marker}$", source):
+            return onto_sha
+        if self._is_ancestor(clone, base, onto_sha):
+            return onto_sha
+        message = f"Replace the base branch {view.head_ref}\n\n{marker}"
+        parents = ["-p", onto_sha, "-p", base]
+        tree = f"{onto_sha}^{{tree}}"
+        return self._git(clone, "commit-tree", tree, *parents, "-m", message).strip()
 
-    def _rebase(
-        self, path: Path, branch: str, onto: str, old_base_sha: str
-    ) -> list[str]:
-        """Rebase the worktree's HEAD; return the conflicting files, or `[]`.
+    def _merge(self, path: Path, commit: str) -> list[str]:
+        """Merge `commit` into the worktree's HEAD; return the conflicts, or `[]`.
 
-        A conflict is aborted. A base that is not in the branch's history, or a
-        rebase that fails for another reason, is a `GitHubError`.
+        A conflict is aborted. A merge that fails for another reason is a
+        `GitHubError`.
         """
-        if not self._is_ancestor(path, old_base_sha, "HEAD"):
-            msg = f"{old_base_sha} is not in the history of {branch}"
-            raise GitHubError(msg)
-        rebase = _completed(
-            [
-                "git",
-                "-C",
-                str(path),
-                "rebase",
-                "--onto",
-                f"origin/{onto}",
-                old_base_sha,
-            ],
-            self._git_timeout_s,
-        )
-        if rebase.returncode == 0:
+        command = ["git", "-C", str(path), "merge", "--no-edit", commit]
+        merge = _completed(command, self._git_timeout_s)
+        if merge.returncode == 0:
             return []
         conflicts = self._git(path, "diff", "--name-only", "--diff-filter=U").split()
-        self._git(path, "rebase", "--abort")
         if not conflicts:
-            msg = f"git rebase of {branch} onto {onto} failed: {rebase.stderr}"
+            msg = f"git merge of {commit} failed: {merge.stderr}"
             raise GitHubError(msg)
+        self._git(path, "merge", "--abort")
         return conflicts
 
     def _move_local_branch(self, clone: Path, branch: str, old: str, new: str) -> None:
@@ -629,24 +590,22 @@ class GhCli:
         runs = self._api_pages(f"repos/{repo}/commits/{sha}/check-runs", "check_runs")
         return _without_replaced_suites(runs)
 
-    def _checkout_branch(
-        self, path: Path, clone: Path, branch: str, start: str
-    ) -> None:
+    def _checkout_branch(self, path: Path, clone: Path, branch: str, base: str) -> None:
         """Check `branch` out in the existing worktree, keeping local commits."""
         if self._ref_exists(clone, f"refs/heads/{branch}"):
             self._git(path, "checkout", branch)
         elif self._ref_exists(clone, f"refs/remotes/origin/{branch}"):
             self._git(path, "checkout", "--track", "-b", branch, f"origin/{branch}")
         else:
-            self._git(path, "checkout", "--no-track", "-b", branch, start)
+            self._git(path, "checkout", "--no-track", "-b", branch, f"origin/{base}")
 
     def _add_branch_worktree(
-        self, path: Path, clone: Path, branch: str, start: str
+        self, path: Path, clone: Path, branch: str, base: str
     ) -> None:
         """Add a worktree on `branch`, keeping any local commits on it.
 
         A missing local branch is created tracking origin's copy if it has one,
-        else at `start`.
+        else from the base.
         """
         if self._ref_exists(clone, f"refs/heads/{branch}"):
             self._git(clone, "worktree", "add", str(path), branch)
@@ -670,7 +629,7 @@ class GhCli:
                 "-b",
                 branch,
                 str(path),
-                start,
+                f"origin/{base}",
             )
 
     def _ref_exists(self, clone: Path, ref: str) -> bool:

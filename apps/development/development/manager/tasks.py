@@ -21,7 +21,7 @@ from core.work import (
 )
 from development.forks import done_fact_id
 from development.manager import ask, github, schedule, stack
-from development.manager.notes import github_failure_note, rebased_unchecked_note
+from development.manager.notes import github_failure_note, updated_unchecked_note
 from development.manager.projects import start_project_plan
 from development.manager.schedule import AWAITING_ANSWER_KINDS
 from development.models import DevTaskRow, project_id_of
@@ -32,7 +32,6 @@ from development.outcomes import (
 )
 from development.steps import (
     CommentRef,
-    RebaseConflict,
     SpikeAsk,
     SpikeResult,
     StepInput,
@@ -203,10 +202,10 @@ def judge(
 ) -> Judgement:
     """Judge what a done Task Step's outcome leads to; Core sequences the Steps."""
     task = db.get_one(TaskRow, step.task_id)
-    if stack.beneath_closed(db, task) and stack.restack(manager, db, task) in {
-        "conflict",
-        "failed",
-    }:
+    if stack.beneath_closed(db, task) and (
+        stack.left_unmerged(manager, db, task, step)
+        or stack.restack(manager, db, task) in {"conflict", "failed"}
+    ):
         return Settled()
     if step.kind == "execute":
         stack.restack_above(manager, db, task)
@@ -268,9 +267,7 @@ def merge_failed(
     inp = (
         StepInput(merge_error=failed.error)
         if failed.conflict is None
-        else StepInput(
-            rebase_conflict=RebaseConflict.model_validate(failed.conflict.model_dump())
-        )
+        else StepInput(merge_conflict=failed.conflict)
     )
     manager.start_step(db, "execute", project_id_of(task), task.id, inp)
 
@@ -278,12 +275,12 @@ def merge_failed(
 def merge_awaiting_checks(
     manager: Manager, db: Session, fact: FactRow, waiting: PrMergeAwaitingChecks
 ) -> None:
-    """Wait for the checks of a branch Core rebased on its way to merging it.
+    """Wait for the checks of a branch Core updated on its way to merging it.
 
     Their results ask for the merge again (`github.item_arrived`); Core knows it as
     approved. The push moved the branch under any Task above, which follows it.
 
-    If GitHub has no check of the commit the rebase replaced, none is expected of the
+    If GitHub has no check of the commit the update replaced, none is expected of the
     new one and nothing would end the wait. The merge is then asked for at once: no
     approval covers the new commit, so the owner sees it again. If GitHub will not
     say, the Task waits and a Decide Note says so, whose Retry reruns validate.
@@ -304,7 +301,7 @@ def merge_awaiting_checks(
     if checks:
         manager.block(db, task, github.AWAITING_CHECKS, on="world")
         return
-    manager.note(db, rebased_unchecked_note(task, waiting.pr_number))
+    manager.note(db, updated_unchecked_note(task, waiting.pr_number))
     github.request_merge(manager, db, task, validate)
 
 

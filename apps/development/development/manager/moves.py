@@ -8,8 +8,6 @@ The agent proposes and code acts. The move arrives in a done Manager Step's
 import json
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
-
 from core.history import FactRow, payload_of
 from core.inbox import NoteAnswered, NoteRaised, NoteRow
 from core.sources import ItemRow
@@ -278,20 +276,25 @@ def _overtaken(db: Session, inp: StepInput, response: str, move: Move) -> str | 
     """Return why the answer came after its Task went on to other work, or None.
 
     A Task can wait on two questions at once, and answering one may start work
-    the other's answer would cut across: comments must not be acted on while the
-    Task is planned again, nor a re-plan started beside another Step.
+    the other's answer would cut across. Comments are not acted on while the Task
+    is planned again. At a stop or spent rounds, nothing starts once the Task has
+    had a planning Step since the question, nor is the merge asked for once it has
+    had any Step, nor a re-plan started beside a Step waiting to run.
     """
+    if inp.scope_task_id is None:
+        return None
+    task = _task(db, inp)
     if inp.fork == "comments":
-        latest = _latest_step(db, _task(db, inp).id)
+        latest = github.newest_step(db, task)
         if latest is not None and latest.kind in {"design", "plan", "spike"}:
             return "The Task is being planned again."
-    elif (
-        inp.fork in {"stop", "rounds"}
-        and response == DO_IT
-        and move.action == "replan"
-        and github.running(db, _task(db, inp))
-    ):
-        return "Another Step of the Task is waiting to run."
+    elif inp.fork in {"stop", "rounds"} and response in {DO_IT, GO_TO_MERGE.id}:
+        kinds = () if response == GO_TO_MERGE.id else ("design", "plan")
+        since = github.newest_step(db, task, *kinds)
+        if since is not None and since.id > _trigger(inp):
+            return "The Task has gone on since this was asked."
+        if response == DO_IT and move.action == "replan" and github.running(db, task):
+            return "Another Step of the Task is waiting to run."
     return None
 
 
@@ -329,14 +332,6 @@ def _ask_again(
 def _unblock(manager: Manager, db: Session, inp: StepInput) -> None:
     if inp.scope_task_id is not None:
         manager.unblock_if_blocked(db, inp.scope_task_id)
-
-
-def _latest_step(db: Session, task_id: int, *kinds: str) -> StepRow | None:
-    """Return the Task's latest Step of `kinds`, or of any kind when none is given."""
-    query = select(StepRow).where(StepRow.task_id == task_id)
-    if kinds:
-        query = query.where(StepRow.kind.in_(kinds))
-    return db.scalars(query.order_by(StepRow.id.desc())).first()
 
 
 def _failed_findings(step: StepRow | None) -> list[Finding]:
@@ -378,17 +373,17 @@ def _retry(manager: Manager, db: Session, task: TaskRow, move: Move) -> None:
         task,
         item_ids=github.trusted_item_ids(db, task),
         guidance=move.guidance,
-        findings=_failed_findings(_latest_step(db, task.id)),
+        findings=_failed_findings(github.newest_step(db, task)),
     )
 
 
 def _do_it(
     manager: Manager, db: Session, note: NoteRow, step: StepRow, inp: StepInput
 ) -> None:
-    """Apply the move the owner approved, if its fork still offers it.
+    """Apply the move the owner approved, if its fork offers it.
 
-    A Note raised before its move was taken from the fork may still recommend
-    it: the move is not applied, and the Manager is asked the same question.
+    An open Note may recommend a move its fork does not offer: it is not applied,
+    and the Manager is asked the same question.
     """
     if inp.fork is None:
         msg = "the Manager Step has no question"
@@ -404,8 +399,9 @@ def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None
     """Apply the move of the done Manager Step `step`."""
     move = _move(step)
     project_id = project_id_of(step)
-    # The restack at the beneath fork releases the Task itself.
-    if inp.fork != "beneath":
+    # The restack at the beneath fork releases the Task itself, and a dismissal
+    # only where the Task goes on.
+    if inp.fork != "beneath" and move.action != "dismiss_items":
         _unblock(manager, db, inp)
     match move.action:
         case "execute":
@@ -416,7 +412,7 @@ def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None
                 task,
                 item_ids=move.item_ids or None,
                 guidance=move.guidance,
-                findings=_failed_findings(_latest_step(db, task.id)),
+                findings=_failed_findings(github.newest_step(db, task)),
             )
         case "answer":
             _answer(manager, db, inp, move)
@@ -448,13 +444,13 @@ def _plan_again(manager: Manager, db: Session, task: TaskRow, move: Move) -> Non
         "failed",
     }:
         return
-    planning = _latest_step(db, task.id, "design", "plan")
+    planning = github.newest_step(db, task, "design", "plan")
     if planning is None:
         msg = f"task {task.id} has no planning Step"
         raise ValueError(msg)
     update = {
         "guidance": move.guidance or move.reason,
-        "findings": _failed_findings(_latest_step(db, task.id, "validate")),
+        "findings": _failed_findings(github.newest_step(db, task, "validate")),
     }
     inp = StepInput.from_json(planning.input).model_copy(update=update)
     manager.rerun_step(db, planning, inp)
@@ -504,7 +500,6 @@ def _dismiss(
     """Mark the Task's items handled without a change; tell the owner which."""
     held = set(unhandled_item_ids(db, task.id, COMMENT_KINDS))
     ids = [i for i in item_ids if i in held]
-    manager.unblock_if_blocked(db, task.id)
     if ids:
         github.mark_handled(manager, db, task, ids)
         listed = "\n".join(

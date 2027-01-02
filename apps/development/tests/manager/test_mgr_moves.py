@@ -165,7 +165,7 @@ def test_a_re_plan_after_execute_stops_carries_the_failed_findings(dev):
     assert [f.problem for f in inp.findings] == ["F1"]
 
 
-def comment_and_check(dev):
+def comment_and_check(dev, move="execute"):
     """A Task with a comments question open and execute pending for a failing check.
 
     Return the Task and the comment.
@@ -176,8 +176,14 @@ def comment_and_check(dev):
     dev.sweep()
     dev.drive()
     (comment,) = dev.unhandled_item_ids(t.id)
-    dev.manage(t.project_id, "execute", "A real change.", item_ids=[comment])
+    dev.manage(t.project_id, move, "Because.", item_ids=[comment])
     return t, comment
+
+
+def fix_the_check(dev, t):
+    """The pending execute Step ends, and its push leaves the failing check behind."""
+    dev.github.set_head_sha(t.repo, t.pr_number, "sha-fixed")
+    finish(dev, t.id, execute_done(t.pr_number))
 
 
 def two_questions(dev, fork="rounds"):
@@ -259,6 +265,53 @@ def test_the_owners_words_on_a_re_plan_reach_the_manager_beside_a_pending_step(d
     inp = StepInput.from_json(dev.latest_manage(t.project_id).input)
     assert (inp.fork, inp.owner_text) == ("rounds", "Wait for it")
     assert not_applied(dev) == []
+
+
+@pytest.mark.parametrize("planning", ["pending", "at its gate"])
+@pytest.mark.parametrize("move", ["execute", "answer", "replan"])
+def test_an_older_stop_answer_is_not_applied_once_the_task_is_planned_again(
+    dev, move, planning
+):
+    t, _comment = two_questions(dev, "stop")
+    dev.manage(t.project_id, move, "Because.", **FIELDS["stop", move])
+    older = fork_note(dev, t.id, "stop")
+    answer(dev, fork_note(dev, t.id, "comments"), "do_it")
+    fix_the_check(dev, t)
+    rounds_spent(dev, t.id)
+    dev.manage(t.project_id, "replan", "The plan is wrong.")
+    answer(dev, fork_note(dev, t.id, "rounds"), "do_it")
+    if planning == "at its gate":
+        finish(dev, t.id, task_plan_done())
+    task = dev.task(t.id)
+    before = (task.state, task.blocked_reason, kinds(dev, t.id))
+
+    answer(dev, older, "do_it")
+
+    task = dev.task(t.id)
+    assert (task.state, task.blocked_reason, kinds(dev, t.id)) == before
+    assert len(not_applied(dev)) == 1
+
+
+@pytest.mark.parametrize("since", ["execute", "validate", "validate failed"])
+def test_go_to_merge_is_not_applied_once_the_task_has_gone_on(dev, since):
+    t, _comment = two_questions(dev)
+    dev.manage(t.project_id, "none", "Yours to judge.")
+    older = fork_note(dev, t.id, "rounds")
+    answer(dev, fork_note(dev, t.id, "comments"), "do_it")
+    if since != "execute":
+        fix_the_check(dev, t)
+    if since == "validate failed":
+        fail_twice_the_step(dev, t.id)
+    task = dev.task(t.id)
+    before = (task.state, task.blocked_reason, kinds(dev, t.id))
+    merges = len(dev.payloads("PrMergeRequested"))
+
+    answer(dev, older, "go_to_merge")
+
+    task = dev.task(t.id)
+    assert (task.state, task.blocked_reason, kinds(dev, t.id)) == before
+    assert len(dev.payloads("PrMergeRequested")) == merges
+    assert len(not_applied(dev)) == 1
 
 
 # Every offered move leaves the Task going on, asking or waiting
@@ -343,7 +396,7 @@ def test_an_approved_move_leaves_the_task_going_or_asking(dev, fork, action):
     assert_goes_on(dev, task_id)
 
 
-# A move that is no longer offered: a Note from before it was taken away
+# An open Note recommending a move its fork does not offer
 
 
 def assert_asked_again(dev, project_id, asked):
@@ -537,3 +590,51 @@ def test_a_dismissal_after_a_merge_despite_findings_asks_for_the_merge_again(
     assert dev.task(task_id).blocked_reason == "awaiting approval: merge_pr"
     review = dev.open_note(kind="review", task_id=task_id)
     assert (review.why or "").startswith("Validate did not pass")
+
+
+def fail_twice_the_step(dev, task_id):
+    for _ in range(2):
+        dev.fail_step(dev.latest_step(task_id).id)
+        dev.drive()
+
+
+def validate_stops(dev, t):
+    finish(dev, t.id, needs_input("Which?", ValidateOutcome))
+
+
+def later_execute_stops(dev, t):
+    finish(dev, t.id, validate_done("fail", ["F1"]))
+    finish(dev, t.id, needs_input("Which?", ExecuteOutcome))
+
+
+def validate_fails_twice(dev, t):
+    fail_twice_the_step(dev, t.id)
+
+
+def rounds_are_spent(dev, t):
+    rounds_spent(dev, t.id)
+
+
+@pytest.mark.parametrize(
+    ("move", "response"),
+    [("dismiss_items", "do_it"), ("execute", "dismiss_all")],
+)
+@pytest.mark.parametrize(
+    "ends",
+    [validate_stops, later_execute_stops, validate_fails_twice, rounds_are_spent],
+)
+def test_a_dismissal_leaves_a_task_blocked_on_its_other_question(
+    dev, ends, move, response
+):
+    t, comment = comment_and_check(dev, move)
+    fix_the_check(dev, t)
+    ends(dev, t)
+    blocked = dev.task(t.id).blocked_reason
+    merges = len(dev.payloads("PrMergeRequested"))
+
+    answer(dev, fork_note(dev, t.id, "comments"), response)
+
+    assert dev.item(comment).handled
+    assert dev.task(t.id).blocked_reason == blocked
+    assert len(dev.payloads("PrMergeRequested")) == merges
+    assert_goes_on(dev, t.id)

@@ -33,12 +33,6 @@ from core.work import (
     TaskRow,
 )
 from development import base_checks
-from development.forks import (
-    ANSWERABLE_KINDS,
-    CHECK_KINDS,
-    COMMENT_KINDS,
-    unhandled_item_ids,
-)
 from development.manager import ask, schedule, stack
 from development.manager.notes import (
     checks_failing_note,
@@ -50,6 +44,12 @@ from development.manager.notes import (
 from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import Finding, ValidateOutcome
 from development.pr_items import APP, read_pr
+from development.situations import (
+    ANSWERABLE_KINDS,
+    CHECK_KINDS,
+    COMMENT_KINDS,
+    unhandled_item_ids,
+)
 from development.steps import CheckRef, CommentRef, RebaseConflict, StepInput
 
 if TYPE_CHECKING:

@@ -20,7 +20,6 @@ from core.work import (
     TaskRow,
 )
 from development import documents
-from development.forks import done_fact_id
 from development.manager import schedule
 from development.manager.notes import (
     answered_steer,
@@ -40,6 +39,7 @@ from development.outcomes import (
     ProjectPlanOutcome,
     ProjectReviewOutcome,
 )
+from development.situations import done_fact_id
 from development.slug import slugify
 from development.steps import StepInput
 

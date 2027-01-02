@@ -760,7 +760,7 @@ ACTION_VERBS = {
     "none": "nothing",
 }
 # Why the owner sees a recommendation, by the situation that raised it.
-FORK_WHY = {
+SITUATION_WHY = {
     "stop": "A Step stopped and the Manager has a recommendation.",
     "rounds": "Review rounds on this Task did not settle.",
     "comments": "Review comments on the PR are waiting.",
@@ -792,16 +792,16 @@ def recommendation_note(  # noqa: PLR0913, PLR0917
     project: ProjectRow,
     task: TaskRow | None,
     manage_step_id: int,
-    fork: str,
+    situation: str,
     move: Move,
-    fork_responses: list[NoteResponse],
+    situation_responses: list[NoteResponse],
     extra: dict[str, str | int],
 ) -> NoteRaiseRequested:
     """Ask the owner to approve the Manager's one recommended move.
 
     "Do it" applies it. Each alternative and "Something else" goes back to the
     Manager as the owner's words, since code cannot apply free text. A `none`
-    move offers no "Do it": only the fork's own responses and the free text.
+    move offers no "Do it": only the situation's own responses and the free text.
     `extra` is what code needs to apply the move later, kept as provenance.
     """
     parts = [move.reason, *_recommended(move)]
@@ -832,13 +832,13 @@ def recommendation_note(  # noqa: PLR0913, PLR0917
             ]
         ),
         *alternatives,
-        *fork_responses,
+        *situation_responses,
         SOMETHING_ELSE,
     ]
     return NoteRaiseRequested(
         kind="decide",
         title=_sentence(ACTION_TITLES[move.action]),
-        why=FORK_WHY.get(fork, DEFAULT_WHY),
+        why=SITUATION_WHY.get(situation, DEFAULT_WHY),
         body_md="\n\n".join(parts),
         responses=responses,
         priority="high",
@@ -846,7 +846,7 @@ def recommendation_note(  # noqa: PLR0913, PLR0917
             project_id=project.id,
             task_id=None if task is None else task.id,
             manage_step_id=manage_step_id,
-            fork=fork,
+            situation=situation,
             **extra,
         ),
         project_id=project.id,
@@ -857,11 +857,11 @@ def recommendation_note(  # noqa: PLR0913, PLR0917
 def unavailable_note(
     project: ProjectRow,
     task: TaskRow | None,
-    fork: str,
+    situation: str,
     cause: str,
     manage_input: str,
 ) -> NoteRaiseRequested:
-    """Say the Manager could not judge a fork; the owner runs it again or abandons."""
+    """Say the Manager could not judge a situation; the owner retries or abandons."""
     return NoteRaiseRequested(
         kind="decide",
         title="The Manager could not decide",
@@ -873,7 +873,7 @@ def unavailable_note(
             project_id=project.id,
             task_id=None if task is None else task.id,
             manage_input=manage_input,
-            fork=fork,
+            situation=situation,
         ),
         project_id=project.id,
         task_id=None if task is None else task.id,

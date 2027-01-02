@@ -8,7 +8,7 @@ model: claude-opus-5-6
 scenario:
   prompt: "You are a Development manage Step. Load the `manage` Skill first and follow it. The repository\
     \ is the current directory.\n\n## Tasks\n1. Add the French greeting (ready, id 12): add a `lang` argument\
-    \ to greet.py, with a test.\n\n## Situation\nFork: flag. A Step finished and raised a flag. What,\
+    \ to greet.py, with a test.\n\n## Situation\nKind: flag. A Step finished and raised a flag. What,\
     \ if anything, follows?\n\nScope: the Project\n- Project 'French greeting': active\n\nWhat raised\
     \ the question:\n- raised by a Step of the Project\n- Step 40, a design Step, ended done\n- flag:\
     \ greet.py:2 raises no error for an empty name and returns 'Hello, '.\n  - why: It is a real bug;\

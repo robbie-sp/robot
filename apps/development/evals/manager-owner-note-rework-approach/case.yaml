@@ -1,7 +1,7 @@
 name: manager-owner-note-rework-approach
 kind: manager_decision
-covers: 'manage Skill, owner_note fork: the owner asks for the approach to change'
-fork: owner_note
+covers: 'manage Skill, owner_note situation: the owner asks for the approach to change'
+situation: owner_note
 scope: project
 origin: Task 12, Agent Manager
 notes: 'The owner''s words are about the approach, not the Task list. Deterministic part only:

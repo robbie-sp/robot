@@ -29,7 +29,6 @@ from development.context import (
     render_context,
     writes_document,
 )
-from development.forks import ANSWERABLE_KINDS, Fork, offered, unhandled_item_ids
 from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import (
     DocumentOutcome,
@@ -43,7 +42,13 @@ from development.outcomes import (
     comment_ref,
     outcome_model,
 )
-from development.situation import roadmap_for, situation
+from development.situation_text import roadmap_for, situation_text
+from development.situations import (
+    ANSWERABLE_KINDS,
+    Situation,
+    offered,
+    unhandled_item_ids,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -317,6 +322,8 @@ class RebaseConflict(BaseModel):
 
 
 RETIRED_INPUT_FIELDS = ("pitfalls", "validate_step_id")
+# Renamed fields, old name to new. Facts are History and keep the old name.
+RENAMED_INPUT_FIELDS = {"fork": "situation"}
 
 
 class StepInput(BaseModel):
@@ -346,7 +353,7 @@ class StepInput(BaseModel):
     previous_failure: str | None = None
     # A manage Step: the Task it is about (None for the Project) and the Fact
     # that raised the question; `owner_text` is what the owner said to it.
-    fork: Fork | None = None
+    situation: Situation | None = None
     scope_task_id: int | None = None
     trigger_fact_id: int | None = None
 
@@ -360,10 +367,15 @@ class StepInput(BaseModel):
 
         Fields that earlier versions stored (`pitfalls` and `validate_step_id`,
         of the closing review Task and the Project validate) are dropped, so
-        the Steps that hold them can still be read.
+        the Steps that hold them can still be read. A field stored under an
+        earlier name (`RENAMED_INPUT_FIELDS`) is read under its current one.
         """
         return cls.model_validate(
-            {k: v for k, v in data.items() if k not in RETIRED_INPUT_FIELDS}
+            {
+                RENAMED_INPUT_FIELDS.get(k, k): v
+                for k, v in data.items()
+                if k not in RETIRED_INPUT_FIELDS
+            }
         )
 
 
@@ -445,9 +457,9 @@ def _check_answers(outcome: ExecuteOutcome, inp: StepInput) -> None:
 def _check_move(db: Session, outcome: ManageOutcome, inp: StepInput) -> None:
     """Raise `OutcomeInvalid` unless the move is offered, on items the Task holds."""
     move = outcome.move
-    if move is None or inp.fork is None:
+    if move is None or inp.situation is None:
         return
-    if move.action not in offered(inp.scope_task_id, inp.fork):
+    if move.action not in offered(inp.scope_task_id, inp.situation):
         msg = f"the move {move.action!r} is not offered here"
         raise OutcomeInvalid(msg)
     if move.item_ids:
@@ -599,7 +611,7 @@ class DevelopmentSessions:
             self.config.lens_models,
             self.project_changes(db, step),
             beneath,
-            situation(db, step, StepInput.from_json(step.input))
+            situation_text(db, step, StepInput.from_json(step.input))
             if step.kind == "manage"
             else None,
             deferred_observations(db, step),

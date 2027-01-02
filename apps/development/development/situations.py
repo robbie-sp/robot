@@ -1,7 +1,7 @@
-"""The forks a Manager Step is asked about, and the moves each one offers.
+"""The situations a Manager Step is asked about, and the moves each one offers.
 
-A fork is a place where fixed code cannot say what the work does next
-(`manager.ask`). The code that asks names the fork and the Fact that raised it.
+A situation is a point where fixed code cannot say what the work does next
+(`manager.ask`). The code that asks names the situation and the Fact that raised it.
 """
 
 from typing import TYPE_CHECKING, Literal, get_args
@@ -21,16 +21,16 @@ COMMENT_KINDS = ("pr_comment", "review_comment", "review")
 CHECK_KINDS = ("check_failed", "pr_conflict")
 ANSWERABLE_KINDS = (*COMMENT_KINDS, *CHECK_KINDS)
 
-type Fork = Literal[
+type Situation = Literal[
     "stop", "flag", "rounds", "comments", "beneath", "owner_note", "idle"
 ]
 
-# Every action but `review` is a move of a Task fork, and the Project forks
+# Every action but `review` is a move of a Task situation, and the Project situations
 # use only these.
 PROJECT_ACTIONS: tuple[Action, ...] = ("plan", "design", "review", "answer", "none")
 TASK_ACTIONS: tuple[Action, ...] = ("execute", "plan", "design", "answer", "none")
 BENEATH_ACTIONS: tuple[Action, ...] = ("rebase", "replan", "none")
-FORKS: tuple[Fork, ...] = get_args(Fork.__value__)
+SITUATIONS: tuple[Situation, ...] = get_args(Situation.__value__)
 
 
 def unhandled_item_ids(db: Session, task_id: int, kinds: tuple[str, ...]) -> list[int]:
@@ -48,8 +48,8 @@ def unhandled_item_ids(db: Session, task_id: int, kinds: tuple[str, ...]) -> lis
     )
 
 
-def offered(scope_task_id: int | None, fork: Fork) -> tuple[Action, ...]:
-    """Return the actions a Manager Step may propose at `fork`.
+def offered(scope_task_id: int | None, situation: Situation) -> tuple[Action, ...]:
+    """Return the actions a Manager Step may propose at `situation`.
 
     A Project scope offers the moves on the plan and the design. A Task scope
     offers the moves on the Task, and a Task beneath that was abandoned only
@@ -58,10 +58,10 @@ def offered(scope_task_id: int | None, fork: Fork) -> tuple[Action, ...]:
     """
     if scope_task_id is None:
         # A flag asks no question: a Step that stopped is asked at `stop`.
-        return tuple(a for a in PROJECT_ACTIONS if fork != "flag" or a != "answer")
-    if fork == "beneath":
+        return tuple(a for a in PROJECT_ACTIONS if situation != "flag" or a != "answer")
+    if situation == "beneath":
         return BENEATH_ACTIONS
-    if fork == "comments":
+    if situation == "comments":
         return (*TASK_ACTIONS, "dismiss_items")
     return TASK_ACTIONS
 

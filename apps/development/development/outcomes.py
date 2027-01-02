@@ -471,7 +471,7 @@ class Move(BaseModel):
 
     The move names no merge, accept or abandon: code offers those as responses
     of its own, and the owner decides them. Code checks the move against the
-    ones the fork offers (`forks.offered`) before it acts on it.
+    ones the situation offers (`situations.offered`) before it acts on it.
     """
 
     model_config = ConfigDict(frozen=True)

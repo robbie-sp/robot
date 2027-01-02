@@ -43,7 +43,7 @@ def idle_asks(dev, project_id):
     return [
         s
         for s in dev.manage_steps(project_id)
-        if StepInput.from_json(s.input).fork == "idle"
+        if StepInput.from_json(s.input).situation == "idle"
     ]
 
 
@@ -96,9 +96,9 @@ def test_an_owner_act_allows_another_ask(dev):
 
     note = dev.raise_note("Try again please", project_id=project_id)
     dev.drive()
-    # The owner's Note is its own fork, not the idle one.
+    # The owner's Note is its own situation, not the idle one.
     assert len(dev.manage_steps(project_id)) == asked + 1
-    assert StepInput.from_json(dev.latest_manage(project_id).input).fork == (
+    assert StepInput.from_json(dev.latest_manage(project_id).input).situation == (
         "owner_note"
     )
     assert dev.note(note).state == "cleared"
@@ -229,4 +229,4 @@ def test_the_idle_situation_holds_the_review_and_the_plan_after_it(dev, tmp_path
 
     assert "The design names one repo." in spec.prompt
     assert "No Task fixes it." in spec.prompt
-    assert "Fork: idle" in spec.prompt
+    assert "Kind: idle." in spec.prompt

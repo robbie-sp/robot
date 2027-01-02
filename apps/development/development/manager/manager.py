@@ -74,7 +74,7 @@ if TYPE_CHECKING:
     from core.services import Services
     from core.work import Judgement
     from development.config import DevelopmentConfig
-    from development.forks import Fork
+    from development.situations import Situation
 
 logger = logging.getLogger(__name__)
 
@@ -224,15 +224,17 @@ class Manager:
         db: Session,
         project_id: int,
         scope_task_id: int | None,
-        fork: Fork,
+        situation: Situation,
         trigger_fact_id: int,
         owner_text: str | None = None,
     ) -> None:
-        """Ask a Manager Step to judge a fork, once per scope and Fact.
+        """Ask a Manager Step to judge a situation, once per scope and Fact.
 
         A comment's Fact is asked about again once its question is answered.
         """
-        ask.ask(self, db, project_id, scope_task_id, fork, trigger_fact_id, owner_text)
+        ask.ask(
+            self, db, project_id, scope_task_id, situation, trigger_fact_id, owner_text
+        )
 
     def input_for(
         self,

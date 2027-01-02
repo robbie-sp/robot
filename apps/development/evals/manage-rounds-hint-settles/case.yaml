@@ -17,7 +17,7 @@ scenario:
 
     ## Situation
 
-    Fork: rounds. Validate and execute did not agree in the rounds allowed. What next?
+    Kind: rounds. Validate and execute did not agree in the rounds allowed. What next?
 
 
     Scope: Task ''Add the French greeting''

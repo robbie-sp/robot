@@ -153,7 +153,7 @@ def test_a_project_with_every_task_abandoned_has_nothing_to_review(dev):
     # Stalled, not reviewed: the Manager is asked, once.
     assert review_steps(dev, project_id) == []
     (asked,) = [s for s in dev.project_steps(project_id) if s.kind == "manage"]
-    assert StepInput.from_json(asked.input).fork == "idle"
+    assert StepInput.from_json(asked.input).situation == "idle"
     with dev.tx() as db:
         dev.manager.pump(db, project_id)
     dev.drive()

@@ -93,7 +93,7 @@ def test_owner_note_about_project_asks_the_manager(dev):
     step = dev.latest_project_step(project_id)
     assert (step.kind, step.state) == ("manage", "pending")
     inp = StepInput.from_json(step.input)
-    assert (inp.fork, inp.scope_task_id) == ("owner_note", None)
+    assert (inp.situation, inp.scope_task_id) == ("owner_note", None)
     note = dev.note(note_id)
     assert (note.state, note.link) == ("cleared", f"#/projects/{project_id}")
 

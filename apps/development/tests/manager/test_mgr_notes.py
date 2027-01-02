@@ -24,7 +24,7 @@ from core.work import (
     TaskRow,
 )
 from development.manager import notes
-from development.manager.moves import FORK_RESPONSES
+from development.manager.moves import SITUATION_RESPONSES
 from development.manager.plan_render import render_plan_change
 from development.manager.tasks import owner_direction, owner_steer
 from development.models import DevTaskRow
@@ -422,7 +422,7 @@ def test_accepting_a_flag_asks_the_manager_to_act_on_it(dev):
     step = dev.latest_project_step(project_id)
     assert (step.kind, step.state, step.task_id) == ("manage", "pending", None)
     inp = StepInput.from_json(step.input)
-    assert (inp.fork, inp.owner_text) == (
+    assert (inp.situation, inp.owner_text) == (
         "flag",
         "Accepted: act on the flag's suggestion.",
     )
@@ -677,7 +677,7 @@ def test_no_review_text_names_a_task_by_number_alone():
 LEAK = re.compile(
     (
         r"Step \d|Fact \d|Task \d|position|brief|merge_platform_pr|platform/|apps/"
-        r"|\bfork\b"
+        r"|\bsituation\b"
     ),
     re.IGNORECASE,
 )
@@ -721,15 +721,15 @@ def _pr():
     )
 
 
-def _fork_note(fork, action="execute", **fields):
-    extra: dict[str, str | int] = {"beneath_id": 5} if fork == "beneath" else {}
+def _situation_note(situation, action="execute", **fields):
+    extra: dict[str, str | int] = {"beneath_id": 5} if situation == "beneath" else {}
     return notes.recommendation_note(
         PROJECT,
         TASKS[1],
         41,
-        fork,
+        situation,
         _move(action, **fields),
-        FORK_RESPONSES.get(fork, []),
+        SITUATION_RESPONSES.get(situation, []),
         extra,
     )
 
@@ -771,13 +771,15 @@ NOTE_CASES = {
     "restack": lambda: notes.stack_failure_note(TASKS[1], "refused", "restack"),
     "retarget": lambda: notes.stack_failure_note(TASKS[1], "refused", "retarget"),
     **{
-        f"recommend {fork}": (lambda fork=fork: _fork_note(fork))
-        for fork in ("stop", "rounds", "comments", "beneath", "flag", "owner_note")
+        f"recommend {situation}": (
+            lambda situation=situation: _situation_note(situation)
+        )
+        for situation in ("stop", "rounds", "comments", "beneath", "flag", "owner_note")
     },
-    "recommend idle": lambda: _fork_note("idle", "plan"),
-    "recommend none": lambda: _fork_note("rounds", "none"),
-    "recommend replan": lambda: _fork_note("beneath", "replan"),
-    "recommend with alternative": lambda: _fork_note(
+    "recommend idle": lambda: _situation_note("idle", "plan"),
+    "recommend none": lambda: _situation_note("rounds", "none"),
+    "recommend replan": lambda: _situation_note("beneath", "replan"),
+    "recommend with alternative": lambda: _situation_note(
         "stop", "execute", alternatives=["Wait."]
     ),
     "could not judge": lambda: notes.unavailable_note(
@@ -877,7 +879,7 @@ def test_a_recommendation_says_why_and_what_do_it_starts():
     idle = NOTE_CASES["recommend idle"]()
 
     assert execute.title == "Execute again"
-    assert execute.why == notes.FORK_WHY["rounds"]
+    assert execute.why == notes.SITUATION_WHY["rounds"]
     assert execute.responses[0].starts == "the execute Step runs again"
     assert none.title == "Nothing to do"
     assert "do_it" not in ids(none)

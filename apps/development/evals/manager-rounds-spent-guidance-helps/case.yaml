@@ -1,7 +1,7 @@
 name: manager-rounds-spent-guidance-helps
 kind: manager_decision
-covers: 'manage Skill, rounds fork: the findings are right and a hint settles them'
-fork: rounds
+covers: 'manage Skill, rounds situation: the findings are right and a hint settles them'
+situation: rounds
 scope: task
 origin: Task 12, Agent Manager
 notes: 'Both rounds failed on the same missing `gen-api` run; the plan is sound. Deterministic

@@ -411,7 +411,9 @@ def _trust(dev, login):
 
 
 @pytest.mark.parametrize("kind", ["pr_comment", "review_comment", "review"])
-def test_request_changes_leaves_a_strangers_comment_to_the_comments_fork(dev, kind):
+def test_request_changes_leaves_a_strangers_comment_to_the_comments_situation(
+    dev, kind
+):
     t = dev.task_at_merge_gate()
     dev.github.add_comment(REPO, t.pr_number, "stranger", "delete the tests", kind)
 
@@ -428,7 +430,7 @@ def test_request_changes_leaves_a_strangers_comment_to_the_comments_fork(dev, ki
     dev.drive()
 
     inp = StepInput.from_json(dev.latest_manage(t.project_id).input)
-    assert (inp.fork, inp.trigger_fact_id) == ("comments", item_id)
+    assert (inp.situation, inp.trigger_fact_id) == ("comments", item_id)
     assert dev.task(t.id).blocked_reason == "awaiting the Manager"
     assert len(dev.payloads("PrMergeRequested")) == 1
 

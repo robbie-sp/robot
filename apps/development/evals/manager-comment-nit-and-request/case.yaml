@@ -1,7 +1,7 @@
 name: manager-comment-nit-and-request
 kind: manager_decision
-covers: 'manage Skill, comments fork: a nit and a real request together'
-fork: comments
+covers: 'manage Skill, comments situation: a nit and a real request together'
+situation: comments
 scope: task
 origin: Task 12, Agent Manager
 notes: 'One move carries one action: execute for the request, and the nit goes in alternatives.

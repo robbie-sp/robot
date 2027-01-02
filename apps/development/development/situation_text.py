@@ -1,4 +1,7 @@
-"""The situation a Manager Step reads: the question, and the moves it may make.
+"""The text of the Situation section a Manager Step reads.
+
+It holds the question and the moves the Step may propose, and the roadmap items
+the Manager Steps recorded for later Steps.
 
 It is built fresh from the database each time a Session starts, so a Step that
 waited sees what arrived meanwhile.
@@ -12,18 +15,18 @@ from core.history import FactRow, payload_of
 from core.inbox import NoteAnswered, NoteRaised, NoteRow
 from core.sources import ItemRow
 from core.work import ProjectRow, StepDone, StepRow, TaskAbandoned, TaskRow
-from development.forks import (
-    COMMENT_KINDS,
-    Fork,
-    offered,
-    unhandled_item_ids,
-)
 from development.models import DevTaskRow
 from development.outcomes import (
     ManageOutcome,
     ProjectReviewOutcome,
     StepFlags,
     ValidateOutcome,
+)
+from development.situations import (
+    COMMENT_KINDS,
+    Situation,
+    offered,
+    unhandled_item_ids,
 )
 
 if TYPE_CHECKING:
@@ -35,7 +38,7 @@ if TYPE_CHECKING:
 RECENT_STEPS = 8
 RECENT_NOTES = 5
 
-QUESTIONS: dict[Fork, str] = {
+QUESTIONS: dict[Situation, str] = {
     "stop": "A Step stopped with a question. Can the documents answer it?",
     "flag": "A Step finished and raised a flag. What, if anything, follows?",
     "rounds": "Validate and execute did not agree in the rounds allowed. What next?",
@@ -252,7 +255,7 @@ def roadmap_for(db: Session, step: StepRow) -> list[str]:
 
 
 def _trigger_lines(
-    db: Session, fork: Fork, fact: FactRow, task_id: int | None
+    db: Session, situation: Situation, fact: FactRow, task_id: int | None
 ) -> list[str]:
     payload = payload_of(fact)
     match payload:
@@ -281,7 +284,7 @@ def _trigger_lines(
                 f"  - the owner's words: {payload.text or '(none)'}",
             ]
         case _:
-            if fork == "comments" and task_id is not None:
+            if situation == "comments" and task_id is not None:
                 return _item_lines(db, task_id)
             return [f"- the last Fact of the Project was a {fact.type}"]
 
@@ -308,15 +311,15 @@ def _idle_lines(db: Session, project_id: int) -> list[str]:
     return lines
 
 
-def situation(db: Session, step: StepRow, inp: StepInput) -> str:
+def situation_text(db: Session, step: StepRow, inp: StepInput) -> str:
     """Render what the Manager Step `step` is asked, from the database now."""
-    if inp.trigger_fact_id is None or inp.fork is None:
+    if inp.trigger_fact_id is None or inp.situation is None:
         return "- no question was recorded"
-    fork = inp.fork
+    situation = inp.situation
     fact = db.get_one(FactRow, inp.trigger_fact_id)
     project = db.get_one(ProjectRow, step.project_id)
     lines = [
-        f"Fork: {fork}. {QUESTIONS[fork]}",
+        f"Kind: {situation}. {QUESTIONS[situation]}",
         "",
         f"Scope: {'the Project' if inp.scope_task_id is None else 'a Task'}",
         f"- Project {project.title!r}: {project.state}",
@@ -327,16 +330,16 @@ def situation(db: Session, step: StepRow, inp: StepInput) -> str:
     lines += [
         "",
         "What raised the question:",
-        *_trigger_lines(db, fork, fact, inp.scope_task_id),
+        *_trigger_lines(db, situation, fact, inp.scope_task_id),
     ]
-    if (recent := _notes_lines(db, project.id)) and fork in {"idle", "owner_note"}:
+    if (recent := _notes_lines(db, project.id)) and situation in {"idle", "owner_note"}:
         lines += ["", "The Project's latest settled Notes:", *recent]
-    if fork == "rounds" and task is not None:
+    if situation == "rounds" and task is not None:
         lines += ["", "Every validate round of this Task, oldest first:"]
         lines += _rounds_lines(db, task.id)
     if inp.scope_task_id is None and (drafted := _drafted_lines(db, project.id)):
         lines += ["", "Already drafted or waiting for the owner:", *drafted]
-    if fork == "idle":
+    if situation == "idle":
         lines += _idle_lines(db, project.id)
         lines += ["", "The Project's Steps, newest first:"]
         steps = db.scalars(
@@ -345,6 +348,6 @@ def situation(db: Session, step: StepRow, inp: StepInput) -> str:
             .order_by(StepRow.id.desc())
         ).all()[:RECENT_STEPS]
         lines += [f"- {s.kind} Step {s.id}: {s.state}{_summary(s)}" for s in steps]
-    actions = ", ".join(f"`{a}`" for a in offered(inp.scope_task_id, fork))
+    actions = ", ".join(f"`{a}`" for a in offered(inp.scope_task_id, situation))
     lines += ["", f"Moves you may propose: {actions}."]
     return "\n".join(lines)

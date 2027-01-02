@@ -1,4 +1,4 @@
-"""The forks other than rounds spent: a stop, a flag, an owner's Note, comments."""
+"""The situations other than rounds spent: a stop, a flag, an owner's Note, comments."""
 
 import pytest
 from manager_support import (
@@ -13,9 +13,9 @@ from manager_support import (
 
 from core.sources import ItemsMarkHandledRequested
 from core.work import StepRow
-from development.forks import offered
 from development.manager.github import COMMENT_RUNS
 from development.outcomes import DocumentOutcome, Flag
+from development.situations import offered
 from development.steps import QA, StepInput
 
 BEYOND = Flag(what="A thing.", why="It matters.", suggestion="Do it.")
@@ -47,7 +47,7 @@ def test_a_stop_asks_one_manage_step_and_raises_no_question_note(dev):
 
     (step,) = dev.manage_steps(project_id)
     inp = StepInput.from_json(step.input)
-    assert (inp.fork, inp.scope_task_id) == ("stop", task.id)
+    assert (inp.situation, inp.scope_task_id) == ("stop", task.id)
     assert dev.notes(kind="question", task_id=task.id) == []
     assert dev.task(task.id).state == "blocked"
 
@@ -351,7 +351,7 @@ def assert_asked_about(dev, t, item_id):
     """A second Manager Step waits on `item_id`, and no merge was asked since."""
     _, again = dev.manage_steps(t.project_id)
     inp = StepInput.from_json(again.input)
-    assert (again.state, inp.fork, inp.trigger_fact_id) == (
+    assert (again.state, inp.situation, inp.trigger_fact_id) == (
         "pending",
         "comments",
         item_id,

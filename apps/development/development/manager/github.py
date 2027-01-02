@@ -150,18 +150,18 @@ def request_merge(
 
     A PR must target the Project's base branch to merge: one still built on
     another Task's branch is never merged into it. The Task is then blocked on
-    the world, `AWAITING_BASE_MERGE`, and no Request is made; the rebase after
+    the world, `AWAITING_BASE_MERGE`, and no Request is made; the restack after
     the Task beneath merges asks again (`stack.restack`). Both GitHub's base and our
     record must say so: a stale record cannot merge into a Task branch, and a PR
     that targets the base branch early cannot take the Task beneath along. If the
-    Task beneath has merged and the rebase had to wait then, it is done here first.
+    Task beneath has merged and the restack had to wait then, it is done here first.
 
     A closed PR blocks the Task: its item, read by the poll, says what follows.
 
     While the base branch is red only a merge the owner already approved is
     requested (`_request_while_red`).
 
-    A branch that is behind its base is rebased onto it first (`_brought_to_base`):
+    A branch that is behind its base has it merged in first (`_brought_to_base`):
     checks that passed on the old base say nothing of the two together.
     """
     if stack.settled_by_restack(manager, db, task):
@@ -235,7 +235,7 @@ def _request_while_red(
 ) -> None:
     """Request only a merge the owner already approved; else wait for green.
 
-    The branch is not rebased onto the red base. An approval whose commit fails a
+    The red base is not merged into the branch. An approval whose commit fails a
     check is given up, so that the owner is asked again after green.
     """
     repo = repo_of(db, task)
@@ -525,9 +525,9 @@ def go_on_after_dismissal(manager: Manager, db: Session, task: TaskRow) -> None:
 def resume_merge(manager: Manager, db: Session, task: TaskRow) -> None:
     """Go on with a Task whose PR is open again: its items first, else its merge.
 
-    A restack still owed comes before both: execute may rebase the branch itself,
-    and the recorded base could not be found in its history after that. A Task with
-    a Step to run, as after a re-plan, goes on with that Step instead.
+    A restack still owed comes before both: until it is done the branch is still
+    built on the Task beneath. A Task with a Step to run, as after a re-plan, goes
+    on with that Step instead.
 
     Any other Task blocked on its closed PR was at its merge, so its latest validate
     already led there, whatever the verdict: the owner may have chosen to merge.

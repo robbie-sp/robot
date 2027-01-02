@@ -156,7 +156,7 @@ def test_an_approval_waits_for_checks_that_all_passed(merges, conclusions):
     assert merges.ask() == "held"
 
 
-def test_checks_of_the_commit_before_the_rebase_do_not_count(merges):
+def test_checks_of_the_commit_before_the_update_do_not_count(merges):
     assert merges.ask() == "held"
     merges.checks_end("success")
     merges.commit("main", {"m.txt": "m\n"})
@@ -395,7 +395,7 @@ def test_approved_head_names_the_commit_an_unused_approval_covers(merges):
 
     merges.checks_end("success")
     merges.commit("main", {"m2.txt": "m2\n"})
-    assert merges.ask() == "allowed"  # uses the approval, and rebases again
+    assert merges.ask() == "allowed"  # uses the approval, and updates again
 
     assert len(merges.facts("PrMergeAwaitingChecks")) == 2
     assert merges.approved_head() is None

@@ -115,11 +115,3 @@ def project_id_of(row: TaskRow | StepRow) -> int:
         msg = f"{type(row).__name__} {row.id} belongs to no Project"
         raise ValueError(msg)
     return row.project_id
-
-
-CLOSED_TASK_STATES = ("done", "abandoned")
-
-
-def base_gone(beneath: TaskRow, dev: DevTaskRow) -> bool:
-    """Whether a Task beneath merged or closed, so its branch is no longer a base."""
-    return beneath.state in CLOSED_TASK_STATES or dev.pr_state in {"merged", "closed"}

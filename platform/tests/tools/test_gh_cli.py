@@ -622,6 +622,49 @@ def test_an_abandoned_bases_work_is_dropped_though_main_has_not_moved(
     assert _changed_against_main(tool, "dev/p/2-up") == ["u"]
 
 
+def test_abandoned_work_is_dropped_though_both_branches_had_merged_main(
+    tmp_path, fake_github, tool, monkeypatch
+):
+    """They share two merge bases then, and git names main's, the newer, first."""
+
+    def at(second):
+        monkeypatch.setenv("GIT_COMMITTER_DATE", f"2030-01-01T00:00:{second:02}")
+
+    at(1)
+    lower = open_pr(
+        fake_github, tool, REPO, tmp_path / "low", "dev/p/1-low", {"l": "l\n"}
+    )
+    at(2)
+    _commit_on(tool, tmp_path / "up", "dev/p/2-up", "dev/p/1-low", {"u": "u\n"})
+    at(3)
+    _advance_main(tmp_path, tool, {"m.txt": "m\n"})
+    for second, worktree in ((4, "low"), (5, "up")):
+        at(second)
+        git(tmp_path / worktree, "merge", "--no-edit", "origin/main")
+        git(tmp_path / worktree, "push", "origin", "HEAD")
+    tool.pr_close(REPO, lower)
+
+    tool.update_branch(REPO, "dev/p/2-up", "main", replaced=lower)
+
+    assert _changed_against_main(tool, "dev/p/2-up") == ["u"]
+
+
+def test_a_branch_that_took_nothing_from_beneath_just_merges_the_base(
+    tmp_path, fake_github, tool
+):
+    lower = open_pr(
+        fake_github, tool, REPO, tmp_path / "low", "dev/p/1-low", {"l": "l\n"}
+    )
+    _commit_on(tool, tmp_path / "up", "dev/p/2-up", "main", {"u": "u\n"})
+    main = _advance_main(tmp_path, tool, {"m.txt": "m\n"})
+
+    update = tool.update_branch(REPO, "dev/p/2-up", "main", replaced=lower)
+
+    clone = tool.ensure_clone(REPO)
+    assert git(clone, "rev-parse", f"{update.head_sha}^2") == main
+    assert _changed_against_main(tool, "dev/p/2-up") == ["u"]
+
+
 def test_a_base_is_replaced_only_once(tmp_path, fake_github, tool):
     lower = _beneath_and_above(tmp_path, fake_github, tool)
     tool.pr_close(REPO, lower)

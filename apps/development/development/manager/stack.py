@@ -26,7 +26,6 @@ from development.models import (
     DevProjectRow,
     DevTaskRow,
     TaskStacked,
-    base_gone,
     project_id_of,
 )
 from development.steps import StepInput
@@ -75,7 +74,9 @@ def start_stacked(
 
 def _gone(db: Session, beneath: TaskRow) -> bool:
     """Whether the Task beneath merged or closed, so its branch is no longer a base."""
-    return base_gone(beneath, db.get_one(DevTaskRow, beneath.id))
+    if beneath.state in schedule.CLOSED_TASK_STATES:
+        return True
+    return db.get_one(DevTaskRow, beneath.id).pr_state in {"merged", "closed"}
 
 
 def _running(db: Session, task: TaskRow) -> bool:
@@ -88,6 +89,14 @@ def _running(db: Session, task: TaskRow) -> bool:
         ).first()
         is not None
     )
+
+
+def _conflict_queued(db: Session, task: TaskRow) -> bool:
+    """Whether a Step given a conflicting merge of the Task's has yet to start."""
+    queued = db.scalars(
+        select(StepRow).where(StepRow.task_id == task.id, StepRow.state == "pending")
+    )
+    return any(StepInput.from_json(s.input).merge_conflict is not None for s in queued)
 
 
 def _awaiting_decision(db: Session, task: TaskRow) -> bool:
@@ -134,7 +143,11 @@ def _skipped(db: Session, above: TaskRow, dev: DevTaskRow) -> Restacked | None:
     """Return why the Task is not restacked now, or None if it is to be."""
     if dev.base_task_id is None or above.state in schedule.CLOSED_TASK_STATES:
         return "unstacked"
-    if _awaiting_decision(db, above) or _running(db, above):
+    if (
+        _awaiting_decision(db, above)
+        or _running(db, above)
+        or _conflict_queued(db, above)
+    ):
         return "waiting"
     return None
 
@@ -146,9 +159,9 @@ def restack(manager: Manager, db: Session, above: TaskRow) -> Restacked:
     which then takes its place (`GitHubTool.update_branch`). Only git is asked how
     far the branch has got, so a restack that was missed or failed is made good by
     the next. An abandoned base waits while its Decide Note is open
-    (`beneath_abandoned`). A Task with an active Step waits too: the caller that
-    sees that Step done asks again. So does a closed pull request, to which nothing
-    is pushed.
+    (`beneath_abandoned`). A Task with an active Step, or a queued one already
+    given a conflicting merge, waits too: the caller that sees that Step done asks
+    again. So does a closed pull request, to which nothing is pushed.
 
     A conflict starts an execute Step, told the commit to merge. A clean merge onto
     the base branch records the Task as unstacked, retargets the pull request and,

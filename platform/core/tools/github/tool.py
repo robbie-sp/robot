@@ -162,7 +162,7 @@ class GitHubTool(Protocol):
         ...
 
     def commit_checks(self, repo: str, sha: str) -> list[RemoteCheck]:
-        """Return the check runs on commit `sha`, even one a rebase has replaced.
+        """Return the check runs on commit `sha`, even one an update has replaced.
 
         A run not yet completed is `pending`; the output is cut at
         `CHECK_OUTPUT_LIMIT` characters. Runs of a cancelled check suite that another

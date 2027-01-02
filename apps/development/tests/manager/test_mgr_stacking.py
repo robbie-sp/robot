@@ -109,6 +109,20 @@ def test_the_task_context_drops_a_base_that_merged_before_the_branch_moved_off(d
     assert "- merge_conflict" in spec.prompt
 
 
+def test_the_task_context_keeps_an_abandoned_base_until_the_branch_moves_off(dev):
+    """A Step that ran before the owner decided would otherwise keep its work."""
+    one, two_id = dev.stacked_pair()
+    step = dev.latest_step(two_id)
+    abandon_beneath(dev, one)
+    with dev.tx() as db:
+        sessions = DevelopmentSessions(dev.manager.config, dev.services.github)
+        sessions.artifacts = dev.manager.artifacts
+        spec = sessions.spec(db, step, dev.tmp_path, dev.tmp_path / "out.json")
+
+    assert f"- base branch: {row(dev, one.id).branch}" in spec.prompt
+    assert "- stacked on: Task 1" in spec.prompt
+
+
 def test_the_task_page_says_what_it_is_stacked_on(dev):
     one, two_id = dev.stacked_pair()
     with dev.tx() as db:
@@ -278,6 +292,20 @@ def execute_of_conflict(dev):
     step = dev.latest_step(two_id)
     dev.activate_step(step.id)
     return one, two_id, number, step
+
+
+def test_a_restack_waits_while_the_step_given_a_conflict_is_queued(dev):
+    one, two_id, _ = stacked_at_base_wait(dev)
+    dev.github.set_merge_conflicts(row(dev, two_id).branch, ["a.py"])
+    merge_beneath(dev, one)
+    queued = dev.latest_step(two_id)
+
+    with dev.tx() as db:
+        task = db.get_one(TaskRow, two_id)
+        assert stack.restack(dev.manager, db, task) == "waiting"
+    dev.drive()
+
+    assert dev.latest_step(two_id).id == queued.id
 
 
 def test_a_resolved_conflict_unstacks_the_task_and_goes_on(dev):

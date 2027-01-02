@@ -30,12 +30,7 @@ from development.context import (
     writes_document,
 )
 from development.forks import ANSWERABLE_KINDS, Fork, offered, unhandled_item_ids
-from development.models import (
-    DevProjectRow,
-    DevTaskRow,
-    base_gone,
-    project_id_of,
-)
+from development.models import DevProjectRow, DevTaskRow, project_id_of
 from development.outcomes import (
     DocumentOutcome,
     ExecuteOutcome,
@@ -467,17 +462,9 @@ def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
     return step.kind
 
 
-def _beneath(db: Session, dev_task: DevTaskRow) -> tuple[TaskRow, DevTaskRow] | None:
-    """Return the Task whose branch a stacked Task builds on, None if on none.
-
-    One that merged or closed is no base any more, though the Task is recorded as
-    stacked until its branch has moved off that one.
-    """
-    if dev_task.base_task_id is None:
-        return None
-    task = db.get_one(TaskRow, dev_task.base_task_id)
-    dev = db.get_one(DevTaskRow, dev_task.base_task_id)
-    return None if base_gone(task, dev) else (task, dev)
+def _branch_of(db: Session, task_id: int) -> str | None:
+    """Return the branch of the Task beneath a stacked Task, if it has one."""
+    return db.get_one(DevTaskRow, task_id).branch
 
 
 class DevelopmentSessions:
@@ -514,8 +501,8 @@ class DevelopmentSessions:
             else:
                 dev_task = db.get_one(DevTaskRow, step.task_id)
                 branch = dev_task.branch
-                if beneath := _beneath(db, dev_task):
-                    base_branch = beneath[1].branch or base_branch
+                if dev_task.base_task_id is not None:
+                    base_branch = _branch_of(db, dev_task.base_task_id) or base_branch
                 if branch is None:
                     msg = f"task {step.task_id} has a Step but no branch"
                     raise ValueError(msg)
@@ -551,7 +538,19 @@ class DevelopmentSessions:
             )
         )
         task = None if this_task is None else this_task[0]
-        beneath = None if this_task is None else _beneath(db, this_task[1])
+        inp = StepInput.from_json(step.input)
+        # A Step told to merge the base branch moves the Task onto it. Any other
+        # keeps the Task beneath as its base, even one already merged or abandoned.
+        conflict = inp.merge_conflict
+        moving = conflict is not None and conflict.onto == dev_project.base_branch
+        beneath = None
+        if this_task is not None and not moving:
+            beneath_id = this_task[1].base_task_id
+            if beneath_id is not None:
+                beneath = (
+                    db.get_one(TaskRow, beneath_id),
+                    db.get_one(DevTaskRow, beneath_id),
+                )
         tasks = list(
             db.scalars(
                 select(TaskRow)
@@ -588,15 +587,13 @@ class DevelopmentSessions:
             tasks,
             this_task,
             step,
-            StepInput.from_json(step.input),
+            inp,
             selection,
             earlier_steps(db, step),
             self.config.lens_models,
             self.project_changes(db, step),
             beneath,
-            situation(db, step, StepInput.from_json(step.input))
-            if step.kind == "manage"
-            else None,
+            situation(db, step, inp) if step.kind == "manage" else None,
             deferred_observations(db, step),
             roadmap_for(db, step),
         )

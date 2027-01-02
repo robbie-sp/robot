@@ -441,13 +441,14 @@ class GhCli:
         """Return the commit whose merge into `source` puts `onto_sha` under it.
 
         `source` was built on the branch of pull request `number`, of which it holds
-        the history up to their merge base. The commit has `onto_sha`'s files, and
-        that base and `onto_sha` as parents, so merging it takes the base as what
-        both sides started from: the difference is what `source` added. A merge of
-        `onto_sha` itself would set that work against its squashed or dropped copy.
+        the history up to their merge base outside `onto_sha`. The commit has
+        `onto_sha`'s files, and that base and `onto_sha` as parents, so merging it
+        takes the base as what both sides started from: the difference is what
+        `source` added. A merge of `onto_sha` itself would set that work against its
+        squashed or dropped copy.
 
         `onto_sha` itself is returned once `source` has made this replacement, or
-        if it already descends from the base.
+        if `onto_sha` holds all they share.
         """
         view = self.pr_view(repo, number)
         ref = f"origin/{view.head_ref}"
@@ -456,11 +457,14 @@ class GhCli:
             ref = view.head_sha
             if not self._has_commit(clone, ref):
                 self._git(clone, "fetch", "--no-write-fetch-head", "origin", ref)
-        base = self._git(clone, "merge-base", source, ref).strip()
+        # Two where both branches merged the base branch: its own is not the old one.
+        bases = self._git(clone, "merge-base", "--all", source, ref).split()
+        own = [sha for sha in bases if not self._is_ancestor(clone, sha, onto_sha)]
+        if not own:
+            return onto_sha
+        base = own[0]
         marker = f"Replaces-base: {base}"
         if self._git(clone, "log", "-1", "--format=%H", f"--grep=^{marker}$", source):
-            return onto_sha
-        if self._is_ancestor(clone, base, onto_sha):
             return onto_sha
         message = f"Replace the base branch {view.head_ref}\n\n{marker}"
         parents = ["-p", onto_sha, "-p", base]

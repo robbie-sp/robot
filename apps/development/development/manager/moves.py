@@ -248,7 +248,7 @@ def _respond(  # noqa: PLR0913, PLR0917
     """Carry out the response the owner chose to a Manager Note."""
     match answer.response:
         case "do_it":
-            _apply(manager, db, note, step, inp)
+            _do_it(manager, db, note, step, inp)
         case "go_to_merge":
             _go_to_merge(manager, db, _task(db, inp))
         case "dismiss_all":
@@ -382,23 +382,28 @@ def _retry(manager: Manager, db: Session, task: TaskRow, move: Move) -> None:
     )
 
 
-def _apply(
+def _do_it(
     manager: Manager, db: Session, note: NoteRow, step: StepRow, inp: StepInput
 ) -> None:
-    """Apply the move of the done Manager Step `step`, as the owner approved it.
+    """Apply the move the owner approved, if its fork still offers it.
 
     A Note raised before its move was taken from the fork may still recommend
     it: the move is not applied, and the Manager is asked the same question.
     """
-    move = _move(step)
-    project_id = project_id_of(step)
     if inp.fork is None:
         msg = "the Manager Step has no question"
         raise ValueError(msg)
-    if move.action not in offered(inp.scope_task_id, inp.fork):
-        _not_applied(manager, db, note, inp, "Its move is no longer offered.")
-        ask.start(manager, db, project_id, inp)
+    if _move(step).action in offered(inp.scope_task_id, inp.fork):
+        _apply(manager, db, step, inp)
         return
+    _not_applied(manager, db, note, inp, "Its move is no longer offered.")
+    ask.start(manager, db, project_id_of(step), inp)
+
+
+def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None:
+    """Apply the move of the done Manager Step `step`."""
+    move = _move(step)
+    project_id = project_id_of(step)
     # The restack at the beneath fork releases the Task itself.
     if inp.fork != "beneath":
         _unblock(manager, db, inp)

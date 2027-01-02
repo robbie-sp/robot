@@ -1,5 +1,7 @@
 """Approved moves at a Task's fork: each leaves it going on, asking or waiting."""
 
+from typing import TYPE_CHECKING
+
 import pytest
 from manager_support import (
     FULL_CHECK,
@@ -10,11 +12,12 @@ from manager_support import (
     plan_done,
     report,
     rounds_spent,
+    spike_outcome,
     task_plan_done,
     validate_done,
 )
 
-from development.forks import offered
+from development.forks import Fork, offered
 from development.models import DevTaskRow
 from development.outcomes import (
     DocumentOutcome,
@@ -23,6 +26,9 @@ from development.outcomes import (
     ValidateOutcome,
 )
 from development.steps import StepInput
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def fork_note(dev, task_id, fork):
@@ -159,8 +165,8 @@ def test_a_re_plan_after_execute_stops_carries_the_failed_findings(dev):
     assert [f.problem for f in inp.findings] == ["F1"]
 
 
-def two_questions(dev):
-    """A Task with a comments question open and its rounds spent since.
+def comment_and_check(dev):
+    """A Task with a comments question open and execute pending for a failing check.
 
     Return the Task and the comment.
     """
@@ -171,19 +177,34 @@ def two_questions(dev):
     dev.drive()
     (comment,) = dev.unhandled_item_ids(t.id)
     dev.manage(t.project_id, "execute", "A real change.", item_ids=[comment])
-    finish(dev, t.id, execute_done(t.pr_number))
-    rounds_spent(dev, t.id)
+    return t, comment
+
+
+def two_questions(dev, fork="rounds"):
+    """A Task with a comments question open, and a question at `fork` since.
+
+    Return the Task and the comment.
+    """
+    t, comment = comment_and_check(dev)
+    if fork == "stop":
+        finish(dev, t.id, needs_input("Which?", ExecuteOutcome))
+    else:
+        finish(dev, t.id, execute_done(t.pr_number))
+        rounds_spent(dev, t.id)
     return t, comment
 
 
 @pytest.mark.parametrize("response", ["do_it", "dismiss_all"])
-@pytest.mark.parametrize("planning", ["pending", "at its gate"])
+@pytest.mark.parametrize("planning", ["pending", "spiking", "at its gate"])
 def test_a_comments_answer_is_not_applied_while_the_task_is_planned_again(
     dev, planning, response
 ):
     t, comment = two_questions(dev)
     dev.manage(t.project_id, "replan", "The plan is wrong.")
     answer(dev, fork_note(dev, t.id, "rounds"), "do_it")
+    if planning == "spiking":
+        asking = needs_input("Which?").model_copy(update={"spikes": ["Does A?"]})
+        finish(dev, t.id, asking)
     if planning == "at its gate":
         finish(dev, t.id, task_plan_done())
     task = dev.task(t.id)
@@ -196,7 +217,9 @@ def test_a_comments_answer_is_not_applied_while_the_task_is_planned_again(
     assert not dev.item(comment).handled
     assert len(not_applied(dev)) == 1
 
-    if planning == "pending":
+    if planning == "spiking":
+        finish(dev, t.id, spike_outcome("It does."))
+    if planning != "at its gate":
         finish(dev, t.id, task_plan_done())
     approve(dev, t.id)
     finish(dev, t.id, execute_done(t.pr_number))
@@ -209,18 +232,33 @@ def test_a_comments_answer_is_not_applied_while_the_task_is_planned_again(
     )
 
 
-def test_a_re_plan_is_not_applied_once_another_step_is_pending(dev):
-    t, _comment = two_questions(dev)
+@pytest.mark.parametrize("fork", ["stop", "rounds"])
+def test_a_re_plan_is_not_applied_once_another_step_is_pending(dev, fork):
+    t, _comment = two_questions(dev, fork)
     dev.manage(t.project_id, "replan", "The plan is wrong.")
     answer(dev, fork_note(dev, t.id, "comments"), "do_it")
     plans = kinds(dev, t.id).count("plan")
 
-    answer(dev, fork_note(dev, t.id, "rounds"), "do_it")
+    answer(dev, fork_note(dev, t.id, fork), "do_it")
 
     pending = [s.kind for s in dev.steps(task_id=t.id) if s.state == "pending"]
     assert pending == ["execute"]
     assert kinds(dev, t.id).count("plan") == plans
     assert len(not_applied(dev)) == 1
+
+
+def test_the_owners_words_on_a_re_plan_reach_the_manager_beside_a_pending_step(dev):
+    t, _comment = two_questions(dev)
+    dev.manage(t.project_id, "replan", "The plan is wrong.")
+    answer(dev, fork_note(dev, t.id, "comments"), "do_it")
+
+    note = fork_note(dev, t.id, "rounds")
+    dev.answer(note.id, "something_else", "Wait for it")
+    dev.drive()
+
+    inp = StepInput.from_json(dev.latest_manage(t.project_id).input)
+    assert (inp.fork, inp.owner_text) == ("rounds", "Wait for it")
+    assert not_applied(dev) == []
 
 
 # Every offered move leaves the Task going on, asking or waiting
@@ -266,7 +304,7 @@ def asked_at_comments(dev):
     return t.id
 
 
-ASKED = {
+ASKED: dict[Fork, Callable] = {
     "stop": asked_at_stop,
     "rounds": asked_at_rounds,
     "comments": asked_at_comments,

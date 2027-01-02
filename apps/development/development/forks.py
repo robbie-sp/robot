@@ -25,8 +25,8 @@ type Fork = Literal[
     "stop", "flag", "rounds", "comments", "beneath", "owner_note", "idle"
 ]
 
-# The moves of each fork a Task is asked about, and no other fork is. A move is
-# listed only if, once applied, the Task goes on, asks or waits.
+# The moves of each fork that can be about a Task. A move is listed only if, once
+# applied, the Task goes on, asks or waits.
 TASK_ACTIONS: dict[Fork, tuple[Action, ...]] = {
     "stop": ("execute", "replan", "answer", "none"),
     "rounds": ("execute", "replan", "none"),

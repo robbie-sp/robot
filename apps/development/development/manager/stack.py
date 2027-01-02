@@ -97,7 +97,7 @@ def _awaiting_decision(db: Session, task: TaskRow) -> bool:
     """Whether the Manager or the owner has yet to decide about the abandoned base.
 
     That is a Manager Step about the Task that has not finished, or an open
-    Note of the fork: the Manager's, or the owner's own from before the Manager
+    Note of the situation: the Manager's, or the owner's own from before the Manager
     judged it.
     """
     if ask.pending_for(db, project_id_of(task), task.id):
@@ -111,7 +111,7 @@ def _awaiting_decision(db: Session, task: TaskRow) -> bool:
     )
     return any(
         n.provenance.get("stack") == "beneath_abandoned"
-        or n.provenance.get("fork") == "beneath"
+        or n.provenance.get("situation") == "beneath"
         for n in notes
     )
 
@@ -382,7 +382,7 @@ def answered(
 ) -> bool:
     """Act on the owner's answer to a stacking Note; return whether it was one.
 
-    A "beneath Task abandoned" Note raised before the Manager judged the fork
+    A "beneath Task abandoned" Note raised before the Manager judged the situation
     is answered here as well. Retry redoes what failed. Rebase restacks onto
     the base branch, which drops the abandoned Task's commits. Re-plan does
     that, then plans the Task again with

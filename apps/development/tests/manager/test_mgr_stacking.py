@@ -16,10 +16,10 @@ from core.history import FactContext, append
 from core.inbox import NoteRaiseRequested, NoteResponse
 from core.tools.github import GitHubError
 from core.work import StepRow, TaskRow
-from development.forks import offered
 from development.manager import github, schedule, stack
 from development.manager.notes import ABANDON_TASK, _provenance, steer_note
 from development.models import DevTaskRow, TaskStacked
+from development.situations import offered
 from development.steps import DevelopmentSessions, StepInput
 
 
@@ -697,7 +697,7 @@ def test_a_comment_on_the_closed_pr_is_answered_before_its_merge(dev):
 
     assert merges_asked(dev, number) == 0
     inp = StepInput.from_json(dev.latest_manage(one.project_id).input)
-    assert (inp.fork, inp.scope_task_id) == ("comments", two_id)
+    assert (inp.situation, inp.scope_task_id) == ("comments", two_id)
 
 
 def test_a_stacked_pr_the_owner_closed_abandons_its_task(dev):
@@ -787,7 +787,7 @@ def test_an_abandoned_base_asks_the_manager_and_holds_the_task_above(dev):
 
     step = dev.latest_manage(one.project_id)
     inp = StepInput.from_json(step.input)
-    assert (inp.fork, inp.scope_task_id) == ("beneath", two_id)
+    assert (inp.situation, inp.scope_task_id) == ("beneath", two_id)
     assert dev.notes(kind="decide", task_id=two_id) == []
     assert dev.task(two_id).state == "blocked"
     note = recommends(dev, two_id, "rebase")
@@ -880,7 +880,7 @@ def test_the_offered_moves_for_a_task_beneath_hold_no_abandon():
 
 def test_a_note_raised_before_the_manager_still_answers(dev, monkeypatch):
     one, two_id = dev.stacked_pair()
-    # Before the Manager judged the fork, no Step was asked about the abandonment.
+    # Before the Manager judged the situation, no Step was asked about the abandonment.
     monkeypatch.setattr("development.manager.ask.ask", lambda *_a, **_k: None)
     abandon_beneath(dev, one)
     with dev.tx() as db:
@@ -891,6 +891,21 @@ def test_a_note_raised_before_the_manager_still_answers(dev, monkeypatch):
     dev.drive()
 
     assert row(dev, two_id).base_task_id is None
+
+
+def test_an_open_note_about_the_task_beneath_holds_the_restack(dev, monkeypatch):
+    one, two_id = dev.stacked_pair()
+    # No Step is asked, so only the Note can hold the Task above.
+    monkeypatch.setattr("development.manager.ask.ask", lambda *_a, **_k: None)
+    abandon_beneath(dev, one)
+    with dev.tx() as db:
+        note = _old_beneath_note(db, two_id, one.id)
+        provenance = _provenance(task_id=two_id, situation="beneath")
+        dev.manager.note(db, note.model_copy(update={"provenance": provenance}))
+    dev.drive()
+
+    with dev.tx() as db:
+        assert stack.restack(dev.manager, db, db.get_one(TaskRow, two_id)) == "waiting"
 
 
 def _old_beneath_note(db, two_id, one_id):

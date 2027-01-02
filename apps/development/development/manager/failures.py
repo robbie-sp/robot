@@ -14,7 +14,6 @@ from core.work import (
     TaskRow,
 )
 from core.work.sessions.app import BaseOutcome
-from development.forks import done_fact_id
 from development.manager import ask, moves, projects, schedule, stack, tasks
 from development.manager.notes import (
     ACCEPTED,
@@ -24,6 +23,7 @@ from development.manager.notes import (
 )
 from development.models import project_id_of
 from development.outcomes import StepFlags, StepSpikes
+from development.situations import done_fact_id
 from development.steps import QA, StepInput
 
 if TYPE_CHECKING:
@@ -78,7 +78,7 @@ def raise_flags(
     plan Step (`projects.undelivered_steer`).
 
     A Manager Step's own flags ask nothing: there is no Manager of a Manager. They
-    join the roadmap items (`situation.roadmap`).
+    join the roadmap items (`situation_text.roadmap`).
     """
     flags = StepFlags.model_validate(result).flags
     for flag in flags:

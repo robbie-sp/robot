@@ -1,4 +1,4 @@
-"""The Manager Step: asked at each fork, its move a Note, and when it cannot judge."""
+"""The Manager Step: asked in each situation, its move a Note, or it cannot judge."""
 
 import pytest
 from manager_support import (
@@ -129,7 +129,7 @@ def test_rounds_spent_asks_the_manager_and_holds_the_task(dev):
     assert (task.state, task.blocked_reason) == ("blocked", "awaiting the Manager")
     (step,) = dev.manage_steps(task.project_id)
     inp = StepInput.from_json(step.input)
-    assert (inp.fork, inp.scope_task_id) == ("rounds", task_id)
+    assert (inp.situation, inp.scope_task_id) == ("rounds", task_id)
     assert step.task_id is None
     assert dev.notes(state="open", task_id=task_id) == []
 
@@ -348,7 +348,7 @@ def _parse(dev, step, move):
     return str(raised.value)
 
 
-def test_parse_outcome_rejects_a_move_the_fork_does_not_offer(dev):
+def test_parse_outcome_rejects_a_move_the_situation_does_not_offer(dev):
     task_id, _ = rounds_spent(dev)
     step = dev.latest_manage(dev.task(task_id).project_id)
 
@@ -413,7 +413,7 @@ def test_a_manage_step_that_fails_twice_raises_one_note_with_two_responses(dev):
     dev.drive()
 
     note = cannot_judge_note(dev, project_id)
-    assert note.provenance["fork"] == "rounds"
+    assert note.provenance["situation"] == "rounds"
     assert "second" in note.body_md
     assert [r["id"] for r in note.responses] == ["run_again", "abandon_task"]
     assert dev.task(task_id).state == "blocked"
@@ -452,7 +452,7 @@ def test_run_it_again_reads_the_situation_then(dev):
 
     step = dev.latest_manage(t.project_id)
     assert step.state == "pending"
-    assert StepInput.from_json(step.input).fork == "comments"
+    assert StepInput.from_json(step.input).situation == "comments"
     assert len(dev.unhandled_item_ids(t.id)) == 2
 
 

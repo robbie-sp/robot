@@ -1,4 +1,4 @@
-"""Asking the Manager Step at a fork, and what to do when it cannot judge.
+"""Asking the Manager Step about a situation, and what to do when it cannot judge.
 
 One Step is asked per question, save that a question about comments stops
 counting once its Note is answered.
@@ -23,8 +23,8 @@ from development.steps import StepInput
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from development.forks import Fork
     from development.manager.manager import Manager
+    from development.situations import Situation
 
 logger = logging.getLogger(__name__)
 
@@ -77,14 +77,16 @@ def _asked(db: Session, project_id: int, inp: StepInput) -> bool:
         for step, other in _manage_steps(db, project_id)
         if other.scope_task_id == inp.scope_task_id
     ]
-    if inp.fork != "comments":
+    if inp.situation != "comments":
         return any(
             other.trigger_fact_id == inp.trigger_fact_id
-            and other.fork == inp.fork
+            and other.situation == inp.situation
             and not other.owner_text
             for _, other in steps
         )
-    if any(s.state == "pending" and other.fork == "comments" for s, other in steps):
+    if any(
+        s.state == "pending" and other.situation == "comments" for s, other in steps
+    ):
         return True
     same = [
         step for step, other in steps if other.trigger_fact_id == inp.trigger_fact_id
@@ -97,11 +99,11 @@ def ask(  # noqa: PLR0913, PLR0917
     db: Session,
     project_id: int,
     scope_task_id: int | None,
-    fork: Fork,
+    situation: Situation,
     trigger_fact_id: int,
     owner_text: str | None = None,
 ) -> None:
-    """Start the Manager Step that judges the `fork` `trigger_fact_id` raised.
+    """Start the Manager Step that judges the `situation` `trigger_fact_id` raised.
 
     One Step starts per scope and Fact; a comment's Fact is asked about again
     once its question is answered.
@@ -117,7 +119,7 @@ def ask(  # noqa: PLR0913, PLR0917
     ):
         return
     inp = StepInput(
-        fork=fork,
+        situation=situation,
         scope_task_id=scope_task_id,
         trigger_fact_id=trigger_fact_id,
         owner_text=owner_text,
@@ -145,12 +147,12 @@ def start(manager: Manager, db: Session, project_id: int, inp: StepInput) -> Non
 def cannot_judge(
     manager: Manager, db: Session, project_id: int, inp: StepInput, cause: str
 ) -> None:
-    """Tell the owner a fork could not be judged; its Task waits for the answer.
+    """Tell the owner a situation could not be judged; its Task waits for the answer.
 
     No fixed rule takes the Manager's place: "run it again" starts a Step that
     reads the situation then, and "abandon" ends the Task, or the Project.
     """
-    if inp.trigger_fact_id is None or inp.fork is None:
+    if inp.trigger_fact_id is None or inp.situation is None:
         msg = "a Manager Step with no question cannot be judged"
         raise ValueError(msg)
     project = db.get_one(ProjectRow, project_id)
@@ -162,7 +164,7 @@ def cannot_judge(
         unavailable_note(
             project,
             task,
-            inp.fork,
+            inp.situation,
             cause,
             json.dumps(inp.to_json()),
         ),

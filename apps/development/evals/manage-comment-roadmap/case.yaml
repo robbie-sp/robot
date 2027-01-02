@@ -18,7 +18,7 @@ scenario:
 
     ## Situation
 
-    Fork: comments. The pull request has comments. Which need a change?
+    Kind: comments. The pull request has comments. Which need a change?
 
 
     Scope: Task ''Add the French greeting''

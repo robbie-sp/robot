@@ -12,10 +12,10 @@ from manager_support import (
 )
 
 from core.work import StepRow, TaskAbandonRequested
-from development.forks import offered
 from development.manager.notes import info_note
 from development.outcomes import Flag, ValidateOutcome
-from development.situation import roadmap, roadmap_for
+from development.situation_text import roadmap, roadmap_for
+from development.situations import offered
 from development.steps import DevelopmentSessions, StepInput
 
 FLAG = Flag(what="A thing.", why="It matters.", suggestion="Do it.")
@@ -60,7 +60,7 @@ def test_a_flag_goes_to_the_manager_and_not_to_the_owner(dev):
 
     assert manager_notes(dev, project_id) == []
     (step,) = dev.manage_steps(project_id)
-    assert StepInput.from_json(step.input).fork == "flag"
+    assert StepInput.from_json(step.input).situation == "flag"
 
 
 def test_a_stopped_steps_flags_are_judged_apart_from_its_question(dev):
@@ -71,8 +71,10 @@ def test_a_stopped_steps_flags_are_judged_apart_from_its_question(dev):
     dev.finish_step(dev.latest_step(task.id).id, outcome)
     dev.drive()
 
-    forks = [StepInput.from_json(s.input).fork for s in dev.manage_steps(project_id)]
-    assert sorted(map(str, forks)) == ["flag", "stop"]
+    situations = [
+        StepInput.from_json(s.input).situation for s in dev.manage_steps(project_id)
+    ]
+    assert sorted(map(str, situations)) == ["flag", "stop"]
 
 
 def test_a_plan_move_on_a_flag_is_drafted_without_asking(dev):
@@ -300,7 +302,7 @@ def test_harm_is_told_even_when_the_task_ended_first(dev):
     (stop,) = [
         s
         for s in dev.manage_steps(project_id)
-        if StepInput.from_json(s.input).fork == "stop"
+        if StepInput.from_json(s.input).situation == "stop"
     ]
 
     dev.finish_step(stop.id, manage_done("none", "Gone.", tell="A token leaked."))

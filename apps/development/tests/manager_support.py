@@ -32,7 +32,6 @@ from core.work import (
     TaskRow,
 )
 from development.app import Development
-from development.forks import ANSWERABLE_KINDS, unhandled_item_ids
 from development.models import DevProjectRow, DevTaskRow
 from development.outcomes import (
     DevPlanChange,
@@ -49,6 +48,7 @@ from development.outcomes import (
     SpikeOutcome,
     ValidateOutcome,
 )
+from development.situations import ANSWERABLE_KINDS, unhandled_item_ids
 
 if TYPE_CHECKING:
     from pathlib import Path

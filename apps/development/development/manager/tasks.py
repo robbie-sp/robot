@@ -19,7 +19,6 @@ from core.work import (
     TaskCompleted,
     TaskRow,
 )
-from development.forks import done_fact_id
 from development.manager import ask, github, schedule, stack
 from development.manager.notes import github_failure_note, rebased_unchecked_note
 from development.manager.projects import start_project_plan
@@ -30,6 +29,7 @@ from development.outcomes import (
     StepSpikes,
     ValidateOutcome,
 )
+from development.situations import done_fact_id
 from development.steps import (
     CommentRef,
     RebaseConflict,
@@ -125,7 +125,7 @@ def _validate_done(
 
     `validate_failures` already counts this Step's verdict, so execute reruns
     at most `validate_max_rounds` times in a row. A failed verdict after that is
-    a fork: the Task waits, blocked, for the Manager's recommendation.
+    a situation: the Task waits, blocked, for the Manager's recommendation.
     """
     outcome = ValidateOutcome.model_validate(result)
     rounds = manager.config.validate_max_rounds

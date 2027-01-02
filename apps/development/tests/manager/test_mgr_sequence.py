@@ -210,7 +210,7 @@ def test_judge_returns_settled_when_the_rounds_are_spent(dev):
     dev.drive()
 
     (manage,) = dev.manage_steps(project_id)
-    assert StepInput.from_json(manage.input).fork == "rounds"
+    assert StepInput.from_json(manage.input).situation == "rounds"
     assert manage.task_id is None
     task = dev.task(task_id)
     assert (task.state, task.blocked_reason) == ("blocked", "awaiting the Manager")

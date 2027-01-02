@@ -5,3 +5,4 @@ Defects and improvement opportunities that no brief or gap table holds, waiting 
 | Finding | Why it matters | Where |
 |---|---|---|
 | The roadmap overview says each brief holds PR-sized Tasks; its template says a brief holds none, and some briefs still list them | A new brief cannot follow both | [Overview](README.md), [template](TEMPLATE.md) |
+| The scratch `check.sh` of the `manage-rounds-hint-settles` scenario has doubled braces (`{{ }}`), so it fails even after `sh gen.sh` | A run cannot show that the proposed retry would settle the findings | `skill-trials-run.py`, a runner kept outside the repository in `~/orca/handoffs/` |

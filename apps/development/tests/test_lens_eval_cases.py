@@ -67,7 +67,7 @@ def check_decision(case):
     """What is wrong with a manager_decision case beyond the common checks."""
     problems = [
         f"{key} must not be empty"
-        for key in ("fork", "scope", "seed", "forbidden_actions", "must_say")
+        for key in ("situation", "scope", "seed", "forbidden_actions", "must_say")
         if key not in case or case[key] in (None, "")
     ]
     if not str((case.get("expect") or {}).get("action") or "").strip():

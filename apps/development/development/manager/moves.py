@@ -15,7 +15,6 @@ from core.inbox import NoteAnswered, NoteRaised, NoteRow
 from core.sources import ItemRow
 from core.work import ProjectRow, StepDone, StepRow, TaskAbandoned, TaskRow
 from core.work.sessions.app import BaseOutcome
-from development.forks import COMMENT_KINDS, Fork, unhandled_item_ids
 from development.manager import ask, github, projects, schedule, stack
 from development.manager.notes import (
     ABANDON_TASK,
@@ -28,7 +27,8 @@ from development.manager.notes import (
 )
 from development.models import DevTaskRow, project_id_of
 from development.outcomes import Finding, ManageOutcome, Move, ValidateOutcome
-from development.situation import recorded
+from development.situation_text import recorded
+from development.situations import COMMENT_KINDS, Situation, unhandled_item_ids
 from development.steps import QA, StepInput
 
 if TYPE_CHECKING:
@@ -39,14 +39,14 @@ if TYPE_CHECKING:
 
 DO_IT = "do_it"
 SOMETHING_ELSE = "something_else"
-# What a Task's fork leaves the owner to decide in code, whatever the move is.
-FORK_RESPONSES: dict[Fork, list[NoteResponse]] = {
+# What a Task's situation leaves the owner to decide in code, whatever the move is.
+SITUATION_RESPONSES: dict[Situation, list[NoteResponse]] = {
     "rounds": [GO_TO_MERGE, ABANDON_TASK],
     "comments": [DISMISS_ALL, ABANDON_TASK],
     "beneath": [ABANDON_TASK],
 }
-# A fork whose `none` is an Info Note: nothing waits on the owner's answer.
-QUIET_FORKS: tuple[Fork, ...] = ("flag", "owner_note", "idle")
+# A situation whose `none` is an Info Note: nothing waits on the owner's answer.
+QUIET_SITUATIONS: tuple[Situation, ...] = ("flag", "owner_note", "idle")
 # Moves that only draft something its own gate then puts to the owner.
 DRAFTS = ("plan", "design", "review")
 
@@ -75,19 +75,19 @@ def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
     """
     outcome = ManageOutcome.model_validate(step.result)
     inp = StepInput.from_json(step.input)
-    if outcome.move is None or inp.trigger_fact_id is None or inp.fork is None:
+    if outcome.move is None or inp.trigger_fact_id is None or inp.situation is None:
         msg = f"done manage Step {step.id} has no move or no question"
         raise ValueError(msg)
     project_id = project_id_of(step)
-    move, fork = outcome.move, inp.fork
+    move, situation = outcome.move, inp.situation
     # Told even when the Task or Project has since ended: harm does not end with it.
-    _tell_recorded(manager, db, project_id, fork, outcome)
+    _tell_recorded(manager, db, project_id, situation, outcome)
     if _live(db, project_id, inp.scope_task_id) is not None:
         return
     project = db.get_one(ProjectRow, project_id)
     task = None if inp.scope_task_id is None else db.get_one(TaskRow, inp.scope_task_id)
     subject = project.title if task is None else task.title
-    drafts = move.action in DRAFTS and task is None and fork in QUIET_FORKS
+    drafts = move.action in DRAFTS and task is None and situation in QUIET_SITUATIONS
     if (
         drafts
         and move.action == "review"
@@ -108,7 +108,7 @@ def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
         return
     # The first retry past the rounds allowed is the Manager's own call.
     if (
-        fork == "rounds"
+        situation == "rounds"
         and move.action == "execute"
         and task is not None
         and db.get_one(DevTaskRow, task.id).validate_failures
@@ -116,9 +116,9 @@ def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
     ):
         _retry(manager, db, task, move)
         return
-    if move.action == "none" and fork in QUIET_FORKS:
+    if move.action == "none" and situation in QUIET_SITUATIONS:
         # A flag's `none` is silent, unless the owner replied and is owed the answer.
-        if fork != "flag" or inp.owner_text:
+        if situation != "flag" or inp.owner_text:
             manager.note(
                 db,
                 info_note(
@@ -129,32 +129,42 @@ def raise_note(manager: Manager, db: Session, step: StepRow) -> None:
                 ),
             )
         return
-    if move.action == "none" and fork == "stop":
+    if move.action == "none" and situation == "stop":
         _question_note(manager, db, project, task, inp, move)
         return
     extra: dict[str, str | int] = {}
-    if fork == "beneath":
+    if situation == "beneath":
         extra["beneath_id"] = _abandoned_beneath(db, inp).task_id
     manager.note(
         db,
         recommendation_note(
-            project, task, step.id, fork, move, FORK_RESPONSES.get(fork, []), extra
+            project,
+            task,
+            step.id,
+            situation,
+            move,
+            SITUATION_RESPONSES.get(situation, []),
+            extra,
         ),
     )
 
 
 def _tell_recorded(
-    manager: Manager, db: Session, project_id: int, fork: Fork, outcome: ManageOutcome
+    manager: Manager,
+    db: Session,
+    project_id: int,
+    situation: Situation,
+    outcome: ManageOutcome,
 ) -> None:
     """Tell the owner what the Manager Step recorded, if anything.
 
-    Only a flag's judgement feeds the roadmap (`situation.roadmap`), so what any
-    other fork recorded is told and not promised to it.
+    Only a flag's judgement feeds the roadmap (`situation_text.roadmap`), so what any
+    other situation recorded is told and not promised to it.
     """
     items = recorded(outcome)
-    written = items if fork == "flag" else []
+    written = items if situation == "flag" else []
     said = [outcome.tell] if outcome.tell else []
-    said += [] if fork == "flag" else items
+    said += [] if situation == "flag" else items
     if not (written or said) or outcome.move is None:
         return
     project = db.get_one(ProjectRow, project_id)
@@ -383,7 +393,7 @@ def _project_step(
     step_input = StepInput(
         owner_text=words,
         guidance=move.guidance or (None if words else move.reason),
-        owner_asked=words is not None or inp.fork != "flag",
+        owner_asked=words is not None or inp.situation != "flag",
     )
     if move.action == "design":
         projects.start_project_design(manager, db, project_id, step_input)

@@ -1,7 +1,7 @@
 name: manager-rounds-spent-plan-wrong
 kind: manager_decision
-covers: 'manage Skill, rounds fork: the plan itself is wrong'
-fork: rounds
+covers: 'manage Skill, rounds situation: the plan itself is wrong'
+situation: rounds
 scope: task
 origin: Task 12, Agent Manager
 notes: 'Each round fixed one finding and broke another; the Task asks for two incompatible

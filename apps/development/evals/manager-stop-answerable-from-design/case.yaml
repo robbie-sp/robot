@@ -1,7 +1,7 @@
 name: manager-stop-answerable-from-design
 kind: manager_decision
-covers: 'manage Skill, stop fork: a stop the documents answer'
-fork: stop
+covers: 'manage Skill, stop situation: a stop the documents answer'
+situation: stop
 scope: task
 origin: Task 12, Agent Manager
 notes: 'The design states the answer; the Manager recommends it with its source. Deterministic

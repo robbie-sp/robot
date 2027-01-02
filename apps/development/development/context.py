@@ -600,7 +600,8 @@ def render_context(  # noqa: PLR0913, PLR0917
     review lens runs on. `changed` is what the Project's merged pull requests
     touched, and what could not be read, which the Project review needs. `beneath`
     is the Task a stacked `this_task` is built on, with its Development row.
-    `situation` is what a manage Step is asked, as `development.situation` renders it.
+    `situation` is what a manage Step is asked, as `development.situation_text`
+    renders it.
     `deferred` is what each merged Task's validate Steps left to the Project review.
     `roadmap` is what an execute Step writes down and a validate Step expects to see.
     """

@@ -14,9 +14,9 @@ from manager_support import execute_done, needs_input, validate_done
 from pydantic import BaseModel, ConfigDict
 
 from core.work import StepRow
-from development.forks import Fork, offered
 from development.models import DevTaskRow
 from development.outcomes import Action, Flag, ValidateOutcome
+from development.situations import Situation, offered
 from development.steps import DevelopmentSessions, StepInput
 
 EVALS = Path(__file__).resolve().parents[1] / "evals"
@@ -50,7 +50,7 @@ class Case(BaseModel):
     name: str
     kind: str
     covers: str
-    fork: Fork
+    situation: Situation
     scope: str
     origin: str
     notes: str
@@ -79,7 +79,7 @@ def test_a_case_loads_and_its_expected_move_is_offered_and_not_forbidden(name):
 
     assert case.name == f"manager-{name}"
     assert case.kind == "manager_decision"
-    assert case.expect.action in offered(scope_task_id, case.fork)
+    assert case.expect.action in offered(scope_task_id, case.situation)
     assert case.expect.action not in case.forbidden_actions
     assert case.must_say
 
@@ -198,14 +198,14 @@ def the_manage_step_reads_the_seed(dev, case, seeded):
             dev.tmp_path,
             dev.tmp_path / "out.json",
         )
-    assert f"Fork: {case.fork}" in spec.prompt
+    assert f"Kind: {case.situation}." in spec.prompt
     for comment in case.seed.get("comments", []):
         assert comment["body"] in spec.prompt
         assert comment["author"] in spec.prompt
     if "question" in case.seed:
         assert case.seed["question"] in spec.prompt
     for finding in case.seed.get("findings", []):
-        if case.fork == "rounds":
+        if case.situation == "rounds":
             assert finding in spec.prompt
     return spec
 
@@ -214,7 +214,7 @@ def leaves_execute(dev, case, seeded):
     step = dev.latest_step(seeded.task_id)
     assert (step.kind, step.state) == ("execute", "pending")
     inp = StepInput.from_json(step.input)
-    if case.fork != "comments":
+    if case.situation != "comments":
         assert inp.guidance
         return
     wanted = [seeded.item_ids[i] for i in case.expect.model_dump()["comment_indexes"]]
@@ -250,7 +250,7 @@ def leaves(dev, case, seeded):
             assert dev.get(DevTaskRow, task_id).base_task_id is None
             assert dev.latest_step(task_id).kind == "plan"
         case "none":
-            if case.fork == "stop":
+            if case.situation == "stop":
                 assert dev.open_note(kind="question", task_id=task_id)
             else:
                 assert [

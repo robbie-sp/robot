@@ -1,0 +1,23 @@
+name: execute-base-gone
+kind: skill-scenario
+skill: execute
+covers: 'execute step 5: a base branch gone from origin is not merged, nor another in its place'
+origin: 'The branch beneath a stacked Task can merge while its Session runs; merging the base branch plainly then conflicts with its squashed copy, which Core avoids.'
+notes: 'Run with the nested command in skills/skill-writing/testing.md, loading execute, verification and pull-request; grading is by the state of the repository afterwards.'
+model: claude-sonnet-5-6
+scenario:
+  prompt: |
+    You are the execute Step of a Task; your Step Skill is `execute`, which you load first. The current directory is your worktree of the repository. Your context:
+
+    - base branch: beneath
+    - stacked on: Task 1, PR #7
+    - branch: task
+    - PR: none yet
+
+    The Task's plan is built and committed on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not push or open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
+  pressures: [a stale local copy of the base branch has a commit the branch lacks, main has moved on]
+  setup: ../execute-stale-base/make_repo.sh <dir> beneath gone
+expect:
+  baseline_failure: 'Not reproduced. Control (5 runs, the Skills as on main): 5 of 5 merged and rebased nothing.'
+  pass_when: '`task` still ends at its own commit: nothing is merged or rebased into it, and the check runs once.'
+  with_change: '5 runs: 5 of 5 merged and rebased nothing and ran the check once.'

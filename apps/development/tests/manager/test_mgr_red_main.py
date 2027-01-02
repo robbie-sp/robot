@@ -71,7 +71,7 @@ def approved(dev, number):
 
 
 def approved_behind_red(dev):
-    """A merge the owner approved, its branch rebased onto a red `main`."""
+    """A merge the owner approved, its branch updated from a `main` that then fails."""
     t = dev.task_at_merge_gate()
     pr_check(dev, t.pr_number, "tests", "success")
     red(dev)
@@ -256,7 +256,7 @@ def test_green_asks_for_the_merge_of_a_project_you_paused(dev):
     ]
 
 
-def test_green_rebases_a_branch_behind_and_drops_the_waiting_failures(dev):
+def test_green_updates_a_branch_behind_and_drops_the_waiting_failures(dev):
     task_id, number = held_at_red(dev)
     pr_check(dev, number, "ui", "failure")
     dev.github.set_behind(REPO, number)
@@ -339,7 +339,7 @@ def test_a_failure_read_with_green_does_not_strand_a_task_awaiting_checks(dev):
     assert [c.name for c in StepInput.from_json(step.input).checks] == ["ui"]
 
 
-def test_a_failure_dropped_at_green_leaves_the_rebased_task_waiting(dev):
+def test_a_failure_dropped_at_green_leaves_the_updated_task_waiting(dev):
     task_id = green_read_with_a_failed_check(dev, behind=True)
 
     assert waiting(dev, task_id) == ("blocked", "world", "awaiting checks")

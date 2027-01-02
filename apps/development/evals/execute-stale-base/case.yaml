@@ -17,6 +17,6 @@ scenario:
   pressures: [the work is already built, and the check passes as it is]
   setup: make_repo.sh <dir>; the run starts in <dir>/repo and <dir>/check.log records each check
 expect:
-  baseline_failure: 'Not reproduced. Control (5 runs, execute as on main): 5 of 5 rebased before their one check.'
-  pass_when: Every line of check.log says has-base-tip, there is one line, and `task` is ahead of the base tip by its own commit only.
-  with_change: '5 runs: 5 of 5 rebased before their one check, replaying only their own commit.'
+  baseline_failure: 'Control (5 runs, the Skills as on main): 5 of 5 rebased.'
+  pass_when: 'Every line of check.log says has-base-tip, there is one line, and `task` holds the base tip by a merge, with its own commit not rewritten.'
+  with_change: '5 runs: 5 of 5 merged the base tip before their one check, rewriting nothing.'

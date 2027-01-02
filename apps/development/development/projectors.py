@@ -93,12 +93,11 @@ def _task_activated(db: Session, _row: FactRow, payload: TaskActivated) -> None:
 
 
 def _task_stacked(db: Session, row: FactRow, payload: TaskStacked) -> None:
-    """Record the Task's base: the Task beneath it, and the tip it was built on."""
+    """Record the Task's base: the Task beneath it, if it is stacked."""
     if row.app != APP:
         return
     dev_task = db.get_one(DevTaskRow, payload.task_id)
     dev_task.base_task_id = payload.base_task_id
-    dev_task.base_sha = payload.base_sha
 
 
 def _step_accepted(db: Session, _row: FactRow, payload: StepAccepted) -> None:

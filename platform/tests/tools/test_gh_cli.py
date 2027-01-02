@@ -515,51 +515,181 @@ def _remote(tool, ref, path=None):
     )
 
 
-def test_rebase_branch_clean_pushes_with_lease(tmp_path, tool):
-    a_tip = _stack(tmp_path, tool)
-    _commit_on(
-        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
-    )
+def _advance_main(tmp_path, tool, files):
+    """Commit `files` on main from elsewhere; return its new tip."""
+    return _commit_on(tool, tmp_path / "m", "scratch", "main", files, push_to="main")
 
-    result = tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
 
-    assert result.conflicts == []
-    assert result.base_sha == _remote(tool, "main")
+def test_update_branch_merges_a_moved_base_and_pushes_without_force(tmp_path, tool):
+    _stack(tmp_path, tool)
+    before = _remote(tool, "dev/p/2-b")
+    main = _advance_main(tmp_path, tool, {"m.txt": "m\n"})
+
+    update = tool.update_branch(REPO, "dev/p/2-b", "main")
+
+    head = _remote(tool, "dev/p/2-b")
+    assert (update.updated, update.conflict) == (True, None)
+    assert (update.head_sha, update.replaced_sha) == (head, before)
     clone = tool.ensure_clone(REPO)
-    git(clone, "fetch", "origin")
-    assert git(clone, "merge-base", "origin/main", "origin/dev/p/2-b") == (
-        result.base_sha
-    )
-    assert _remote(tool, "dev/p/2-b", "b.txt") == "b"
-    assert _remote(tool, "dev/p/2-b", "m.txt") == "m"
-    tree = git(clone, "ls-tree", "--name-only", "origin/dev/p/2-b").split()
-    assert "a.txt" not in tree
-    assert "rebase-" not in git(clone, "worktree", "list")
-    assert git(tmp_path / "b", "branch", "--show-current") == "dev/p/2-b"
+    git(clone, "merge-base", "--is-ancestor", before, head)
+    git(clone, "merge-base", "--is-ancestor", main, head)
+    assert git(tmp_path / "b", "rev-parse", "HEAD") == head
+    assert "update-" not in git(clone, "worktree", "list")
 
 
-def test_rebase_branch_conflict_aborts_and_pushes_nothing(tmp_path, tool):
-    a_tip = _stack(tmp_path, tool)
-    _commit_on(
-        tool, tmp_path / "m", "scratch", "main", {"b.txt": "other\n"}, push_to="main"
-    )
+def test_update_branch_leaves_a_branch_that_holds_its_base(tmp_path, tool):
+    _stack(tmp_path, tool)
     before = _remote(tool, "dev/p/2-b")
 
-    result = tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
+    update = tool.update_branch(REPO, "dev/p/2-b", "dev/p/1-a")
 
-    assert result.conflicts == ["b.txt"]
-    assert result.base_sha == _remote(tool, "main")
+    assert (update.updated, update.head_sha) == (False, None)
     assert _remote(tool, "dev/p/2-b") == before
-    clone = tool.ensure_clone(REPO)
-    assert "rebase-" not in git(clone, "worktree", "list")
 
 
-def test_rebase_branch_refuses_a_moved_remote_branch(tmp_path, tool, monkeypatch):
-    a_tip = _stack(tmp_path, tool)
-    _commit_on(
-        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
+def test_a_conflict_pushes_nothing_and_is_resolved_by_merging_the_commit_it_names(
+    tmp_path, tool
+):
+    _stack(tmp_path, tool)
+    _advance_main(tmp_path, tool, {"b.txt": "other\n"})
+    before = _remote(tool, "dev/p/2-b")
+
+    conflict = tool.update_branch(REPO, "dev/p/2-b", "main").conflict
+
+    assert (conflict.onto, conflict.files) == ("main", ["b.txt"])
+    assert _remote(tool, "dev/p/2-b") == before
+    assert not tool.branch_holds(REPO, "dev/p/2-b", conflict.merge)
+
+    _resolve(tmp_path / "b", conflict.merge, {"b.txt": "both\n"})
+
+    assert tool.branch_holds(REPO, "dev/p/2-b", conflict.merge)
+    assert not tool.update_branch(REPO, "dev/p/2-b", "main").updated
+
+
+def _resolve(worktree, commit, files):
+    """Merge `commit` as a Session does a conflict: resolve, commit and push."""
+    with pytest.raises(subprocess.CalledProcessError):
+        git(worktree, "merge", "--no-edit", commit)
+    for name, content in files.items():
+        (worktree / name).write_text(content)
+    git(worktree, "add", "-A")
+    git(worktree, "commit", "--no-edit")
+    git(worktree, "push", "origin", "HEAD")
+
+
+def _beneath_and_above(tmp_path, fake_github, tool):
+    """Open a PR and one on its branch that edits the same line; return the lower."""
+    lower = open_pr(
+        fake_github, tool, REPO, tmp_path / "low", "dev/p/1-low", {"f": "low\n"}
     )
+    _commit_on(
+        tool, tmp_path / "up", "dev/p/2-up", "dev/p/1-low", {"f": "up\n", "u": "u\n"}
+    )
+    return lower
+
+
+def _changed_against_main(tool, branch):
     clone = tool.ensure_clone(REPO)
+    tool.fetch(REPO)
+    return git(clone, "diff", "--name-only", "origin/main", f"origin/{branch}").split()
+
+
+def test_a_squash_merged_base_is_replaced_without_conflict(tmp_path, fake_github, tool):
+    lower = _beneath_and_above(tmp_path, fake_github, tool)
+    _advance_main(tmp_path, tool, {"m.txt": "m\n"})
+    tool.pr_update_branch(REPO, lower)
+    tool.pr_merge(REPO, lower, "squash")
+
+    update = tool.update_branch(REPO, "dev/p/2-up", "main", replaced=lower)
+
+    assert (update.updated, update.conflict) == (True, None)
+    assert _remote(tool, "dev/p/2-up", "f") == "up"
+    assert _remote(tool, "dev/p/2-up", "m.txt") == "m"
+    assert _changed_against_main(tool, "dev/p/2-up") == ["f", "u"]
+
+
+def test_an_abandoned_bases_work_is_dropped_though_main_has_not_moved(
+    tmp_path, fake_github, tool
+):
+    lower = open_pr(
+        fake_github, tool, REPO, tmp_path / "low", "dev/p/1-low", {"l": "l\n"}
+    )
+    _commit_on(tool, tmp_path / "up", "dev/p/2-up", "dev/p/1-low", {"u": "u\n"})
+    tool.pr_close(REPO, lower)
+
+    assert tool.update_branch(REPO, "dev/p/2-up", "main", replaced=lower).updated
+
+    assert _changed_against_main(tool, "dev/p/2-up") == ["u"]
+
+
+def test_abandoned_work_is_dropped_though_both_branches_had_merged_main(
+    tmp_path, fake_github, tool, monkeypatch
+):
+    """They share two merge bases then, and git names main's, the newer, first."""
+
+    def at(second):
+        monkeypatch.setenv("GIT_COMMITTER_DATE", f"2030-01-01T00:00:{second:02}")
+
+    at(1)
+    lower = open_pr(
+        fake_github, tool, REPO, tmp_path / "low", "dev/p/1-low", {"l": "l\n"}
+    )
+    at(2)
+    _commit_on(tool, tmp_path / "up", "dev/p/2-up", "dev/p/1-low", {"u": "u\n"})
+    at(3)
+    _advance_main(tmp_path, tool, {"m.txt": "m\n"})
+    for second, worktree in ((4, "low"), (5, "up")):
+        at(second)
+        git(tmp_path / worktree, "merge", "--no-edit", "origin/main")
+        git(tmp_path / worktree, "push", "origin", "HEAD")
+    tool.pr_close(REPO, lower)
+
+    tool.update_branch(REPO, "dev/p/2-up", "main", replaced=lower)
+
+    assert _changed_against_main(tool, "dev/p/2-up") == ["u"]
+
+
+def test_a_branch_that_took_nothing_from_beneath_just_merges_the_base(
+    tmp_path, fake_github, tool
+):
+    lower = open_pr(
+        fake_github, tool, REPO, tmp_path / "low", "dev/p/1-low", {"l": "l\n"}
+    )
+    _commit_on(tool, tmp_path / "up", "dev/p/2-up", "main", {"u": "u\n"})
+    main = _advance_main(tmp_path, tool, {"m.txt": "m\n"})
+
+    update = tool.update_branch(REPO, "dev/p/2-up", "main", replaced=lower)
+
+    clone = tool.ensure_clone(REPO)
+    assert git(clone, "rev-parse", f"{update.head_sha}^2") == main
+    assert _changed_against_main(tool, "dev/p/2-up") == ["u"]
+
+
+def test_a_base_is_replaced_only_once(tmp_path, fake_github, tool):
+    lower = _beneath_and_above(tmp_path, fake_github, tool)
+    tool.pr_close(REPO, lower)
+    conflict = tool.update_branch(REPO, "dev/p/2-up", "main", replaced=lower).conflict
+    assert conflict.files == ["f"]
+    clone = tool.ensure_clone(REPO)
+    with pytest.raises(subprocess.CalledProcessError):
+        git(tmp_path / "up", "merge", "--no-edit", conflict.merge)
+    (tmp_path / "up" / "f").write_text("up\n")
+    git(tmp_path / "up", "add", "-A")
+    git(tmp_path / "up", "commit", "--no-edit")
+    git(tmp_path / "up", "push", "origin", "HEAD")
+
+    assert not tool.update_branch(REPO, "dev/p/2-up", "main", replaced=lower).updated
+
+    main = _advance_main(tmp_path, tool, {"m.txt": "m\n"})
+    update = tool.update_branch(REPO, "dev/p/2-up", "main", replaced=lower)
+    assert (update.updated, update.conflict) == (True, None)
+    git(clone, "merge-base", "--is-ancestor", main, update.head_sha)
+    assert _changed_against_main(tool, "dev/p/2-up") == ["f", "u"]
+
+
+def test_update_branch_refuses_a_moved_remote_branch(tmp_path, tool, monkeypatch):
+    _stack(tmp_path, tool)
+    _advance_main(tmp_path, tool, {"m.txt": "m\n"})
     real = tool._git
 
     def moved_before_push(path, *args):
@@ -569,8 +699,36 @@ def test_rebase_branch_refuses_a_moved_remote_branch(tmp_path, tool, monkeypatch
 
     monkeypatch.setattr(tool, "_git", moved_before_push)
     with pytest.raises(GitHubError):
-        tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
-    assert clone.exists()
+        tool.update_branch(REPO, "dev/p/2-b", "main")
+
+
+def test_update_branch_leaves_a_dirty_worktree(tmp_path, tool):
+    _stack(tmp_path, tool)
+    _advance_main(tmp_path, tool, {"m.txt": "m\n"})
+    (tmp_path / "b" / "scratch.txt").write_text("wip\n")
+    before = git(tmp_path / "b", "rev-parse", "HEAD")
+
+    tool.update_branch(REPO, "dev/p/2-b", "main")
+
+    assert git(tmp_path / "b", "rev-parse", "HEAD") == before
+    assert (tmp_path / "b" / "scratch.txt").exists()
+
+
+def test_update_branch_moves_a_branch_never_pushed_and_pushes_nothing(tmp_path, tool):
+    tool.ensure_worktree(REPO, tmp_path / "b", "dev/p/2-b", "main")
+    main = _advance_main(tmp_path, tool, {"m.txt": "m\n"})
+
+    update = tool.update_branch(REPO, "dev/p/2-b", "main")
+
+    assert (update.updated, update.head_sha) == (True, None)
+    assert git(tmp_path / "b", "rev-parse", "HEAD") == main
+    assert (
+        git(tool.ensure_clone(REPO), "branch", "-r", "--list", "origin/dev/p/2-b") == ""
+    )
+
+
+def test_update_branch_that_exists_nowhere_is_left_alone(tool):
+    assert not tool.update_branch(REPO, "dev/p/9-none", "main").updated
 
 
 def test_pr_set_base(tmp_path, fake_github, tool):
@@ -618,69 +776,13 @@ def test_a_pr_closed_by_its_base_branchs_deletion_is_told_apart_and_reopened(
 
 
 def test_a_pr_force_pushed_while_closed_cannot_be_reopened(tmp_path, fake_github, tool):
-    lower, upper = _stacked_prs(tmp_path, fake_github, tool)
-    fork = git(tool.ensure_clone(REPO), "rev-parse", "origin/main")
+    lower, _upper = _stacked_prs(tmp_path, fake_github, tool)
     tool.pr_merge(REPO, lower, "squash")
-    tool.rebase_branch(REPO, "dev/p/2-up", "main", fork)
+    git(tmp_path / "up", "commit", "--amend", "-m", "rewritten")
+    git(tmp_path / "up", "push", "--force", "origin", "HEAD")
 
     with pytest.raises(GitHubError, match="Could not open the pull request"):
-        tool.pr_reopen(REPO, upper)
-
-
-def test_rebase_branch_moves_the_local_branch_of_its_worktree(tmp_path, tool):
-    a_tip = _stack(tmp_path, tool)
-    _commit_on(
-        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
-    )
-
-    result = tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
-
-    worktree = tmp_path / "b"
-    assert git(worktree, "rev-parse", "HEAD") == _remote(tool, "dev/p/2-b")
-    assert (worktree / "m.txt").read_text() == "m\n"
-    assert result.conflicts == []
-
-
-def test_rebase_branch_leaves_a_dirty_worktree(tmp_path, tool):
-    a_tip = _stack(tmp_path, tool)
-    _commit_on(
-        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
-    )
-    (tmp_path / "b" / "scratch.txt").write_text("wip\n")
-    before = git(tmp_path / "b", "rev-parse", "HEAD")
-
-    tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
-
-    assert git(tmp_path / "b", "rev-parse", "HEAD") == before
-    assert (tmp_path / "b" / "scratch.txt").exists()
-
-
-def test_rebase_branch_that_was_never_pushed_follows_its_local_ref(tmp_path, tool):
-    a_tip = _commit_on(tool, tmp_path / "a", "dev/p/1-a", "main", {"a.txt": "a\n"})
-    tool.ensure_worktree(REPO, tmp_path / "b", "dev/p/2-b", "dev/p/1-a")
-    _commit_on(
-        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
-    )
-
-    result = tool.rebase_branch(REPO, "dev/p/2-b", "main", a_tip)
-
-    assert result.conflicts == []
-    assert git(tmp_path / "b", "rev-parse", "HEAD") == result.base_sha
-    assert (
-        git(tool.ensure_clone(REPO), "branch", "-r", "--list", "origin/dev/p/2-b") == ""
-    )
-
-
-def test_rebase_branch_that_exists_nowhere_is_left_alone(tmp_path, tool):
-    result = tool.rebase_branch(REPO, "dev/p/9-none", "main", "abc")
-    assert result.conflicts == []
-    assert result.base_sha == _remote(tool, "main")
-
-
-def test_rebase_branch_refuses_a_base_not_in_its_history(tmp_path, tool):
-    _stack(tmp_path, tool)
-    with pytest.raises(GitHubError, match="not in the history"):
-        tool.rebase_branch(REPO, "dev/p/2-b", "main", "0" * 40)
+        tool.pr_reopen(REPO, _upper)
 
 
 def test_fetch_makes_remote_tracking_refs_match_the_remote(tmp_path, tool):
@@ -733,7 +835,9 @@ def test_pr_update_branch_leaves_a_branch_level_with_its_base(
     assert _remote(tool, "dev/p/1-a") == before
 
 
-def test_pr_update_branch_rebases_a_branch_behind_its_base(tmp_path, tool, fake_github):
+def test_pr_update_branch_merges_the_base_into_a_branch_behind_it(
+    tmp_path, tool, fake_github
+):
     number = open_pr(fake_github, tool, REPO, tmp_path / "a", "dev/p/1-a", {"a": "a"})
     _commit_on(
         tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
@@ -747,7 +851,7 @@ def test_pr_update_branch_rebases_a_branch_behind_its_base(tmp_path, tool, fake_
     assert not tool.pr_update_branch(REPO, number).updated
 
 
-def test_the_checks_of_a_commit_the_rebase_replaced_can_still_be_read(
+def test_the_checks_of_a_commit_the_update_replaced_can_still_be_read(
     tmp_path, tool, fake_github
 ):
     number = open_pr(fake_github, tool, REPO, tmp_path / "a", "dev/p/1-a", {"a": "a"})
@@ -775,10 +879,9 @@ def test_pr_update_branch_names_the_conflict_and_pushes_nothing(
 
     update = tool.pr_update_branch(REPO, number)
 
-    assert (update.updated, update.conflicts) == (False, ["a"])
-    assert update.old_base_sha == git(
-        tool.ensure_clone(REPO), "rev-parse", "origin/main~1"
-    )
+    assert not update.updated
+    assert (update.conflict.onto, update.conflict.files) == ("main", ["a"])
+    assert update.conflict.merge == _remote(tool, "main")
     assert _remote(tool, "dev/p/1-a") == before
 
 

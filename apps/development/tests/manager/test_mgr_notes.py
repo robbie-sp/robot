@@ -843,8 +843,8 @@ def test_the_other_failure_notes_use_the_tables_wording():
     assert checks.title == "Checks on the PR are failing"
     assert ids(checks) == ["guidance", "abandon_task"]
     assert checks.responses[0].starts == "the execute Step runs again with your text"
-    assert restack.title == "Could not rebase the Task"
-    assert restack.responses[0].starts == "the rebase runs again"
+    assert restack.title == "Could not update the Task's branch"
+    assert restack.responses[0].starts == "the merge runs again"
     assert retarget.title == "Could not move the PR to the base branch"
     assert retarget.responses[0].starts == "the PR is moved again"
     assert "B (#2)" in restack.body_md

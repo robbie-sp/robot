@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from sqlalchemy import select
 
 from core.db import transaction
-from core.tools.github import GitHubError
+from core.tools.github import GitHubError, MergeConflict
 from core.work import (
     ProjectRow,
     SessionRow,
@@ -302,21 +302,7 @@ class SpikeResult(BaseModel):
     evidence: list[str]
 
 
-class RebaseConflict(BaseModel):
-    """The rebase of a stacked Task that conflicted, handed to its execute Step.
-
-    The branch is to be rebased from `old_base_sha` onto `origin/<onto>`; `files`
-    are the ones that conflicted.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    onto: str
-    old_base_sha: str
-    files: list[str]
-
-
-RETIRED_INPUT_FIELDS = ("pitfalls", "validate_step_id")
+RETIRED_INPUT_FIELDS = ("pitfalls", "validate_step_id", "rebase_conflict")
 
 
 class StepInput(BaseModel):
@@ -341,7 +327,7 @@ class StepInput(BaseModel):
     spike_results: list[SpikeResult] = []
     # A plan Step planning a Project review's recommendations: that review Step.
     review_step_id: int | None = None
-    rebase_conflict: RebaseConflict | None = None
+    merge_conflict: MergeConflict | None = None
     # The error of the failed Step this one retries; None for any other Step.
     previous_failure: str | None = None
     # A manage Step: the Task it is about (None for the Project) and the Fact
@@ -359,8 +345,9 @@ class StepInput(BaseModel):
         """Return the input stored on a Step.
 
         Fields that earlier versions stored (`pitfalls` and `validate_step_id`,
-        of the closing review Task and the Project validate) are dropped, so
-        the Steps that hold them can still be read.
+        of the closing review Task and the Project validate, and
+        `rebase_conflict`, of restacking by rebase) are dropped, so the Steps
+        that hold them can still be read.
         """
         return cls.model_validate(
             {k: v for k, v in data.items() if k not in RETIRED_INPUT_FIELDS}
@@ -551,12 +538,19 @@ class DevelopmentSessions:
             )
         )
         task = None if this_task is None else this_task[0]
+        inp = StepInput.from_json(step.input)
+        # A Step told to merge the base branch moves the Task onto it. Any other
+        # keeps the Task beneath as its base, even one already merged or abandoned.
+        conflict = inp.merge_conflict
+        moving = conflict is not None and conflict.onto == dev_project.base_branch
         beneath = None
-        if this_task is not None and this_task[1].base_task_id is not None:
-            beneath = (
-                db.get_one(TaskRow, this_task[1].base_task_id),
-                db.get_one(DevTaskRow, this_task[1].base_task_id),
-            )
+        if this_task is not None and not moving:
+            beneath_id = this_task[1].base_task_id
+            if beneath_id is not None:
+                beneath = (
+                    db.get_one(TaskRow, beneath_id),
+                    db.get_one(DevTaskRow, beneath_id),
+                )
         tasks = list(
             db.scalars(
                 select(TaskRow)
@@ -593,15 +587,13 @@ class DevelopmentSessions:
             tasks,
             this_task,
             step,
-            StepInput.from_json(step.input),
+            inp,
             selection,
             earlier_steps(db, step),
             self.config.lens_models,
             self.project_changes(db, step),
             beneath,
-            situation(db, step, StepInput.from_json(step.input))
-            if step.kind == "manage"
-            else None,
+            situation(db, step, inp) if step.kind == "manage" else None,
             deferred_observations(db, step),
             roadmap_for(db, step),
         )

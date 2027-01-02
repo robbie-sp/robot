@@ -15,8 +15,8 @@ from core.tools.github import (
     BranchChecks,
     BranchUpdate,
     GitHubError,
+    MergeConflict,
     PrState,
-    RebaseResult,
     RemoteCheck,
     RemoteComment,
 )
@@ -66,8 +66,15 @@ class MemoryGitHub:
         self._branch_checks: dict[tuple[str, str], list[RemoteCheck]] = {}
         self._running: set[tuple[str, str]] = set()
         self._conflicts: dict[str, list[str]] = {}
-        self._rebase_error: str | None = None
-        self.rebases: list[tuple[str, str, str, str]] = []
+        self._update_error: str | None = None
+        # The commits each branch holds, of those an update would merge.
+        self._held: dict[str, set[str]] = {}
+        # The commits a conflicting update of each branch was to bring, until merged.
+        self._named: dict[str, set[str]] = {}
+        # The branches that have replaced the branch they were built on.
+        self._replaced: set[str] = set()
+        # Each merge an update tried: repo, branch, onto and the PR replaced.
+        self.merges: list[tuple[str, str, str, int | None]] = []
         self.updated_branches: list[tuple[str, int]] = []
 
     # The test's side
@@ -112,6 +119,8 @@ class MemoryGitHub:
             "head_sha": f"sha-{number}-0",
             "files": [{"filename": name} for name in files],
         }
+        if base != "main":
+            self._held[branch] = {self._head(repo, base)}
         return number
 
     def add_comment(  # noqa: PLR0913
@@ -261,12 +270,18 @@ class MemoryGitHub:
         else:
             self._running.discard(key)
 
-    def set_rebase_conflicts(self, branch: str, files: list[str]) -> None:
-        """Make rebases of `branch` conflict in `files` until set to `[]`."""
+    def set_merge_conflicts(self, branch: str, files: list[str]) -> None:
+        """Make merges into `branch` conflict in `files` until set to `[]`."""
         self._conflicts[branch] = files
 
-    def refuse_next_rebase(self, error: str) -> None:
-        self._rebase_error = error
+    def resolve_conflict(self, branch: str) -> None:
+        """Merge the commit a conflicting update named, as a Session does."""
+        self._held.setdefault(branch, set()).update(self._named.pop(branch))
+        self._replaced.add(branch)
+        self._conflicts.pop(branch, None)
+
+    def refuse_next_update(self, error: str) -> None:
+        self._update_error = error
 
     def pr(self, repo: str, number: int) -> dict[str, Any]:
         return self._repos[repo]["prs"][number]
@@ -383,40 +398,60 @@ class MemoryGitHub:
             msg = f"{repo}#{number} is {pr['state']}"
             raise GitHubError(msg)
         if not pr["behind"]:
-            return BranchUpdate(updated=False, conflicts=[], old_base_sha="")
+            return BranchUpdate(updated=False)
         conflicts = self._conflicts.get(pr["head"], [])
         if conflicts:
-            return BranchUpdate(
-                updated=False, conflicts=list(conflicts), old_base_sha="fork"
+            merge = self._head(repo, pr["base"])
+            self._named[pr["head"]] = {merge}
+            conflict = MergeConflict(
+                onto=pr["base"], merge=merge, files=list(conflicts)
             )
+            return BranchUpdate(updated=False, conflict=conflict)
         self.updated_branches.append((repo, number))
         pr["behind"] = False
         replaced = pr["head_sha"]
         pr["head_sha"] = f"{replaced}+up"
         return BranchUpdate(
             updated=True,
-            conflicts=[],
-            old_base_sha="fork",
             head_sha=pr["head_sha"],
             replaced_sha=replaced,
         )
 
-    def rebase_branch(
-        self, repo: str, branch: str, onto: str, old_base_sha: str
-    ) -> RebaseResult:
-        refusal, self._rebase_error = self._rebase_error, None
+    def _head(self, repo: str, branch: str) -> str:
+        if branch in self._tips:
+            return self._tips[branch]
+        for pr in self._repos[repo]["prs"].values():
+            if pr["head"] == branch:
+                return pr["head_sha"]
+        return self._tip(branch)
+
+    def update_branch(
+        self, repo: str, branch: str, onto: str, replaced: int | None = None
+    ) -> BranchUpdate:
+        refusal, self._update_error = self._update_error, None
         if refusal is not None:
             raise GitHubError(refusal)
-        self.rebases.append((repo, branch, onto, old_base_sha))
-        new_base = self._tip(onto)
-        conflicts = self._conflicts.get(branch, [])
-        if conflicts:
-            return RebaseResult(conflicts=list(conflicts), base_sha=new_base)
+        tip = merge = self._head(repo, onto)
+        if replaced is not None and branch not in self._replaced:
+            merge = f"{merge}-for-{replaced}"
+        held = self._held.setdefault(branch, set())
+        if merge in held:
+            return BranchUpdate(updated=False)
+        self.merges.append((repo, branch, onto, replaced))
+        if files := self._conflicts.get(branch, []):
+            self._named[branch] = {merge, tip}
+            conflict = MergeConflict(onto=onto, merge=merge, files=list(files))
+            return BranchUpdate(updated=False, conflict=conflict)
+        held.update({merge, tip})
+        if replaced is not None:
+            self._replaced.add(branch)
         for pr in self._repos[repo]["prs"].values():
             if pr["head"] == branch and pr["state"] != "merged":
-                pr["head_sha"] = f"{pr['head_sha']}+{len(self.rebases)}"
-                pr["force_pushed"] = pr["state"] == "closed"
-        return RebaseResult(conflicts=[], base_sha=new_base)
+                pr["head_sha"] = f"{pr['head_sha']}+{len(self.merges)}"
+        return BranchUpdate(updated=True)
+
+    def branch_holds(self, repo: str, branch: str, commit: str) -> bool:
+        return commit in self._held.get(branch, set())
 
     def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
         return [

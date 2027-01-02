@@ -7,7 +7,6 @@ from core.registry import MANIFEST_FILE
 from core.route import RequestApproved
 from core.tools.github.facts import (
     CarriedApproval,
-    MergeConflict,
     PrApprovalDropped,
     PrApprovalDropRequested,
     PrClosed,
@@ -100,7 +99,7 @@ def _carried_approval(
 ) -> CarriedApproval | None:
     """Return the owner's approval that this merge of the PR still carries out.
 
-    That is, one Core was applying when it rebased the branch and had to wait for
+    That is, one Core was applying when it updated the branch and had to wait for
     new checks. It covers only the commit Core pushed, once that commit's checks have
     passed, at the gate the owner was asked at.
     """
@@ -261,20 +260,18 @@ def _apply_merge(
 ) -> PrMerged | PrMergeAwaitingChecks | PrMergeFailed:
     """Merge the PR if its branch holds all of its base; return what came of it.
 
-    A base that moved on since the merge was asked for is rebased onto first, and
-    the push starts new checks, which the merge waits for.
+    A base that moved on since the merge was asked for is merged into the branch
+    first, and the push starts new checks, which the merge waits for.
     """
     repo, number = merge.repo, merge.pr_number
     update = tool.pr_update_branch(repo, number)
-    if update.conflicts:
-        onto = tool.pr_view(repo, number).base_ref
+    if conflict := update.conflict:
+        files = ", ".join(conflict.files)
         return PrMergeFailed(
             repo=repo,
             pr_number=number,
-            error=f"the branch conflicts with {onto} in {', '.join(update.conflicts)}",
-            conflict=MergeConflict(
-                onto=onto, old_base_sha=update.old_base_sha, files=update.conflicts
-            ),
+            error=f"the branch conflicts with {conflict.onto} in {files}",
+            conflict=conflict,
         )
     if update.head_sha is not None:
         return PrMergeAwaitingChecks(

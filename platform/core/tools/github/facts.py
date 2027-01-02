@@ -2,12 +2,14 @@ from pydantic import BaseModel, ConfigDict
 
 from core.history import FactPayload
 from core.route import Request
+from core.tools.github.tool import MergeConflict  # noqa: TC001  (pydantic)
 
 
 class CarriedApproval(BaseModel):
     """The owner's approval of an earlier merge Request, still owed its merge.
 
-    It covers the commit `head_sha` alone: the approved branch as Core rebased it.
+    It covers the commit `head_sha` alone: the approved branch with its base merged
+    in by Core.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -53,7 +55,7 @@ class PrMerged(FactPayload):
 class PrMergeAwaitingChecks(FactPayload):
     """A merge that passed its gate waits for the checks of the commit `head_sha`.
 
-    The base had moved on, so Core rebased the branch onto it and pushed `head_sha`
+    The base had moved on, so Core merged it into the branch and pushed `head_sha`
     in place of `replaced_sha`.
     """
 
@@ -61,16 +63,6 @@ class PrMergeAwaitingChecks(FactPayload):
     pr_number: int
     head_sha: str
     replaced_sha: str
-
-
-class MergeConflict(BaseModel):
-    """The files that conflicted in a rebase from `old_base_sha` onto `onto`."""
-
-    model_config = ConfigDict(frozen=True)
-
-    onto: str
-    old_base_sha: str
-    files: list[str]
 
 
 class PrMergeFailed(FactPayload):

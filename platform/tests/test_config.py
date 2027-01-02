@@ -23,6 +23,14 @@ def test_file_overrides(tmp_path):
     assert c.apps == {"development": {"repos": ["a/b"]}}
 
 
+@pytest.mark.parametrize("method", ["merge", "rebase"])
+def test_a_merge_method_other_than_squash_is_refused(tmp_path, method):
+    p = tmp_path / "c.toml"
+    p.write_text(f'merge_method = "{method}"\n')
+    with pytest.raises(ValidationError, match="merge_method"):
+        load_config(p)
+
+
 def test_implementation_defaults(tmp_path):
     c = load_config(tmp_path / "none.toml")
     assert c.owner_github_login == "robbie-sp"

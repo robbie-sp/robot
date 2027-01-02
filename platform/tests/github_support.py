@@ -15,7 +15,6 @@ if TYPE_CHECKING:
         BranchUpdate,
         GitHubTool,
         PrState,
-        RebaseResult,
         RemoteCheck,
         RemoteComment,
     )
@@ -142,7 +141,10 @@ class FailingPrTool:
     def pr_update_branch(self, repo: str, number: int) -> BranchUpdate:
         return self._tool.pr_update_branch(repo, number)
 
-    def rebase_branch(
-        self, repo: str, branch: str, onto: str, old_base_sha: str
-    ) -> RebaseResult:
-        return self._tool.rebase_branch(repo, branch, onto, old_base_sha)
+    def update_branch(
+        self, repo: str, branch: str, onto: str, replaced: int | None = None
+    ) -> BranchUpdate:
+        return self._tool.update_branch(repo, branch, onto, replaced)
+
+    def branch_holds(self, repo: str, branch: str, commit: str) -> bool:
+        return self._tool.branch_holds(repo, branch, commit)

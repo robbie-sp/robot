@@ -640,8 +640,8 @@ def checks_failing_note(
 def stack_failure_note(task: TaskRow, error: str, stack: str) -> NoteRaiseRequested:
     """Decide what to do when GitHub or git failed while restacking a Task.
 
-    `stack` is what Retry redoes: `restack`, the rebase, or `retarget`, moving
-    the pull request to the base branch after a rebase that pushed.
+    `stack` is what Retry redoes: `restack`, the merge, or `retarget`, moving
+    the pull request to the base branch after a merge that pushed.
     """
     moving = stack == "retarget"
     return NoteRaiseRequested(
@@ -649,7 +649,7 @@ def stack_failure_note(task: TaskRow, error: str, stack: str) -> NoteRaiseReques
         title=(
             "Could not move the PR to the base branch"
             if moving
-            else "Could not rebase the Task"
+            else "Could not update the Task's branch"
         ),
         why=(
             "The Task is built on another Task's branch and GitHub or git failed "
@@ -657,7 +657,7 @@ def stack_failure_note(task: TaskRow, error: str, stack: str) -> NoteRaiseReques
         ),
         body_md=(f"Updating {task_name(task.title, task.id)} failed:\n\n{error}"),
         responses=[
-            retry("the PR is moved again" if moving else "the rebase runs again"),
+            retry("the PR is moved again" if moving else "the merge runs again"),
             ABANDON_TASK,
         ],
         priority="high",
@@ -669,14 +669,14 @@ def stack_failure_note(task: TaskRow, error: str, stack: str) -> NoteRaiseReques
     )
 
 
-def rebased_unchecked_note(task: TaskRow, pr_number: int) -> NoteRaiseRequested:
-    """Tell the owner a PR was rebased on its way to merging, and nothing checked it."""
+def updated_unchecked_note(task: TaskRow, pr_number: int) -> NoteRaiseRequested:
+    """Tell the owner a PR was updated on its way to merging, and nothing checked it."""
     return info_note(
-        f"PR #{pr_number} was rebased and has no checks",
-        "The base branch had moved on when the PR was to be merged, so Core rebased "
-        "the PR onto it. GitHub had no check of the PR before that, so none is awaited "
+        f"PR #{pr_number} was updated and has no checks",
+        "The base branch had moved on when the PR was to be merged, so Core merged "
+        "it into the PR. GitHub had no check of the PR before that, so none is awaited "
         "and nothing says that the two work together. An approval from before the "
-        "rebase does not cover it.",
+        "merge does not cover it.",
         project_id=task.project_id,
         task_id=task.id,
     )
@@ -742,8 +742,8 @@ ACTION_TITLES = {
     "review": "review the Project",
     "answer": "answer the question",
     "dismiss_items": "dismiss comments",
-    "rebase": "rebase onto the base branch",
-    "replan": "rebase and re-plan",
+    "rebase": "move onto the base branch",
+    "replan": "move onto the base branch and re-plan",
     "none": "nothing to do",
 }
 
@@ -755,8 +755,8 @@ ACTION_VERBS = {
     "review": "the Project is reviewed",
     "answer": "the question is answered",
     "dismiss_items": "the PR's comments are dismissed",
-    "rebase": "the Task is rebased onto the base branch",
-    "replan": "the Task is rebased without that work, then planned again",
+    "rebase": "the Task is moved onto the base branch",
+    "replan": "the Task is moved off that work, then planned again",
     "none": "nothing",
 }
 # Why the owner sees a recommendation, by the situation that raised it.

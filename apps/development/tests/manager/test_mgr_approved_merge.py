@@ -235,7 +235,7 @@ def test_checks_that_fail_after_the_update_go_to_execute(dev):
 
 def test_a_conflict_found_at_the_approval_goes_to_execute_with_the_files(dev):
     t = at_merge_gate(dev)
-    dev.github.set_rebase_conflicts(dev.get(DevTaskRow, t.id).branch, ["a.py"])
+    dev.github.set_merge_conflicts(dev.get(DevTaskRow, t.id).branch, ["a.py"])
 
     approve_behind(dev, t)
 
@@ -243,8 +243,8 @@ def test_a_conflict_found_at_the_approval_goes_to_execute_with_the_files(dev):
     assert (step.kind, dev.task(t.id).state) == ("execute", "active")
     inp = StepInput.from_json(step.input)
     assert inp.merge_error is None
-    assert inp.rebase_conflict is not None
-    assert (inp.rebase_conflict.onto, inp.rebase_conflict.files) == ("main", ["a.py"])
+    assert inp.merge_conflict is not None
+    assert (inp.merge_conflict.onto, inp.merge_conflict.files) == ("main", ["a.py"])
 
 
 def test_a_task_abandoned_before_the_manager_reads_the_wait_stays_abandoned(dev):
@@ -266,15 +266,13 @@ def test_the_task_above_follows_the_update_and_then_the_merge(dev):
         dev.get(DevTaskRow, one.id).branch,
         dev.get(DevTaskRow, two_id).branch,
     )
-    dev.github.set_branch_tip(branch_one, "sha-1-0+up")
-
     approve_behind(dev, one)
 
-    assert dev.github.rebases == [(REPO, branch_two, branch_one, "sha-1-0")]
+    assert dev.github.merges == [(REPO, branch_two, branch_one, None)]
     assert dev.task(two_id).blocked_reason == "awaiting base merge"
 
     checks_end(dev, one, "success")
 
     assert dev.task(one.id).state == "done"
-    assert dev.github.rebases[1:] == [(REPO, branch_two, "main", "sha-1-0+up")]
+    assert dev.github.merges[1:] == [(REPO, branch_two, "main", one.pr_number)]
     assert dev.open_note(task_id=two_id, kind="review").request_id is not None

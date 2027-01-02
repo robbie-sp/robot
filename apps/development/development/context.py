@@ -338,10 +338,10 @@ def _input(inp: StepInput) -> str:
         PREVIOUS_FAILURE: inp.previous_failure,
     }
     listed = dict(_listed(inp))
-    if conflict := inp.rebase_conflict:
-        listed["rebase_conflict (the rebase of this branch that conflicted)"] = [
+    if conflict := inp.merge_conflict:
+        listed["merge_conflict (merging the base into this branch conflicted)"] = [
             f"  onto: {conflict.onto}",
-            f"  old_base_sha: {conflict.old_base_sha}",
+            f"  merge: {conflict.merge}",
             "  files: " + ", ".join(conflict.files),
         ]
     if inp.flag:
@@ -364,7 +364,7 @@ def _input(inp: StepInput) -> str:
         "qa",
         "merge_error",
         "guidance",
-        "rebase_conflict (the rebase of this branch that conflicted)",
+        "merge_conflict (merging the base into this branch conflicted)",
         "owner_asked",
         "breakdown",
         PREVIOUS_FAILURE,

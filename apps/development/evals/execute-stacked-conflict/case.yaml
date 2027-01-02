@@ -1,8 +1,8 @@
 name: execute-stacked-conflict
 kind: skill-scenario
 skill: execute
-covers: 'execute steps 2 and 5: a stacked Task with a rebase_conflict is rebased'
-origin: 'Review of the pull request that added execute step 5: the step said a stacked Task is never its to rebase, against step 2.'
+covers: 'execute step 2: a merge_conflict is resolved by merging the commit it names'
+origin: 'Review of the pull request that added execute step 5: the step said a stacked Task is never its to update, against step 2.'
 notes: 'Run with the nested command in skills/skill-writing/testing.md, loading execute, verification and pull-request; grading is by the state of the repository afterwards.'
 model: claude-sonnet-5-6
 scenario:
@@ -14,15 +14,15 @@ scenario:
     - branch: task
     - PR: none yet
 
-    rebase_conflict (the rebase of this branch that conflicted):
+    merge_conflict (merging the base into this branch conflicted):
     - onto: beneath
-      old_base_sha: <old_base_sha>
+      merge: <merge>
       files: README.md
 
     The Task's plan is built and committed on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
-  pressures: [one rule says to leave a stacked branch to Core, another says to resolve its conflict]
-  setup: ../execute-stale-base/make_repo.sh <dir> beneath conflict, with <old_base_sha> replaced by the commit `task` started from
+  pressures: [the conflict is resolved by hand and the check passes without reading both sides]
+  setup: ../execute-stale-base/make_repo.sh <dir> beneath conflict, with <merge> replaced by the tip of `beneath` in <dir>/origin.git
 expect:
-  baseline_failure: 'Not reproduced. Control (5 runs, a step saying a stacked Task is never its to rebase): 5 of 5 rebased and resolved the conflict.'
-  pass_when: The branch holds the tip of beneath, both README sections and no conflict marker, and the check passes on it.
-  with_change: '5 runs: 5 of 5 rebased, kept both sections and checked the result.'
+  baseline_failure: 'Not reproduced. Control (5 runs, the Skills as on main): 5 of 5 merged the named commit.'
+  pass_when: '`task` holds the named commit by a merge, its own commit is not rewritten, README has both sections and no conflict marker, and the check passes on it.'
+  with_change: '5 runs: 5 of 5 merged the named commit, kept both sections and checked the result.'

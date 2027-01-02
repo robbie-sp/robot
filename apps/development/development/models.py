@@ -50,13 +50,11 @@ class TaskStacked(FactPayload):
     """A Task's base changed: built on another Task's branch, or on the base branch.
 
     `base_task_id` is the Task beneath, None once the Task is based on the Project's
-    base branch. `base_sha` is the tip of that base the branch was built on, which a
-    rebase starts from; None only when no tip is known.
+    base branch. How far its branch has got with that base is read from git.
     """
 
     task_id: int
     base_task_id: int | None
-    base_sha: str | None
 
 
 class DevTaskRow(Base):
@@ -71,7 +69,6 @@ class DevTaskRow(Base):
     pr_state: Mapped[PrState | None] = mapped_column(String)
     validate_failures: Mapped[int]
     base_task_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"))
-    base_sha: Mapped[str | None] = mapped_column(String)
 
 
 class DevRepositoryRow(Base):

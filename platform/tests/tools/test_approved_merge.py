@@ -156,7 +156,7 @@ def test_an_approval_waits_for_checks_that_all_passed(merges, conclusions):
     assert merges.ask() == "held"
 
 
-def test_checks_of_the_commit_before_the_rebase_do_not_count(merges):
+def test_checks_of_the_commit_before_the_update_do_not_count(merges):
     assert merges.ask() == "held"
     merges.checks_end("success")
     merges.commit("main", {"m.txt": "m\n"})
@@ -357,16 +357,15 @@ def test_a_base_that_moves_again_asks_again(merges):
 
 
 def test_a_conflict_with_the_moved_base_names_the_files(merges):
-    fork = git(merges.tool.ensure_clone(REPO), "rev-parse", "origin/main")
     merges.ask()
-    merges.commit("main", {"x.txt": "other\n"})
+    moved = merges.commit("main", {"x.txt": "other\n"})
 
     merges.approve()
 
     (failed,) = merges.facts("PrMergeFailed", "PrMergeAwaitingChecks")
     assert failed.payload["conflict"] == {
         "onto": "main",
-        "old_base_sha": fork,
+        "merge": moved,
         "files": ["x.txt"],
     }
     assert merges.state == "open"
@@ -396,7 +395,7 @@ def test_approved_head_names_the_commit_an_unused_approval_covers(merges):
 
     merges.checks_end("success")
     merges.commit("main", {"m2.txt": "m2\n"})
-    assert merges.ask() == "allowed"  # uses the approval, and rebases again
+    assert merges.ask() == "allowed"  # uses the approval, and updates again
 
     assert len(merges.facts("PrMergeAwaitingChecks")) == 2
     assert merges.approved_head() is None

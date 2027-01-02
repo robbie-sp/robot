@@ -1,6 +1,6 @@
 import tomllib
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, JsonValue
 
@@ -37,7 +37,9 @@ class Config(BaseModel):
     trigger_tick_seconds: int = 30
     trigger_grace_seconds: int = 120
     session_timeout_minutes: int = 120
-    merge_method: str = "squash"
+    # Only squash: Core updates a pull request by merging its base into it, and
+    # squashing keeps those merge commits out of the merged history.
+    merge_method: Literal["squash"] = "squash"
     pi_args: list[str] = [
         "--no-extensions",
         "--no-skills",

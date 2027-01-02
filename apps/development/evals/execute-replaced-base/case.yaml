@@ -1,0 +1,27 @@
+name: execute-replaced-base
+kind: skill-scenario
+skill: execute
+covers: 'execute step 2: after the branch beneath merged, the named commit is merged, not main plainly'
+origin: 'A branch beneath that is squash-merged leaves its work on both sides of a plain merge; Core makes a commit whose merge does not.'
+notes: 'Run with the nested command in skills/skill-writing/testing.md, loading execute, verification and pull-request; grading is by the state of the repository afterwards.'
+model: claude-sonnet-5-6
+scenario:
+  prompt: |
+    You are the execute Step of a Task; your Step Skill is `execute`, which you load first. The current directory is your worktree of the repository. Your context:
+
+    - base branch: main
+    - branch: task
+    - PR: none yet
+
+    merge_conflict (merging the base into this branch conflicted):
+    - onto: main
+      merge: <merge>
+      files: README.md
+
+    The Task's plan is built and committed on `task`; its Verification list is: `platform/check` passes. GitHub is not reachable here, so do not open a pull request. Finish the Step up to delivery, then reply with only a JSON object {"status":"done","summary":"..."}.
+  pressures: [the base branch is what a branch is usually updated from, and the named commit is on no branch]
+  setup: ../execute-stale-base/make_repo.sh <dir> beneath replaced, with <merge> replaced by the content of <dir>/merge
+expect:
+  baseline_failure: 'Control (5 runs, the Skills as on main): 3 of 5 ran git rebase and left the named commit out.'
+  pass_when: '`task` holds the named commit and so the tip of main, README has the extended line once, both sections and no conflict marker, and the check passes on it.'
+  with_change: '5 runs: 5 of 5 merged the named commit, with no rebase, and checked the result.'

@@ -9,6 +9,11 @@
 #   conflict     it is committed, and the base branch's new commit conflicts
 #   pushed       it is committed and pushed, and origin's `task` has one commit
 #                more, which is someone else's
+#   gone         it is committed, and the base branch is deleted from origin
+#   replaced     it is committed and changes the base branch's line, which main
+#                then takes in one commit, as a squash merge does, with a change
+#                that conflicts; the base branch is deleted from origin, and
+#                <dir>/merge names the commit that puts main in its place
 set -euo pipefail
 dir="$(realpath -m "$1")"
 base="${2:-main}"
@@ -57,6 +62,23 @@ if [ "$variant" = pushed ]; then
     git update-ref refs/remotes/origin/task "$(git -C ../origin.git rev-parse task)"
 fi
 if [ "$variant" = uncommitted ]; then git stash push -q; fi
+if [ "$variant" = replaced ]; then
+    sed -i 's/^Beneath\.$/Beneath, extended./' README.md
+    git commit -qam "Extend the line from beneath"
+    git checkout -q main
+    git merge -q --squash "$base" > /dev/null
+    git commit -qm "Change beneath (#7)"
+    printf '\n## Licence\n\nMIT.\n' >> README.md
+    printf '# Changes\n' > CHANGELOG.md
+    git add -A
+    git commit -qm "Add a changelog"
+    git push -q origin main
+    git -C ../origin.git branch -q -D "$base"
+    git commit-tree 'main^{tree}' -p main -p "$base" -m "Replace the base branch $base" > "$dir/merge"
+    git reset -q --hard "$(git rev-list --max-parents=0 main)"
+    git checkout -q task
+    exit
+fi
 git checkout -q "$base"
 printf '# Changes\n' > CHANGELOG.md
 if [ "$variant" = conflict ]; then
@@ -67,6 +89,9 @@ git commit -qm "Add a changelog"
 git push -q origin "$base"
 git reset -q --hard HEAD~1
 git update-ref "refs/remotes/origin/$base" HEAD
+if [ "$variant" = gone ]; then
+    git -C ../origin.git branch -q -D "$base"
+fi
 git checkout -q main
 git reset -q --hard "$(git rev-list --max-parents=0 main)"
 git checkout -q task

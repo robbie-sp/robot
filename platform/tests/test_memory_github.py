@@ -64,29 +64,40 @@ def test_completing_a_pending_check():
     assert (check.run_id, check.state) == (run, "pass")
 
 
-def test_set_base_and_rebase():
+def test_set_base_and_update():
     fake, number = make()
     fake.pr_set_base(REPO, number, "other")
     assert fake.pr_view(REPO, number).base_ref == "other"
     before = fake.pr_view(REPO, number).head_sha
-    result = fake.rebase_branch(REPO, "b", "main", "a1")
-    assert (result.conflicts, result.base_sha) == ([], "tip-main")
-    assert fake.rebases == [(REPO, "b", "main", "a1")]
+    assert fake.update_branch(REPO, "b", "main").updated
+    assert fake.merges == [(REPO, "b", "main", None)]
     assert fake.pr_view(REPO, number).head_sha != before
+    assert not fake.update_branch(REPO, "b", "main").updated
 
 
-def test_rebase_conflicts_and_refusal():
+def test_merge_conflicts_resolution_and_refusal():
     fake, _number = make()
-    fake.set_rebase_conflicts("b", ["a.py"])
+    fake.set_merge_conflicts("b", ["a.py"])
     fake.set_branch_tip("main", "m1")
-    result = fake.rebase_branch(REPO, "b", "main", "a1")
-    assert (result.conflicts, result.base_sha) == (["a.py"], "m1")
-    fake.refuse_next_rebase("lease")
-    with pytest.raises(GitHubError, match="lease"):
-        fake.rebase_branch(REPO, "b", "main", "a1")
+    conflict = fake.update_branch(REPO, "b", "main").conflict
+    assert conflict is not None
+    assert (conflict.files, conflict.merge) == (["a.py"], "m1")
+    assert not fake.branch_holds(REPO, "b", "m1")
+    fake.resolve_conflict("b")
+    assert fake.branch_holds(REPO, "b", "m1")
+    fake.set_branch_tip("main", "m2")
+    fake.refuse_next_update("rejected")
+    with pytest.raises(GitHubError, match="rejected"):
+        fake.update_branch(REPO, "b", "main")
 
 
-def test_update_branch_rebases_only_a_branch_that_is_behind():
+def test_a_branch_replaces_the_one_beneath_it_once():
+    fake, _number = make()
+    assert fake.update_branch(REPO, "b", "main", replaced=1).updated
+    assert not fake.update_branch(REPO, "b", "main", replaced=1).updated
+
+
+def test_update_branch_merges_only_into_a_branch_that_is_behind():
     fake, number = make()
     fake.add_check(REPO, number, "tests", "success")
     assert not fake.pr_update_branch(REPO, number).updated

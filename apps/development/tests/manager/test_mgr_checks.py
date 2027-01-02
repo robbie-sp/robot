@@ -203,13 +203,13 @@ def test_a_branch_conflicting_with_its_base_goes_back_to_execute(dev):
     task_id, number = dev.task_validating()
     dev.github.add_check(REPO, number, "tests", "success")
     dev.github.set_behind(REPO, number)
-    dev.github.set_rebase_conflicts(dev.get(DevTaskRow, task_id).branch, ["a.py"])
+    dev.github.set_merge_conflicts(dev.get(DevTaskRow, task_id).branch, ["a.py"])
 
     _validate_passes(dev, task_id)
 
     step = dev.latest_step(task_id)
     assert (step.kind, dev.task(task_id).state) == ("execute", "active")
-    conflict = StepInput.from_json(step.input).rebase_conflict
+    conflict = StepInput.from_json(step.input).merge_conflict
     assert conflict is not None
     assert (conflict.onto, conflict.files) == ("main", ["a.py"])
     assert dev.facts("PrMergeRequested") == []

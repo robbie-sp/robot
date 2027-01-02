@@ -6,6 +6,7 @@ from fakes.memory_github import MemoryGitHub
 from core.tools.github import GitHubError
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from fakes.github_state import FakeGitHub
@@ -44,7 +45,7 @@ def open_pr(  # noqa: PLR0913, PLR0917
     """Commit `files` on a new branch in a worktree, push it and open a PR."""
     if isinstance(fake, MemoryGitHub):
         return fake.open_pr(repo, branch, files)
-    tool.ensure_worktree(repo, worktree, branch, "main")
+    tool.ensure_worktree(repo, worktree, branch, "origin/main")
     for name, content in files.items():
         file = worktree / name
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -85,9 +86,9 @@ class FailingPrTool:
         self._tool.fetch(repo)
 
     def ensure_worktree(
-        self, repo: str, path: Path, branch: str | None, base: str
+        self, repo: str, path: Path, branch: str | None, start: str
     ) -> None:
-        self._tool.ensure_worktree(repo, path, branch, base)
+        self._tool.ensure_worktree(repo, path, branch, start)
 
     def pr_view(self, repo: str, number: int) -> PrState:
         return self._tool.pr_view(repo, number)
@@ -141,6 +142,12 @@ class FailingPrTool:
 
     def pr_update_branch(self, repo: str, number: int) -> BranchUpdate:
         return self._tool.pr_update_branch(repo, number)
+
+    def branch_tip(self, repo: str, branch: str) -> str:
+        return self._tool.branch_tip(repo, branch)
+
+    def fork_point(self, repo: str, branch: str, candidates: Sequence[str]) -> str:
+        return self._tool.fork_point(repo, branch, candidates)
 
     def rebase_branch(
         self, repo: str, branch: str, onto: str, old_base_sha: str

@@ -1,6 +1,6 @@
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, Self
+from typing import TYPE_CHECKING, Literal, Self, cast
 
 from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
 from sqlalchemy import select
@@ -475,11 +475,6 @@ def _prompt_kind(step: StepRow, task: TaskRow | None) -> str:
     return step.kind
 
 
-def _branch_of(db: Session, task_id: int) -> str | None:
-    """Return the branch of the Task beneath a stacked Task, if it has one."""
-    return db.get_one(DevTaskRow, task_id).branch
-
-
 class DevelopmentSessions:
     """The Development app's Sessions: prompts, context and outcome models.
 
@@ -508,21 +503,23 @@ class DevelopmentSessions:
         with transaction(services.engine) as db:
             step = db.get_one(StepRow, step_id)
             project = db.get_one(DevProjectRow, step.project_id)
-            repo, base_branch = project.repo, project.base_branch
+            repo, start = project.repo, f"origin/{project.base_branch}"
             if step.task_id is None:
                 name, branch = f"project-{step.project_id}", None
             else:
                 dev_task = db.get_one(DevTaskRow, step.task_id)
                 branch = dev_task.branch
                 if dev_task.base_task_id is not None:
-                    base_branch = _branch_of(db, dev_task.base_task_id) or base_branch
+                    # The commit a restack rebases from, not the branch beneath,
+                    # which may have been rewritten since it was recorded.
+                    start = cast("str", dev_task.base_sha)
                 if branch is None:
                     msg = f"task {step.task_id} has a Step but no branch"
                     raise ValueError(msg)
                 name = str(step.task_id)
         path = services.config.runtime_dir / "worktrees" / name
         try:
-            services.github.ensure_worktree(repo, path, branch, base_branch)
+            services.github.ensure_worktree(repo, path, branch, start)
         except GitHubError as exc:
             raise WorkdirFailed(str(exc)) from exc
         try:

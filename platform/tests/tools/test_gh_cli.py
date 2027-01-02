@@ -23,20 +23,20 @@ def test_clone_is_created_once_under_runtime(tmp_path, tool):
 
 def test_worktree_create_and_reuse(tmp_path, tool):
     path = tmp_path / "wt"
-    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "origin/main")
     assert git(path, "branch", "--show-current") == "dev/p/1-one"
     (path / "scratch.txt").write_text("keep\n")
-    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "origin/main")
     assert git(path, "branch", "--show-current") == "dev/p/1-one"
     assert (path / "scratch.txt").read_text() == "keep\n"
 
 
 def test_worktree_detached_is_reset_to_base(tmp_path, tool):
     path = tmp_path / "wt"
-    tool.ensure_worktree(REPO, path, None, "main")
+    tool.ensure_worktree(REPO, path, None, "origin/main")
     assert git(path, "branch", "--show-current") == ""
     (path / "README.md").write_text("dirty\n")
-    tool.ensure_worktree(REPO, path, None, "main")
+    tool.ensure_worktree(REPO, path, None, "origin/main")
     assert (path / "README.md").read_text() == "hello\n"
     assert git(path, "rev-parse", "HEAD") == git(path, "rev-parse", "origin/main")
 
@@ -51,7 +51,7 @@ def test_worktree_tracks_branch_that_exists_on_origin(tmp_path, fake_github, too
         str(tmp_path / "first"),
     )
     second = tmp_path / "second"
-    tool.ensure_worktree(REPO, second, "dev/p/1-one", "main")
+    tool.ensure_worktree(REPO, second, "dev/p/1-one", "origin/main")
     assert (second / "a.txt").read_text() == "a"
     assert git(second, "rev-parse", "--abbrev-ref", "@{upstream}") == (
         "origin/dev/p/1-one"
@@ -68,7 +68,7 @@ def test_worktree_keeps_unpushed_local_commits(tmp_path, fake_github, tool):
     git(tool.ensure_clone(REPO), "worktree", "remove", "--force", str(first))
 
     second = tmp_path / "second"
-    tool.ensure_worktree(REPO, second, "dev/p/1-one", "main")
+    tool.ensure_worktree(REPO, second, "dev/p/1-one", "origin/main")
 
     assert git(second, "rev-parse", "HEAD") == local_head
     assert (second / "local.txt").read_text() == "local\n"
@@ -76,23 +76,23 @@ def test_worktree_keeps_unpushed_local_commits(tmp_path, fake_github, tool):
 
 def test_worktree_removed_outside_git_is_recreated(tmp_path, tool):
     path = tmp_path / "wt"
-    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "origin/main")
     shutil.rmtree(path)
-    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "origin/main")
     assert git(path, "branch", "--show-current") == "dev/p/1-one"
 
 
 def test_detached_worktree_removed_outside_git_is_recreated(tmp_path, tool):
     path = tmp_path / "wt"
-    tool.ensure_worktree(REPO, path, None, "main")
+    tool.ensure_worktree(REPO, path, None, "origin/main")
     shutil.rmtree(path)
-    tool.ensure_worktree(REPO, path, None, "main")
+    tool.ensure_worktree(REPO, path, None, "origin/main")
     assert (path / "README.md").read_text() == "hello\n"
 
 
 def test_commit_in_worktree_uses_configured_identity(tmp_path, tool):
     path = tmp_path / "wt"
-    tool.ensure_worktree(REPO, path, "dev/p/1-one", "main")
+    tool.ensure_worktree(REPO, path, "dev/p/1-one", "origin/main")
     empty_home = tmp_path / "empty-home"
     empty_home.mkdir()
     (path / "new.txt").write_text("new\n")
@@ -489,7 +489,7 @@ def test_pr_checks_keep_a_cancelled_suite_nothing_replaced(
 
 def _commit_on(tool, wt, branch, base, files, *, push_to=None):  # noqa: PLR0913
     """Commit `files` in a worktree on `branch` (from `base`) and push it."""
-    tool.ensure_worktree(REPO, wt, branch, base)
+    tool.ensure_worktree(REPO, wt, branch, f"origin/{base}")
     for name, content in files.items():
         (wt / name).write_text(content)
     git(wt, "add", "-A")
@@ -657,7 +657,7 @@ def test_rebase_branch_leaves_a_dirty_worktree(tmp_path, tool):
 
 def test_rebase_branch_that_was_never_pushed_follows_its_local_ref(tmp_path, tool):
     a_tip = _commit_on(tool, tmp_path / "a", "dev/p/1-a", "main", {"a.txt": "a\n"})
-    tool.ensure_worktree(REPO, tmp_path / "b", "dev/p/2-b", "dev/p/1-a")
+    tool.ensure_worktree(REPO, tmp_path / "b", "dev/p/2-b", "origin/dev/p/1-a")
     _commit_on(
         tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
     )
@@ -681,6 +681,66 @@ def test_rebase_branch_refuses_a_base_not_in_its_history(tmp_path, tool):
     _stack(tmp_path, tool)
     with pytest.raises(GitHubError, match="not in the history"):
         tool.rebase_branch(REPO, "dev/p/2-b", "main", "0" * 40)
+
+
+def test_branch_tip_is_origins_after_a_push_from_elsewhere(tmp_path, tool):
+    _stack(tmp_path, tool)
+    other = tmp_path / "other"
+    git(tmp_path, "clone", str(tool.ensure_clone(REPO)), str(other))
+    origin = git(tool.ensure_clone(REPO), "remote", "get-url", "origin")
+    git(other, "push", origin, "origin/main:refs/heads/dev/p/3-c")
+
+    assert tool.branch_tip(REPO, "dev/p/3-c") == _remote(tool, "main")
+
+
+def test_branch_tip_of_a_branch_not_on_origin_is_an_error(tool):
+    with pytest.raises(GitHubError):
+        tool.branch_tip(REPO, "dev/p/9-none")
+
+
+def test_fork_point_is_the_held_candidate_nearest_the_tip(tmp_path, tool):
+    """The older one comes first when the branch beneath was reset back to it."""
+    older = _remote(tool, "main")
+    a_tip = _stack(tmp_path, tool)
+
+    assert tool.fork_point(REPO, "dev/p/2-b", [older, a_tip]) == a_tip
+
+
+def test_fork_point_passes_over_candidates_the_branch_does_not_hold(tmp_path, tool):
+    a_tip = _stack(tmp_path, tool)
+    main = _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
+    )
+
+    assert tool.fork_point(REPO, "dev/p/2-b", [main, "0" * 40, a_tip]) == a_tip
+
+
+def test_fork_point_reads_the_local_branch_of_one_never_pushed(tmp_path, tool):
+    a_tip = _commit_on(tool, tmp_path / "a", "dev/p/1-a", "main", {"a.txt": "a\n"})
+    tool.ensure_worktree(REPO, tmp_path / "b", "dev/p/2-b", "origin/dev/p/1-a")
+
+    assert tool.fork_point(REPO, "dev/p/2-b", ["0" * 40, a_tip]) == a_tip
+
+
+def test_fork_point_of_a_branch_that_exists_nowhere_is_the_first(tool):
+    assert tool.fork_point(REPO, "dev/p/9-none", ["abc", "def"]) == "abc"
+
+
+def test_fork_point_with_no_candidate_held_is_an_error(tmp_path, tool):
+    _stack(tmp_path, tool)
+    with pytest.raises(GitHubError, match="is in the history"):
+        tool.fork_point(REPO, "dev/p/2-b", ["0" * 40])
+
+
+def test_a_new_branch_starts_at_the_commit_given(tmp_path, tool):
+    old = _remote(tool, "main")
+    _commit_on(
+        tool, tmp_path / "m", "scratch", "main", {"m.txt": "m\n"}, push_to="main"
+    )
+
+    tool.ensure_worktree(REPO, tmp_path / "wt", "dev/p/1-one", old)
+
+    assert git(tmp_path / "wt", "rev-parse", "HEAD") == old
 
 
 def test_fetch_makes_remote_tracking_refs_match_the_remote(tmp_path, tool):

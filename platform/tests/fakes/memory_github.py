@@ -22,6 +22,7 @@ from core.tools.github import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 GH_USER = "robbie-sp"
@@ -67,6 +68,8 @@ class MemoryGitHub:
         self._running: set[tuple[str, str]] = set()
         self._conflicts: dict[str, list[str]] = {}
         self._rebase_error: str | None = None
+        # The bases a conflicting rebase of each branch never reached.
+        self._unreached: dict[str, set[str]] = {}
         self.rebases: list[tuple[str, str, str, str]] = []
         self.updated_branches: list[tuple[str, int]] = []
 
@@ -265,6 +268,11 @@ class MemoryGitHub:
         """Make rebases of `branch` conflict in `files` until set to `[]`."""
         self._conflicts[branch] = files
 
+    def resolve_conflict(self, branch: str) -> None:
+        """Rebase `branch` onto the bases it conflicted with, as a Session does."""
+        self._unreached.pop(branch, None)
+        self._conflicts.pop(branch, None)
+
     def refuse_next_rebase(self, error: str) -> None:
         self._rebase_error = error
 
@@ -282,7 +290,7 @@ class MemoryGitHub:
         raise NotImplementedError(msg)
 
     def ensure_worktree(
-        self, repo: str, path: Path, branch: str | None, base: str
+        self, repo: str, path: Path, branch: str | None, start: str
     ) -> None:
         msg = "MemoryGitHub has no worktrees: use FakeGitHub"
         raise NotImplementedError(msg)
@@ -407,16 +415,37 @@ class MemoryGitHub:
         refusal, self._rebase_error = self._rebase_error, None
         if refusal is not None:
             raise GitHubError(refusal)
+        if old_base_sha in self._unreached.get(branch, set()):
+            msg = f"{old_base_sha} is not in the history of {branch}"
+            raise GitHubError(msg)
         self.rebases.append((repo, branch, onto, old_base_sha))
         new_base = self._tip(onto)
         conflicts = self._conflicts.get(branch, [])
         if conflicts:
+            self._unreached.setdefault(branch, set()).add(new_base)
             return RebaseResult(conflicts=list(conflicts), base_sha=new_base)
+        self._unreached.pop(branch, None)
         for pr in self._repos[repo]["prs"].values():
             if pr["head"] == branch and pr["state"] != "merged":
                 pr["head_sha"] = f"{pr['head_sha']}+{len(self.rebases)}"
                 pr["force_pushed"] = pr["state"] == "closed"
         return RebaseResult(conflicts=[], base_sha=new_base)
+
+    def branch_tip(self, repo: str, branch: str) -> str:
+        if branch in self._tips:
+            return self._tips[branch]
+        for pr in self._repos[repo]["prs"].values():
+            if pr["head"] == branch:
+                return pr["head_sha"]
+        return self._tip(branch)
+
+    def fork_point(self, repo: str, branch: str, candidates: Sequence[str]) -> str:
+        unreached = self._unreached.get(branch, set())
+        for sha in candidates:
+            if sha not in unreached:
+                return sha
+        msg = f"none of {', '.join(candidates)} is in the history of {branch}"
+        raise GitHubError(msg)
 
     def pr_comments(self, repo: str, number: int) -> list[RemoteComment]:
         return [

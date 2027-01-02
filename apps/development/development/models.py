@@ -51,7 +51,8 @@ class TaskStacked(FactPayload):
 
     `base_task_id` is the Task beneath, None once the Task is based on the Project's
     base branch. `base_sha` is the tip of that base the branch was built on, which a
-    rebase starts from; None only when no tip is known.
+    rebase starts from, or, after a conflicting rebase, the tip a Session is to
+    rebase it onto; None only when no tip is known.
     """
 
     task_id: int

@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
 
@@ -102,13 +103,14 @@ class GitHubTool(Protocol):
         ...
 
     def ensure_worktree(
-        self, repo: str, path: Path, branch: str | None, base: str
+        self, repo: str, path: Path, branch: str | None, start: str
     ) -> None:
-        """Make `path` a worktree of `repo` on `branch`, or detached at `origin/base`.
+        """Make `path` a worktree of `repo` on `branch`, or detached at `start`.
 
-        With `branch=None` the worktree is detached and hard-reset to
-        `origin/<base>`. An existing branch is checked out; a new one is created
-        from `origin/<base>` and left for the agent's first `push -u`.
+        `start` is a commit id or a ref such as `origin/main`. With `branch=None`
+        the worktree is detached and hard-reset to it. An existing branch is
+        checked out; a new one is created there and left for the agent's first
+        `push -u`.
         """
         ...
 
@@ -188,6 +190,21 @@ class GitHubTool(Protocol):
         (`updated`). One that conflicts with its base is left as it is and
         `conflicts` names the files. A pull request that is not open is a
         `GitHubError`: GitHub reopens none that was pushed to like this.
+        """
+        ...
+
+    def branch_tip(self, repo: str, branch: str) -> str:
+        """Return the tip of `branch` on origin, as git has it now.
+
+        A pull request's `head_sha` can be behind a push; this is not.
+        """
+        ...
+
+    def fork_point(self, repo: str, branch: str, candidates: Sequence[str]) -> str:
+        """Return the one of `candidates` in `branch`'s history nearest its tip.
+
+        The branch is read as `rebase_branch` reads it. One that exists nowhere
+        yet gives the first. None of them in it is a `GitHubError`.
         """
         ...
 

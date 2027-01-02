@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from sqlalchemy import select
 
-from core.history import FactContext, append
+from core.history import FactContext, FactRow, append
 from core.inbox import NoteAnswered, NoteRow, task_name
 from core.tools.github import GitHubError
 from core.work import StepRow, TaskRow
@@ -65,13 +65,26 @@ def start_stacked(
 ) -> None:
     """Record that `task` is to be built on the branch of `beneath`, as it is now."""
     dev = db.get_one(DevTaskRow, beneath.id)
-    if dev.pr_number is None:
-        msg = f"task {beneath.id} has no PR to stack on"
+    if dev.branch is None:
+        msg = f"task {beneath.id} has no branch to stack on"
         raise ValueError(msg)
-    head = manager.services.github.pr_view(
-        github.repo_of(db, beneath), dev.pr_number
-    ).head_sha
-    _record(manager, db, task, beneath.id, head)
+    tip = manager.services.github.branch_tip(github.repo_of(db, beneath), dev.branch)
+    _record(manager, db, task, beneath.id, tip)
+
+
+def _recorded_bases(db: Session, task: TaskRow) -> list[str]:
+    """Return every base recorded for the Task, newest first.
+
+    The newest is not yet in the branch's history while a conflicting rebase onto
+    it is unresolved, so a restack asks which of them the branch holds.
+    """
+    stacked = db.scalars(
+        select(FactRow)
+        .where(FactRow.task_id == task.id, FactRow.type == TaskStacked.__name__)
+        .order_by(FactRow.id.desc())
+    )
+    payloads = (TaskStacked.model_validate(row.payload) for row in stacked)
+    return [p.base_sha for p in payloads if p.base_sha is not None]
 
 
 def _gone(db: Session, beneath: TaskRow) -> bool:
@@ -167,25 +180,16 @@ def restack(manager: Manager, db: Session, above: TaskRow) -> Restacked:
         _record(manager, db, above, link, dev.base_sha)
         return "clean"
     try:
-        result, onto = _rebase(
-            manager,
-            db.get_one(DevProjectRow, above.project_id),
-            dev,
-            db.get_one(DevTaskRow, beneath.id),
-            gone=gone,
-        )
+        result, onto, fork = _rebase(manager, db, above, beneath, gone=gone)
     except GitHubError as error:
         return _failed(manager, db, above, str(error), "restack")
     if isinstance(result, str):
         if result == "waiting":
             github.block_on_closed_pr(manager, db, above)
         return result
-    old_base_sha = dev.base_sha
     _record(manager, db, above, link, result.base_sha)
     if result.conflicts:
-        conflict = RebaseConflict(
-            onto=onto, old_base_sha=str(old_base_sha), files=result.conflicts
-        )
+        conflict = RebaseConflict(onto=onto, old_base_sha=fork, files=result.conflicts)
         _conflicted(manager, db, above, conflict)
         return "conflict"
     return _rebased(manager, db, above, onto, gone=gone)
@@ -212,38 +216,36 @@ def _rebased(
 
 
 def _rebase(
-    manager: Manager,
-    project: DevProjectRow,
-    dev: DevTaskRow,
-    beneath: DevTaskRow,
-    *,
-    gone: bool,
-) -> tuple[RebaseResult | Literal["clean", "waiting"], str]:
-    """Rebase the Task's branch; return the result and the branch it goes onto.
+    manager: Manager, db: Session, above: TaskRow, beneath: TaskRow, *, gone: bool
+) -> tuple[RebaseResult | Literal["clean", "waiting"], str, str]:
+    """Rebase the Task's branch from the recorded base it holds.
 
-    Nothing is rebased when the Task beneath is open and its tip has not moved
-    since the branch was built on it ("clean"), or when the Task's own pull
-    request is closed ("waiting"). Raise `GitHubError` on any failure.
+    Return the result, the branch it goes onto and the base it was rebased from.
+    Nothing is rebased when the Task beneath is open and its tip is that base
+    ("clean"), or when the Task's own pull request is closed ("waiting"). Raise
+    `GitHubError` on any failure.
     """
-    onto = project.base_branch if gone else beneath.branch
+    project = db.get_one(DevProjectRow, above.project_id)
+    dev = db.get_one(DevTaskRow, above.id)
+    onto = project.base_branch if gone else db.get_one(DevTaskRow, beneath.id).branch
     if onto is None:
-        msg = f"task {beneath.task_id} has no branch"
+        msg = f"task {beneath.id} has no branch"
         raise ValueError(msg)
-    if dev.base_sha is None or dev.branch is None:
-        msg = f"the tip task {dev.task_id} was built on is not recorded"
+    bases = _recorded_bases(db, above)
+    if not bases or dev.branch is None:
+        msg = f"the tip task {above.id} was built on is not recorded"
         raise GitHubError(msg)
     github_tool = manager.services.github
-    if not gone and beneath.pr_number is not None:
-        head = github_tool.pr_view(project.repo, beneath.pr_number).head_sha
-        if head == dev.base_sha:
-            return "clean", onto
+    fork = github_tool.fork_point(project.repo, dev.branch, bases)
+    if not gone and github_tool.branch_tip(project.repo, onto) == fork:
+        return "clean", onto, fork
     if (
         dev.pr_number is not None
         and github_tool.pr_view(project.repo, dev.pr_number).state == "closed"
     ):
-        return "waiting", onto
-    result = github_tool.rebase_branch(project.repo, dev.branch, onto, dev.base_sha)
-    return result, onto
+        return "waiting", onto, fork
+    result = github_tool.rebase_branch(project.repo, dev.branch, onto, fork)
+    return result, onto, fork
 
 
 def _conflicted(

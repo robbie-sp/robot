@@ -86,6 +86,27 @@ def test_rebase_conflicts_and_refusal():
         fake.rebase_branch(REPO, "b", "main", "a1")
 
 
+def test_the_branch_tip_follows_the_pr_unless_set():
+    fake, number = make()
+    assert fake.branch_tip(REPO, "b") == fake.pr_view(REPO, number).head_sha
+    fake.set_branch_tip("b", "pushed")
+    assert fake.branch_tip(REPO, "b") == "pushed"
+
+
+def test_a_branch_does_not_hold_a_base_it_conflicted_with():
+    fake, _number = make()
+    fake.set_rebase_conflicts("b", ["a.py"])
+    fake.set_branch_tip("main", "m1")
+    fake.rebase_branch(REPO, "b", "main", "a1")
+
+    assert fake.fork_point(REPO, "b", ["m1", "a1"]) == "a1"
+    with pytest.raises(GitHubError, match="not in the history"):
+        fake.rebase_branch(REPO, "b", "main", "m1")
+
+    fake.resolve_conflict("b")
+    assert fake.fork_point(REPO, "b", ["m1", "a1"]) == "m1"
+
+
 def test_update_branch_rebases_only_a_branch_that_is_behind():
     fake, number = make()
     fake.add_check(REPO, number, "tests", "success")

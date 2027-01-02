@@ -58,7 +58,7 @@ class Merges:
         """Push a commit of `files` on top of `branch`; return its id."""
         self.tool.fetch(REPO)
         path = self.tmp_path / "foreign"
-        self.tool.ensure_worktree(REPO, path, None, "main")
+        self.tool.ensure_worktree(REPO, path, None, "origin/main")
         git(path, "checkout", "--detach", f"refs/remotes/origin/{branch}")
         for name, content in files.items():
             (path / name).write_text(content)

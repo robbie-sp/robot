@@ -191,6 +191,101 @@ def test_stack_base_accepts_awaiting_checks(dev):
     assert room(dev, one.project_id) == one.id
 
 
+# The base a stacked Task records
+
+
+def test_the_recorded_base_is_the_branchs_tip_not_the_head_the_pr_reports(dev):
+    """GitHub's API can report a pull request's old head just after a push."""
+    one_id, _number = dev.task_validating(titles=("One", "Two"))
+    dev.github.set_branch_tip(row(dev, one_id).branch, "pushed")
+
+    dev.finish_step(dev.latest_step(one_id).id, validate_done("pass"))
+    dev.drive()
+
+    two = dev.build_tasks(dev.task(one_id).project_id)[1]
+    assert row(dev, two.id).base_sha == "pushed"
+
+
+def restack(dev, task_id):
+    with dev.tx() as db:
+        return stack.restack(dev.manager, db, db.get_one(TaskRow, task_id))
+
+
+def test_a_push_the_pr_does_not_report_yet_still_restacks(dev):
+    one, two_id, _ = stacked_at_base_wait(dev)
+    beneath = row(dev, one.id).branch
+    dev.github.set_branch_tip(beneath, "pushed")
+
+    assert restack(dev, two_id) == "clean"
+
+    assert dev.github.rebases == [(REPO, row(dev, two_id).branch, beneath, "sha-1-0")]
+    assert row(dev, two_id).base_sha == "pushed"
+
+
+@pytest.mark.real_git
+def test_a_stacked_worktree_starts_at_the_recorded_base_though_it_moved_since(dev):
+    one, two_id = dev.stacked_pair()
+    beneath = dev.tmp_path / f"wt-{one.id}"
+    git(beneath, "commit", "--amend", "-m", "rewritten")
+    git(beneath, "push", "--force", "origin", "HEAD")
+
+    workdir = dev.services.apps["development"].runtime.sessions.prepare_workdir(
+        dev.services, dev.latest_step(two_id).id
+    )
+
+    assert git(workdir, "rev-parse", "HEAD") == row(dev, two_id).base_sha
+
+
+def push_beneath(dev, one, sha):
+    """Push One's branch to `sha`, as its pull request reports too."""
+    dev.github.set_head_sha(REPO, one.pr_number, sha)
+    dev.github.set_branch_tip(row(dev, one.id).branch, sha)
+
+
+def conflicting_restack(dev):
+    """Two's restack onto One's new tip conflicts, and nothing has resolved it."""
+    one, two_id, _ = stacked_at_base_wait(dev)
+    dev.github.set_rebase_conflicts(row(dev, two_id).branch, ["a.py"])
+    push_beneath(dev, one, "sha-1-1")
+    assert restack(dev, two_id) == "conflict"
+    return one, two_id
+
+
+def test_a_restack_after_an_unresolved_conflict_starts_from_the_base_still_held(dev):
+    _one, two_id = conflicting_restack(dev)
+
+    assert restack(dev, two_id) == "conflict"
+
+    assert [r[3] for r in dev.github.rebases] == ["sha-1-0", "sha-1-0"]
+    conflict = StepInput.from_json(dev.latest_step(two_id).input).rebase_conflict
+    assert conflict is not None
+    assert conflict.old_base_sha == "sha-1-0"
+
+
+def test_a_push_beneath_an_unresolved_conflict_still_rebases(dev):
+    one, two_id = conflicting_restack(dev)
+    dev.github.set_rebase_conflicts(row(dev, two_id).branch, [])
+    push_beneath(dev, one, "sha-1-2")
+
+    assert restack(dev, two_id) == "clean"
+
+    assert dev.github.rebases[-1][3] == "sha-1-0"
+    assert row(dev, two_id).base_sha == "sha-1-2"
+
+
+def test_a_restack_after_a_resolved_conflict_starts_from_the_new_base(dev):
+    one, two_id = conflicting_restack(dev)
+    branch = row(dev, two_id).branch
+    dev.github.resolve_conflict(branch)
+
+    assert restack(dev, two_id) == "clean"
+    assert len(dev.github.rebases) == 1
+
+    push_beneath(dev, one, "sha-1-2")
+    assert restack(dev, two_id) == "clean"
+    assert dev.github.rebases[-1][3] == "sha-1-1"
+
+
 # The merge guard
 
 

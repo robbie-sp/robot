@@ -29,6 +29,7 @@ How to read it:
 | 10 | [Session isolation: containers and model gateway](session-isolation.md) | Gates bind agents: each Session is isolated with network only to the broker and the gateway, and the shell holds no credentials. | 4 (Task 12) | 5, Core |
 | 11 | [Development: Task graph and plan check](development-task-graph.md) | A Project's Tasks form a dependency graph that runs in parallel, and each merge triggers a check on the unfinished Tasks. | — | Any, Development |
 | 12 | [Session outcome: deliverable, messages and questions](session-outcome-and-messages.md) | Every Session reports one outcome shape; messages are free text read from History, and Core checks a deliverable only where a gate reads it. | — | Any, Core |
+| 13 | [Seeing what's happening](seeing-whats-happening.md) ([UI design](../design/seeing-whats-happening.html)) | The client shows each active Task's stage, each running Session, and what passed between the Manager, Sessions and the owner. | — | Any, Core |
 
 The order follows the goal. Session isolation is last: until it lands, Sessions run on the host and the owner accepts that an agent's shell is not confined, and every earlier project holds the rules in [its brief's](session-isolation.md) first risk that keep the later move cheap. Operations is early because backup and the deploy gate guard every project after it, and because migration cannot go live without them.
 

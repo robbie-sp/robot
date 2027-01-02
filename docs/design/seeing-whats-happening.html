@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>robot — seeing what's happening (prototype)</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0;padding:24px;background:var(--background,#fff);color:var(--foreground,#1f1b17);font:14px/1.55 'DM Sans',system-ui,sans-serif}
+main{max-width:1040px;margin:0 auto}
+h1{font-size:24px;margin:0 0 4px}
+.muted{color:var(--muted-foreground,#7a6e63)}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.tabs button{font:inherit;font-weight:600;font-size:13px;padding:5px 13px;border-radius:999px;border:1px solid var(--border,#e4d7c8);background:transparent;color:inherit;cursor:pointer}
+.tabs button.on{background:var(--primary,#2d2620);color:var(--primary-foreground,#fff);border-color:transparent}
+.notes{font-size:13px;margin:10px 0 0;padding-left:18px}
+
+/* ===== mockups: the client's own palette (platform/ui/src/styles.css) ===== */
+.app{background:#fbf6f1;color:#2d2620;border:1px solid #efe5da;border-radius:12px;display:flex;overflow:hidden;font-size:13px}
+.app a{color:#94432c;text-decoration:underline;cursor:pointer}
+.rail{width:150px;flex-shrink:0;border-right:1px solid #efe5da;padding:10px 8px}
+.logo{font-weight:700;font-size:18px;color:#b5573b;padding:2px 10px 10px}
+.ri{padding:5px 10px;border-radius:8px;color:#7a6e63;font-weight:600}
+.ri.on{background:#f6e1d8;color:#94432c}
+.ri .n{float:right;font-size:11px;background:#b5573b;color:#fff;border-radius:999px;padding:0 7px}
+.page{flex:1;min-width:0;padding:18px 20px}
+.page h4{font-size:20px;margin:4px 0}
+.page h5{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:#a39586;margin:18px 0 7px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.sp{flex:1}
+.sub{color:#a39586;font-size:12px}
+.box{background:#fff;border-radius:10px;box-shadow:0 1px 3px rgba(120,80,40,.09);padding:11px 13px;margin-bottom:8px}
+.box.sunk{background:#f6efe8;box-shadow:none}
+.mono{font-family:'DM Mono',monospace;font-size:12px}
+.doing{font-family:'DM Mono',monospace;font-size:11.5px;color:#7a6e63;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:#efe9e3;color:#8a7e72;white-space:nowrap}
+.pill.run{background:#dfeefa;color:#2a6aa8}.pill.bad{background:#fde2e1;color:#c0362c}.pill.ok{background:#e3f3dc;color:#3d8a2a}.pill.you{background:#fff1c9;color:#a06e00}
+table.m{width:100%;border-collapse:collapse;background:#fff;border-radius:10px;overflow:hidden}
+table.m th{text-align:left;font-size:10.5px;text-transform:uppercase;color:#a39586;padding:7px 10px;border-bottom:1px solid #efe5da}
+table.m td{padding:8px 10px;border-bottom:1px solid #efe5da;vertical-align:middle}
+.strip{display:inline-flex;align-items:center;flex-wrap:wrap;row-gap:4px}
+.st{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;white-space:nowrap;border:1px solid #e4d7c8;color:#a39586;background:#fff}
+.st.done{background:#e3f3dc;border-color:#e3f3dc;color:#3d8a2a}
+.st.run{background:#dfeefa;border-color:#dfeefa;color:#2a6aa8}
+.st.you{background:#fff1c9;border-color:#fff1c9;color:#a06e00}
+.st.bad{background:#fde2e1;border-color:#fde2e1;color:#c0362c}
+.sep{width:8px;height:1px;background:#c4b6a6}
+.term{background:#2d2620;color:#efe5da;border-radius:10px;padding:12px 14px;font:12px/1.8 'DM Mono',monospace}
+.term .tc{color:#f4a77a}.term .dim{color:#a39586}
+.tl{border-left:2px solid #e4d7c8;margin-left:6px;padding-left:14px}
+.ev{position:relative;margin-bottom:9px}
+.ev:before{content:'';position:absolute;left:-20px;top:6px;width:10px;height:10px;border-radius:50%;background:#c4b6a6}
+.ev.run:before{background:#3b82c4}.ev.you:before{background:#e8a10c}.ev.bad:before{background:#d9480f}.ev.ok:before{background:#3d9a50}
+.who{font-weight:700}
+.rank{display:inline-block;min-width:18px;text-align:center;font-size:11px;font-weight:700;background:#f6efe8;border-radius:5px;color:#7a6e63}
+.quote{background:#f6efe8;border-radius:8px;padding:6px 10px;margin-top:4px;font-size:12px}
+.side{width:200px;flex-shrink:0;border-left:1px solid #efe5da;padding:16px;font-size:12px}
+.side dt{color:#a39586}.side dd{margin:0 0 8px}
+@media(max-width:720px){body{padding:12px}.rail,.side{display:none}.app{overflow-x:auto}}
+</style>
+</head><body><main>
+
+<h1>Seeing what's happening</h1>
+<p class="muted">Clickable prototype with fake data: the Now and Session pages, and what the Tasks, Task and Project pages show of work in progress. See <a href="../architecture/client.md">architecture: client</a>.</p>
+<div class="tabs" id="tabs">
+ <button data-s="now" class="on">Now</button>
+ <button data-s="task">Task</button>
+ <button data-s="session">Session</button>
+ <button data-s="tasks">Tasks</button>
+ <button data-s="project">Project</button>
+</div>
+<div id="screen"></div>
+<ul class="notes" id="why"></ul>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const NAMES={done:'✓',run:'●',you:'◆',bad:'✕',todo:'○'};
+const strip=(s,labels)=>'<span class="strip">'+labels.split(' ').map((l,i)=>`<span class="st ${s[i]}">${NAMES[s[i]]} ${l}</span>`).join('<span class="sep"></span>')+'</span>';
+const S=a=>a.split(' ');
+const p=(c,t)=>`<span class="pill ${c}">${t}</span>`;
+const rail=on=>`<div class="rail"><div class="logo">robot</div>${['Inbox','Now','Projects','Tasks'].map(x=>`<div class="ri ${x===on?'on':''}">${x}${x==='Inbox'?'<span class="n">4</span>':''}</div>`).join('')}<h5 class="sub" style="margin:14px 10px 4px">Actions</h5><div class="ri">+ Raise note</div><div class="ri">Check GitHub now</div></div>`;
+const app=(on,body,side='')=>`<div class="app">${rail(on)}<div class="page">${body}</div>${side}</div>`;
+
+const EDGES='Dependency edges in Core (#201)', GATE='Deploy gate (#188)', INBOX='Offline read-only Inbox (#190)', GRAPH='Plan rendering shows the graph (#202)';
+const card=(kind,title,project,age,id,doing)=>`<div class="box"><div class="row">${p('run',kind)}<b><a data-go="${title?'task':'project'}">${title||project}</a></b><span class="sub">${title?project:'Project Step'}</span><span class="sp"></span><span class="sub">${age}</span><a data-go="session">Session ${id}</a></div><div class="doing">▸ ${doing}</div></div>`;
+const grp=(rank,name,rows,paused)=>`<div class="box"><div class="row"><span class="rank">${rank}</span><b><a data-go="project">${name}</a></b>${paused?p('','paused'):''}</div>${rows.map(([t,s])=>`<div class="row" style="margin-top:8px"><span style="width:250px"><a data-go="task">${t}</a></span>${strip(S(s),STAGES)}</div>`).join('')}</div>`;
+const STAGES='design plan execute validate';
+const ev=(c,who,text,quote)=>`<div class="ev ${c}"><span class="who">${who}</span> ${text}${quote?`<div class="quote">${quote}</div>`:''}</div>`;
+
+const SCREENS={
+now:{
+ html:app('Now',`<div class="row"><h4>Now</h4><span class="sp"></span><span class="sub">2 of 2 Sessions running · 1 queued</span></div>
+ <h5>Running</h5>
+ ${card('execute',EDGES,'Development: Task graph','14 min',4121,'bash · uv run pytest platform/tests -q')}
+ ${card('manage','','Operations','1 min',4122,'read · docs/roadmap/operations.md')}
+ <div class="sub">Queued: <a data-go="task">${GRAPH}</a> · design · starts when a Session ends</div>
+ <h5>Waiting on you</h5>
+ <div class="box"><div class="row">${p('you','merge')}<b><a data-go="task">${GATE}</a></b><span class="sub">Operations</span><span class="sp"></span><a>Open the Note</a></div></div>
+ <h5>Active Tasks</h5>
+ ${grp(1,'Development: Task graph',[[EDGES,'done done run todo']])}
+ ${grp(2,'Operations',[[GATE,'done done done you']])}
+ ${grp(3,'Client UI: PWA',[[INBOX,'done todo todo todo']],true)}
+ <div class="sub">7 Ready Tasks not shown · <a data-go="tasks">all Tasks</a></div>`),
+ why:['Running Sessions first, then what waits on the owner, then every other Task in progress.','Projects appear in rank order, and a paused one says so.','A Project Step (design, plan, review or manage) appears under Running with no Task.']},
+task:{
+ html:app('Tasks',`<div class="row">${p('run','active')}<a data-go="project">Development: Task graph</a></div><h4>${EDGES}</h4>
+ <div>${strip(S('done done run todo'),STAGES)}</div>
+ <h5>Running now</h5>
+ <div class="box"><div class="row">${p('run','execute')}<a data-go="session">Session 4121</a><span class="sp"></span><span class="sub">14 min</span></div><div class="doing">▸ bash · uv run pytest platform/tests -q</div></div>
+ <p>A Task may depend on other Tasks of its Project.</p><div class="box sunk sub">Documents: design v2 · plan v1</div>
+ <h5>Timeline</h5><div class="tl">
+ ${ev('ok','Manager → design Session','started the Task')}
+ ${ev('ok','design Session → Manager','returned design v1')}
+ ${ev('you','You','asked for changes','“Reject a cycle in Core, not in the Skill.”')}
+ ${ev('ok','design Session → Manager','returned design v2, which you accepted')}
+ ${ev('ok','plan Session → Manager','returned plan v1, which you accepted')}
+ ${ev('ok','execute Session → Manager','opened the pull request')}
+ ${ev('bad','Manager → execute Session','sent back: check failed','platform/check · 1 test failed in test_plan_change.py')}
+ ${ev('run','execute Session','running')}</div>
+ <h5>Requests · Items · Notes · History</h5><div class="box sub">▸ collapsed</div>`),
+ why:['The strip shows the stages of the Task type: done, running, waiting on the owner, failed or not started.','The timeline shows each hand-off: what was passed to a Session, what came back and what the owner answered. Each entry opens its full input, result and Session.']},
+session:{
+ html:app('Now',`<div class="row"><a data-go="now">Now</a><span class="sub">›</span><a data-go="task">${EDGES}</a></div>
+ <div class="row"><h4>Session 4121</h4>${p('run','running')}<span class="sp"></span><label class="sub"><input type="checkbox" checked> Follow</label></div>
+ <div class="term">Reading the accepted plan.<br><span class="tc">▸ read</span> <span class="dim">platform/core/work/plan_change.py</span><br><span class="tc">▸ edit</span> <span class="dim">platform/core/work/tasks/models.py</span><br>The failing test expects a cycle to be rejected when the change is applied.<br><span class="tc">▸ bash</span> <span class="dim">uv run pytest platform/tests -q</span><br><span class="dim">● running…</span></div>`,
+ `<div class="side"><dl><dt>Step</dt><dd>execute</dd><dt>Task</dt><dd>${EDGES}</dd><dt>Project</dt><dd>Development: Task graph</dd><dt>Mode</dt><dd>unattended</dd><dt>Running for</dt><dd>14 min</dd><dt>Cost, tokens</dt><dd>when it ends</dd></dl></div>`),
+ why:['The log follows the Session while it runs.','An ended Session shows the same page with its outcome, cost and tokens.','Read only.']},
+tasks:{
+ html:app('Tasks',`<h4>Tasks</h4><table class="m"><tr><th>Task</th><th>Project</th><th>State</th><th>Stage</th></tr>
+ <tr><td><a data-go="task">${EDGES}</a></td><td><a data-go="project">Development: Task graph</a></td><td>${p('run','active')}</td><td>${strip(S('done done run todo'),STAGES)}</td></tr>
+ <tr><td><a>${GATE}</a></td><td><a>Operations</a></td><td>${p('bad','blocked')}</td><td>${strip(S('done done done you'),STAGES)}</td></tr>
+ <tr><td><a>${GRAPH}</a></td><td><a>Development: Task graph</a></td><td>${p('','ready')}</td><td>${strip(S('todo todo todo todo'),STAGES)}</td></tr></table>`),
+ why:['A diamond marks the stage whose result waits at a gate: here, a pull request waiting to merge.']},
+project:{
+ html:app('Projects',`<div class="row">${p('run','active')}<span class="sub">Rank 1</span></div><h4>Development: Task graph</h4>
+ <div>${strip(S('done done todo'),'design plan review')}</div>
+ <h5>Tasks</h5><table class="m"><tr><td><a data-go="task">${EDGES}</a></td><td>${strip(S('done done run todo'),STAGES)}</td></tr><tr><td><a>${GRAPH}</a></td><td>${strip(S('todo todo todo todo'),STAGES)}</td></tr></table>
+ <h5>Timeline</h5><div class="tl">
+ ${ev('ok','execute Session → Manager','flagged, on Dependency edges in Core (#201), that a later Task needs the edges in the API')}
+ ${ev('ok','Manager → manage Session','asked what to do with the flag')}
+ ${ev('ok','manage Session → Manager','recommended a plan change')}
+ ${ev('you','You','accepted the recommendation')}
+ ${ev('ok','plan Session → Manager','proposed the change, which you accepted')}</div>`),
+ why:['The Project timeline holds what concerns the Project: Project Steps, flags, plan changes and the Project review.']}};
+
+let cur='now';
+function draw(){
+ const s=SCREENS[cur];
+ $('#screen').innerHTML=s.html;
+ $('#why').innerHTML=s.why.map(w=>`<li>${w}</li>`).join('');
+ document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.s===cur));
+}
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b){cur=b.dataset.s;draw()}};
+$('#screen').onclick=e=>{const a=e.target.closest('[data-go]');if(a){cur=a.dataset.go;draw()}};
+draw();
+</script>
+</body></html>

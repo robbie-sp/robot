@@ -30,7 +30,7 @@ flowchart LR
 - Project priority and pausing: built ([Project rank](../../platform/core/work/sessions/priority.py)).
 - Policy for any gate, including `change_project_plan`: other projects own Policy and the Ratchet ([Knowledge, Evals, Ratchet and Learnings](knowledge-evals-ratchet-learnings.md)). Every plan change asks first.
 - The structure of Notes, and threading and deduplicating them, a flag's effect on a pull request's merge Note, and a feedback capture: not yet in any brief.
-- Live views of Sessions and of messages between them: the Session console in [Client UI: PWA, A2UI Views and Linux desktop](client-ui-pwa-views-linux.md) holds one Session's log only.
+- Live views of Sessions and of messages between them: [Seeing what's happening](seeing-whats-happening.md).
 - Projects for work not yet started. A brief stays here until the owner starts it as a Project.
 
 ## Depends on

@@ -9,10 +9,10 @@ This project builds little new. The PWA project builds the shell, push, WebAuthn
 ## Scope
 
 **In** (specification Notes, and granting access):
-- **Phone design.** Phone layouts and touch patterns for the Inbox, Notes, Views and the Session console, as a design note beside the [desktop prototype](../design/desktop-ui.html) and, if the owner wants one, a phone variant of it.
+- **Phone design.** Phone layouts and touch patterns for the Inbox, Notes, the [Now page](seeing-whats-happening.md), Views and the Session console, as a design note beside the [desktop prototype](../design/desktop-ui.html) and, if the owner wants one, a phone variant of it.
 - **Install and tailnet connectivity.** Install from Chrome as a home-screen app over the tailnet HTTPS address. Document the Tailscale app setup, including always-on VPN, and what the client shows when the tailnet is down.
 - **Phone test harness.** Playwright runs against Chrome's Android device emulation (viewport, touch, installability), reusing the PWA project's harness. The checks that need a real device are a written owner checklist.
-- **Responsive layouts and touch.** Inbox, Notes, Views and the Session console usable one-handed: navigation, tap targets, typed response controls, sandboxed mockups and A2UI surfaces on a narrow screen.
+- **Responsive layouts and touch.** Inbox, Notes, the Now page, Views and the Session console usable one-handed: navigation, tap targets, typed response controls, sandboxed mockups and A2UI surfaces on a narrow screen.
 - **Web Push on Android.** Verify the PWA's push: delivery with the tailnet off, action buttons for quick responses, free text opening the app, and behaviour under battery optimisation and a dismissed notification. Fix what is Android-only.
 - **WebAuthn with fingerprint.** Verify passkey registration and assertion on the phone, with the answer's Request refused without it.
 - **OAuth consent redirect.** Verify the consent flow of a Note that grants access on the phone with the redirect back to Core over the tailnet, and record which providers accept it.

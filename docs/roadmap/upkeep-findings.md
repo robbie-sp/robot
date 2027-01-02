@@ -4,3 +4,4 @@ Defects and improvement opportunities that no brief or gap table holds, waiting 
 
 | Finding | Why it matters | Where |
 |---|---|---|
+| The roadmap overview says each brief holds PR-sized Tasks; its template says a brief holds none, and some briefs still list them | A new brief cannot follow both | [Overview](README.md), [template](TEMPLATE.md) |

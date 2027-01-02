@@ -336,6 +336,29 @@ def stacked_and_validating(dev):
     return one, two_id, number
 
 
+@pytest.mark.parametrize("conflicts", [[], ["a.py"]], ids=["clean", "conflict"])
+def test_a_re_plan_after_the_base_merged_restacks_first(dev, conflicts):
+    one, two_id, _number = stacked_and_validating(dev)
+    rounds_spent(dev, two_id)
+    dev.github.set_rebase_conflicts(row(dev, two_id).branch, conflicts)
+    dev.github.set_branch_tip("main", "m1")
+    merge_beneath(dev, one)
+    plans = [s.kind for s in dev.steps(task_id=two_id)].count("plan")
+
+    dev.manage_approved(one.project_id, "replan", "The plan is wrong.")
+
+    assert len(dev.github.rebases) == 1
+    step = dev.latest_step(two_id)
+    assert step.state == "pending"
+    if conflicts:
+        conflict = StepInput.from_json(step.input).rebase_conflict
+        assert conflict is not None
+        assert (step.kind, conflict.files) == ("execute", ["a.py"])
+        assert [s.kind for s in dev.steps(task_id=two_id)].count("plan") == plans
+    else:
+        assert (step.kind, row(dev, two_id).base_task_id) == ("plan", None)
+
+
 def test_retry_goes_on_after_a_retarget_that_failed_as_a_step_ended(dev, monkeypatch):
     one, two_id, number = stacked_and_validating(dev)
     validate = dev.latest_step(two_id)

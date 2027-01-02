@@ -248,7 +248,11 @@ def leaves(dev, case, seeded):
             assert dev.get(DevTaskRow, task_id).base_task_id is None
         case "replan":
             assert dev.get(DevTaskRow, task_id).base_task_id is None
-            assert dev.latest_step(task_id).kind == "plan"
+            planning = dev.latest_step(task_id)
+            assert planning.kind == "plan"
+            if case.fork == "rounds":
+                found = StepInput.from_json(planning.input).findings
+                assert [f.problem for f in found] == [case.seed["findings"][-1]]
         case "none":
             if case.fork == "stop":
                 assert dev.open_note(kind="question", task_id=task_id)

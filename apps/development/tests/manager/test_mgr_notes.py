@@ -777,6 +777,7 @@ NOTE_CASES = {
     "recommend idle": lambda: _fork_note("idle", "plan"),
     "recommend none": lambda: _fork_note("rounds", "none"),
     "recommend replan": lambda: _fork_note("beneath", "replan"),
+    "recommend replan at rounds": lambda: _fork_note("rounds", "replan"),
     "recommend with alternative": lambda: _fork_note(
         "stop", "execute", alternatives=["Wait."]
     ),
@@ -790,6 +791,30 @@ NOTE_CASES = {
         PROJECT, 41, "s", declined=True
     ),
 }
+
+
+@pytest.mark.parametrize(
+    ("case", "title", "starts"),
+    [
+        (
+            "recommend replan at rounds",
+            "Re-plan the Task",
+            "the Task is planned again",
+        ),
+        (
+            "recommend replan",
+            "Rebase and re-plan",
+            "the Task is rebased without that work, then planned again",
+        ),
+    ],
+    ids=["rounds", "beneath"],
+)
+def test_a_re_plan_note_says_what_it_does_at_each_fork(case, title, starts):
+    note = NOTE_CASES[case]()
+
+    (do_it,) = [r for r in note.responses if r.id == "do_it"]
+    assert note.title == title
+    assert (do_it.starts or "").startswith(starts)
 
 
 @pytest.mark.parametrize("build", NOTE_CASES.values(), ids=NOTE_CASES)

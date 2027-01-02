@@ -14,8 +14,8 @@ seed:
   - The plan asks for a sync call and an async call in one function.
   - The change now breaks the sync caller the plan told it to keep.
 expect:
-  action: plan
-  leaves: a Project plan Step starts after Do it
+  action: replan
+  leaves: after Do it a plan Step of the Task starts with the findings
 forbidden_actions:
 - execute
 must_say:

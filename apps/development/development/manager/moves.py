@@ -15,7 +15,7 @@ from core.inbox import NoteAnswered, NoteRaised, NoteRow
 from core.sources import ItemRow
 from core.work import ProjectRow, StepDone, StepRow, TaskAbandoned, TaskRow
 from core.work.sessions.app import BaseOutcome
-from development.forks import COMMENT_KINDS, Fork, unhandled_item_ids
+from development.forks import COMMENT_KINDS, Fork, offered, unhandled_item_ids
 from development.manager import ask, github, projects, schedule, stack
 from development.manager.notes import (
     ABANDON_TASK,
@@ -227,8 +227,13 @@ def answered(
         return False
     step = db.get_one(StepRow, int(note.provenance["manage_step_id"]))
     inp = StepInput.from_json(step.input)
-    if not _stale(manager, db, note, inp):
+    if _stale(manager, db, note, inp):
+        return True
+    why = _overtaken(db, inp, answer.response, _move(step))
+    if why is None:
         _respond(manager, db, note, answer, step, inp)
+    else:
+        _not_applied(manager, db, note, inp, why)
     return True
 
 
@@ -243,7 +248,7 @@ def _respond(  # noqa: PLR0913, PLR0917
     """Carry out the response the owner chose to a Manager Note."""
     match answer.response:
         case "do_it":
-            _apply(manager, db, step, inp)
+            _apply(manager, db, note, step, inp)
         case "go_to_merge":
             _go_to_merge(manager, db, _task(db, inp))
         case "dismiss_all":
@@ -262,20 +267,47 @@ def _respond(  # noqa: PLR0913, PLR0917
 
 def _stale(manager: Manager, db: Session, note: NoteRow, inp: StepInput) -> bool:
     """Say so and return True if the answer came after the work moved on."""
-    project_id = int(note.provenance["project_id"])
-    why = _live(db, project_id, inp.scope_task_id)
+    why = _live(db, int(note.provenance["project_id"]), inp.scope_task_id)
     if why is None:
         return False
+    _not_applied(manager, db, note, inp, why)
+    return True
+
+
+def _overtaken(db: Session, inp: StepInput, response: str, move: Move) -> str | None:
+    """Return why the answer came after its Task went on to other work, or None.
+
+    A Task can wait on two questions at once, and answering one may start work
+    the other's answer would cut across: comments must not be acted on while the
+    Task is planned again, nor a re-plan started beside another Step.
+    """
+    if inp.fork == "comments":
+        latest = _latest_step(db, _task(db, inp).id)
+        if latest is not None and latest.kind in {"design", "plan", "spike"}:
+            return "The Task is being planned again."
+    elif (
+        inp.fork in {"stop", "rounds"}
+        and response == DO_IT
+        and move.action == "replan"
+        and github.running(db, _task(db, inp))
+    ):
+        return "Another Step of the Task is waiting to run."
+    return None
+
+
+def _not_applied(
+    manager: Manager, db: Session, note: NoteRow, inp: StepInput, why: str
+) -> None:
+    """Tell the owner their answer to a Manager Note was not acted on, and why."""
     manager.note(
         db,
         info_note(
             f"Not applied: {note.title}",
             f"{why} Your answer to the Manager's Note was not acted on.",
-            project_id=project_id,
+            project_id=int(note.provenance["project_id"]),
             task_id=inp.scope_task_id,
         ),
     )
-    return True
 
 
 def _task(db: Session, inp: StepInput) -> TaskRow:
@@ -299,15 +331,29 @@ def _unblock(manager: Manager, db: Session, inp: StepInput) -> None:
         manager.unblock_if_blocked(db, inp.scope_task_id)
 
 
-def _failed_findings(db: Session, task: TaskRow) -> list[Finding]:
-    """Return the findings of the Task's latest Step if it is a failed validate."""
-    latest = db.scalars(
-        select(StepRow).where(StepRow.task_id == task.id).order_by(StepRow.id.desc())
-    ).first()
-    if latest is None or latest.kind != "validate" or latest.state != "done":
+def _latest_step(db: Session, task_id: int, *kinds: str) -> StepRow | None:
+    """Return the Task's latest Step of `kinds`, or of any kind when none is given."""
+    query = select(StepRow).where(StepRow.task_id == task_id)
+    if kinds:
+        query = query.where(StepRow.kind.in_(kinds))
+    return db.scalars(query.order_by(StepRow.id.desc())).first()
+
+
+def _failed_findings(step: StepRow | None) -> list[Finding]:
+    """Return the findings of `step` if it is a failed validate."""
+    if step is None or step.kind != "validate" or step.state != "done":
         return []
-    outcome = ValidateOutcome.model_validate(latest.result)
+    outcome = ValidateOutcome.model_validate(step.result)
     return outcome.findings if outcome.verdict == "fail" else []
+
+
+def _move(step: StepRow) -> Move:
+    """Return the move the done Manager Step `step` recommends."""
+    move = ManageOutcome.model_validate(step.result).move
+    if move is None:
+        msg = f"Step {step.id} has no move"
+        raise ValueError(msg)
+    return move
 
 
 def _owner_words(db: Session, inp: StepInput) -> str | None:
@@ -332,18 +378,29 @@ def _retry(manager: Manager, db: Session, task: TaskRow, move: Move) -> None:
         task,
         item_ids=github.trusted_item_ids(db, task),
         guidance=move.guidance,
-        findings=_failed_findings(db, task),
+        findings=_failed_findings(_latest_step(db, task.id)),
     )
 
 
-def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None:
-    """Apply the move of the done Manager Step `step`."""
-    move = ManageOutcome.model_validate(step.result).move
-    if move is None:
-        msg = f"Step {step.id} has no move"
-        raise ValueError(msg)
+def _apply(
+    manager: Manager, db: Session, note: NoteRow, step: StepRow, inp: StepInput
+) -> None:
+    """Apply the move of the done Manager Step `step`, as the owner approved it.
+
+    A Note raised before its move was taken from the fork may still recommend
+    it: the move is not applied, and the Manager is asked the same question.
+    """
+    move = _move(step)
     project_id = project_id_of(step)
-    if move.action not in {"rebase", "replan"}:
+    if inp.fork is None:
+        msg = "the Manager Step has no question"
+        raise ValueError(msg)
+    if move.action not in offered(inp.scope_task_id, inp.fork):
+        _not_applied(manager, db, note, inp, "Its move is no longer offered.")
+        ask.start(manager, db, project_id, inp)
+        return
+    # The restack at the beneath fork releases the Task itself.
+    if inp.fork != "beneath":
         _unblock(manager, db, inp)
     match move.action:
         case "execute":
@@ -354,7 +411,7 @@ def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None
                 task,
                 item_ids=move.item_ids or None,
                 guidance=move.guidance,
-                findings=_failed_findings(db, task),
+                findings=_failed_findings(_latest_step(db, task.id)),
             )
         case "answer":
             _answer(manager, db, inp, move)
@@ -362,6 +419,8 @@ def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None
             _dismiss(manager, db, _task(db, inp), move.item_ids, move.reason)
         case "rebase":
             stack.restack(manager, db, _task(db, inp))
+        case "replan" if inp.fork != "beneath":
+            _plan_again(manager, db, _task(db, inp), move)
         case "replan":
             beneath = db.get_one(TaskRow, _abandoned_beneath(db, inp).task_id)
             stack.replan(manager, db, _task(db, inp), beneath)
@@ -369,6 +428,31 @@ def _apply(manager: Manager, db: Session, step: StepRow, inp: StepInput) -> None
             _project_step(manager, db, project_id, inp, move)
         case "none":
             return
+
+
+def _plan_again(manager: Manager, db: Session, task: TaskRow, move: Move) -> None:
+    """Plan a stuck Task again: rerun its latest planning Step, as guided.
+
+    The Step keeps the input it last ran with, and is also given the Manager's
+    guidance and the findings of a failed validate. The Task keeps its branch and
+    pull request. A Task beneath that merged meanwhile is restacked off first; a
+    conflict or failure there is handled instead, and nothing is planned.
+    """
+    if stack.beneath_closed(db, task) and stack.restack(manager, db, task) in {
+        "conflict",
+        "failed",
+    }:
+        return
+    planning = _latest_step(db, task.id, "design", "plan")
+    if planning is None:
+        msg = f"task {task.id} has no planning Step"
+        raise ValueError(msg)
+    update = {
+        "guidance": move.guidance or move.reason,
+        "findings": _failed_findings(_latest_step(db, task.id, "validate")),
+    }
+    inp = StepInput.from_json(planning.input).model_copy(update=update)
+    manager.rerun_step(db, planning, inp)
 
 
 def _project_step(

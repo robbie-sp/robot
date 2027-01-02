@@ -458,7 +458,8 @@ def mark_handled(
     )
 
 
-def _running(db: Session, task: TaskRow) -> bool:
+def running(db: Session, task: TaskRow) -> bool:
+    """Whether a Step of the Task is pending or active."""
     return (
         db.scalars(
             select(StepRow.id).where(
@@ -498,7 +499,7 @@ def handle_items(manager: Manager, db: Session, task: TaskRow) -> bool:
     if direct:
         start_execute(manager, db, task, item_ids=direct)
     if comments:
-        if task.state == "active" and not _running(db, task):
+        if task.state == "active" and not running(db, task):
             manager.block(db, task, ask.AWAITING_MANAGER)
         manager.ask(db, project_id_of(task), task.id, "comments", comments[-1])
     return True
@@ -508,21 +509,20 @@ def go_on_after_dismissal(manager: Manager, db: Session, task: TaskRow) -> None:
     """Go on with an active Task after items were dismissed, if nothing of it runs.
 
     What is left unhandled is acted on (`handle_items`); with nothing left, the
-    merge is requested if the latest validate passed. With no comment left, a
-    restack still owed comes first, as in `resume_merge`. With one left, it waits
-    for the new question about it.
+    merge is requested. With no comment left, a restack still owed comes first,
+    as in `resume_merge`. With one left, it waits for the new question about it.
+
+    A Task asked about comments was at its merge, so its latest validate already
+    led there, whatever the verdict: the owner may have chosen to merge.
     """
     task = db.get_one(TaskRow, task.id)
-    if task.state != "active" or _running(db, task):
+    if task.state != "active" or running(db, task):
         return
     comments_left = unhandled_item_ids(db, task.id, COMMENT_KINDS)
     if not comments_left and stack.settled_by_restack(manager, db, task):
         return
-    if handle_items(manager, db, task):
-        return
-    validate = latest_step(db, task, "validate")
-    if ValidateOutcome.model_validate(validate.result).verdict == "pass":
-        request_merge(manager, db, task, validate)
+    if not handle_items(manager, db, task):
+        request_merge(manager, db, task, latest_step(db, task, "validate"))
 
 
 def resume_merge(manager: Manager, db: Session, task: TaskRow) -> None:
@@ -536,7 +536,7 @@ def resume_merge(manager: Manager, db: Session, task: TaskRow) -> None:
     already led there, whatever the verdict: the owner may have chosen to merge.
     """
     manager.unblock_if_blocked(db, task.id)
-    if _running(db, task) or stack.settled_by_restack(manager, db, task):
+    if running(db, task) or stack.settled_by_restack(manager, db, task):
         return
     if not handle_items(manager, db, task):
         request_merge(manager, db, task, latest_step(db, task, "validate"))
@@ -616,7 +616,7 @@ def _comment_arrived(manager: Manager, db: Session, task: TaskRow) -> None:
     if _withdraw_held_merge(manager, db, task, COMMENTS_ARRIVED):
         manager.unblock_if_blocked(db, task.id)
     _stop_awaiting_checks(manager, db, task)
-    if not _running(db, task) and task.state == "active":
+    if not running(db, task) and task.state == "active":
         handle_items(manager, db, task)
 
 

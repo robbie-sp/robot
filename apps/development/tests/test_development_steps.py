@@ -1071,10 +1071,3 @@ def test_step_input_round_trips_a_managers_question():
 
     assert StepInput.from_json(inp.to_json()) == inp
     assert StepInput.from_json({"owner_asked": True}).situation is None
-
-
-@pytest.mark.parametrize("stored", ["rounds", None])
-def test_step_input_reads_a_question_stored_under_the_old_key(stored):
-    inp = StepInput.from_json({"fork": stored, "scope_task_id": 4})
-
-    assert (inp.situation, inp.scope_task_id) == (stored, 4)

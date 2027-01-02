@@ -893,16 +893,14 @@ def test_a_note_raised_before_the_manager_still_answers(dev, monkeypatch):
     assert row(dev, two_id).base_task_id is None
 
 
-# "fork" is the key of Notes stored before it was renamed to "situation".
-@pytest.mark.parametrize("key", ["situation", "fork"])
-def test_an_open_note_about_the_task_beneath_holds_the_restack(dev, monkeypatch, key):
+def test_an_open_note_about_the_task_beneath_holds_the_restack(dev, monkeypatch):
     one, two_id = dev.stacked_pair()
     # No Step is asked, so only the Note can hold the Task above.
     monkeypatch.setattr("development.manager.ask.ask", lambda *_a, **_k: None)
     abandon_beneath(dev, one)
     with dev.tx() as db:
         note = _old_beneath_note(db, two_id, one.id)
-        provenance = _provenance(task_id=two_id, **{key: "beneath"})
+        provenance = _provenance(task_id=two_id, situation="beneath")
         dev.manager.note(db, note.model_copy(update={"provenance": provenance}))
     dev.drive()
 

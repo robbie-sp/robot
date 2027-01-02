@@ -322,8 +322,6 @@ class RebaseConflict(BaseModel):
 
 
 RETIRED_INPUT_FIELDS = ("pitfalls", "validate_step_id")
-# Renamed fields, old name to new. Facts are History and keep the old name.
-RENAMED_INPUT_FIELDS = {"fork": "situation"}
 
 
 class StepInput(BaseModel):
@@ -367,15 +365,10 @@ class StepInput(BaseModel):
 
         Fields that earlier versions stored (`pitfalls` and `validate_step_id`,
         of the closing review Task and the Project validate) are dropped, so
-        the Steps that hold them can still be read. A field stored under an
-        earlier name (`RENAMED_INPUT_FIELDS`) is read under its current one.
+        the Steps that hold them can still be read.
         """
         return cls.model_validate(
-            {
-                RENAMED_INPUT_FIELDS.get(k, k): v
-                for k, v in data.items()
-                if k not in RETIRED_INPUT_FIELDS
-            }
+            {k: v for k, v in data.items() if k not in RETIRED_INPUT_FIELDS}
         )
 
 

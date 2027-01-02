@@ -111,8 +111,7 @@ def _awaiting_decision(db: Session, task: TaskRow) -> bool:
     )
     return any(
         n.provenance.get("stack") == "beneath_abandoned"
-        # Notes raised before "situation" was so named hold it as "fork".
-        or "beneath" in {n.provenance.get("situation"), n.provenance.get("fork")}
+        or n.provenance.get("situation") == "beneath"
         for n in notes
     )
 

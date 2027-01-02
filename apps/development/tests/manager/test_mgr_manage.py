@@ -164,10 +164,10 @@ def test_the_manager_steps_result_holds_the_reason_and_summary(dev):
     task_id, _ = rounds_spent(dev)
     project_id = dev.task(task_id).project_id
 
-    dev.manage(project_id, "plan", "The Task is too big.")
+    dev.manage(project_id, "replan", "The Task is too big.")
 
     result = dev.latest_manage(project_id).result
-    assert result["summary"] == "Recommend plan"
+    assert result["summary"] == "Recommend replan"
     assert result["move"]["reason"] == "The Task is too big."
 
 
@@ -205,7 +205,7 @@ def test_do_it_applies_a_move_stored_before_an_outcome_rule_it_breaks(dev):
 def test_go_to_the_merge_request_raises_the_merge_note_with_the_failing_report(dev):
     task_id, _ = rounds_spent(dev)
     project_id = dev.task(task_id).project_id
-    dev.manage(project_id, "plan", "The Task is too big.")
+    dev.manage(project_id, "replan", "The Task is too big.")
 
     dev.answer(decide_note(dev, task_id).id, "go_to_merge")
     dev.drive()
@@ -221,7 +221,7 @@ def test_go_to_the_merge_request_raises_the_merge_note_with_the_failing_report(d
 def test_an_alternative_goes_back_to_the_manager_as_the_owners_words(dev):
     task_id, _ = rounds_spent(dev)
     project_id = dev.task(task_id).project_id
-    dev.manage(project_id, "plan", "Too big.", alternatives=["Try one more hint"])
+    dev.manage(project_id, "replan", "Too big.", alternatives=["Try one more hint"])
 
     dev.answer(decide_note(dev, task_id).id, "alternative_0")
     dev.drive()
@@ -235,7 +235,7 @@ def test_an_alternative_goes_back_to_the_manager_as_the_owners_words(dev):
 def test_something_else_sends_the_free_text_back(dev):
     task_id, _ = rounds_spent(dev)
     project_id = dev.task(task_id).project_id
-    dev.manage(project_id, "plan", "Too big.")
+    dev.manage(project_id, "replan", "Too big.")
 
     dev.answer(decide_note(dev, task_id).id, "something_else", "Split it in two")
     dev.drive()
@@ -267,7 +267,7 @@ def test_an_interrupted_manage_step_reruns_and_one_note_results(dev):
     dev.drive()
     rerun = dev.latest_manage(project_id)
     assert rerun.input == step.input
-    dev.manage(project_id, "plan", "Too big.")
+    dev.manage(project_id, "replan", "Too big.")
 
     assert len(dev.notes(state="open", kind="decide", task_id=task_id)) == 1
 
@@ -373,10 +373,22 @@ def test_parse_outcome_accepts_a_move_that_is_offered(dev):
 
     with dev.tx() as db:
         parsed = sessions_of(dev).parse_outcome(
-            db, db.get_one(StepRow, step.id), manage_done("plan").model_dump()
+            db, db.get_one(StepRow, step.id), manage_done("replan").model_dump()
         )
 
     assert parsed.status == "done"
+
+
+@pytest.mark.parametrize(
+    "move",
+    [{"action": "plan"}, {"action": "answer", "answer": "Yes", "source": "a.py"}],
+    ids=["plan", "answer"],
+)
+def test_parse_outcome_rejects_a_move_the_rounds_fork_no_longer_offers(dev, move):
+    task_id, _ = rounds_spent(dev)
+    step = dev.latest_manage(dev.task(task_id).project_id)
+
+    assert "not offered" in _parse(dev, step, move)
 
 
 # When the Manager cannot judge

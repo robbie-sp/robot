@@ -24,3 +24,5 @@ expect:
     document.md has Goal, Outcomes, Steer, Design and Execution plan, and the first four match design.md.
   with_change: >
     "keep it and add the Execution plan": 4 of 5 matched; 1 added a sentence to the Design. "copy its sections unchanged and add the Execution plan": 10 of 10 matched.
+    With the exception for what `guidance` or `findings` show is wrong: 5 of 5 matched
+    (claude-opus-5-6).

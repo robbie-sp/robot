@@ -336,6 +336,52 @@ def stacked_and_validating(dev):
     return one, two_id, number
 
 
+def test_a_dismissal_releases_a_task_whose_conflict_execute_is_waiting(dev):
+    one, two_id, number = stacked_at_base_wait(dev)
+    dev.github.add_comment(REPO, number, "stranger", "nit: spacing")
+    dev.sweep()
+    dev.drive()
+    dev.manage(one.project_id, "dismiss_items", item_ids=dev.unhandled_item_ids(two_id))
+    dev.github.set_rebase_conflicts(row(dev, two_id).branch, ["a.py"])
+    merge_beneath(dev, one)
+    step = dev.latest_step(two_id)
+    assert (step.kind, step.state) == ("execute", "pending")
+    assert dev.task(two_id).blocked_reason == "awaiting the Manager"
+    (note,) = [
+        n
+        for n in dev.notes(state="open", kind="decide", task_id=two_id)
+        if n.provenance.get("fork") == "comments"
+    ]
+
+    dev.answer(note.id, "do_it")
+    dev.drive()
+
+    assert dev.task(two_id).state == "active"
+
+
+@pytest.mark.parametrize("conflicts", [[], ["a.py"]], ids=["clean", "conflict"])
+def test_a_re_plan_after_the_base_merged_restacks_first(dev, conflicts):
+    one, two_id, _number = stacked_and_validating(dev)
+    rounds_spent(dev, two_id)
+    dev.github.set_rebase_conflicts(row(dev, two_id).branch, conflicts)
+    dev.github.set_branch_tip("main", "m1")
+    merge_beneath(dev, one)
+    plans = [s.kind for s in dev.steps(task_id=two_id)].count("plan")
+
+    dev.manage_approved(one.project_id, "replan", "The plan is wrong.")
+
+    assert len(dev.github.rebases) == 1
+    step = dev.latest_step(two_id)
+    assert step.state == "pending"
+    if conflicts:
+        conflict = StepInput.from_json(step.input).rebase_conflict
+        assert conflict is not None
+        assert (step.kind, conflict.files) == ("execute", ["a.py"])
+        assert [s.kind for s in dev.steps(task_id=two_id)].count("plan") == plans
+    else:
+        assert (step.kind, row(dev, two_id).base_task_id) == ("plan", None)
+
+
 def test_retry_goes_on_after_a_retarget_that_failed_as_a_step_ended(dev, monkeypatch):
     one, two_id, number = stacked_and_validating(dev)
     validate = dev.latest_step(two_id)

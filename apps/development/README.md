@@ -56,6 +56,10 @@ A `manage` Step returns one move, which code checks against the moves the fork o
 
 A move that only drafts can start without asking, because the draft's own gate puts it to the owner and asking first would ask twice. So does one retry when the validate rounds are spent: the Manager has the findings, and chooses between a hinted retry and asking. Roadmap items are handed to a later Step, because a `manage` Step changes no file.
 
+A move is offered at a Task's fork only if, once applied, the Task goes on, asks or waits, because nothing takes an idle Task up again. So no Task fork offers a move on the Project's design or plan; a Step's flag or an owner's Note on the Project starts those while the Task waits. A stuck Task is planned again instead: its latest design or plan Step reruns with the Manager's guidance and any failed findings, through its gate, on the same branch and pull request.
+
+An approved move that its fork does not offer is not applied, and the Manager is asked again. A Task can have two questions open, so an answer that would cut across the work the other started is not applied either: comments wait while the Task is planned again, and are asked about after its next passing validate Step; and an older answer about a stop or spent rounds starts nothing once the Task has been planned again, and asks for no merge once it has had another Step. Dismissing comments asks for the merge only where the latest validate Step passed, or the owner chose to merge despite it.
+
 Trusted pull request comments do not pass through the Manager: execute judges each, as it does validate's findings, and a bound on those runs keeps a reply read as a comment from looping.
 
 There is no fixed-code fallback when the Manager cannot run, because a fork has nothing running for its Task: the work waits and the owner is told. The Manager never loops unseen: an idle Project is asked about once per owner act, and drafts that follow one another without the owner are limited, because a draft's own Step can raise the flag that asks for another.

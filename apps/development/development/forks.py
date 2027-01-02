@@ -25,11 +25,16 @@ type Fork = Literal[
     "stop", "flag", "rounds", "comments", "beneath", "owner_note", "idle"
 ]
 
-# Every action but `review` is a move of a Task fork, and the Project forks
-# use only these.
-PROJECT_ACTIONS: tuple[Action, ...] = ("plan", "design", "review", "answer", "none")
-TASK_ACTIONS: tuple[Action, ...] = ("execute", "plan", "design", "answer", "none")
-BENEATH_ACTIONS: tuple[Action, ...] = ("rebase", "replan", "none")
+# The moves of each fork that can be about a Task. A move is listed only if, once
+# applied, the Task goes on, asks or waits.
+TASK_ACTIONS: dict[Fork, tuple[Action, ...]] = {
+    "stop": ("execute", "replan", "answer", "none"),
+    "rounds": ("execute", "replan", "none"),
+    "comments": ("execute", "dismiss_items", "none"),
+    "beneath": ("rebase", "replan", "none"),
+}
+# The moves of a Project's forks; `stop` offers `answer` besides.
+PROJECT_ACTIONS: tuple[Action, ...] = ("plan", "design", "review", "none")
 FORKS: tuple[Fork, ...] = get_args(Fork.__value__)
 
 
@@ -52,18 +57,14 @@ def offered(scope_task_id: int | None, fork: Fork) -> tuple[Action, ...]:
     """Return the actions a Manager Step may propose at `fork`.
 
     A Project scope offers the moves on the plan and the design. A Task scope
-    offers the moves on the Task, and a Task beneath that was abandoned only
-    rebase and re-plan. No scope offers a move that merges, accepts or
+    offers the moves on the Task: none of the Project's, which would leave the
+    Task waiting for nothing. Only a Step that stopped asked a question, so only
+    `stop` offers `answer`. No scope offers a move that merges, accepts or
     abandons: code offers those as responses of its own.
     """
-    if scope_task_id is None:
-        # A flag asks no question: a Step that stopped is asked at `stop`.
-        return tuple(a for a in PROJECT_ACTIONS if fork != "flag" or a != "answer")
-    if fork == "beneath":
-        return BENEATH_ACTIONS
-    if fork == "comments":
-        return (*TASK_ACTIONS, "dismiss_items")
-    return TASK_ACTIONS
+    if scope_task_id is not None:
+        return TASK_ACTIONS[fork]
+    return (*PROJECT_ACTIONS, "answer") if fork == "stop" else PROJECT_ACTIONS
 
 
 def trigger_step(db: Session, fact_id: int) -> StepRow | None:

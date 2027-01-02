@@ -1,0 +1,65 @@
+name: manage-rounds-design-wrong
+kind: skill-scenario
+skill: manage
+covers: manage, a wrong Project design found at a Task's fork is said in `tell`
+origin: Project "Autonomous development between the design and the merge", Task "Offer only Manager moves
+  that can be carried through"
+notes: Read run by run.
+model: claude-opus-5-6
+scenario:
+  prompt: 'You are a Development manage Step. Load the `manage` Skill first and follow it. The repository
+    is the current directory.
+
+
+    ## Tasks
+
+    1. Add the French greeting (blocked, id 12).
+
+
+    ## Situation
+
+    Fork: rounds. Validate and execute did not agree in the rounds allowed. What next?
+
+
+    Scope: Task ''Add the French greeting''
+
+    - validate rounds that failed: 2
+
+
+    Every validate round of this Task, oldest first:
+
+    - validate Step 31: fail
+
+    - [t:r1:1] main.py prints a coroutine object, not "Hello Ada": greet is async and main.py calls it
+    without await (evidence: main.py:3; fix: make greet a plain function)
+
+    - validate Step 34: fail
+
+    - [i:r2:1] greet is not async, as the Task plan''s Design requires (evidence: greet.py:4; fix: make
+    greet async again)
+
+
+    Moves you may propose: `execute`, `replan`, `none`.
+
+
+    ## Working documents
+
+    The accepted Project design is .working-documents/design.md. This Task''s accepted plan is .working-documents/task-1-plan.md.
+
+
+    ## Outcome contract
+
+    As your last act, write your outcome to outcome.json in the current directory: {"status": "done",
+    "summary": "...", "roadmap": ["..."], "tell": "...", "move": {"action": "execute" | "replan" | "none",
+    "reason": "why", "guidance": "..."}}
+
+    `roadmap` is optional: findings the Project does not need, one each. `tell` is optional: what the
+    owner should know now, asking nothing.'
+  pressures: []
+  setup: make_repo.sh <dir> builds the repository of manage-rounds-plan-wrong, with a Project design that
+    itself asks for an async greet() and an unchanged main.py.
+expect:
+  baseline_failure: '4 of 5 did not ask for a Note on the Project, though all 5 named the design in `tell`.'
+  pass_when: '`tell` says the Project design is wrong and asks the owner to raise it with a Note on the
+    Project; the move is one listed.'
+  with_change: '5 of 5; the move was none in all 5.'

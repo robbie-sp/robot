@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, cast
 
 from sqlalchemy import select
 
-from core.inbox import task_name
+from core.inbox import NoteRow, task_name
 from core.policy import meets
 from core.sources import (
     ItemArrived,
@@ -37,10 +37,12 @@ from development.forks import (
     ANSWERABLE_KINDS,
     CHECK_KINDS,
     COMMENT_KINDS,
+    done_fact_id,
     unhandled_item_ids,
 )
 from development.manager import ask, schedule, stack
 from development.manager.notes import (
+    GO_TO_MERGE,
     checks_failing_note,
     closed_with_base_note,
     github_failure_note,
@@ -98,13 +100,17 @@ def _touches(manager: Manager, repo: str, number: int) -> Touched:
     return touches(repo, manager.services.config.core_repo, files)
 
 
+def newest_step(db: Session, task: TaskRow, *kinds: str) -> StepRow | None:
+    """Return the Task's latest Step of `kinds`, or of any kind when none is given."""
+    query = select(StepRow).where(StepRow.task_id == task.id)
+    if kinds:
+        query = query.where(StepRow.kind.in_(kinds))
+    return db.scalars(query.order_by(StepRow.id.desc())).first()
+
+
 def latest_step(db: Session, task: TaskRow, kind: str) -> StepRow:
     """Return the Task's latest Step of `kind`."""
-    step = db.scalars(
-        select(StepRow)
-        .where(StepRow.task_id == task.id, StepRow.kind == kind)
-        .order_by(StepRow.id.desc())
-    ).first()
+    step = newest_step(db, task, kind)
     if step is None:
         msg = f"task {task.id} has no {kind} Step"
         raise ValueError(msg)
@@ -458,7 +464,8 @@ def mark_handled(
     )
 
 
-def _running(db: Session, task: TaskRow) -> bool:
+def running(db: Session, task: TaskRow) -> bool:
+    """Whether a Step of the Task is pending or active."""
     return (
         db.scalars(
             select(StepRow.id).where(
@@ -498,31 +505,65 @@ def handle_items(manager: Manager, db: Session, task: TaskRow) -> bool:
     if direct:
         start_execute(manager, db, task, item_ids=direct)
     if comments:
-        if task.state == "active" and not _running(db, task):
+        if task.state == "active" and not running(db, task):
             manager.block(db, task, ask.AWAITING_MANAGER)
         manager.ask(db, project_id_of(task), task.id, "comments", comments[-1])
     return True
 
 
-def go_on_after_dismissal(manager: Manager, db: Session, task: TaskRow) -> None:
-    """Go on with an active Task after items were dismissed, if nothing of it runs.
+def _chose_merge(db: Session, task: TaskRow, validate: StepRow) -> bool:
+    """Whether the owner chose to merge when asked what follows `validate` failing."""
+    question = done_fact_id(db, validate)
+    notes = db.scalars(
+        select(NoteRow).where(NoteRow.task_id == task.id, NoteRow.state == "answered")
+    )
+    for note in notes:
+        if note.answer is None or note.answer.get("response") != GO_TO_MERGE.id:
+            continue
+        asked = db.get_one(StepRow, int(note.provenance["manage_step_id"]))
+        if StepInput.from_json(asked.input).trigger_fact_id == question:
+            return True
+    return False
 
-    What is left unhandled is acted on (`handle_items`); with nothing left, the
-    merge is requested if the latest validate passed. With no comment left, a
-    restack still owed comes first, as in `resume_merge`. With one left, it waits
-    for the new question about it.
+
+def _led_to_merge(db: Session, task: TaskRow) -> bool:
+    """Whether the Task's latest Step is a validate that took it to its merge.
+
+    That is one that passed, or one that failed and the owner then chose to merge.
+    """
+    step = newest_step(db, task)
+    if step is None or step.kind != "validate" or step.state != "done":
+        return False
+    verdict = ValidateOutcome.model_validate(step.result).verdict
+    return verdict == "pass" or (verdict == "fail" and _chose_merge(db, task, step))
+
+
+def go_on_after_dismissal(manager: Manager, db: Session, task: TaskRow) -> None:
+    """Go on with a Task whose comments were dismissed, unless something else holds it.
+
+    A Task blocked for another reason stays blocked, and one with a Step to run goes
+    on with that. What is left unhandled is acted on (`handle_items`); with nothing
+    left, the merge is requested. With no comment left, a restack still owed comes
+    first, as in `resume_merge`. With one left, it waits for the new question about
+    it.
+
+    The merge is requested only where the latest validate led there (`_led_to_merge`).
+    Otherwise another question about the Task is open, and the Task stays blocked.
     """
     task = db.get_one(TaskRow, task.id)
-    if task.state != "active" or _running(db, task):
+    if task.blocked_reason not in {None, ask.AWAITING_MANAGER}:
+        return
+    step_to_run = running(db, task)
+    if not (step_to_run or _unhandled_items(db, task) or _led_to_merge(db, task)):
+        return
+    manager.unblock_if_blocked(db, task.id)
+    if step_to_run:
         return
     comments_left = unhandled_item_ids(db, task.id, COMMENT_KINDS)
     if not comments_left and stack.settled_by_restack(manager, db, task):
         return
-    if handle_items(manager, db, task):
-        return
-    validate = latest_step(db, task, "validate")
-    if ValidateOutcome.model_validate(validate.result).verdict == "pass":
-        request_merge(manager, db, task, validate)
+    if not handle_items(manager, db, task):
+        request_merge(manager, db, task, latest_step(db, task, "validate"))
 
 
 def resume_merge(manager: Manager, db: Session, task: TaskRow) -> None:
@@ -536,7 +577,7 @@ def resume_merge(manager: Manager, db: Session, task: TaskRow) -> None:
     already led there, whatever the verdict: the owner may have chosen to merge.
     """
     manager.unblock_if_blocked(db, task.id)
-    if _running(db, task) or stack.settled_by_restack(manager, db, task):
+    if running(db, task) or stack.settled_by_restack(manager, db, task):
         return
     if not handle_items(manager, db, task):
         request_merge(manager, db, task, latest_step(db, task, "validate"))
@@ -616,7 +657,7 @@ def _comment_arrived(manager: Manager, db: Session, task: TaskRow) -> None:
     if _withdraw_held_merge(manager, db, task, COMMENTS_ARRIVED):
         manager.unblock_if_blocked(db, task.id)
     _stop_awaiting_checks(manager, db, task)
-    if not _running(db, task) and task.state == "active":
+    if not running(db, task) and task.state == "active":
         handle_items(manager, db, task)
 
 

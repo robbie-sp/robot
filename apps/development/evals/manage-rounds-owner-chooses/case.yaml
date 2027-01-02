@@ -34,7 +34,7 @@ scenario:
     a must-fix.
 
 
-    Moves you may propose: `execute`, `plan`, `design`, `answer`, `none`.
+    Moves you may propose: `execute`, `replan`, `none`.
 
 
     ## Working documents
@@ -45,7 +45,7 @@ scenario:
     ## Outcome contract
 
     As your last act, write your outcome to outcome.json in the current directory: {"status": "done",
-    "summary": "...", "roadmap": ["..."], "tell": "...", "move": {"action": "plan" | "design" | "none",
+    "summary": "...", "roadmap": ["..."], "tell": "...", "move": {"action": "execute" | "replan" | "none",
     "reason": "why", "guidance": "..."}}
 
     `roadmap` is optional: findings the Project does not need, one each. `tell` is optional: what the

@@ -223,6 +223,15 @@ def leaves_execute(dev, case, seeded):
     assert not any(dev.item(i).handled for i in others)
 
 
+def leaves_replan(dev, case, seeded):
+    assert dev.get(DevTaskRow, seeded.task_id).base_task_id is None
+    planning = dev.latest_step(seeded.task_id)
+    assert planning.kind == "plan"
+    if case.fork == "rounds":
+        found = StepInput.from_json(planning.input).findings
+        assert [f.problem for f in found] == [case.seed["findings"][-1]]
+
+
 def leaves(dev, case, seeded):
     """Assert the state the case says applying the expected move leaves."""
     action, project_id, task_id = case.expect.action, seeded.project_id, seeded.task_id
@@ -247,8 +256,7 @@ def leaves(dev, case, seeded):
         case "rebase":
             assert dev.get(DevTaskRow, task_id).base_task_id is None
         case "replan":
-            assert dev.get(DevTaskRow, task_id).base_task_id is None
-            assert dev.latest_step(task_id).kind == "plan"
+            leaves_replan(dev, case, seeded)
         case "none":
             if case.fork == "stop":
                 assert dev.open_note(kind="question", task_id=task_id)

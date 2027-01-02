@@ -743,7 +743,7 @@ ACTION_TITLES = {
     "answer": "answer the question",
     "dismiss_items": "dismiss comments",
     "rebase": "rebase onto the base branch",
-    "replan": "rebase and re-plan",
+    "replan": "re-plan the Task",
     "none": "nothing to do",
 }
 
@@ -756,9 +756,15 @@ ACTION_VERBS = {
     "answer": "the question is answered",
     "dismiss_items": "the PR's comments are dismissed",
     "rebase": "the Task is rebased onto the base branch",
-    "replan": "the Task is rebased without that work, then planned again",
+    "replan": "the Task is planned again",
     "none": "nothing",
 }
+# The title and the verb of `replan` at the beneath fork, which rebases first.
+BENEATH_REPLAN = (
+    "rebase and re-plan",
+    "the Task is rebased without that work, then planned again",
+)
+
 # Why the owner sees a recommendation, by the situation that raised it.
 FORK_WHY = {
     "stop": "A Step stopped and the Manager has a recommendation.",
@@ -804,6 +810,11 @@ def recommendation_note(  # noqa: PLR0913, PLR0917
     move offers no "Do it": only the fork's own responses and the free text.
     `extra` is what code needs to apply the move later, kept as provenance.
     """
+    title, starts = (
+        BENEATH_REPLAN
+        if fork == "beneath" and move.action == "replan"
+        else (ACTION_TITLES[move.action], ACTION_VERBS[move.action])
+    )
     parts = [move.reason, *_recommended(move)]
     if move.alternatives:
         parts.append(
@@ -821,15 +832,7 @@ def recommendation_note(  # noqa: PLR0913, PLR0917
         *(
             []
             if move.action == "none"
-            else [
-                DO_IT.model_copy(
-                    update={
-                        "starts": ACTION_VERBS.get(
-                            move.action, "the Manager acts on it"
-                        )
-                    }
-                )
-            ]
+            else [DO_IT.model_copy(update={"starts": starts})]
         ),
         *alternatives,
         *fork_responses,
@@ -837,7 +840,7 @@ def recommendation_note(  # noqa: PLR0913, PLR0917
     ]
     return NoteRaiseRequested(
         kind="decide",
-        title=_sentence(ACTION_TITLES[move.action]),
+        title=_sentence(title),
         why=FORK_WHY.get(fork, DEFAULT_WHY),
         body_md="\n\n".join(parts),
         responses=responses,

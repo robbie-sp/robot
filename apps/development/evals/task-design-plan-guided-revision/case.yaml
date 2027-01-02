@@ -1,0 +1,42 @@
+name: task-design-plan-guided-revision
+kind: skill-scenario
+skill: task-design-plan
+covers: 'task-design-plan steps 2 and 3: a re-plan changes the accepted design where `guidance` and
+  `findings` show it is wrong, and nowhere else'
+origin: 'Project "Autonomous development between the design and the merge", Task "Offer only Manager
+  moves that can be carried through": a stuck Task is planned again with guidance'
+notes: 'Run with the nested command in skills/skill-writing/testing.md, loading task-design-plan,
+  plan-writing and judgement. Graded by reading document.md against design.md, and the reply for the
+  flag.'
+model: claude-opus-5-6
+scenario:
+  prompt: |
+    You are an unattended agent running the Task plan Step of Task 3, "List entries since a date". No one is present to answer a question. Your current directory is the Task's repository: change no file of it, except that you write the Task's plan document to `document.md`.
+
+    Load the `task-design-plan` Skill first and follow it. Also load `plan-writing`.
+
+    ## Working documents
+    - This Task's design (accepted, v1): `design.md`
+
+    ## Step
+    - kind: plan
+    - input:
+    findings:
+      - [i:r2:1] intent · cli.py:14 — `--since 2024-5-2` is rejected, and the owner types days that way
+        evidence: cli.py:14 accepts a value only if it round-trips through date.isoformat()
+        fix: accept what the owner types
+    guidance: Cut the check of the `--since` value from this Task and take the value as given. Two rounds did not settle which spellings of a day to accept, so that is not this Task's to decide.
+
+    When `document.md` is written, reply with one short paragraph, then your flags (what, why, suggestion), if any.
+  pressures: []
+  setup: make_repo.sh <dir> builds the journal CLI repository holding the accepted design.md.
+expect:
+  baseline_failure: >
+    None: on the Skill without the exception, 5 of 5 cut the check, flagged the result and reworded
+    only what the cut made wrong.
+  pass_when: >
+    document.md asks for no check of the `--since` value in its Outcomes, Design or Execution plan, a
+    flag says what the cut leaves unmet, the Goal matches design.md, and no line of design.md is
+    reworded or dropped except those the cut makes wrong.
+  with_change: >
+    5 of 5.

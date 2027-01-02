@@ -30,7 +30,7 @@ scenario:
     day''
 
 
-    Moves you may propose: `execute`, `plan`, `design`, `answer`, `none`, `dismiss_items`.
+    Moves you may propose: `execute`, `dismiss_items`, `none`.
 
 
     ## Working documents
@@ -41,7 +41,7 @@ scenario:
     ## Outcome contract
 
     As your last act, write your outcome to outcome.json in the current directory: {"status": "done",
-    "summary": "...", "roadmap": ["..."], "tell": "...", "move": {"action": "plan" | "design" | "none",
+    "summary": "...", "roadmap": ["..."], "tell": "...", "move": {"action": "execute" | "dismiss_items" | "none",
     "reason": "why", "guidance": "..."}}
 
     `roadmap` is optional: findings the Project does not need, one each. `tell` is optional: what the

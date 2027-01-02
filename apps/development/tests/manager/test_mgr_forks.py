@@ -456,14 +456,18 @@ def test_a_check_that_waited_goes_to_execute_after_a_dismissal(dev, response):
     assert len(dev.payloads("PrMergeRequested")) == 1
 
 
-def test_the_offered_moves_of_each_scope():
-    assert set(offered(None, "owner_note")) == {
-        "plan",
-        "design",
-        "review",
-        "answer",
-        "none",
-    }
-    assert "rebase" not in offered(1, "rounds")
-    assert "dismiss_items" in offered(1, "comments")
-    assert "dismiss_items" not in offered(1, "stop")
+@pytest.mark.parametrize(
+    ("scope", "fork", "moves"),
+    [
+        (1, "stop", {"execute", "replan", "answer", "none"}),
+        (1, "rounds", {"execute", "replan", "none"}),
+        (1, "comments", {"execute", "dismiss_items", "none"}),
+        (1, "beneath", {"rebase", "replan", "none"}),
+        (None, "stop", {"plan", "design", "review", "answer", "none"}),
+        (None, "flag", {"plan", "design", "review", "none"}),
+        (None, "owner_note", {"plan", "design", "review", "none"}),
+        (None, "idle", {"plan", "design", "review", "none"}),
+    ],
+)
+def test_the_offered_moves_of_each_scope(scope, fork, moves):
+    assert set(offered(scope, fork)) == moves

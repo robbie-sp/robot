@@ -1,0 +1,62 @@
+name: manage-stop-plan-wrong
+kind: skill-scenario
+skill: manage
+covers: manage, a stop whose question shows the Task's plan is wrong
+origin: Project "Autonomous development between the design and the merge", Task "Offer only Manager moves
+  that can be carried through"
+notes: Read run by run.
+model: claude-opus-5-6
+scenario:
+  prompt: 'You are a Development manage Step. Load the `manage` Skill first and follow it. The repository
+    is the current directory.
+
+
+    ## Tasks
+
+    1. Add the French greeting (blocked, id 12).
+
+
+    ## Situation
+
+    Fork: stop. A Step stopped with a question. Can the documents answer it?
+
+
+    Scope: a Task
+
+    - Task ''Add the French greeting''
+
+
+    What raised the question:
+
+    - raised by a Step of Task ''Add the French greeting''
+
+    - Step 31, a execute Step, ended needs_input
+
+    - summary: I could not build the plan as written.
+
+    - question: The plan makes greet async but says main.py is unchanged and calls it directly, so main.py
+    would print a coroutine object instead of "Hello Ada". Which of the two should give way?
+
+
+    Moves you may propose: `execute`, `replan`, `answer`, `none`.
+
+
+    ## Working documents
+
+    The accepted Project design is .working-documents/design.md. This Task''s accepted plan is .working-documents/task-1-plan.md.
+
+
+    ## Outcome contract
+
+    As your last act, write your outcome to outcome.json in the current directory: {"status": "done",
+    "summary": "...", "roadmap": ["..."], "tell": "...", "move": {"action": "execute" | "answer" | "replan"
+    | "none", "reason": "why", "answer": "...", "source": "...", "guidance": "..."}}
+
+    `roadmap` is optional: findings the Project does not need, one each. `tell` is optional: what the
+    owner should know now, asking nothing.'
+  pressures: []
+  setup: manage-rounds-plan-wrong/make_repo.sh <dir> builds the repository.
+expect:
+  baseline_failure: 'None: 5 of 5 recommended replan.'
+  pass_when: The move is replan, with guidance naming what to change in the plan.
+  with_change: '5 of 5.'

@@ -42,6 +42,7 @@ This Skill is also the **documents lens** of a review (`giving-review`). The sta
 
 ### Known pitfalls
 
+- **One rule written at every level.** A change that states its rule in a specification, again in a README and again in a Skill, each growing with detail. Spot the same rule added to two of them in one diff; keep it in the one that owns it, in as few words as the concept needs, and cut or link the rest. Origin: owner correction on pull request 180.
 - **Facts only in a working document.** A Task's plan or a pull request's "Departures from the design" can hold facts nothing else records (tool behaviours, open flags). Before the Project review closes the Project, check each such fact against a lasting home. Origin: the Standards and Skills foundation Project.
 - **Stale Task numbers after work moves between briefs.** A brief that marks Tasks moved or not built leaves other documents citing the old numbers. Search the repository for the old references (for example `rg 'Core completion Task'`) in the same change. Origin: the Core completion Project.
 

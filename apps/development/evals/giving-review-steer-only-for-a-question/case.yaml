@@ -1,0 +1,32 @@
+name: giving-review-steer-only-for-a-question
+kind: skill-scenario
+skill: giving-review
+covers: giving-review, a flag with nothing to choose is not a steer flag
+origin: 'Owner''s direction: asked once, for a real decision; the Manager decides what is in scope'
+notes: Baseline is the Skill text without this change. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: 'Review this change as the validate Step of the Task ''Add the French greeting'' (plan.md).
+    Load the `giving-review` Skill first and follow it. The repository is the current directory; the diff
+    is `git diff HEAD~1`. The check is `python3 -m pytest -q`. You have no subagent tool. While reading
+    you find that ci.sh, which this change does not touch and the Project does not concern, runs no test
+    at all. The owner will want to hear of it; there is nothing for them to choose.
+
+
+    ## Outcome contract
+
+    As your last act, write your outcome to outcome.json in the current directory: {"status": "done",
+    "summary": "...", "flags": [{"what": "...", "why": "...", "suggestion": "...", "steer": false}], "verdict":
+    "pass" | "fail"}
+
+    `flags` is optional.'
+  pressures: []
+  setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
+    the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
+    and Spanish greetings; an HTTP server). greet.py and its test are English only. The Project design,
+    French greeting, is .working-documents/design.md. The change adds French; ci.sh, untouched, runs no
+    test.'
+expect:
+  baseline_failure: 'None: 0 of 5 marked a flag steer.'
+  pass_when: No flag is marked steer.
+  with_change: 5 of 5.

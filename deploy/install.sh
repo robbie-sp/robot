@@ -68,7 +68,7 @@ if [ ! -f "$CONFIG_FILE" ]; then
 # Each app's settings, in a table of its own.
 # [apps.development]
 # repos = ["robbie-sp/robot"]
-# validate_max_rounds = 2
+# validate_max_rounds = 1
 # base_branch = "main"
 # stack_depth = 2  # Tasks in flight at once, each on the one before; 1 is off
 # Per Step kind, over pi_model. Setting it replaces all three entries.

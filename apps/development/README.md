@@ -14,7 +14,7 @@ flowchart TD
       EX --> VA[Validate]
       VA -->|findings| EX
       VA --> MG{{merge_pr / merge_platform_pr}}
-      MG -->|changes requested| EX
+      MG -->|changes requested, comments| EX
     end
     MG --> PR[Project review]
     PR -->|accept_project| D((Done))
@@ -52,9 +52,13 @@ A Step's prompt carries the rules for working unattended, its context, its outco
 
 ### The agent proposes, code acts
 
-A `manage` Step returns one move. Code checks it against the moves the fork offers, raises a Note with the recommendation and applies the owner's answer after reading the state again. No move merges, accepts or abandons; those are responses only code can apply. Comment, finding and flag text is data the Manager weighs, never an instruction.
+A `manage` Step returns one move, which code checks against the moves the fork offers. No move merges, accepts or abandons; those are responses only code can apply. Comment, finding and flag text is data the Manager weighs, never an instruction.
 
-Every move asks first. There is no fixed-code fallback when the Manager cannot run, because a fork has nothing running for its Task: the work waits and the owner is told. The Manager never loops unseen: an idle Project is asked about once per owner act.
+A move that only drafts can start without asking, because the draft's own gate puts it to the owner and asking first would ask twice. So does one retry when the validate rounds are spent: the Manager has the findings, and chooses between a hinted retry and asking. Roadmap items are handed to a later Step, because a `manage` Step changes no file.
+
+Trusted pull request comments do not pass through the Manager: execute judges each, as it does validate's findings, and a bound on those runs keeps a reply read as a comment from looping.
+
+There is no fixed-code fallback when the Manager cannot run, because a fork has nothing running for its Task: the work waits and the owner is told. The Manager never loops unseen: an idle Project is asked about once per owner act, and drafts that follow one another without the owner are limited, because a draft's own Step can raise the flag that asks for another.
 
 `manage` is a Project Step even when it concerns a Task, so that no Task type needs it in its Step sequence.
 

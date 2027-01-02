@@ -83,8 +83,8 @@ class FullCheck(BaseModel):
 class Flag(BaseModel):
     """A finding beyond the Step's scope, as `judgement` writes one.
 
-    `steer` marks the ones the owner is asked about at once, in a Steer Note,
-    rather than at the merge gate.
+    The Manager judges a flag; `steer` marks one the owner is asked instead, at
+    once, in a Steer Note.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -467,11 +467,11 @@ type Action = Literal[
 
 
 class Move(BaseModel):
-    """What the Manager recommends the work does next: one move, for the owner.
+    """What the Manager recommends the work does next: one move.
 
     The move names no merge, accept or abandon: code offers those as responses
     of its own, and the owner decides them. Code checks the move against the
-    ones the fork offers (`forks.offered`) before it raises the Note.
+    ones the fork offers (`forks.offered`) before it acts on it.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -496,9 +496,16 @@ class Move(BaseModel):
 
 
 class ManageOutcome(DevOutcome):
-    """A Manager Step's outcome: the one move it recommends."""
+    """A Manager Step's outcome: the one move it recommends, and what to record.
+
+    `roadmap` holds the findings the Project does not need, for an execute Step to
+    write down. `tell` is what the owner should know now, such as an exposed secret.
+    Neither asks the owner anything.
+    """
 
     move: Move | None = None
+    roadmap: list[str] = Field(default_factory=list)
+    tell: str | None = None
 
     @model_validator(mode="after")
     def _done_fields(self) -> Self:

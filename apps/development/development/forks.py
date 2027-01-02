@@ -57,7 +57,8 @@ def offered(scope_task_id: int | None, fork: Fork) -> tuple[Action, ...]:
     abandons: code offers those as responses of its own.
     """
     if scope_task_id is None:
-        return PROJECT_ACTIONS
+        # A flag asks no question: a Step that stopped is asked at `stop`.
+        return tuple(a for a in PROJECT_ACTIONS if fork != "flag" or a != "answer")
     if fork == "beneath":
         return BENEATH_ACTIONS
     if fork == "comments":

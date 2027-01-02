@@ -372,7 +372,7 @@ def test_a_stacked_merge_is_not_requested_though_the_pr_targets_the_base_branch(
 def comment_pending_as_the_base_merges(dev):
     """Two's PR gets a comment, and One merges while the Manager is asked about it."""
     one, two_id, number = stacked_at_base_wait(dev)
-    dev.github.add_comment(REPO, number, "robbie-sp", "rename foo")
+    dev.github.add_comment(REPO, number, "stranger", "rename foo")
     dev.sweep()
     dev.drive()
     merge_beneath(dev, one)
@@ -415,7 +415,7 @@ def test_a_dismissal_with_a_check_waiting_restacks_before_execute(dev):
 
 def test_a_restack_owed_waits_while_a_dismissal_leaves_a_comment(dev):
     one, two_id, number = comment_pending_as_the_base_merges(dev)
-    dev.github.add_comment(REPO, number, "robbie-sp", "and bar")
+    dev.github.add_comment(REPO, number, "stranger", "and bar")
     dev.sweep()
     dev.drive()
     first, _ = dev.unhandled_item_ids(two_id)
@@ -688,7 +688,7 @@ def test_a_conflict_after_the_reopening_goes_to_execute(dev):
 def test_a_comment_on_the_closed_pr_is_answered_before_its_merge(dev):
     one, two_id, number = stacked_at_base_wait(dev)
     merge_on_github_site(dev, one)
-    dev.github.add_comment(REPO, number, "robbie-sp", "rename foo")
+    dev.github.add_comment(REPO, number, "stranger", "rename foo")
     dev.sweep()
     dev.drive()
 

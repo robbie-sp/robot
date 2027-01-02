@@ -14,7 +14,6 @@ from manager_support import (
 from core.work import ProjectAbandonRequested, StepAcceptRequested, TaskCreateRequested
 from development.manager import schedule
 from development.manager.notes import (
-    beyond_flag_note,
     info_note,
     steer_flag_note,
 )
@@ -72,15 +71,15 @@ def flagged_pass(*, steer=False):
     )
 
 
-def beyond_flag(dev, project_id):
-    """Raise a beyond flag on the Project's latest Step, as a Task's would be."""
+def steer_flag(dev, project_id):
+    """Raise a steer flag on the Project's latest Step, the flag the owner sees."""
     step = dev.latest_project_step(project_id)
 
-    flag = Flag(what="A thing.", why="It matters.", suggestion="Do it.")
+    flag = Flag(what="A thing.", why="It matters.", suggestion="Do it.", steer=True)
     with dev.tx() as db:
-        dev.manager.note(db, beyond_flag_note(db.get_one(type(step), step.id), flag))
+        dev.manager.note(db, steer_flag_note(db.get_one(type(step), step.id), flag))
     dev.drive()
-    return dev.open_note(kind="info", project_id=project_id)
+    return dev.open_note(kind="question", project_id=project_id)
 
 
 def first_of_two_done(dev):
@@ -590,29 +589,12 @@ def test_a_task_added_at_the_gate_stops_a_clean_pass_completing_the_project(dev)
 
 def test_an_open_flag_holds_the_review_until_answered(dev):
     project_id, two = first_of_two_done(dev)
-    flag = beyond_flag(dev, project_id)
+    flag = steer_flag(dev, project_id)
 
     dev.complete_task(two.id)
     assert review_steps(dev, project_id) == []
 
-    dev.answer(flag.id, "dismiss")
-    dev.drive()
-
-    assert len(review_steps(dev, project_id)) == 1
-
-
-def test_a_steer_flag_holds_it_too(dev):
-    project_id, two = first_of_two_done(dev)
-    step = dev.latest_project_step(project_id)
-
-    with dev.tx() as db:
-        flag = Flag(what="A.", why="B.", suggestion="C.", steer=True)
-        dev.manager.note(db, steer_flag_note(db.get_one(type(step), step.id), flag))
-    dev.drive()
-    dev.complete_task(two.id)
-    assert review_steps(dev, project_id) == []
-
-    dev.answer(dev.open_note(kind="question", project_id=project_id).id, "acknowledge")
+    dev.answer(flag.id, "acknowledge")
     dev.drive()
 
     assert len(review_steps(dev, project_id)) == 1
@@ -661,40 +643,18 @@ def test_a_steer_flag_in_the_review_is_a_recommendation_too(dev):
 
 def test_a_review_done_while_a_flag_is_open_waits_until_it_is_answered(dev):
     project_id, step = reviewing(dev)
-    flag = beyond_flag(dev, project_id)
+    flag = steer_flag(dev, project_id)
 
     dev.finish_step(step.id, review_done())
     dev.drive()
 
     assert accepts(dev) == []
-    dev.answer(flag.id, "dismiss")
+    dev.answer(flag.id, "acknowledge")
     dev.drive()
 
     _, accept, request = dev.last_request("StepAcceptRequested")
     assert (accept.step_id, request.state) == (step.id, "held")
     assert len(accepts(dev)) == 1
-    assert len(review_steps(dev, project_id)) == 1
-
-
-def test_accepting_a_flag_plans_first_and_the_review_follows_the_plan(dev):
-    project_id, step = reviewing(dev)
-    flag = beyond_flag(dev, project_id)
-    dev.finish_step(step.id, review_done())
-    dev.drive()
-    assert accepts(dev) == []
-
-    dev.answer(flag.id, "accept")
-    dev.drive()
-    dev.manage_approved(project_id, "plan", "Act on the flag.")
-    plan = dev.latest_project_step(project_id)
-    assert plan.kind == "plan"
-    assert accepts(dev) == []
-
-    dev.finish_step(plan.id, plan_done(summary="Nothing to change"))
-    dev.drive()
-
-    _, accept, _ = dev.last_request("StepAcceptRequested")
-    assert accept.step_id == step.id
     assert len(review_steps(dev, project_id)) == 1
 
 

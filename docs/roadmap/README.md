@@ -163,6 +163,7 @@ Gaps in the Development app that no brief holds.
 |---|---|
 | An independent design review before a design gate | The design's author reviews it |
 | A second-model external reviewer (optional) | One model family reviews |
+| The owner is asked [once](../specification.md#manager) | A Manager move on a Task, other than one retry when the validate rounds are spent, asks before anything is done |
 
 ## Deferred
 

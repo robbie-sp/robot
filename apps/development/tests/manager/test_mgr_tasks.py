@@ -222,7 +222,7 @@ def test_validate_pass_requests_merge(dev):
 
 def test_rounds_exhausted_requests_merge_with_findings(dev):
     task_id, number = dev.task_validating()
-    for round_ in (1, 2):
+    for round_ in (1,):
         dev.finish_step(
             dev.latest_step(task_id).id, validate_done("fail", [f"F{round_}"])
         )
@@ -247,12 +247,11 @@ def test_rounds_exhausted_requests_merge_with_findings(dev):
     assert request.findings == [finding("Still F").as_line()]
     assert request_row.state == "held"
     body = dev.open_note(kind="review", task_id=task_id).body_md
-    assert "FAIL after 3 round(s)" in body
+    assert "FAIL after 2 round(s)" in body
     # Every round's findings, in order, each with its evidence.
     assert [line for line in body.splitlines() if line.startswith("- r")] == [
         "- r1 tests · a.py:3 — F1",
-        "- r2 tests · a.py:3 — F2",
-        "- r3 tests · a.py:3 — Still F",
+        "- r2 tests · a.py:3 — Still F",
     ]
 
 
@@ -268,11 +267,6 @@ def test_unhandled_comments_before_merge(dev):
     dev.drive()
 
     assert dev.payloads("PrMergeRequested") == []
-    project_id = dev.task(task_id).project_id
-    assert dev.latest_manage(project_id).state == "pending"
-    dev.manage_approved(
-        project_id, "execute", "It is a change.", item_ids=[item_row.id]
-    )
     step = dev.latest_step(task_id)
     assert (step.kind, step.state) == ("execute", "pending")
     (comment,) = StepInput.from_json(step.input).comments
@@ -376,8 +370,6 @@ def test_comment_during_execute_is_picked_up_later(dev):
     dev.drive()
     dev.finish_step(dev.latest_step(t.id).id, validate_done("pass"))
     dev.drive()
-    (item_id,) = dev.unhandled_item_ids(t.id)
-    dev.manage_approved(t.project_id, "execute", "A change.", item_ids=[item_id])
 
     executes = _execute_steps(dev, t.id)
     assert len(executes) == 3

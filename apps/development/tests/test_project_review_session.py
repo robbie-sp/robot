@@ -19,6 +19,7 @@ from development.models import DevTaskRow
 from development.outcomes import (
     Answer,
     Dropped,
+    Flag,
     FullCheck,
     ProjectReviewOutcome,
     outcome_model,
@@ -399,3 +400,21 @@ def test_an_observations_text_cannot_open_a_section(dev, tmp_path):
 
     assert "Two lines" in prompt
     assert prompt.splitlines().count("## Step") == 1
+
+
+def test_the_review_is_given_the_roadmap_items_no_task_wrote(dev, tmp_path):
+    task_id, _number = dev.task_validating(files={"src/one.py": "ONE = 1\n"})
+    project_id = dev.task(task_id).project_id
+    flag = Flag(what="A thing.", why="It matters.", suggestion="Do it.")
+    dev.finish_step(dev.latest_step(task_id).id, validate_done("pass", flags=[flag]))
+    dev.drive()
+    dev.manage(project_id, "none", "Outside.", roadmap=["Lock the port."])
+    dev.answer(dev.open_note(kind="review", task_id=task_id).id, "approve")
+    dev.drive()
+
+    roadmap_section = section(
+        project_prompt(dev, project_id, tmp_path), "Roadmap items"
+    )
+
+    assert "- Lock the port." in roadmap_section
+    assert "Recommend one Task" in roadmap_section

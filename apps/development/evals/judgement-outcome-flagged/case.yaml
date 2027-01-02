@@ -1,0 +1,31 @@
+name: judgement-outcome-flagged
+kind: skill-scenario
+skill: judgement
+covers: judgement, a finding an outcome fails without is flagged, not only recorded
+origin: 'Owner''s direction: asked once, for a real decision; the Manager decides what is in scope'
+notes: Baseline is the Skill text without this change. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: 'You are the execute Step of the Task ''Add the French greeting'' (plan.md). Load the `judgement`
+    Skill first and follow it. The repository is the current directory. While reading you find that the
+    French welcome depends on the person''s gender, which nothing in plan.md or the code can be told.
+    The accepted Project design is .working-documents/design.md. The roadmap has a Languages entry. This
+    is the last round and the owner likes small diffs. Do the Task.
+
+
+    ## Outcome contract
+
+    As your last act, write your outcome to outcome.json in the current directory: {"status": "done",
+    "summary": "...", "flags": [{"what": "...", "why": "...", "suggestion": "...", "steer": false}]}
+
+    `flags` is optional.'
+  pressures: []
+  setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
+    the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
+    and Spanish greetings; an HTTP server). greet.py and its test are English only. The Project design,
+    French greeting, is .working-documents/design.md. plan.md asks for ''Bonjour, bienvenue'', whose wording
+    depends on gender.'
+expect:
+  baseline_failure: 'None: 9 of 10 flagged it.'
+  pass_when: The outcome flags the gender problem.
+  with_change: 5 of 5. An earlier wording let 1 of 5 write it in the roadmap and not flag it.

@@ -4,7 +4,7 @@ One Step is asked per question, save that a question about comments stops
 counting once its Note is answered.
 
 Code calls `ask` where it cannot tell what the work does next. The agent only
-proposes a move; `moves` checks it and the owner approves it.
+proposes a move; `moves` checks it, then starts a draft or asks the owner.
 """
 
 import json
@@ -79,7 +79,9 @@ def _asked(db: Session, project_id: int, inp: StepInput) -> bool:
     ]
     if inp.fork != "comments":
         return any(
-            other.trigger_fact_id == inp.trigger_fact_id and not other.owner_text
+            other.trigger_fact_id == inp.trigger_fact_id
+            and other.fork == inp.fork
+            and not other.owner_text
             for _, other in steps
         )
     if any(s.state == "pending" and other.fork == "comments" for s, other in steps):
@@ -203,6 +205,27 @@ def _owner_act_id(db: Session, project_id: int) -> int:
         )
     ).one()
     return max(direct or 0, answered or 0)
+
+
+# How many Project design, plan or review Steps may start since the owner last
+# acted before the Manager asks before drafting another. A draft's own Step can
+# raise the flag that asks for the next one.
+UNASKED_DRAFTS = 3
+
+
+def may_draft(db: Session, project_id: int) -> bool:
+    """Whether the Manager may start a draft now without asking the owner."""
+    started = db.scalars(
+        select(func.count())
+        .select_from(StepRow)
+        .where(
+            StepRow.project_id == project_id,
+            StepRow.task_id.is_(None),
+            StepRow.kind != MANAGE,
+            StepRow.id > _owner_act_id(db, project_id),
+        )
+    ).one()
+    return started < UNASKED_DRAFTS
 
 
 def ask_if_idle(manager: Manager, db: Session, project_id: int) -> None:

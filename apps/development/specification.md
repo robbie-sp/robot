@@ -83,8 +83,9 @@ The way from one to the other is the ratchet, gate by gate ([Policy](../../docs/
 
 An agent in a Step decides within its scope, flags what lies beyond it and carries on, and stops only when it cannot finish without an answer. The `judgement` Skill holds how.
 
-- **The Manager decides** what each flag and stop becomes. Absorption is deferred ([Manager](../../docs/specification.md#manager)), so for now every flag reaches the owner as a Note.
-- A Project is not reviewed while any of its flags is unanswered.
+- **The Manager decides** what each flag and stop becomes, and the owner is asked only for a real decision ([Manager](../../docs/specification.md#manager)).
+- **The Project design sets the scope.** A finding is the Project's work when an outcome of the design fails without it, or the Project caused it. Anything else goes on the repository's roadmap.
+- A Project is not reviewed while a question or a drafted change awaits the owner.
 
 ## Standards and Skills
 

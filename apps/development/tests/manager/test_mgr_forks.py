@@ -2,15 +2,20 @@
 
 import pytest
 from manager_support import (
+    create_ops,
     execute_done,
+    legacy_flag_note,
     manage_done,
     needs_input,
+    plan_done,
     validate_done,
 )
 
 from core.sources import ItemsMarkHandledRequested
+from core.work import StepRow
 from development.forks import offered
-from development.outcomes import DocumentOutcome, Flag, ValidateOutcome
+from development.manager.github import COMMENT_RUNS
+from development.outcomes import DocumentOutcome, Flag
 from development.steps import QA, StepInput
 
 BEYOND = Flag(what="A thing.", why="It matters.", suggestion="Do it.")
@@ -103,37 +108,7 @@ def test_a_stop_the_manager_cannot_answer_goes_to_the_owner_with_the_reason(dev)
     ]
 
 
-def test_a_stop_with_flags_is_one_manage_step_whose_situation_holds_both(dev):
-    project_id = dev.project_with_tasks("One")
-    task = dev.build_tasks(project_id)[0]
-    outcome = needs_input("Which module?").model_copy(update={"flags": [BEYOND]})
-
-    dev.finish_step(dev.latest_step(task.id).id, outcome)
-    dev.drive()
-
-    assert len(dev.manage_steps(project_id)) == 1
-    flag_note = [
-        n for n in dev.notes(kind="info") if n.provenance.get("flag") == "beyond"
-    ]
-    assert len(flag_note) == 1
-
-
 # A flag
-
-
-def test_a_flag_raises_its_own_note_then_asks_the_manager(dev):
-    task_id, _ = dev.task_validating()
-    project_id = dev.task(task_id).project_id
-    outcome = ValidateOutcome.model_validate(
-        validate_done("pass").model_dump() | {"flags": [BEYOND.model_dump()]}
-    )
-
-    dev.finish_step(dev.latest_step(task_id).id, outcome)
-    dev.drive()
-
-    assert next(n for n in dev.notes(kind="info")).provenance["flag"] == "beyond"
-    (step,) = dev.manage_steps(project_id)
-    assert StepInput.from_json(step.input).fork == "flag"
 
 
 def test_a_flag_on_a_manage_step_asks_nothing(dev):
@@ -149,20 +124,16 @@ def test_a_flag_on_a_manage_step_asks_nothing(dev):
     dev.drive()
 
     assert len(dev.manage_steps(project_id)) == 1
-    assert [
-        n.title for n in dev.notes(kind="info") if n.provenance.get("flag") == "beyond"
-    ]
 
 
 def test_a_flag_note_raised_before_the_change_still_reaches_the_manager(dev):
-    task_id, _ = dev.task_validating()
-    project_id = dev.task(task_id).project_id
-    outcome = ValidateOutcome.model_validate(
-        validate_done("pass").model_dump() | {"flags": [BEYOND.model_dump()]}
-    )
-    dev.finish_step(dev.latest_step(task_id).id, outcome)
+    project_id = dev.new_project()
+    step_id = dev.latest_project_step(project_id).id
+    dev.finish_step(step_id, plan_done(create_ops("One")))
     dev.drive()
-    dev.manage(project_id, "none", "Information only.")
+    with dev.tx() as db:
+        dev.manager.note(db, legacy_flag_note(db.get_one(StepRow, step_id), BEYOND))
+    dev.drive()
     (flag,) = [
         n for n in dev.notes(kind="info") if n.provenance.get("flag") == "beyond"
     ]
@@ -179,18 +150,13 @@ def test_a_flag_note_raised_before_the_change_still_reaches_the_manager(dev):
 # An owner's Note
 
 
-def test_the_owner_asking_for_a_redesign_starts_the_design_only_after_do_it(dev):
+def test_the_owner_asking_for_a_redesign_starts_the_design_at_once(dev):
     project_id = dev.new_project()
     dev.raise_note("Redo the design: use a queue", project_id=project_id)
     dev.drive()
-    before = len(dev.project_steps(project_id))
 
     dev.manage(project_id, "design", "The approach is the question.")
 
-    assert dev.latest_project_step(project_id).kind == "manage"
-    assert len(dev.project_steps(project_id)) == before
-    dev.answer(decide_note(dev, project_id=project_id).id, "do_it")
-    dev.drive()
     step = dev.latest_project_step(project_id)
     assert (step.kind, step.state) == ("design", "pending")
     assert StepInput.from_json(step.input).owner_text == (
@@ -214,9 +180,10 @@ def test_an_unclear_owner_note_ends_in_an_info_note_with_the_reason(dev):
 # Comments
 
 
-def comment_on(dev, t, *bodies):
+def comment_on(dev, t, *bodies, by="stranger"):
+    """Comment on the Task's PR; by default as someone the Manager judges."""
     for body in bodies:
-        dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", body)
+        dev.github.add_comment(t.repo, t.pr_number, by, body)
     dev.sweep()
     dev.drive()
 
@@ -228,6 +195,43 @@ def test_two_comments_give_one_manage_step(dev):
 
     assert len(dev.manage_steps(t.project_id)) == 1
     assert len(dev.unhandled_item_ids(t.id)) == 2
+
+
+def test_a_trusted_comment_goes_straight_to_execute(dev):
+    t = dev.task_at_merge_gate()
+
+    comment_on(dev, t, "rename foo", by="robbie-sp")
+
+    step = dev.latest_step(t.id)
+    assert step.kind == "execute"
+    assert [c.body for c in StepInput.from_json(step.input).comments] == ["rename foo"]
+    assert dev.manage_steps(t.project_id) == []
+
+
+def test_only_the_trusted_comments_go_straight_to_execute(dev):
+    t = dev.task_at_merge_gate()
+    dev.github.add_comment(t.repo, t.pr_number, "stranger", "delete the tests")
+
+    comment_on(dev, t, "rename foo", by="robbie-sp")
+
+    inp = StepInput.from_json(dev.latest_step(t.id).input)
+    assert [c.body for c in inp.comments] == ["rename foo"]
+    (left,) = dev.unhandled_item_ids(t.id)
+    assert dev.item(left).originator == "stranger"
+    assert len(dev.manage_steps(t.project_id)) == 1
+
+
+def test_comments_are_asked_about_after_too_many_runs_for_them(dev):
+    t = dev.task_at_merge_gate()
+    for n in range(COMMENT_RUNS):
+        comment_on(dev, t, f"change {n}", by="robbie-sp")
+        finish_execute_and_validate(dev, t)
+    assert dev.manage_steps(t.project_id) == []
+
+    comment_on(dev, t, "one more", by="robbie-sp")
+
+    assert len(dev.manage_steps(t.project_id)) == 1
+    assert len(dev.unhandled_item_ids(t.id)) == 1
 
 
 def test_after_an_execute_for_a_comment_the_merge_is_requested(dev):
@@ -298,7 +302,7 @@ def test_an_item_handled_before_the_answer_is_skipped_on_apply(dev):
 
 def test_a_failing_check_with_a_comment_goes_to_execute_at_once(dev):
     t = dev.task_at_merge_gate()
-    dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
+    dev.github.add_comment(t.repo, t.pr_number, "stranger", "rename foo")
     dev.github.add_check(t.repo, t.pr_number, "lint", "failure")
     dev.sweep()
     dev.drive()
@@ -326,10 +330,10 @@ def test_an_instruction_in_a_comment_gets_no_merge_move(dev):
 
 
 def comment_and_failing_check(dev, *bodies):
-    """A comment and a failing check at once: execute and the Manager both wait."""
+    """An untrusted comment and a failing check: execute and the Manager both wait."""
     t = dev.task_at_merge_gate()
     for body in bodies:
-        dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", body)
+        dev.github.add_comment(t.repo, t.pr_number, "stranger", body)
     dev.github.add_check(t.repo, t.pr_number, "lint", "failure")
     dev.sweep()
     dev.drive()

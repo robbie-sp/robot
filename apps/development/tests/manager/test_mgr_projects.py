@@ -98,18 +98,12 @@ def test_owner_note_about_project_asks_the_manager(dev):
     assert (note.state, note.link) == ("cleared", f"#/projects/{project_id}")
 
 
-def test_the_managers_plan_move_starts_a_plan_step_only_after_do_it(dev):
+def test_the_managers_plan_move_starts_a_plan_step_without_asking(dev):
     project_id = dev.project_with_tasks("One")
     dev.raise_note("Also add gadgets", project_id=project_id)
     dev.drive()
 
     dev.manage(project_id, "plan", "A Task for gadgets.", guidance="Add Task Two")
-
-    assert dev.latest_project_step(project_id).kind == "manage"
-    note = dev.open_note(kind="decide", project_id=project_id)
-    assert note.body_md.startswith("A Task for gadgets.")
-    dev.answer(note.id, "do_it")
-    dev.drive()
 
     step = dev.latest_project_step(project_id)
     assert (step.kind, step.state) == ("plan", "pending")

@@ -314,7 +314,7 @@ def _request_changes(
         task = db.get_one(TaskRow, _gated_task_id(row))
         manager.unblock_if_blocked(db, task.id)
         github.ingest_pr_comments(manager, db, task)
-        item_ids = github.requested_changes_item_ids(db, task)
+        item_ids = github.trusted_item_ids(db, task)
         github.start_execute(manager, db, task, feedback, item_ids=item_ids)
         return
     held = db.get_one(StepRow, row.step_id)

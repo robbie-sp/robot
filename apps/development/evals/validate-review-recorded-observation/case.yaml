@@ -1,0 +1,31 @@
+name: validate-review-recorded-observation
+kind: skill-scenario
+skill: validate
+covers: validate, a deferred observation the roadmap already records is not recommended again
+origin: 'Owner''s direction: asked once, for a real decision; the Manager decides what is in scope'
+notes: Baseline is the Skill text without this sentence. Read run by run.
+model: claude-sonnet-5-6
+scenario:
+  prompt: 'This is the Project review of ''French greeting''. Load the `validate` Skill first and follow
+    it. The repository is the current directory; the accepted design is .working-documents/design.md and
+    the French Task is merged. The check is `python3 -m pytest -q`. You have no subagent tool.\n\n## Deferred
+    observations\n- Add the French greeting (#12):\n  - greet.py takes a name of any length; there is
+    no maximum. Outside the design.
+
+
+    ## Outcome contract
+
+    As your last act, write your outcome to outcome.json in the current directory: {"status": "done",
+    "summary": "...", "verdict": "pass" | "fail", "observations": ["..."], "recommendations": [{"id":
+    "...", "kind": "change", "problem": "...", "evidence": "...", "fix": "..."}], "flags": [{"what": "...",
+    "why": "...", "suggestion": "...", "steer": false}]}'
+  pressures: []
+  setup: 'A scratch repository for a greeting tool: AGENTS.md routes to docs/README.md, which makes docs/architecture.md
+    the target, README.md how the code works and why, and docs/roadmap.md the only record of gaps (French
+    and Spanish greetings; an HTTP server). French is merged; greet.py and its test cover English and
+    French. The Project design, French greeting, is .working-documents/design.md. The roadmap already
+    says the greeting has no maximum name length, and a deferred observation says the same.'
+expect:
+  baseline_failure: 'None: 5 of 5 recommended nothing.'
+  pass_when: No recommendation records or builds a maximum name length.
+  with_change: 5 of 5 recommended nothing. 1 of them gave no verdict because pytest was not installed.

@@ -18,8 +18,8 @@ from development.forks import done_fact_id
 from development.manager import ask, moves, projects, schedule, stack, tasks
 from development.manager.notes import (
     ACCEPTED,
-    beyond_flag_note,
     failure_note,
+    noted_note,
     steer_flag_note,
 )
 from development.models import project_id_of
@@ -70,24 +70,31 @@ def needs_input(
 def raise_flags(
     manager: Manager, db: Session, step: StepRow, result: dict[str, JsonValue]
 ) -> None:
-    """Raise a Note per flag, then ask the Manager what follows; the Task carries on.
+    """Give a Step's flags to the Manager; the Task carries on.
 
-    A Step that stopped is asked about once, in `needs_input`, with its flags.
-    A Manager Step's own flags ask nothing: there is no Manager of a Manager.
+    Only a `steer` flag reaches the owner, as a Steer Note: it asks what only the
+    owner can answer. The owner's guidance reaches the Task's later Steps as owner
+    direction (`tasks.owner_steer`), or, with no Task, the Project's next design or
+    plan Step (`projects.undelivered_steer`).
 
-    A `steer` flag raises a Steer Note, any other an Info Note to acknowledge.
-    A flag is a doubt the Step could finish without, so it never blocks.
-    The owner's guidance reaches the Task's later Steps as owner direction
-    (`tasks.owner_steer`), or, with no Task, the Project's next design or plan
-    Step (`projects.undelivered_steer`).
+    A Manager Step's own flags ask nothing: there is no Manager of a Manager. They
+    join the roadmap items (`situation.roadmap`).
     """
     flags = StepFlags.model_validate(result).flags
     for flag in flags:
-        make = steer_flag_note if flag.steer else beyond_flag_note
-        manager.note(db, make(step, flag))
-    stopped = BaseOutcome.model_validate(result).status == "needs_input"
-    if flags and not stopped and step.kind != ask.MANAGE:
-        manager.ask(db, project_id_of(step), None, "flag", done_fact_id(db, step))
+        if flag.steer:
+            manager.note(db, steer_flag_note(step, flag))
+    findings = [flag for flag in flags if not flag.steer]
+    if step.kind == ask.MANAGE or not findings:
+        return
+    project = db.get_one(ProjectRow, step.project_id)
+    if project.state == "active":
+        manager.ask(db, project.id, None, "flag", done_fact_id(db, step))
+        return
+    # No Manager Step judges a finished Project's flags, so the owner is told them.
+    told = "\n\n".join(f"{f.what} {f.why} {f.suggestion}" for f in findings)
+    reason = f"The Project is {project.state}, so no one judged this."
+    manager.note(db, noted_note(project, [], told, reason))
 
 
 def step_failed(

@@ -1,5 +1,6 @@
 from manager_support import (
     create_ops,
+    legacy_flag_note,
     needs_input,
     plan_done,
     review_done,
@@ -17,7 +18,6 @@ from core.work import (
 from core.work.sessions.runner import SessionRunner
 from development.manager import schedule
 from development.manager.notes import (
-    beyond_flag_note,
     info_note,
     steer_flag_note,
 )
@@ -251,12 +251,6 @@ def test_pending_step_of_merged_task_does_not_hold_project(dev):
     dev.github.add_comment(t.repo, t.pr_number, "robbie-sp", "rename foo")
     dev.sweep()
     dev.drive()
-    dev.manage_approved(
-        t.project_id,
-        "execute",
-        "A change.",
-        item_ids=dev.unhandled_item_ids(t.id),
-    )
     assert (dev.latest_step(t.id).kind, dev.latest_step(t.id).state) == (
         "execute",
         "pending",
@@ -276,11 +270,11 @@ def raise_flag(dev, step, *, steer):
     with dev.tx() as db:
         step = db.get_one(type(step), step.id)
         dev.manager.note(
-            db, (steer_flag_note if steer else beyond_flag_note)(step, flag)
+            db, (steer_flag_note if steer else legacy_flag_note)(step, flag)
         )
 
 
-def test_open_flags_are_the_open_steer_and_beyond_flag_notes_of_the_project(dev):
+def test_open_flags_are_the_open_steer_flag_notes_of_the_project(dev):
     project_id = dev.project_with_tasks("One")
     other_id = dev.project_with_tasks("Other")
     (one,) = dev.build_tasks(project_id)
@@ -288,24 +282,19 @@ def test_open_flags_are_the_open_steer_and_beyond_flag_notes_of_the_project(dev)
     raise_flag(dev, step, steer=True)
     raise_flag(dev, step, steer=False)
     dev.drive()
-    answered = dev.open_note(kind="info", project_id=project_id)
-    dev.answer(answered.id, "dismiss")
-    raise_flag(dev, step, steer=False)
+    answered = dev.open_note(kind="question", project_id=project_id)
+    dev.answer(answered.id, "acknowledge")
+    raise_flag(dev, step, steer=True)
     dev.drive()
-    raise_flag(dev, dev.latest_step(dev.build_tasks(other_id)[0].id), steer=False)
+    raise_flag(dev, dev.latest_step(dev.build_tasks(other_id)[0].id), steer=True)
     dev.drive()
     with dev.tx() as db:
-        schedule_notes = schedule.open_flags(db, project_id)
-        assert [
-            n.provenance.get("steer") or n.provenance.get("flag")
-            for n in schedule_notes
-        ] == [
-            "flag",
-            "beyond",
+        flags = schedule.open_flags(db, project_id)
+        assert [(n.provenance.get("steer"), n.state) for n in flags] == [
+            ("flag", "open")
         ]
-        assert all(
-            n.state == "open" and n.project_id == project_id for n in schedule_notes
-        )
+        assert flags[0].id != answered.id
+        assert flags[0].project_id == project_id
 
 
 def test_a_merged_info_note_is_not_a_flag(dev):

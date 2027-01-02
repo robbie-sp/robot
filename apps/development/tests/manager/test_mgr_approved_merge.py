@@ -84,9 +84,6 @@ def comment_goes_to_execute(dev, t):
     dev.github.add_comment(REPO, t.pr_number, "robbie-sp", "Wait: is x safe?")
     dev.sweep()
     dev.drive()
-    dev.manage_approved(
-        t.project_id, "execute", "A change.", item_ids=dev.unhandled_item_ids(t.id)
-    )
     executes_without_a_commit(dev, t)
     dev.github.add_check(REPO, t.pr_number, "tests", "success")
 

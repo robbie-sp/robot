@@ -72,7 +72,7 @@ A merge Note is raised only once every check has passed, so the owner never revi
 
 ### Review is light per Task and deep per Project
 
-Each Task's `validate` asks only that nothing broken or wrong merges, a stale document included: it would mislead the next Task. The Project review reads everything the Project changed, to remove what builds up across Tasks; until then the base branch holds code that has had only the light review. [`giving-review`](skills/giving-review/SKILL.md) and [`validate`](skills/validate/SKILL.md) hold the procedure.
+Each Task's `validate` asks only that nothing broken or wrong merges, a stale document included: it would mislead the next Task. The Project review reads everything the Project changed, to find what builds up across Tasks, and [only reports it](specification.md#review). The cost is that code reaches the base branch with only the light review, and what the Project review would change stays there until the Tasks made from its recommendations merge. [`giving-review`](skills/giving-review/SKILL.md) and [`validate`](skills/validate/SKILL.md) hold the procedure.
 
 | Choice | Chosen | Rejected, and why |
 |---|---|---|
@@ -80,7 +80,8 @@ Each Task's `validate` asks only that nothing broken or wrong merges, a stale do
 | Who refutes | The coordinator, then `execute` again before acting | A refuter per candidate doubles the calls; `execute` alone lets noise reach the owner |
 | Depth | Light per Task, deep once per Project | Deep per Task costs several times more and is still blind across Tasks |
 | Where the deep review sits | The Project review Step | A Task added by hand would be forgotten |
-| Repeat findings | A per-Task ledger built from Step results | A new table would duplicate the results |
+| Repeat findings | A ledger built from Step results: a Task's own rounds for its `validate`, the Project's own review rounds for the Project review | A new table would duplicate the results |
+| What the Project review gets of a Task's ledger | Only what each merged Task's `validate` deferred | The whole ledger would bring back findings and drops already settled |
 | Facts about the diff | Not computed; the reviewer reads the diff, and a tool-catchable pitfall becomes a check rule | More code for what a lens sees anyway |
 | Models | Set per Step kind and per lens; by default `manage`, `design` and `plan` Steps run on a stronger model than the rest | One model gives author and reviewer the same blind spots |
 | Dead code and duplication | The deep check only | Its false positives would fail Tasks for nothing |
